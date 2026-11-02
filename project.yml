@@ -1,0 +1,41 @@
+name: BOKKIFilter
+options:
+  bundleIdPrefix: com.bokki
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: 4FWG8XXYM7
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  CameraLUTKit:
+    path: ../BOKKI Cam/Packages/CameraLUTKit
+targets:
+  BOKKIFilter:
+    type: application
+    platform: iOS
+    sources:
+      - BOKKIFilter
+      # Shared with BOKKI CAM; read only here.
+      - path: ../BOKKI Cam/ShotGuide/LUTs
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: CameraLUTKit
+        product: CameraLUTRender
+      - package: CameraLUTKit
+        product: CameraLUTCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bokki.filter
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: BOKKI Filter
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: BOKKI Filter saves the photos you share to your library.
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait

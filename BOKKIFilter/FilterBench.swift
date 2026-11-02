@@ -1,0 +1,571 @@
+import CameraLUTRender
+#if DEBUG
+import AVFoundation
+import ImageIO
+import CoreImage
+import UIKit
+import VideoToolbox
+
+/// Debug builds measure themselves when launched with `-BokkiBench photo,parse,encoders,video,soak,verify,cancel`,
+/// reading `bench-12mp.jpg`, `bench-4k.mov`, `bench-soak.mov` and `verify-*` in Documents and writing `bench-result.json`.
+enum FilterBench {
+    private static let lookID: String = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-BokkiBenchLook"), arguments.indices.contains(index + 1) else { return "shotguide-zurich_gold" }
+        return arguments[index + 1]
+    }()
+
+    @MainActor
+    static func runIfAsked(looks: [FilterLook], engine: FilterEngine) async {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-BokkiBench"), arguments.indices.contains(index + 1) else { return }
+        let parts = arguments[index + 1].split(separator: ",").map(String.init)
+        UIApplication.shared.isIdleTimerDisabled = true
+        let log = Log()
+        stallLog = log
+        log.add("parts", arguments[index + 1])
+        log.add("device", UIDevice.current.name + " " + UIDevice.current.systemVersion)
+        let watcher = AppStateWatcher()
+        if parts.contains("photo") { await photo(looks: looks, engine: engine, log: log) }
+        if parts.contains("video") { await video(looks: looks, log: log, clip: "bench-4k.mov") }
+        if parts.contains("frames") { await frames(looks: looks, log: log) }
+        if parts.contains("soak") { await video(looks: looks, log: log, clip: "bench-soak.mov") }
+        if parts.contains("parse") { parse(log: log) }
+        if parts.contains("import") { await importSteps(looks: looks, engine: engine, log: log) }
+        if parts.contains("encoders") { encoders(log: log) }
+        if parts.contains("verify") { await verify(looks: looks, log: log) }
+        if parts.contains("cancel") { await cancel(looks: looks, log: log) }
+        if parts.contains("dlog") { await dlog(looks: looks, log: log) }
+        if parts.contains("preview") { await previewMatch(looks: looks, log: log) }
+        if parts.contains("batch") { await batch(looks: looks, engine: engine, log: log) }
+        log.add("left_foreground", watcher.count)
+        log.add("done", true)
+    }
+
+    // MARK: Photo
+
+    private static func photo(looks: [FilterLook], engine: FilterEngine, log: Log) async {
+        log.add("parse_looks_ms", timed { _ = FilterEngine.loadLooks() })
+        log.add("warm_up_ms", await timedAsync { await engine.warmUp() })
+        guard let documents = documents,
+              let data = try? Data(contentsOf: documents.appendingPathComponent("bench-12mp.jpg")) else {
+            log.add("photo_error", "no bench-12mp.jpg")
+            return
+        }
+        var loaded: FilterEngine.Photo?
+        log.add("open_photo_ms", await timedAsync { loaded = await engine.load(data) })
+        guard let photo = loaded, let plain = looks.first else { return }
+        log.add("preview_original_ms", await timedAsync { _ = await engine.preview(photo, look: plain) })
+        let sample = Array(looks.dropFirst().prefix(6))
+        var first: [Double] = [], again: [Double] = []
+        for look in sample { first.append(await timedAsync { await rendered(engine, photo, look) }) }
+        for look in sample { again.append(await timedAsync { await rendered(engine, photo, look) }) }
+        log.add("preview_first_ms", first)
+        log.add("preview_again_ms", again)
+        log.add("thumbnails_all_ms", await timedAsync {
+            for look in looks { _ = await engine.thumbnail(photo, look: look)?.cgImage?.dataProvider?.data }
+        })
+        log.add("thumbnail_count", looks.count)
+        if let look = looks.first(where: { $0.id == lookID }) {
+            log.add("export_heic_ms", await timedAsync { _ = try? await engine.export(photo, look: look) })
+        }
+        log.add("photo_footprint_mb", footprintMB())
+    }
+
+    /// Reads the pixels too, in case the image would otherwise render only when first drawn.
+    private static func rendered(_ engine: FilterEngine, _ photo: FilterEngine.Photo, _ look: FilterLook) async {
+        _ = await engine.preview(photo, look: look)?.cgImage?.dataProvider?.data
+    }
+
+    // MARK: Frame time
+
+    /// One 4K frame through each style to a pixel buffer, with no decoder or encoder around it.
+    private static func frames(looks: [FilterLook], log: Log) async {
+        guard let documents else { return }
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: documents.appendingPathComponent("bench-4k.mov")))
+        guard let cg = try? await generator.image(at: CMTime(seconds: 3, preferredTimescale: 600)).image else {
+            log.add("frames_error", "no frame")
+            return
+        }
+        let frame = CIImage(cgImage: cg)
+        let renderer = CameraLUTRenderer()
+        let context = CIContext(options: [.cacheIntermediates: false])
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(nil, Int(frame.extent.width), Int(frame.extent.height), kCVPixelFormatType_32BGRA,
+                            [kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()] as CFDictionary, &buffer)
+        guard let buffer else { return }
+        let ids = ["zurich_gold", "brussels_comic", "rio_animation", "florence_sketch", "mumbai_watercolor", "mexico_city_oil",
+                   "montreal_game", "porto_film", "manila_digicam", "cape_town_steps", "new_york_pop", "miami_neon", "las_vegas_flip"]
+        let asked = ProcessInfo.processInfo.arguments.firstIndex(of: "-BokkiBenchFrames").map { ProcessInfo.processInfo.arguments[$0 + 1].split(separator: ",").map(String.init) }
+        for id in asked ?? ids {
+            guard let cube = looks.first(where: { $0.id == "shotguide-" + id })?.cube else { continue }
+            var times = [Double]()
+            for index in 0..<14 {
+                guard let image = try? renderer.filteredImage(frame, lut: cube, intensity: 1, canvas: frame.extent) else { continue }
+                let start = Date()
+                _ = try? context.startTask(toRender: image, to: CIRenderDestination(pixelBuffer: buffer)).waitUntilCompleted()
+                if index >= 2 { times.append(Date().timeIntervalSince(start) * 1000) }
+            }
+            times.sort()
+            log.add("frame_\(id)", ["p50_ms": times[times.count / 2], "max_ms": times.last ?? 0, "thermal": ProcessInfo.processInfo.thermalState.rawValue])
+            try? await Task.sleep(for: .seconds(3))
+        }
+    }
+
+    // MARK: Video
+
+    /// Frames the preview composition has produced, to read its speed while playing.
+    nonisolated(unsafe) private static var previewFrames = 0
+    static func countPreviewFrame() { previewFrames += 1 }
+
+    /// Reads the live preview's speed from `-BokkiDemoVideo`, after the player has settled.
+    static func notePreviewSpeed(seconds: Double) async {
+        try? await Task.sleep(for: .seconds(3))
+        let before = previewFrames
+        try? await Task.sleep(for: .seconds(seconds))
+        let fps = Double(previewFrames - before) / seconds
+        guard let documents else { return }
+        let text = "{\"preview_fps\": \(fps), \"footprint_mb\": \(footprintMB()), \"thermal\": \(ProcessInfo.processInfo.thermalState.rawValue)}"
+        try? text.write(to: documents.appendingPathComponent("preview-result.json"), atomically: true, encoding: .utf8)
+    }
+
+    private static func video(looks: [FilterLook], log: Log, clip: String) async {
+        guard let documents = documents,
+              FileManager.default.fileExists(atPath: documents.appendingPathComponent(clip).path),
+              let look = looks.first(where: { $0.id == lookID }) else {
+            log.add("video_error", "no \(clip) or look")
+            return
+        }
+        let source = documents.appendingPathComponent(clip)
+        // There and back, so warming up late in the run counts against every setting alike.
+        let flights = ProcessInfo.processInfo.arguments.contains("-BokkiBenchLook") ? [3, 3] : [1, 2, 3, 4, 4, 3, 2, 1]
+        let runs: [(String, FilterLook?, Int)] = clip == "bench-4k.mov"
+            ? [("no_lut", nil, 1)] + flights.enumerated().map { ("lut_\($1)_\($0 < 4 ? "a" : "b")", look, $1) }
+            : [("soak_lut_\(VideoFilter.framesInFlight)", look, VideoFilter.framesInFlight)]
+        for (name, look, inFlight) in runs {
+            var entry = await measure(source, look: look, inFlight: inFlight)
+            if let output = entry.removeValue(forKey: "output") as? URL { try? FileManager.default.removeItem(at: output) }
+            log.add(name, entry)
+            try? await Task.sleep(for: .seconds(15))
+        }
+    }
+
+    nonisolated(unsafe) private static var stallLog: Log?
+
+    /// Where an export is, so a stalled run says what it was waiting for.
+    nonisolated(unsafe) static var exportStage = ""
+    nonisolated(unsafe) static var audioSamples = 0
+
+    private static func measure(_ source: URL, look: FilterLook?, intensity: Double = 1, inFlight: Int = VideoFilter.framesInFlight) async -> [String: Any] {
+        var entry: [String: Any] = ["thermal_start": ProcessInfo.processInfo.thermalState.rawValue]
+        let trace = Trace()
+        let device = deviceCPU(), own = ownCPUSeconds()
+        let watch = Task.detached {
+            var last = "", same = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                let now = "\(exportStage), audio \(audioSamples)"
+                same = now == last ? same + 1 : 0
+                last = now
+                if same == 6 { stallLog?.add("stall_\(source.lastPathComponent)", ["stage": now, "thermal": ProcessInfo.processInfo.thermalState.rawValue]) }
+            }
+        }
+        defer { watch.cancel() }
+        let start = Date()
+        do {
+            let output = try await VideoFilter.export(source, look: look, intensity: intensity, inFlight: inFlight) { trace.note($0) }
+            let seconds = Date().timeIntervalSince(start)
+            let info = try await VideoFilter.info(source)
+            entry["seconds"] = seconds
+            entry["speed_x_realtime"] = info.duration / seconds
+            entry["output_mb"] = Double((try? output.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) / 1_048_576
+            entry["output"] = output
+        } catch {
+            entry["error"] = String(describing: error)
+        }
+        let after = deviceCPU()
+        entry["device_cpu_busy_pct"] = 100 * (after.busy - device.busy) / max(after.total - device.total, 1)
+        entry["own_cpu_seconds"] = ownCPUSeconds() - own
+        entry["thermal_end"] = ProcessInfo.processInfo.thermalState.rawValue
+        entry["footprint_mb"] = footprintMB()
+        entry["footprint_peak_mb"] = trace.peak
+        entry["trace"] = trace.samples
+        return entry
+    }
+
+    /// Every `verify-*` clip three ways: no look, a look at zero strength (the render path alone), and a look.
+    private static func verify(looks: [FilterLook], log: Log) async {
+        guard let documents, let look = looks.first(where: { $0.id == lookID }),
+              let files = try? FileManager.default.contentsOfDirectory(at: documents, includingPropertiesForKeys: nil) else { return }
+        for source in files.filter({ $0.lastPathComponent.hasPrefix("verify-") }).sorted(by: { $0.path < $1.path }) {
+            let stem = source.deletingPathExtension().lastPathComponent
+            let ways: [(String, FilterLook?, Double)] = [("plain", nil, 1), ("zero", look, 0), ("look", look, 1)]
+            for (way, chosen, intensity) in ways {
+                var entry = await measure(source, look: chosen, intensity: intensity)
+                entry["trace"] = nil
+                if let output = entry.removeValue(forKey: "output") as? URL {
+                    let kept = documents.appendingPathComponent("out-\(stem)-\(way).mov")
+                    try? FileManager.default.removeItem(at: kept)
+                    try? FileManager.default.moveItem(at: output, to: kept)
+                }
+                log.add("\(stem)-\(way)", entry)
+            }
+        }
+    }
+
+    /// Cancels at several moments of an export, then exports once more to show the app still works.
+    private static func cancel(looks: [FilterLook], log: Log) async {
+        guard let documents, let look = looks.first(where: { $0.id == lookID }) else { return }
+        let names = ["bench-4k.mov"] + ((try? FileManager.default.contentsOfDirectory(atPath: documents.path)) ?? [])
+            .filter { $0.hasPrefix("verify-") && $0.contains("audio") }.sorted()
+        for name in names {
+            let source = documents.appendingPathComponent(name)
+            for delay in [0.0, 0.3, 1.0, 3.0, 5.0] {
+                let export = Task { try await VideoFilter.export(source, look: look) }
+                try? await Task.sleep(for: .seconds(delay))
+                let start = Date()
+                export.cancel()
+                let result = await export.result
+                var entry: [String: Any] = ["stop_ms": Date().timeIntervalSince(start) * 1000, "footprint_mb": footprintMB()]
+                switch result {
+                case .success(let output):
+                    entry["result"] = "finished before the cancel"
+                    try? FileManager.default.removeItem(at: output)
+                case .failure(let error):
+                    entry["result"] = String(describing: error)
+                }
+                entry["left_behind"] = ((try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? [])
+                    .filter { $0.hasPrefix("BOKKI-") }
+                log.add("cancel_\(name)_at_\(delay)", entry)
+            }
+            var after = await measure(source, look: look)
+            if let output = after.removeValue(forKey: "output") as? URL { try? FileManager.default.removeItem(at: output) }
+            after["trace"] = nil
+            log.add("after_cancel_\(name)", after)
+        }
+    }
+
+    /// The conversion on real log clips: on its own, doing nothing, and under a look, plus a preview frame to hold against the file.
+    private static func dlog(looks: [FilterLook], log: Log) async {
+        guard let documents, let look = looks.first(where: { $0.id == lookID }), let conversion = DLogConversion.action6,
+              let files = try? FileManager.default.contentsOfDirectory(at: documents, includingPropertiesForKeys: nil) else { return }
+        for source in files.filter({ $0.lastPathComponent.hasPrefix("verify-dlog") }).sorted(by: { $0.path < $1.path }) {
+            let stem = source.deletingPathExtension().lastPathComponent
+            let ways: [(String, FilterLook?, DLogConversion)] = [("conv", nil, conversion), ("still", nil, .identity), ("conv-look", look, conversion)]
+            for (way, chosen, step) in ways {
+                var entry: [String: Any] = ["thermal_start": ProcessInfo.processInfo.thermalState.rawValue]
+                let start = Date()
+                do {
+                    let output = try await VideoFilter.export(source, look: chosen, conversion: step)
+                    entry["seconds"] = Date().timeIntervalSince(start)
+                    entry["output_mb"] = Double((try? output.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) / 1_048_576
+                    let kept = documents.appendingPathComponent("out-\(stem)-\(way).mov")
+                    try? FileManager.default.removeItem(at: kept)
+                    try? FileManager.default.moveItem(at: output, to: kept)
+                } catch {
+                    entry["error"] = String(describing: error)
+                }
+                entry["footprint_mb"] = footprintMB()
+                entry["thermal_end"] = ProcessInfo.processInfo.thermalState.rawValue
+                log.add("dlog_\(stem)_\(way)", entry)
+            }
+            if let plain = looks.first, let composition = try? await VideoFilter.previewComposition(source, look: plain, conversion: conversion) {
+                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: source))
+                generator.videoComposition = composition
+                generator.requestedTimeToleranceBefore = .zero
+                generator.requestedTimeToleranceAfter = .zero
+                if let frame = try? await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600)).image,
+                   let data = CIContext().pngRepresentation(of: CIImage(cgImage: frame), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.itur_709)!) {
+                    try? data.write(to: documents.appendingPathComponent("out-\(stem)-preview.png"))
+                }
+            }
+        }
+    }
+
+    /// One frame through the preview path, for holding against the saved files on a Mac.
+    private static func previewMatch(looks: [FilterLook], log: Log) async {
+        guard let documents, let plain = looks.first, let look = looks.first(where: { $0.id == lookID }) else { return }
+        for name in ["verify-dlog-0039.mp4", "verify-hevc-audio.mov", "verify-h264-audio.mov", "verify-sdr10.mov"] {
+            let source = documents.appendingPathComponent(name)
+            guard FileManager.default.fileExists(atPath: source.path) else { continue }
+            let stem = source.deletingPathExtension().lastPathComponent
+            let isLog = name.contains("dlog")
+            var ways: [(String, AVVideoComposition?)] = [("none", nil)]
+            ways.append(("original", try? await VideoFilter.previewComposition(source, look: plain)))
+            ways.append(("look", try? await VideoFilter.previewComposition(source, look: look)))
+            if isLog { ways.append(("conv", try? await VideoFilter.previewComposition(source, look: plain, conversion: DLogConversion.action6))) }
+            for (way, composition) in ways {
+                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: source))
+                generator.appliesPreferredTrackTransform = true
+                generator.videoComposition = composition
+                generator.requestedTimeToleranceBefore = .zero
+                generator.requestedTimeToleranceAfter = .zero
+                guard let frame = try? await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600)).image else { continue }
+                let bytes = frame.bytesPerRow * frame.height
+                log.add("preview_\(stem)_\(way)", ["space": frame.colorSpace?.name as String? ?? "?", "bits": frame.bitsPerComponent, "w": frame.width, "bytes": bytes])
+                // The frame's own stored values, with nothing converting them on the way out.
+                if let destination = CGImageDestinationCreateWithURL(documents.appendingPathComponent("pv-\(stem)-\(way).png") as CFURL, "public.png" as CFString, 1, nil) {
+                    CGImageDestinationAddImage(destination, frame, nil)
+                    CGImageDestinationFinalize(destination)
+                }
+            }
+        }
+    }
+
+    /// A good movie, a photo, a missing file and a broken one together, the same with Original, and a batch cancelled partway.
+    private static func batch(looks: [FilterLook], engine: FilterEngine, log: Log) async {
+        guard let documents, let look = looks.first(where: { $0.id == lookID }), let plain = looks.first else { return }
+        let manager = FileManager.default
+        let broken = manager.temporaryDirectory.appendingPathComponent("broken.mov")
+        try? Data(repeating: 7, count: 4096).write(to: broken)
+        let sources = [documents.appendingPathComponent("verify-h264-audio.mov"), documents.appendingPathComponent("bench-12mp.jpg"),
+                       documents.appendingPathComponent("nothing.mov"), broken, documents.appendingPathComponent("verify-hevc-audio.mov"),
+                       documents.appendingPathComponent("verify-h264-audio.mov")]
+        for (name, chosen) in [("batch_look", look), ("batch_original", plain)] {
+            let meter = Trace()
+            let start = Date()
+            var entry: [String: Any] = [:]
+            do {
+                let result = try await BatchExport.run(sources, look: chosen, intensity: 1, usesFaces: true, engine: engine) { meter.note($0) }
+                entry["saved"] = result.saved.map { "\($0.lastPathComponent) \((try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)" }
+                entry["failed"] = result.failed
+                entry["failures"] = result.failures.map { "\($0.name): \($0.reason)" }
+            } catch {
+                entry["error"] = String(describing: error)
+            }
+            entry["seconds"] = Date().timeIntervalSince(start)
+            entry["sources_intact"] = sources.map { manager.fileExists(atPath: $0.path) }
+            log.add(name, entry)
+        }
+        let run = Task { try await BatchExport.run([documents.appendingPathComponent("bench-4k.mov"), documents.appendingPathComponent("verify-hevc-audio.mov")],
+                                                   look: look, intensity: 1, usesFaces: true, engine: engine) { _ in } }
+        try? await Task.sleep(for: .seconds(2))
+        let start = Date()
+        run.cancel()
+        let result = await run.result
+        var entry: [String: Any] = ["stop_ms": Date().timeIntervalSince(start) * 1000]
+        if case .failure(let error) = result { entry["result"] = String(describing: error) } else { entry["result"] = "finished before the cancel" }
+        entry["left_behind"] = ((try? manager.contentsOfDirectory(atPath: manager.temporaryDirectory.path)) ?? []).filter { $0.hasPrefix("batch-") || $0.hasPrefix("BOKKI-Zurich") }
+        log.add("batch_cancel", entry)
+    }
+
+    /// Whether the system's hardware encoder takes these jobs, and every encoder there is to fall back on.
+    private static func encoders(log: Log) {
+        var list: CFArray?
+        VTCopyVideoEncoderList(nil, &list)
+        log.add("encoder_list", ((list as? [[String: Any]]) ?? []).map { encoder -> [String: Any] in
+            ["id": encoder[kVTVideoEncoderList_EncoderID as String] as? String ?? "",
+             "codec": fourCC(encoder[kVTVideoEncoderList_CodecType as String] as? UInt32 ?? 0),
+             "hardware": encoder[kVTVideoEncoderList_IsHardwareAccelerated as String] as? Bool ?? false]
+        })
+        let jobs: [(String, CMVideoCodecType, OSType)] = [
+            ("h264_8", kCMVideoCodecType_H264, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
+            ("hevc_8", kCMVideoCodecType_HEVC, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
+            ("hevc_10", kCMVideoCodecType_HEVC, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange),
+        ]
+        for (name, codec, format) in jobs {
+            var session: VTCompressionSession?
+            let attributes = [kCVPixelBufferPixelFormatTypeKey as String: format] as CFDictionary
+            let status = VTCompressionSessionCreate(allocator: nil, width: 3840, height: 2160, codecType: codec, encoderSpecification: nil,
+                                                    imageBufferAttributes: attributes, compressedDataAllocator: nil, outputCallback: nil,
+                                                    refcon: nil, compressionSessionOut: &session)
+            var entry: [String: Any] = ["status": Int(status)]
+            if let session {
+                var value: CFTypeRef?
+                let read = VTSessionCopyProperty(session, key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
+                                                 allocator: nil, valueOut: &value)
+                entry["read_status"] = Int(read)
+                entry["using_hardware"] = value as? Bool ?? "unknown"
+                VTCompressionSessionInvalidate(session)
+            }
+            log.add("encoder_\(name)", entry)
+        }
+    }
+
+    private static func fourCC(_ code: UInt32) -> String {
+        String(bytes: [24, 16, 8, 0].map { UInt8((code >> $0) & 255) }, encoding: .ascii) ?? ""
+    }
+
+    private static func parse(log: Log) {
+        log.add("parse_looks_runs_ms", (0..<3).map { _ in timed { _ = FilterEngine.loadLooks() } })
+    }
+
+    // MARK: Import
+
+    /// A real pick, step by step, in `import-timing.json`. The picker path calls `importBegin` when an item is chosen.
+    nonisolated(unsafe) private static var importStart = Date()
+    nonisolated(unsafe) private static var importLast = Date()
+    nonisolated(unsafe) private static var importSteps: [[String: Any]] = []
+    private static let importLock = NSLock()
+
+    static func importBegin() {
+        importLock.withLock {
+            importStart = Date()
+            importLast = importStart
+            importSteps = []
+        }
+    }
+
+    static func importMark(_ step: String) {
+        importLock.withLock {
+            let now = Date()
+            importSteps.append(["step": step, "ms": now.timeIntervalSince(importLast) * 1000, "since_pick_ms": now.timeIntervalSince(importStart) * 1000])
+            importLast = now
+            guard let documents, let data = try? JSONSerialization.data(withJSONObject: ["steps": importSteps], options: [.prettyPrinted]) else { return }
+            try? data.write(to: documents.appendingPathComponent("import-timing.json"))
+        }
+    }
+
+    /// The same steps without a picker, so they can run with nobody touching the phone.
+    private static func importSteps(looks: [FilterLook], engine: FilterEngine, log: Log) async {
+        guard let documents else { return }
+        let manager = FileManager.default
+        for name in ["bench-4k.mov", "bench-soak.mov", "verify-hlg10.mov"] {
+            let source = documents.appendingPathComponent(name)
+            guard manager.fileExists(atPath: source.path) else { continue }
+            var entry: [String: Any] = [:]
+            let copied = manager.temporaryDirectory.appendingPathComponent("import-\(UUID().uuidString).mov")
+            let moved = manager.temporaryDirectory.appendingPathComponent("import-\(UUID().uuidString).mov")
+            let room = freeBytes()
+            entry["copy_ms"] = timed { try? manager.copyItem(at: source, to: copied) }
+            entry["copy_used_mb"] = Double(room - freeBytes()) / 1_048_576
+            entry["move_ms"] = timed { try? manager.moveItem(at: copied, to: moved) }
+            for side in [1800.0, 640.0] {
+                var poster: Data?
+                entry["poster_\(Int(side))_ms"] = await timedAsync { poster = try? await VideoFilter.poster(moved, side: side) }
+                entry["poster_\(Int(side))_kb"] = (poster?.count ?? 0) / 1024
+                guard let poster else { continue }
+                var loaded: FilterEngine.Photo?
+                entry["engine_load_\(Int(side))_ms"] = await timedAsync { loaded = await engine.load(poster) }
+                if let loaded {
+                    entry["thumbnails_\(Int(side))_ms"] = await timedAsync {
+                        for look in looks { _ = await engine.thumbnail(loaded, look: look)?.cgImage?.dataProvider?.data }
+                    }
+                }
+            }
+            entry["info_ms"] = await timedAsync { _ = try? await VideoFilter.info(moved) }
+            entry.merge(await firstPlay(moved)) { $1 }
+            try? manager.removeItem(at: moved)
+            log.add("import_\(name)", entry)
+        }
+    }
+
+    /// How long a fresh player takes from nothing to ready, and to playing.
+    @MainActor private static func firstPlay(_ url: URL) async -> [String: Any] {
+        let item = AVPlayerItem(url: url)
+        let player = AVPlayer(playerItem: item)
+        player.isMuted = true
+        let start = Date()
+        player.play()
+        var entry: [String: Any] = [:]
+        while Date().timeIntervalSince(start) < 15 {
+            if entry["player_ready_ms"] == nil, item.status == .readyToPlay { entry["player_ready_ms"] = Date().timeIntervalSince(start) * 1000 }
+            if player.timeControlStatus == .playing, item.currentTime().seconds > 0 {
+                entry["player_moving_ms"] = Date().timeIntervalSince(start) * 1000
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        player.pause()
+        return entry
+    }
+
+    private static func freeBytes() -> Int64 {
+        let values = try? FileManager.default.temporaryDirectory.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+        return Int64(values?.volumeAvailableCapacity ?? 0)
+    }
+
+    // MARK: Helpers
+
+    private static var documents: URL? { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first }
+
+    private static func timed(_ work: () -> Void) -> Double {
+        let start = Date()
+        work()
+        return Date().timeIntervalSince(start) * 1000
+    }
+
+    private static func timedAsync(_ work: () async -> Void) async -> Double {
+        let start = Date()
+        await work()
+        return Date().timeIntervalSince(start) * 1000
+    }
+
+    /// Time the whole phone has spent working, every process included.
+    private static func deviceCPU() -> (busy: Double, total: Double) {
+        var info = host_cpu_load_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return (0, 0) }
+        let user = Double(info.cpu_ticks.0), system = Double(info.cpu_ticks.1), idle = Double(info.cpu_ticks.2), nice = Double(info.cpu_ticks.3)
+        return (user + system + nice, user + system + idle + nice)
+    }
+
+    private static func ownCPUSeconds() -> Double {
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        func seconds(_ time: timeval) -> Double { Double(time.tv_sec) + Double(time.tv_usec) / 1_000_000 }
+        return seconds(usage.ru_utime) + seconds(usage.ru_stime)
+    }
+
+    private static func footprintMB() -> Double {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return result == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : -1
+    }
+
+    /// Progress through one export: heat and pace every five seconds, and the most memory seen.
+    private final class Trace: @unchecked Sendable {
+        private let lock = NSLock()
+        private let start = Date()
+        private var last = -5.0
+        private var movieSamples: [[String: Double]] = []
+        private var highest = 0.0
+        var samples: [[String: Double]] { lock.withLock { movieSamples } }
+        var peak: Double { lock.withLock { highest } }
+
+        func note(_ fraction: Double) {
+            let footprint = FilterBench.footprintMB()
+            let elapsed = Date().timeIntervalSince(start)
+            lock.withLock {
+                highest = max(highest, footprint)
+                guard elapsed - last >= 5 else { return }
+                last = elapsed
+                movieSamples.append(["t": elapsed, "fraction": fraction, "thermal": Double(ProcessInfo.processInfo.thermalState.rawValue)])
+            }
+        }
+    }
+
+    /// Someone picking up the phone shows here, and that run can't be trusted.
+    @MainActor private final class AppStateWatcher {
+        private(set) var count = 0
+        private var token: NSObjectProtocol?
+
+        init() {
+            token = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.count += 1 }
+            }
+        }
+    }
+
+    /// Rewritten after every stage, so a run that dies still leaves what it measured.
+    private final class Log: @unchecked Sendable {
+        private var values: [String: Any] = [:]
+        func add(_ key: String, _ value: Any) {
+            values[key] = value
+            guard let documents = FilterBench.documents,
+                  let data = try? JSONSerialization.data(withJSONObject: values, options: [.prettyPrinted, .sortedKeys]) else { return }
+            try? data.write(to: documents.appendingPathComponent("bench-result.json"))
+        }
+    }
+}
+#endif
