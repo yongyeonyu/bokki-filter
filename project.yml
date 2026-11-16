@@ -14,28 +14,100 @@ settings:
 packages:
   CameraLUTKit:
     path: ../BOKKI Cam/Packages/CameraLUTKit
+  CameraQualityKit:
+    path: ../BOKKI Cam/Packages/CameraQualityKit
+  BokkiEncoderKit:
+    path: ../bokki-encoder-kit
 targets:
   BOKKIFilter:
     type: application
     platform: iOS
     sources:
-      - BOKKIFilter
+      - path: BOKKIFilter
+        excludes:
+          - Products.storekit
       # Shared with BOKKI CAM; read only here.
       - path: ../BOKKI Cam/ShotGuide/LUTs
         type: folder
         buildPhase: resources
+    info:
+      path: BOKKIFilter/Info.plist
+      properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        # Long exports go on in the background (BGContinuedProcessingTask), under these identifiers.
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.bokki.filter.export.*
+        UIBackgroundModes:
+          - processing
+        # iPhone: portrait and both landscapes. iPad: all four, and no UIRequiresFullScreen, so Split View,
+        # Slide Over and Stage Manager windows are allowed.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
     dependencies:
       - package: CameraLUTKit
         product: CameraLUTRender
       - package: CameraLUTKit
         product: CameraLUTCore
+      # Not used yet; they resolve and link for the upgrade.
+      - package: BokkiEncoderKit
+        product: BokkiEncoderCore
+      - package: CameraQualityKit
+        product: CameraMediaProcessing
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.bokki.filter
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: BOKKI Filter
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: BOKKI Filter saves the photos you share to your library.
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: BOKKI Filter saves the photos and videos you filter to your library.
+  BOKKIFilterTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - BOKKIFilterTests
+      # For SKTestSession; the app itself does not ship it.
+      - path: BOKKIFilter/Products.storekit
+        buildPhase: resources
+    dependencies:
+      - target: BOKKIFilter
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bokki.filter.tests
+        GENERATE_INFOPLIST_FILE: YES
+  BOKKIFilterUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - BOKKIFilterUITests
+    dependencies:
+      - target: BOKKIFilter
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bokki.filter.uitests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  BOKKIFilter:
+    build:
+      targets:
+        BOKKIFilter: all
+    run:
+      config: Debug
+      storeKitConfiguration: BOKKIFilter/Products.storekit
+    test:
+      config: Debug
+      storeKitConfiguration: BOKKIFilter/Products.storekit
+      targets:
+        - BOKKIFilterTests
+        - BOKKIFilterUITests
+    profile:
+      config: Release

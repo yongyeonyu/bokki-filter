@@ -1,0 +1,104 @@
+import SwiftUI
+
+/// From the moment something is picked until it is on screen. A movie may first have to come down from iCloud.
+struct OpeningBadge: View {
+    let progress: Double
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressView().tint(Style.ink)
+            Text("Opening")
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .foregroundStyle(Style.ink)
+            if progress > 0 {
+                Text(verbatim: "\(Int(progress * 100))%").font(Style.mono(13)).foregroundStyle(Style.faded)
+            }
+        }
+        .padding(.horizontal, 18)
+        .frame(height: 44)
+        .background(.white, in: Capsule())
+        .shadow(color: Style.ink.opacity(0.1), radius: 14, y: 6)
+        .allowsHitTesting(false)
+    }
+}
+
+/// What a save did, over the picture for a moment: "Saved to Photos", "48 saved, 2 could not be saved".
+struct StatusBadge: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Style.ink)
+            Text(text)
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .foregroundStyle(Style.ink)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+        }
+        .padding(.horizontal, 18)
+        .frame(minHeight: 44)
+        .background(.white, in: Capsule())
+        .shadow(color: Style.ink.opacity(0.1), radius: 14, y: 6)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("bokki.filter.status")
+    }
+}
+
+/// The save button. A tap saves to Photos; the menu (press and hold) offers Save to Files and Share. While a movie or a
+/// batch is being made it shows the percentage and stops it; while a photo is made, a spinner.
+struct ShareButton: View {
+    let model: EditorModel
+
+    var body: some View {
+        Group {
+            if model.exportProgress != nil || model.exporting {
+                busy
+            } else {
+                Menu {
+                    Button { model.shareOrCancel(to: .photos) } label: { Label("Save to Photos", systemImage: "photo.on.rectangle") }
+                        .accessibilityIdentifier("bokki.filter.save.photos")
+                    Button { model.shareOrCancel(to: .files) } label: { Label("Save to Files", systemImage: "folder") }
+                        .accessibilityIdentifier("bokki.filter.save.files")
+                    Button { model.shareOrCancel(to: .share) } label: { Label("Share", systemImage: "square.and.arrow.up") }
+                        .accessibilityIdentifier("bokki.filter.save.share")
+                } label: {
+                    Image(systemName: "square.and.arrow.down")
+                        .font(.system(size: 19))
+                        .foregroundStyle(Style.ink)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                } primaryAction: {
+                    model.shareOrCancel(to: .photos)
+                }
+                .hoverEffect(.highlight)
+                .accessibilityLabel("Save")
+                .accessibilityIdentifier("bokki.filter.share")
+            }
+        }
+        .background(AnchorReader())
+    }
+
+    private var busy: some View {
+        Button {
+            model.shareOrCancel()
+        } label: {
+            Group {
+                if let exportProgress = model.exportProgress {
+                    VStack(spacing: 0) {
+                        Text(verbatim: "\(Int(exportProgress * 100))%").font(Style.mono(12))
+                        Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
+                    }
+                } else {
+                    ProgressView().tint(Style.ink)
+                }
+            }
+            .foregroundStyle(Style.ink)
+            .frame(width: 44, height: 44)
+        }
+        .disabled(model.exportProgress == nil)
+        .hoverEffect(.highlight)
+        .accessibilityLabel("Cancel saving")
+        .accessibilityIdentifier("bokki.filter.share")
+    }
+}

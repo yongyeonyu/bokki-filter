@@ -1,9 +1,11 @@
+import CameraContracts
 import CameraLUTCore
 import CameraLUTRender
 import CoreImage
 import Foundation
 import ImageIO
 import UIKit
+import UniformTypeIdentifiers
 
 /// A look the app offers: a shared preset, or the untouched picture when `cube` is nil.
 struct FilterLook: Identifiable, Hashable, Sendable {
@@ -18,14 +20,71 @@ struct FilterLook: Identifiable, Hashable, Sendable {
 
 /// The photo being edited: what the shared engine needs, kept off the main thread.
 actor FilterEngine {
+    typealias PreCorrection = @Sendable (CIImage) -> CIImage
+
+    /// What a photo file is, kept from loading so an export can keep its nature.
+    enum PhotoFormat: String, Sendable {
+        case heic, jpeg, png, tiff, dng, raw, other
+
+        /// The name shown in the photo's facts.
+        var label: String {
+            switch self {
+            case .heic: "HEIC"
+            case .jpeg: "JPG"
+            case .png: "PNG"
+            case .tiff: "TIFF"
+            case .dng: "DNG"
+            case .raw: "RAW"
+            case .other: "Photo"
+            }
+        }
+    }
+
+    /// Facts about the source file. Not `Sendable` by type (ImageIO dictionaries), but never mutated after loading.
+    struct SourceInfo: @unchecked Sendable {
+        /// The file exactly as read; "Original" with nothing else to do returns these bytes.
+        let data: Data
+        let uti: String
+        let format: PhotoFormat
+        /// Bits per colour component of the file (8, 10, 16 ...); RAW counts as deeper than 8.
+        let bitDepth: Int
+        let colorSpaceName: String?
+        let isWideGamut: Bool
+        /// PQ or HLG transfer.
+        let isHDR: Bool
+        /// The Apple or ISO HDR gain map, if the file has one.
+        let gainMap: CameraLUTAuxiliaryImage?
+        /// EXIF orientation of the stored pixels (1 when none); `Photo.source` is already upright.
+        let orientation: Int
+        /// The whole ImageIO properties dictionary of the first image (EXIF, TIFF, GPS, maker data ...).
+        let properties: [String: Any]
+        /// The file's XMP and other tags.
+        let metadata: CGImageMetadata?
+        let colorReference: CameraColorReference?
+
+        var hasGainMap: Bool { gainMap != nil }
+        var isDeep: Bool { bitDepth > 8 || format == .raw || format == .dng }
+    }
+
     struct Photo: Sendable {
         let source: CIImage
         let preview: CIImage
         let thumbnail: CIImage
         let faces: [CGRect]
         let previewColors: CameraLUTFaceColors?
-        let isHEIF: Bool
+        let info: SourceInfo
+
+        var isHEIF: Bool { info.format == .heic }
+        var formatLabel: String { info.format.label }
+        /// The colour reference BOKKI CAM wrote into the file, if any.
+        var colorReference: CameraColorReference? { info.colorReference }
     }
+
+    /// JPEG output quality. ImageIO's 1.0 is the only setting that keeps full-resolution chroma and the
+    /// finest quantisation (anything below it drops to 4:2:0: mean error 0.7 against 5.9 levels in a
+    /// chroma-heavy test); it costs about 4x the bytes of 0.98, which is the price of "no quality loss".
+    static let jpegQuality = 1.0
+    static let heicQuality = 1.0
 
     private let renderer = CameraLUTRenderer()
     private let readback = CIContext(options: [.cacheIntermediates: false])
@@ -54,14 +113,53 @@ actor FilterEngine {
         }
         let preview = scaled(1800)
         let faces = CameraFaceRegionDetector.detect(in: preview)
-        let type = CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceGetType($0) } as String?
         return Photo(source: source, preview: preview, thumbnail: scaled(240), faces: faces,
                      previewColors: CameraFaceRegionDetector.colors(in: preview, faces: faces),
-                     isHEIF: type == "public.heic")
+                     info: Self.sourceInfo(data: data, image: source))
     }
 
+    static func sourceInfo(data: Data, image: CIImage) -> SourceInfo {
+        let imageSource = CGImageSourceCreateWithData(data as CFData, nil)
+        let uti = imageSource.flatMap { CGImageSourceGetType($0) } as String? ?? ""
+        let properties = imageSource.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) } as? [String: Any] ?? [:]
+        let type = UTType(uti)
+        let format: PhotoFormat
+        if uti == "public.heic" || uti == "public.heif" {
+            format = .heic
+        } else if type?.conforms(to: .jpeg) == true {
+            format = .jpeg
+        } else if type?.conforms(to: .png) == true {
+            format = .png
+        } else if type?.conforms(to: .tiff) == true {
+            format = .tiff
+        } else if uti == "com.adobe.raw-image" {
+            format = .dng
+        } else if type?.conforms(to: .rawImage) == true {
+            format = .raw
+        } else {
+            format = .other
+        }
+        let space = image.colorSpace
+        let name = space?.name as String?
+        let isHDR = name.map { $0.contains("PQ") || $0.contains("HLG") } ?? false
+        let isRaw = format == .raw || format == .dng
+        // A RAW file has no colour space of its own; it is developed wide.
+        let wide = space?.isWideGamutRGB ?? isRaw
+        let depth = (properties[kCGImagePropertyDepth as String] as? Int) ?? 8
+        return SourceInfo(
+            data: data, uti: uti, format: format, bitDepth: depth, colorSpaceName: name, isWideGamut: wide, isHDR: isHDR,
+            gainMap: imageSource.flatMap { CameraLUTAuxiliaryImage.gainMap(from: $0) },
+            orientation: (properties[kCGImagePropertyOrientation as String] as? Int) ?? 1,
+            properties: properties,
+            metadata: imageSource.flatMap { CGImageSourceCopyMetadataAtIndex($0, 0, nil) },
+            colorReference: ColorReferences.read(photoData: data))
+    }
+
+    /// `preCorrection` (the colour reference's matrix) runs before the look. The engine's own global input
+    /// correction stays off: a batch has a different matrix for every file.
     private func graded(_ image: CIImage, look: FilterLook, photo: Photo, intensity: Double, usesFaces: Bool = true,
-                        includesFinish: Bool = true) throws -> CIImage {
+                        includesFinish: Bool = true, preCorrection: PreCorrection? = nil) throws -> CIImage {
+        let image = preCorrection?(image) ?? image
         guard let cube = look.cube else { return image }
         let preparedCube: CameraPreparedLUTCube
         if let known = prepared[look.id] {
@@ -72,23 +170,26 @@ actor FilterEngine {
         }
         return try renderer.filteredImage(image, lut: cube, intensity: intensity, preparedCube: preparedCube, canvas: image.extent,
                                           faces: usesFaces ? photo.faces : [], faceColors: usesFaces ? photo.previewColors : nil,
-                                          includesFinish: includesFinish)
+                                          includesFinish: includesFinish, includesCorrection: false)
     }
 
-    func preview(_ photo: Photo, look: FilterLook, intensity: Double = 1, usesFaces: Bool = true) -> UIImage? {
-        render(photo.preview, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces)
+    func preview(_ photo: Photo, look: FilterLook, intensity: Double = 1, usesFaces: Bool = true,
+                 preCorrection: PreCorrection? = nil) -> UIImage? {
+        render(photo.preview, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces, preCorrection: preCorrection)
     }
 
-    func thumbnail(_ photo: Photo, look: FilterLook) -> UIImage? {
-        render(photo.thumbnail, look: look, photo: photo, intensity: 1)
+    func thumbnail(_ photo: Photo, look: FilterLook, preCorrection: PreCorrection? = nil) -> UIImage? {
+        render(photo.thumbnail, look: look, photo: photo, intensity: 1, preCorrection: preCorrection)
     }
 
     /// The graphs for one look at one strength.
-    func scopes(_ photo: Photo, look: FilterLook, intensity: Double, usesFaces: Bool = true) -> LookScopes {
+    func scopes(_ photo: Photo, look: FilterLook, intensity: Double, usesFaces: Bool = true,
+                preCorrection: PreCorrection? = nil) -> LookScopes {
         var scopes = LookScopes()
-        if let image = try? graded(photo.thumbnail, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces),
+        if let image = try? graded(photo.thumbnail, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
+                                   preCorrection: preCorrection),
            let pixels = LookScopes.pixels(image.cropped(to: photo.thumbnail.extent), context: readback),
-           let plain = LookScopes.pixels(photo.thumbnail, context: readback) {
+           let plain = LookScopes.pixels(preCorrection?(photo.thumbnail) ?? photo.thumbnail, context: readback) {
             scopes.measure(bytes: pixels.bytes, plain: plain.bytes)
         }
         // The look alone, on known colours: no faces, no position-dependent finish.
@@ -109,22 +210,197 @@ actor FilterEngine {
         readback.createCGImage(image, from: image.extent, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)).map { UIImage(cgImage: $0) }
     }
 
-    private func render(_ image: CIImage, look: FilterLook, photo: Photo, intensity: Double, usesFaces: Bool = true) -> UIImage? {
-        guard let output = try? graded(image, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces),
+    private func render(_ image: CIImage, look: FilterLook, photo: Photo, intensity: Double, usesFaces: Bool = true,
+                        preCorrection: PreCorrection? = nil) -> UIImage? {
+        guard let output = try? graded(image, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
+                                       preCorrection: preCorrection),
               let cgImage = try? renderer.createCGImage(output.cropped(to: image.extent)) else { return nil }
         return UIImage(cgImage: cgImage)
     }
 
-    /// The full-resolution file to share, at full quality, keeping the photo's metadata.
-    func export(_ photo: Photo, look: FilterLook, intensity: Double = 1, usesFaces: Bool = true) throws -> URL {
-        var properties = photo.source.properties
-        properties[kCGImagePropertyOrientation as String] = 1
-        let output = try graded(photo.source, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces)
-            .cropped(to: photo.source.extent)
-            .settingProperties(properties)
-        let data = try renderer.heifRepresentation(of: output)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("BOKKI-\(look.name).heic")
-        try data.write(to: url, options: .atomic)
+    /// The file to share, keeping the source's nature at full quality: HEIC stays HEIC, JPEG stays JPEG, and PNG,
+    /// TIFF, RAW and the rest become HEIC. A source deeper than 8 bits is written as 10-bit HEIF. The HDR gain map
+    /// and all metadata (EXIF, TIFF, GPS, XMP, maker data) go with it, with the orientation set to 1 because the
+    /// pixels were turned upright on loading. The size is the source's unless `maxLongEdge` asks for less.
+    ///
+    /// `preCorrection` is the colour reference's correction: when given, the output's reference is re-written as
+    /// `appliedToPixels`; otherwise the source's metadata is carried unchanged. `reference` says which reference
+    /// that is (it defaults to the one in the file). "Original" with no correction and no resize returns the
+    /// file's own bytes.
+    func export(_ photo: Photo, look: FilterLook, intensity: Double = 1, usesFaces: Bool = true, maxLongEdge: Int? = nil,
+                preCorrection: PreCorrection? = nil, reference: ActiveColorReference? = nil) throws -> URL {
+        let info = photo.info
+        let long = max(photo.source.extent.width, photo.source.extent.height)
+        let resizes = maxLongEdge.map { $0 > 0 && CGFloat($0) < long } ?? false
+        let isOriginal = look.cube == nil || intensity <= 0
+        let url: URL
+        let data: Data
+        if isOriginal, preCorrection == nil, !resizes {
+            data = info.data
+            url = try ExportFiles.makeURL(look: look.name, extension: Self.originalExtension(for: info))
+        } else {
+            let graded = try graded(photo.source, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
+                                    preCorrection: preCorrection)
+            data = try encode(Self.resized(graded.cropped(to: photo.source.extent), maxLongEdge: maxLongEdge), info: info,
+                              preCorrected: preCorrection != nil,
+                              reference: reference ?? info.colorReference.map { ActiveColorReference($0) })
+            url = try ExportFiles.makeURL(look: look.name, extension: info.format == .jpeg ? "jpg" : "heic")
+        }
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            ExportFiles.discard(url)
+            throw error
+        }
         return url
+    }
+
+    private static func originalExtension(for info: SourceInfo) -> String {
+        switch info.format {
+        case .heic: "heic"
+        case .jpeg: "jpg"
+        case .png: "png"
+        case .tiff: "tiff"
+        case .dng: "dng"
+        default: UTType(info.uti)?.preferredFilenameExtension ?? "img"
+        }
+    }
+
+    /// High-quality downscale to `maxLongEdge` (Lanczos); a smaller picture is never enlarged.
+    static func resized(_ image: CIImage, maxLongEdge: Int?) -> CIImage {
+        let extent = image.extent
+        let long = max(extent.width, extent.height)
+        guard let maxLongEdge, maxLongEdge > 0, CGFloat(maxLongEdge) < long else { return image }
+        let k = CGFloat(maxLongEdge) / long
+        let width = max(1, (extent.width * k).rounded()), height = max(1, (extent.height * k).rounded())
+        let yScale = height / extent.height
+        let moved = image.clampedToExtent().transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
+        return moved.applyingFilter("CILanczosScaleTransform", parameters: [
+            kCIInputScaleKey: yScale, kCIInputAspectRatioKey: (width / extent.width) / yScale
+        ]).cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
+    }
+
+    /// The colour contract an export is written with: the source's gamut and transfer, 10-bit when it is deep or HDR.
+    static func outputContract(for info: SourceInfo) -> CameraImageColorContract {
+        let name = info.colorSpaceName ?? ""
+        let isJPEG = info.format == .jpeg
+        let hdr = info.isHDR && !isJPEG
+        let deep = (info.isDeep || hdr) && !isJPEG
+        let gamut: CameraColorGamut
+        if name.contains("2020") || name.contains("2100") {
+            gamut = .rec2020
+        } else if hdr || info.isWideGamut {
+            gamut = .displayP3
+        } else {
+            gamut = .sRGB
+        }
+        let transfer: CameraTransferFunction = hdr ? (name.contains("HLG") ? .hlg : .pq) : .sRGB
+        let descriptor = CameraColorDescriptor(gamut: gamut, transferFunction: transfer, range: .full,
+                                               bitDepth: deep ? .ten : .eight, dynamicRange: hdr ? .hdr : .sdr)
+        return CameraImageColorContract(input: descriptor, working: descriptor, output: descriptor)
+    }
+
+    private func encode(_ image: CIImage, info: SourceInfo, preCorrected: Bool, reference: ActiveColorReference?) throws -> Data {
+        let size = image.extent.size
+        let properties = Self.outputProperties(from: info.properties, width: Int(size.width), height: Int(size.height))
+        let metadata = Self.outputMetadata(info.metadata, width: Int(size.width), height: Int(size.height))
+        let carried = ColorReferences.photoMetadata(source: metadata, active: reference, correctionApplied: preCorrected)
+        let auxiliary = info.gainMap.flatMap { Self.upright($0, orientation: info.orientation) }.map { [$0] } ?? []
+        let contract = Self.outputContract(for: info)
+        if info.format == .jpeg {
+            return try renderer.jpegRepresentation(of: image, colorContract: contract, quality: Self.jpegQuality,
+                                                   metadata: carried, properties: properties, auxiliaryImages: auxiliary)
+        }
+        if contract.output.bitDepth != .eight {
+            return try renderer.heif10Representation(of: image, colorContract: contract, quality: Self.heicQuality,
+                                                      metadata: carried, properties: properties, auxiliaryImages: auxiliary)
+        }
+        return try renderer.heifRepresentation(of: image, colorContract: contract, quality: Self.heicQuality,
+                                               metadata: carried, properties: properties, auxiliaryImages: auxiliary)
+    }
+
+    /// The source's properties for the output: everything descriptive stays; what describes the old file's
+    /// pixels, container or colour encoding goes; orientation becomes 1 and the pixel size the new one.
+    static func outputProperties(from source: [String: Any], width: Int, height: Int) -> [CFString: Any] {
+        let dropped: Set<String> = [
+            kCGImagePropertyPixelWidth, kCGImagePropertyPixelHeight, kCGImagePropertyDepth, kCGImagePropertyColorModel,
+            kCGImagePropertyProfileName, kCGImagePropertyHasAlpha, kCGImagePropertyFileSize, kCGImagePropertyIsFloat,
+            kCGImagePropertyIsIndexed, kCGImagePropertyJFIFDictionary, kCGImagePropertyPNGDictionary,
+            kCGImagePropertyGIFDictionary, kCGImagePropertyHEICSDictionary, kCGImagePropertyRawDictionary,
+            kCGImagePropertyDNGDictionary
+        ].map { $0 as String }.reduce(into: Set<String>()) { $0.insert($1) }
+        var result: [CFString: Any] = [:]
+        for (key, value) in source where !dropped.contains(key) { result[key as CFString] = value }
+        result[kCGImagePropertyOrientation] = 1
+        if var tiff = result[kCGImagePropertyTIFFDictionary] as? [String: Any] {
+            tiff[kCGImagePropertyTIFFOrientation as String] = 1
+            result[kCGImagePropertyTIFFDictionary] = tiff
+        }
+        if var exif = result[kCGImagePropertyExifDictionary] as? [String: Any] {
+            exif[kCGImagePropertyExifPixelXDimension as String] = width
+            exif[kCGImagePropertyExifPixelYDimension as String] = height
+            exif.removeValue(forKey: kCGImagePropertyExifColorSpace as String)
+            result[kCGImagePropertyExifDictionary] = exif
+        }
+        return result
+    }
+
+    /// The source's XMP with orientation and pixel size brought in line with the rewritten picture.
+    static func outputMetadata(_ source: CGImageMetadata?, width: Int, height: Int) -> CGImageMetadata? {
+        guard let source, let mutable = CGImageMetadataCreateMutableCopy(source) else { return source }
+        func update(_ path: String, _ value: String) {
+            if CGImageMetadataCopyTagWithPath(mutable, nil, path as CFString) != nil {
+                CGImageMetadataSetValueWithPath(mutable, nil, path as CFString, value as CFString)
+            }
+        }
+        update("tiff:Orientation", "1")
+        update("exif:PixelXDimension", String(width))
+        update("exif:PixelYDimension", String(height))
+        return mutable
+    }
+
+    /// The gain map turned the same way as the pixels (orientation 1), so the map still lines up with the picture.
+    static func upright(_ map: CameraLUTAuxiliaryImage, orientation: Int) -> CameraLUTAuxiliaryImage? {
+        guard (2...8).contains(orientation) else { return map }
+        let info = map.info as NSDictionary
+        guard let data = info[kCGImageAuxiliaryDataInfoData as String] as? Data,
+              let description = info[kCGImageAuxiliaryDataInfoDataDescription as String] as? [String: Any],
+              let width = description["Width"] as? Int, let height = description["Height"] as? Int,
+              let bytesPerRow = description["BytesPerRow"] as? Int, width > 0, height > 0, bytesPerRow >= width,
+              data.count >= bytesPerRow * height else { return nil }
+        // Rows can be padded, so a pixel is what the unpadded row holds: map data is 1 byte per pixel in practice.
+        let pixel = (description["BytesPerPixel"] as? Int) ?? 1
+        guard pixel * width <= bytesPerRow else { return nil }
+        let swaps = orientation >= 5
+        let outWidth = swaps ? height : width, outHeight = swaps ? width : height
+        var out = Data(count: outWidth * outHeight * pixel)
+        data.withUnsafeBytes { (source: UnsafeRawBufferPointer) in
+            out.withUnsafeMutableBytes { (target: UnsafeMutableRawBufferPointer) in
+                for y in 0..<height {
+                    for x in 0..<width {
+                        let (dx, dy): (Int, Int)
+                        switch orientation {
+                        case 2: (dx, dy) = (width - 1 - x, y)
+                        case 3: (dx, dy) = (width - 1 - x, height - 1 - y)
+                        case 4: (dx, dy) = (x, height - 1 - y)
+                        case 5: (dx, dy) = (y, x)
+                        case 6: (dx, dy) = (height - 1 - y, x)
+                        case 7: (dx, dy) = (height - 1 - y, width - 1 - x)
+                        default: (dx, dy) = (y, width - 1 - x)
+                        }
+                        let from = y * bytesPerRow + x * pixel, to = (dy * outWidth + dx) * pixel
+                        for b in 0..<pixel { target[to + b] = source[from + b] }
+                    }
+                }
+            }
+        }
+        var newDescription = description
+        newDescription["Width"] = outWidth
+        newDescription["Height"] = outHeight
+        newDescription["BytesPerRow"] = outWidth * pixel
+        var newInfo = info as? [String: Any] ?? [:]
+        newInfo[kCGImageAuxiliaryDataInfoData as String] = out
+        newInfo[kCGImageAuxiliaryDataInfoDataDescription as String] = newDescription
+        return CameraLUTAuxiliaryImage(type: map.type, info: newInfo as CFDictionary)
     }
 }

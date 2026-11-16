@@ -144,7 +144,7 @@ enum FilterBench {
             : [("soak_lut_\(VideoFilter.framesInFlight)", look, VideoFilter.framesInFlight)]
         for (name, look, inFlight) in runs {
             var entry = await measure(source, look: look, inFlight: inFlight)
-            if let output = entry.removeValue(forKey: "output") as? URL { try? FileManager.default.removeItem(at: output) }
+            if let output = entry.removeValue(forKey: "output") as? URL { ExportFiles.discard(output) }
             log.add(name, entry)
             try? await Task.sleep(for: .seconds(15))
         }
@@ -173,7 +173,7 @@ enum FilterBench {
         defer { watch.cancel() }
         let start = Date()
         do {
-            let output = try await VideoFilter.export(source, look: look, intensity: intensity, inFlight: inFlight) { trace.note($0) }
+            let output = try await VideoFilter.export(source, look: look, intensity: intensity, forceReencode: true, inFlight: inFlight) { trace.note($0) }.url
             let seconds = Date().timeIntervalSince(start)
             let info = try await VideoFilter.info(source)
             entry["seconds"] = seconds
@@ -221,7 +221,7 @@ enum FilterBench {
         for name in names {
             let source = documents.appendingPathComponent(name)
             for delay in [0.0, 0.3, 1.0, 3.0, 5.0] {
-                let export = Task { try await VideoFilter.export(source, look: look) }
+                let export = Task { try await VideoFilter.export(source, look: look, forceReencode: true) }
                 try? await Task.sleep(for: .seconds(delay))
                 let start = Date()
                 export.cancel()
@@ -230,16 +230,16 @@ enum FilterBench {
                 switch result {
                 case .success(let output):
                     entry["result"] = "finished before the cancel"
-                    try? FileManager.default.removeItem(at: output)
+                    ExportFiles.discard(output.url)
                 case .failure(let error):
                     entry["result"] = String(describing: error)
                 }
                 entry["left_behind"] = ((try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? [])
-                    .filter { $0.hasPrefix("BOKKI-") }
+                    .filter { $0.hasPrefix(ExportFiles.folderPrefix) }
                 log.add("cancel_\(name)_at_\(delay)", entry)
             }
             var after = await measure(source, look: look)
-            if let output = after.removeValue(forKey: "output") as? URL { try? FileManager.default.removeItem(at: output) }
+            if let output = after.removeValue(forKey: "output") as? URL { ExportFiles.discard(output) }
             after["trace"] = nil
             log.add("after_cancel_\(name)", after)
         }
@@ -256,7 +256,7 @@ enum FilterBench {
                 var entry: [String: Any] = ["thermal_start": ProcessInfo.processInfo.thermalState.rawValue]
                 let start = Date()
                 do {
-                    let output = try await VideoFilter.export(source, look: chosen, conversion: step)
+                    let output = try await VideoFilter.export(source, look: chosen, conversion: step, forceReencode: true).url
                     entry["seconds"] = Date().timeIntervalSince(start)
                     entry["output_mb"] = Double((try? output.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) / 1_048_576
                     let kept = documents.appendingPathComponent("out-\(stem)-\(way).mov")
@@ -345,7 +345,7 @@ enum FilterBench {
         let result = await run.result
         var entry: [String: Any] = ["stop_ms": Date().timeIntervalSince(start) * 1000]
         if case .failure(let error) = result { entry["result"] = String(describing: error) } else { entry["result"] = "finished before the cancel" }
-        entry["left_behind"] = ((try? manager.contentsOfDirectory(atPath: manager.temporaryDirectory.path)) ?? []).filter { $0.hasPrefix("batch-") || $0.hasPrefix("BOKKI-Zurich") }
+        entry["left_behind"] = ((try? manager.contentsOfDirectory(atPath: manager.temporaryDirectory.path)) ?? []).filter { $0.hasPrefix("batch-") || $0.hasPrefix(ExportFiles.folderPrefix) }
         log.add("batch_cancel", entry)
     }
 

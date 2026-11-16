@@ -1,0 +1,111 @@
+import SwiftUI
+
+/// The editor: toolbar, the picture, graphs, the look's name and strength, and the looks.
+///
+/// The arrangement follows the size it is given (`EditorLayoutMode`). This view reads nothing from the model itself:
+/// every part observes only what it draws, so a slider tick redraws the picture and the graphs, not the whole tree.
+/// The model lives above, so turning the device or unfolding it keeps the open item, the look and the playback.
+struct EditorView: View {
+    let model: EditorModel
+    @ScaledMetric(relativeTo: .body) private var typeScale = 1.0
+    @FocusState private var pictureFocused: Bool
+
+    var body: some View {
+        GeometryReader { proxy in
+            let metrics = EditorMetrics.make(size: proxy.size, typeScale: typeScale)
+            switch metrics.mode {
+            case .stacked: stacked(metrics)
+            case .landscape, .wide: sideBySide(metrics)
+            }
+        }
+    }
+
+    // MARK: Stacked
+
+    private func stacked(_ metrics: EditorMetrics) -> some View {
+        VStack(spacing: 0) {
+            EditorToolbar(model: model)
+                .padding(.horizontal, 20).padding(.top, 6)
+                .frame(maxWidth: metrics.contentWidth)
+            picture.padding(.vertical, 10)
+            Group {
+                if metrics.scrollsControls {
+                    ScrollView {
+                        stackedControls(metrics)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: metrics.controlsMaxHeight)
+                } else {
+                    stackedControls(metrics)
+                }
+            }
+            .frame(maxWidth: metrics.contentWidth)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func stackedControls(_ metrics: EditorMetrics) -> some View {
+        VStack(spacing: 0) {
+            if metrics.showsScopes {
+                ScopesPanel(model: model).padding(.horizontal, 20).padding(.bottom, 10)
+            }
+            LookSign(model: model).padding(.horizontal, 20).padding(.bottom, 2)
+            StrengthControl(model: model).padding(.horizontal, 20)
+            GroupChips(model: model).padding(.bottom, 6)
+            LookCarousel(model: model, metrics: metrics).padding(.bottom, 6)
+        }
+    }
+
+    // MARK: Side by side
+
+    private func sideBySide(_ metrics: EditorMetrics) -> some View {
+        HStack(spacing: 0) {
+            picture.padding(10)
+            Divider().opacity(0.4)
+            VStack(spacing: 0) {
+                EditorToolbar(model: model).padding(.horizontal, 20).padding(.top, 6)
+                if metrics.pinsControls {
+                    VStack(spacing: 0) {
+                        sideControls(metrics)
+                        ScrollView { LookGrid(model: model, metrics: metrics).padding(.top, 4) }
+                            .scrollBounceBehavior(.basedOnSize)
+                    }
+                } else {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            sideControls(metrics)
+                            LookGrid(model: model, metrics: metrics, scrollsToSelection: false).padding(.top, 4)
+                        }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                }
+            }
+            .frame(width: metrics.panelWidth)
+        }
+    }
+
+    /// Facts and chips, graphs, strength and the group words.
+    private func sideControls(_ metrics: EditorMetrics) -> some View {
+        VStack(spacing: 0) {
+            LookSign(model: model).padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 2)
+            ScopesPanel(model: model).padding(.horizontal, 20).padding(.vertical, 8)
+            StrengthControl(model: model).padding(.horizontal, 20)
+            GroupChips(model: model).padding(.bottom, 4)
+        }
+    }
+
+    // MARK: Picture
+
+    /// The picture. Space held shows it as it came, like a press.
+    private var picture: some View {
+        PictureSurface(model: model)
+            .focusable()
+            .focused($pictureFocused)
+            .focusEffectDisabled()
+            .onKeyPress(.space, phases: [.down, .up]) { press in
+                model.pressChanged(press.phase == .down)
+                return .handled
+            }
+            .onAppear { pictureFocused = true }
+    }
+}

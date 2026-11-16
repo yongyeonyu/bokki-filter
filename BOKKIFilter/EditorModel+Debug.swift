@@ -1,0 +1,90 @@
+import CameraLUTRender
+import SwiftUI
+
+extension EditorModel {
+    /// Debug builds open `Documents/demo.jpg` when launched with `-BokkiDemoPhoto`, so a device can be checked by command.
+    /// `-BokkiDemoLook id`, `-BokkiDemoStrength n` and `-BokkiDemoFacesOff` set what a touch would; `-BokkiDemoEarly` opens
+    /// the picture before the looks are ready.
+    func openDebugPhoto() async {
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        func value(_ name: String) -> String? {
+            arguments.firstIndex(of: name).flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+        }
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        if arguments.contains("-BokkiDemoVideo") {
+            let copy = FileManager.default.temporaryDirectory.appendingPathComponent("demo-video.mov")
+            try? FileManager.default.removeItem(at: copy)
+            try? FileManager.default.copyItem(at: documents.appendingPathComponent("bench-4k.mov"), to: copy)
+            await open(video: copy)
+            if let look = value("-BokkiDemoLook") { selected = look }
+            await applyDebugArguments(documents: documents, value: value)
+            await FilterBench.notePreviewSpeed(seconds: 8)
+            return
+        }
+        // Without a demo.jpg (a UI test cannot put one there) a plain gradient stands in.
+        guard arguments.contains("-BokkiDemoPhoto"),
+              let data = (try? Data(contentsOf: documents.appendingPathComponent("demo.jpg"))) ?? Self.sampleGradientJPEG() else { return }
+        await open(data)
+        if let look = value("-BokkiDemoLook") { selected = look }
+        await applyDebugArguments(documents: documents, value: value)
+        #endif
+    }
+
+    #if DEBUG
+    private static func sampleGradientJPEG() -> Data? {
+        UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400)).jpegData(withCompressionQuality: 0.9) { context in
+            let colors = [UIColor.systemTeal.cgColor, UIColor.systemOrange.cgColor] as CFArray
+            guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: nil) else { return }
+            context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 600, y: 400), options: [])
+        }
+    }
+
+    private func applyDebugArguments(documents: URL, value: (String) -> String?) async {
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-BokkiDemoForgetYours") {
+            for look in looks where look.id != CameraLUTRecipe.customIdentifier && CameraLUTRecipe.isUserEditable(look.id) { remove(look) }
+            UserLooks.saveRecipe(nil, forIdentifier: CameraLUTRecipe.customIdentifier)
+        }
+        // Each file brought in as a pick would be; the last one that reads ends up selected.
+        for name in value("-BokkiDemoImport")?.split(separator: ",") ?? [] {
+            let start = Date()
+            await importCube(documents.appendingPathComponent(String(name)))
+            let line = "\(name): \(Int(Date().timeIntervalSince(start) * 1000)) ms: \(message ?? "ok")\n"
+            let log = documents.appendingPathComponent("import-log.txt")
+            try? ((try? String(contentsOf: log, encoding: .utf8)) ?? "").appending(line).write(to: log, atomically: true, encoding: .utf8)
+            message = nil
+        }
+        if arguments.contains("-BokkiDemoCustom") { selected = CameraLUTRecipe.customIdentifier }
+        if let tune = value("-BokkiDemoTune") {
+            var recipe = CameraLUTRecipe.recipe(forIdentifier: selected) ?? CameraLUTRecipe()
+            let numbers = tune.split(separator: ",").compactMap { Double($0) }
+            if numbers.count == 6 {
+                (recipe.baseChroma, recipe.contrast, recipe.warmth, recipe.tint, recipe.shadows, recipe.highlights)
+                    = (numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5])
+                UserLooks.saveRecipe(recipe, forIdentifier: selected)
+                recipeRevision += 1
+            }
+        }
+        if arguments.contains("-BokkiDemoShowTuning") { tuning = selectedLook }
+        if arguments.contains("-BokkiDemoGroupYours") { group = UserLooks.groupName }
+        if arguments.contains("-BokkiDemoSave") { exportTask = Task { await save(to: .share) } }
+        if let list = value("-BokkiDemoBatch"), let look = selectedLook {
+            // Copies of files in Documents, standing in for picked items; the result goes to a log.
+            var sources: [URL] = []
+            for name in list.split(separator: ",") {
+                let copy = FileManager.default.temporaryDirectory.appendingPathComponent("source-\(UUID().uuidString)-\(name)")
+                if (try? FileManager.default.copyItem(at: documents.appendingPathComponent(String(name)), to: copy)) != nil { sources.append(copy) }
+            }
+            let start = Date()
+            let result = try? await BatchExport.run(sources, look: look, intensity: intensity, usesFaces: usesFaces, engine: engine) { _ in }
+            let text = "seconds \(Date().timeIntervalSince(start)), saved \(result?.saved.map(\.lastPathComponent) ?? []), failed \(result?.failed ?? -1), \(result?.failures ?? [])\n"
+            try? text.write(to: documents.appendingPathComponent("batch-log.txt"), atomically: true, encoding: .utf8)
+            for file in result?.saved ?? [] { try? FileManager.default.copyItem(at: file, to: documents.appendingPathComponent("batchout-\(file.lastPathComponent)")) }
+            if let result { finishBatch(saved: result.saved, failed: result.failed) }
+        }
+        if let text = value("-BokkiDemoStrength"), let number = Double(text) { strength = number }
+        if arguments.contains("-BokkiDemoFacesOff") { usesFaces = false }
+    }
+    #endif
+}

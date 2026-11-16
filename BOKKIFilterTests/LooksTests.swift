@@ -1,0 +1,86 @@
+import CameraLUTRender
+import Foundation
+import Testing
+@testable import BOKKIFilter
+
+struct LoadLooksTests {
+    @Test func originalComesFirstAndCitiesHaveGroups() {
+        let looks = FilterEngine.loadLooks()
+        #expect(looks.first?.id == "original")
+        #expect(looks.first?.cube == nil)
+        #expect(looks.count > 1)
+        #expect(looks.dropFirst().allSatisfy { $0.group != nil && $0.cube != nil })
+        #expect(Set(looks.map(\.id)).count == looks.count)
+    }
+
+    @Test func everyGroupHasLooks() {
+        let looks = FilterEngine.loadLooks()
+        for name in CameraLUTPresets.groupNames {
+            #expect(looks.contains { $0.group == name }, "no looks in \(name)")
+        }
+    }
+}
+
+@Suite(.serialized)
+struct UserLooksTests {
+    private static let cube = """
+    TITLE "Round Trip"
+    LUT_3D_SIZE 2
+    0 0 0
+    1 0 0
+    0 1 0
+    1 1 0
+    0 0 1
+    1 0 1
+    0 1 1
+    1 1 1
+    """
+
+    @Test func importedLookSurvivesARestart() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("looks-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let suite = "bokki.filter.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let savedBase = UserLooks.baseDirectory, savedDefaults = UserLooks.defaults
+        UserLooks.baseDirectory = root
+        UserLooks.defaults = defaults
+        defer {
+            UserLooks.baseDirectory = savedBase
+            UserLooks.defaults = savedDefaults
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let file = root.appendingPathComponent("round.cube")
+        try Self.cube.write(to: file, atomically: true, encoding: .utf8)
+
+        let look = try UserLooks.importCube(from: file)
+        #expect(look.name == "Round Trip")
+        #expect(look.group == UserLooks.groupName)
+
+        let reloaded = UserLooks.loadImported()
+        #expect(reloaded.map(\.id) == [look.id])
+        #expect(reloaded.first?.name == "Round Trip")
+
+        UserLooks.remove(look.id)
+        #expect(UserLooks.loadImported().isEmpty)
+    }
+
+    @Test func notACubeIsRejected() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("looks-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let suite = "bokki.filter.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let savedBase = UserLooks.baseDirectory, savedDefaults = UserLooks.defaults
+        UserLooks.baseDirectory = root
+        UserLooks.defaults = defaults
+        defer {
+            UserLooks.baseDirectory = savedBase
+            UserLooks.defaults = savedDefaults
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let file = root.appendingPathComponent("bad.cube")
+        try "LUT_1D_SIZE 4\n0 0 0".write(to: file, atomically: true, encoding: .utf8)
+        #expect(throws: UserLooks.ImportError.self) { try UserLooks.importCube(from: file) }
+    }
+}

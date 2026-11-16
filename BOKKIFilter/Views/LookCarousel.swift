@@ -1,0 +1,184 @@
+import CameraLUTRender
+import SwiftUI
+
+/// The group words above the looks: All, the city groups, Yours.
+struct GroupChips: View {
+    @Bindable var model: EditorModel
+    @ScaledMetric(relativeTo: .subheadline) private var size = 14.0
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                word("All", isOn: model.group == nil) { model.group = nil }
+                ForEach(CameraLUTPresets.groupNames + [UserLooks.groupName], id: \.self) { name in
+                    word(name, isOn: model.group == name) { model.group = name }
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+    }
+
+    private func word(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: size, weight: isOn ? .bold : .medium))
+                .foregroundStyle(isOn ? Style.ink : Style.faded)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 30)
+                .background { if isOn { Capsule().fill(Style.yellow) } }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .hoverEffect(.highlight)
+    }
+}
+
+/// One look: its thumbnail, name and marks. Reads the thumbnails itself, so a new thumbnail redraws the list and no more.
+private struct LookStation: View {
+    let model: EditorModel
+    let look: FilterLook
+    let metrics: EditorMetrics
+    /// The line between stations: the carousel draws it, the grid does not.
+    var line: (first: Bool, last: Bool)?
+    @ScaledMetric(relativeTo: .caption) private var labelSize = 12.0
+
+    var body: some View {
+        let isOn = look.id == model.selected
+        let thumbnail = metrics.thumbnail
+        VStack(spacing: 6) {
+            ZStack {
+                if let line {
+                    // The line stops at the first and last stations.
+                    HStack(spacing: 0) {
+                        Rectangle().fill(line.first ? .clear : Style.track)
+                        Rectangle().fill(line.last ? .clear : Style.track)
+                    }
+                    .frame(height: 4)
+                }
+                ZStack {
+                    Style.sky.opacity(0.18)
+                    if let image = model.thumbnails[look.id] {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    }
+                }
+                .frame(width: thumbnail, height: thumbnail)
+                .clipShape(Circle())
+                .overlay { Circle().stroke(isOn ? Style.rose : .white, lineWidth: isOn ? 4 : 3) }
+                .scaleEffect(isOn ? 1.14 : 1)
+                .animation(.spring(response: 0.25, dampingFraction: 0.7), value: isOn)
+            }
+            .frame(height: thumbnail * 78 / 62)
+            HStack(spacing: 2) {
+                Text(look.name)
+                    .font(.system(size: labelSize, weight: isOn ? .bold : .regular))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .foregroundStyle(isOn ? Style.ink : Style.faded)
+                LookIcons(look: look, size: labelSize * 0.75)
+            }
+        }
+        .frame(width: metrics.stationWidth)
+        .contentShape(Rectangle())
+    }
+}
+
+/// The last place on the line: bring in a `.cube` file.
+private struct ImportStation: View {
+    let model: EditorModel
+    let metrics: EditorMetrics
+    @ScaledMetric(relativeTo: .caption) private var labelSize = 12.0
+
+    var body: some View {
+        Button { model.importingCube = true } label: {
+            VStack(spacing: 6) {
+                ZStack {
+                    Circle().fill(Style.sky.opacity(0.18))
+                    Circle().stroke(Style.track, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
+                    Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundStyle(Style.ink)
+                }
+                .frame(width: metrics.thumbnail, height: metrics.thumbnail)
+                .frame(height: metrics.thumbnail * 78 / 62)
+                Text("Import").font(.system(size: labelSize)).foregroundStyle(Style.faded)
+            }
+            .frame(width: metrics.stationWidth)
+            .contentShape(Rectangle())
+        }
+        .hoverEffect(.highlight)
+        .accessibilityLabel("Import a cube file")
+        .accessibilityIdentifier("bokki.filter.import")
+    }
+}
+
+/// The looks as stations on a line, with a thumbnail each.
+struct LookCarousel: View {
+    @Bindable var model: EditorModel
+    let metrics: EditorMetrics
+
+    var body: some View {
+        let list = model.visibleLooks
+        ScrollViewReader { reader in
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 0) {
+                    ForEach(list) { look in
+                        Button { model.selected = look.id } label: {
+                            LookStation(model: model, look: look, metrics: metrics,
+                                        line: (look.id == list.first?.id, look.id == list.last?.id))
+                        }
+                        .hoverEffect(.highlight)
+                        .id(look.id)
+                        .accessibilityLabel(look.name)
+                        .accessibilityIdentifier("bokki.filter.look.\(look.id)")
+                    }
+                    if model.group == nil || model.group == UserLooks.groupName, !list.isEmpty {
+                        ImportStation(model: model, metrics: metrics)
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+            .frame(height: metrics.carouselHeight)
+            .overlay { if list.isEmpty { ProgressView().tint(Style.ink) } }
+            .onAppear { reader.scrollTo(model.selected, anchor: .center) }
+            .onChange(of: model.selected) { _, id in
+                withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(id, anchor: .center) }
+            }
+        }
+    }
+}
+
+/// The same looks, in the same order, as a grid for the wide and the landscape column.
+struct LookGrid: View {
+    @Bindable var model: EditorModel
+    let metrics: EditorMetrics
+    /// False when the grid sits inside a scroll view that holds the sign and the graphs too: scrolling to the selected
+    /// look there would push those out of sight.
+    var scrollsToSelection = true
+
+    var body: some View {
+        let list = model.visibleLooks
+        ScrollViewReader { reader in
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: metrics.stationWidth, maximum: metrics.stationWidth + 24), spacing: 4)],
+                      alignment: .center, spacing: 8) {
+                ForEach(list) { look in
+                    Button { model.selected = look.id } label: {
+                        LookStation(model: model, look: look, metrics: metrics, line: nil)
+                    }
+                    .hoverEffect(.highlight)
+                    .id(look.id)
+                    .accessibilityLabel(look.name)
+                    .accessibilityIdentifier("bokki.filter.look.\(look.id)")
+                }
+                if model.group == nil || model.group == UserLooks.groupName, !list.isEmpty {
+                    ImportStation(model: model, metrics: metrics)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.bottom, 12)
+            .overlay { if list.isEmpty { ProgressView().tint(Style.ink) } }
+            .onAppear { if scrollsToSelection { reader.scrollTo(model.selected, anchor: .center) } }
+            .onChange(of: model.selected) { _, id in
+                guard scrollsToSelection else { return }
+                withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(id, anchor: .center) }
+            }
+        }
+    }
+}

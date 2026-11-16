@@ -1,0 +1,182 @@
+import CameraLUTRender
+import SwiftUI
+
+/// The graphs. Reads the scopes itself, so a new measurement redraws these and nothing around them.
+struct ScopesPanel: View {
+    let model: EditorModel
+
+    var body: some View {
+        LookScopesView(scopes: model.scopes, ink: Style.ink)
+    }
+}
+
+/// The station sign: where you are, and the picture's facts.
+struct LookSign: View {
+    @Bindable var model: EditorModel
+    @ScaledMetric(relativeTo: .title) private var nameSize = 30.0
+    @ScaledMetric(relativeTo: .caption) private var factsSize = 12.0
+    @ScaledMetric(relativeTo: .caption) private var chipSize = 12.0
+    @ScaledMetric(relativeTo: .caption) private var chipHeight = 26.0
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            sign
+            chips
+        }
+    }
+
+    /// Next to the facts: the correction's switch, and the offer to take a chart in the picture as the reference.
+    @ViewBuilder private var chips: some View {
+        if (model.canCorrect && !model.comparing) || model.chartCandidate != nil {
+            HStack(spacing: 8) {
+                if model.chartCandidate != nil {
+                    chip("Use as reference", isOn: true, id: "bokki.filter.chart.use") { model.useChartAsReference() }
+                }
+                if model.canCorrect {
+                    chip("Chart", isOn: model.usesColorReference, id: "bokki.filter.chart", value: model.usesColorReference ? "On" : "Off") {
+                        model.toggleColorReference()
+                    }
+                }
+            }
+            .padding(.top, 2)
+        }
+    }
+
+    private func chip(_ title: String, isOn: Bool, id: String, value: String? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: chipSize, weight: .semibold, design: .rounded))
+                .foregroundStyle(isOn ? Style.ink : Style.faded)
+                .padding(.horizontal, 10)
+                .frame(minHeight: chipHeight)
+                .background { Capsule().fill(isOn ? Style.yellow : Color.clear) }
+                .overlay { Capsule().stroke(isOn ? Color.clear : Style.track, lineWidth: 1) }
+                .frame(minHeight: 44)
+                .padding(.vertical, -9)
+                .contentShape(Rectangle())
+        }
+        .hoverEffect(.highlight)
+        .accessibilityLabel(title)
+        .accessibilityValue(value ?? "")
+        .accessibilityIdentifier(id)
+    }
+
+    private var sign: some View {
+        let selectedLook = model.selectedLook
+        // The facts drop under the name when the row is too narrow for both.
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                nameRow(selectedLook)
+                Spacer(minLength: 0)
+                facts
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                nameRow(selectedLook)
+                facts
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var facts: some View {
+        Text(verbatim: model.batch.isEmpty ? model.facts : "\(model.batch.count) items")
+            .font(Style.mono(factsSize))
+            .foregroundStyle(Style.faded)
+            .lineLimit(1)
+    }
+
+    private func nameRow(_ selectedLook: FilterLook?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(model.comparing ? "As it came" : (selectedLook?.name ?? ""))
+                .font(.system(size: nameSize, weight: .bold, design: .rounded))
+                .foregroundStyle(Style.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            if !model.comparing, let flag = selectedLook.flatMap({ CameraLUTPresets.flag(forIdentifier: $0.id) }) {
+                Text(flag).font(.system(size: nameSize * 2 / 3))
+            }
+            if !model.comparing, let selectedLook { signIcons(selectedLook) }
+            if !model.comparing, let selectedLook, CameraLUTRecipe.isUserEditable(selectedLook.id) {
+                Button { model.tuning = selectedLook } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Style.ink)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .hoverEffect(.highlight)
+                .padding(.vertical, -8)
+                .accessibilityLabel("Tune \(selectedLook.name)")
+                .accessibilityIdentifier("bokki.filter.tune")
+            }
+        }
+    }
+
+    /// By the name, the face marks turn the look's face work on and off once a face has been found.
+    @ViewBuilder private func signIcons(_ look: FilterLook) -> some View {
+        if model.photo?.faces.isEmpty == false, CameraLUTFaceGuard.strength(forIdentifier: look.id) != nil
+            || CameraLUTFaceGuard.softGlow(forIdentifier: look.id) != nil {
+            Button {
+                model.usesFaces.toggle()
+            } label: {
+                HStack(spacing: 2) {
+                    Image(systemName: model.usesFaces ? "face.smiling" : "face.dashed")
+                    if CameraLUTFaceGuard.softGlow(forIdentifier: look.id) != nil, model.usesFaces { Image(systemName: "sparkles") }
+                }
+                .font(.system(size: 17))
+                .foregroundStyle(model.usesFaces ? Style.rose : Style.faded)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .hoverEffect(.highlight)
+            .padding(.vertical, -8)
+            .accessibilityLabel("Face retouching")
+            .accessibilityValue(model.usesFaces ? "On" : "Off")
+            .accessibilityIdentifier("bokki.filter.faces")
+        } else {
+            LookIcons(look: look, size: 15)
+        }
+    }
+}
+
+/// Strength from 1 to 10; the untouched picture has none.
+struct StrengthControl: View {
+    @Bindable var model: EditorModel
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Slider(value: $model.strength, in: 1...10, step: 1)
+                .tint(Style.rose)
+                .accessibilityLabel("Filter strength")
+            Text(verbatim: "\(Int(model.strength))")
+                .font(Style.mono(14))
+                .foregroundStyle(Style.ink)
+                .frame(width: 24, alignment: .trailing)
+        }
+        .frame(height: 32)
+        .opacity(model.selectedLook?.cube == nil ? 0 : 1)
+        .disabled(model.selectedLook?.cube == nil)
+        .sensoryFeedback(.selection, trigger: model.strength)
+    }
+}
+
+/// Marks the looks that recognize faces and the ones that add a soft glow to them.
+struct LookIcons: View {
+    let look: FilterLook
+    let size: CGFloat
+
+    var body: some View {
+        if CameraLUTFaceGuard.strength(forIdentifier: look.id) != nil {
+            Image(systemName: "face.smiling")
+                .font(.system(size: size))
+                .foregroundStyle(Style.rose)
+                .accessibilityLabel("Recognizes faces")
+        }
+        if CameraLUTFaceGuard.softGlow(forIdentifier: look.id) != nil {
+            Image(systemName: "sparkles")
+                .font(.system(size: size))
+                .foregroundStyle(Style.rose)
+                .accessibilityLabel("Soft glow on faces")
+        }
+    }
+}

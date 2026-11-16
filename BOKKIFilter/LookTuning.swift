@@ -14,10 +14,24 @@ struct LookTuning: View {
     @State private var recipe = CameraLUTRecipe()
     @State private var settle: Task<Void, Never>?
     @State private var confirmingRemoval = false
+    /// The content's own height: the sheet opens exactly this tall (or full height when it is taller), and scrolls if cut short.
+    @State private var contentHeight: CGFloat = 0
+    @ScaledMetric(relativeTo: .footnote) private var labelWidth = 74.0
+    @ScaledMetric(relativeTo: .caption) private var valueWidth = 36.0
+
+    private var detent: PresentationDetent { contentHeight > 0 ? .height(contentHeight + 24) : .medium }
 
     private var isImported: Bool { look.id != CameraLUTRecipe.customIdentifier }
 
     var body: some View {
+        ScrollView { content }
+            .scrollBounceBehavior(.basedOnSize)
+            .presentationDetents([detent, .large])
+            .presentationBackgroundInteraction(.enabled(upThrough: detent))
+            .presentationDragIndicator(.visible)
+    }
+
+    private var content: some View {
         VStack(spacing: 8) {
             HStack {
                 Button("Reset") { update { $0 = CameraLUTRecipe(replacesCube: !isImported) } }
@@ -29,7 +43,7 @@ struct LookTuning: View {
                 Spacer()
                 Button("Done") { dismiss() }.fontWeight(.semibold)
             }
-            .font(.system(size: 15, design: .rounded))
+            .font(.system(.subheadline, design: .rounded))
             .frame(minHeight: 44)
             LookScopesView(scopes: scopes, ink: ink)
             VStack(spacing: 2) {
@@ -43,6 +57,9 @@ struct LookTuning: View {
         }
         .padding(.horizontal, 20)
         .padding(.top, 6)
+        .frame(maxWidth: 640)
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         .tint(tint)
         .foregroundStyle(ink)
         .onAppear { recipe = CameraLUTRecipe.recipe(forIdentifier: look.id) ?? CameraLUTRecipe() }
@@ -78,14 +95,14 @@ struct LookTuning: View {
                      _ range: ClosedRange<Double>, neutral: Double) -> some View {
         HStack(spacing: 10) {
             Text(title)
-                .font(.system(size: 13, design: .rounded))
-                .frame(width: 74, alignment: .leading)
+                .font(.system(.footnote, design: .rounded))
+                .frame(width: labelWidth, alignment: .leading)
             Slider(value: Binding(get: { recipe[keyPath: path] }, set: { value in update { $0[keyPath: path] = value } }), in: range)
                 .accessibilityLabel(title)
             Text(verbatim: String(format: "%+.0f", (recipe[keyPath: path] - neutral) / (range.upperBound - range.lowerBound) * 200))
-                .font(.system(size: 12, design: .monospaced))
-                .frame(width: 36, alignment: .trailing)
+                .font(.system(.caption, design: .monospaced))
+                .frame(width: valueWidth, alignment: .trailing)
         }
-        .frame(height: 34)
+        .frame(minHeight: 36)
     }
 }

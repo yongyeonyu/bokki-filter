@@ -1,0 +1,289 @@
+@preconcurrency import AVFoundation
+import CameraLUTRender
+import CoreMedia
+import VideoToolbox
+
+/// Small movies written inside a test, so the export is tested on real files without any fixture.
+enum TestClip {
+    struct Spec {
+        var width = 640
+        var height = 360
+        var seconds = 2.0
+        var fps: Int32 = 30
+        var codec = AVVideoCodecType.h264
+        var tenBit = false
+        var bitRate = 2_000_000
+        var audio = true
+        var metadata = true
+        /// A turn of the stored picture, as a phone writes a portrait movie.
+        var transform = CGAffineTransform.identity
+        /// HLG with the static HDR metadata an HDR10-style file carries.
+        var hdr = false
+        /// A second, unrelated video track.
+        var secondVideo = false
+        /// A real colour reference in the movie's metadata, in place of the placeholder item with the same identifier.
+        var reference: CameraColorReference?
+    }
+
+    static let customItems: [(String, String)] = [
+        ("mdta/com.bokki.colorreference", "reference-chart-v1"),
+        ("mdta/com.taption.shotguide.capture", "capture-0042"),
+    ]
+
+    static func make(_ spec: Spec = Spec()) async throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("clip-\(UUID().uuidString).mov")
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        if spec.metadata {
+            var items = customItems.map { identifier, value -> AVMetadataItem in
+                let item = AVMutableMetadataItem()
+                item.identifier = AVMetadataIdentifier(rawValue: identifier)
+                item.dataType = kCMMetadataBaseDataType_UTF8 as String
+                item.value = value as NSString
+                return item
+            }
+            if let reference = spec.reference, let real = try? reference.quickTimeMetadataItem() {
+                items = items.filter { $0.identifier != real.identifier } + [real]
+            }
+            writer.metadata = items
+        }
+        var compression: [String: Any] = [AVVideoAverageBitRateKey: spec.bitRate, AVVideoExpectedSourceFrameRateKey: spec.fps]
+        if spec.tenBit { compression[AVVideoProfileLevelKey] = kVTProfileLevel_HEVC_Main10_AutoLevel as String }
+        if spec.hdr {
+            func be(_ values: [UInt32], bytes: [Int]) -> Data {
+                var data = Data()
+                for (value, count) in zip(values, bytes) { for shift in stride(from: (count - 1) * 8, through: 0, by: -8) { data.append(UInt8((value >> UInt32(shift)) & 0xFF)) } }
+                return data
+            }
+            compression[kVTCompressionPropertyKey_MasteringDisplayColorVolume as String] =
+                be([13250, 34500, 7500, 3000, 34000, 16000, 15635, 16450, 10_000_000, 1], bytes: [2, 2, 2, 2, 2, 2, 2, 2, 4, 4])
+            compression[kVTCompressionPropertyKey_ContentLightLevelInfo as String] = be([1000, 400], bytes: [2, 2])
+        }
+        var settings: [String: Any] = [
+            AVVideoCodecKey: spec.codec, AVVideoWidthKey: spec.width, AVVideoHeightKey: spec.height,
+            AVVideoCompressionPropertiesKey: compression,
+        ]
+        if spec.hdr {
+            settings[AVVideoColorPropertiesKey] = [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_2020,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_2100_HLG,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020,
+            ]
+        }
+        let videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        videoIn.transform = spec.transform
+        videoIn.expectsMediaDataInRealTime = false
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: videoIn, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: spec.width, kCVPixelBufferHeightKey as String: spec.height,
+        ])
+        writer.add(videoIn)
+        var secondIn: AVAssetWriterInput?
+        if spec.secondVideo {
+            let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+                AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 180,
+            ])
+            input.expectsMediaDataInRealTime = false
+            writer.add(input)
+            secondIn = input
+        }
+        let sampleRate = 44_100.0
+        var audioIn: AVAssetWriterInput?
+        if spec.audio {
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64_000,
+            ])
+            input.expectsMediaDataInRealTime = false
+            input.languageCode = "eng"
+            writer.add(input)
+            audioIn = input
+        }
+        guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+        writer.startSession(atSourceTime: .zero)
+
+        let frames = Int(Double(spec.fps) * spec.seconds)
+        let totalAudio = Int64(sampleRate * spec.seconds)
+        let group = DispatchGroup()
+        let failure = Failure()
+        // Each input feeds itself when the writer has room, so none waits on another (the writer interleaves them).
+        func feed(_ input: AVAssetWriterInput, label: String, next: @escaping () -> CMSampleBuffer?) {
+            group.enter()
+            let queue = DispatchQueue(label: "clip.\(label)")
+            nonisolated(unsafe) var done = false
+            input.requestMediaDataWhenReady(on: queue) {
+                while !done, input.isReadyForMoreMediaData {
+                    if let sample = next() {
+                        if !input.append(sample) { failure.set(writer.error); done = true; input.markAsFinished(); group.leave() }
+                    } else {
+                        done = true
+                        input.markAsFinished()
+                        group.leave()
+                    }
+                }
+            }
+        }
+        nonisolated(unsafe) var index = 0
+        feed(videoIn, label: "video") {
+            guard index < frames, let pool = adaptor.pixelBufferPool else { return nil }
+            var made: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
+            guard let buffer = made else { return nil }
+            paint(buffer, frame: index)
+            let time = CMTime(value: Int64(index), timescale: spec.fps)
+            index += 1
+            return sampleBuffer(buffer, time: time, fps: spec.fps)
+        }
+        if let secondIn {
+            nonisolated(unsafe) var second = 0
+            feed(secondIn, label: "second") {
+                guard second < frames else { return nil }
+                var plain: CVPixelBuffer?
+                CVPixelBufferCreate(nil, 320, 180, kCVPixelFormatType_32BGRA, nil, &plain)
+                defer { second += 1 }
+                return plain.flatMap { sampleBuffer($0, time: CMTime(value: Int64(second), timescale: spec.fps), fps: spec.fps) }
+            }
+        }
+        if let audioIn {
+            nonisolated(unsafe) var audioFrame: Int64 = 0
+            feed(audioIn, label: "audio") {
+                guard audioFrame < totalAudio else { return nil }
+                let count = Int(min(1024, totalAudio - audioFrame))
+                let start = audioFrame
+                let tone = (0..<count).map { Int16(8000 * sin(Double(start + Int64($0)) * 0.05)) }
+                audioFrame += Int64(count)
+                return pcm(tone, start: start, rate: sampleRate)
+            }
+        }
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in group.notify(queue: .global()) { done.resume() } }
+        if let error = failure.error { throw error }
+        await writer.finishWriting()
+        guard writer.status == .completed else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+        return url
+    }
+
+    private final class Failure: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: Error?
+        var error: Error? { lock.withLock { stored } }
+        func set(_ error: Error?) { lock.withLock { stored = stored ?? error ?? CocoaError(.fileWriteUnknown) } }
+    }
+
+    /// A moving gradient with noise, so the encoder has something to spend its bit rate on.
+    private static func paint(_ buffer: CVPixelBuffer, frame: Int) {
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: UInt8.self) else { return }
+        let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer), stride = CVPixelBufferGetBytesPerRow(buffer)
+        var seed = UInt32(truncatingIfNeeded: frame &* 2_654_435_761 &+ 12_345)
+        for y in 0..<height {
+            let row = base + y * stride
+            for x in 0..<width {
+                seed = seed &* 1_664_525 &+ 1_013_904_223
+                let noise = UInt8(truncatingIfNeeded: seed >> 28)
+                row[x * 4] = UInt8(truncatingIfNeeded: (x * 255 / width + frame * 4)) &+ noise
+                row[x * 4 + 1] = UInt8(truncatingIfNeeded: y * 255 / height) &+ noise
+                row[x * 4 + 2] = UInt8(truncatingIfNeeded: (x + y + frame * 3) / 3) &+ noise
+                row[x * 4 + 3] = 255
+            }
+        }
+    }
+
+    private static func sampleBuffer(_ buffer: CVPixelBuffer, time: CMTime, fps: Int32) -> CMSampleBuffer? {
+        var format: CMVideoFormatDescription?
+        CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: buffer, formatDescriptionOut: &format)
+        guard let format else { return nil }
+        var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: fps), presentationTimeStamp: time, decodeTimeStamp: .invalid)
+        var sample: CMSampleBuffer?
+        CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: buffer, formatDescription: format,
+                                                 sampleTiming: &timing, sampleBufferOut: &sample)
+        return sample
+    }
+
+    private static func pcm(_ samples: [Int16], start: Int64, rate: Double) -> CMSampleBuffer? {
+        var description = AudioStreamBasicDescription(mSampleRate: rate, mFormatID: kAudioFormatLinearPCM,
+                                                      mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
+                                                      mBytesPerPacket: 2, mFramesPerPacket: 1, mBytesPerFrame: 2,
+                                                      mChannelsPerFrame: 1, mBitsPerChannel: 16, mReserved: 0)
+        var format: CMAudioFormatDescription?
+        CMAudioFormatDescriptionCreate(allocator: nil, asbd: &description, layoutSize: 0, layout: nil, magicCookieSize: 0,
+                                       magicCookie: nil, extensions: nil, formatDescriptionOut: &format)
+        let bytes = samples.count * 2
+        var block: CMBlockBuffer?
+        CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: bytes, blockAllocator: nil, customBlockSource: nil,
+                                           offsetToData: 0, dataLength: bytes, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
+        guard let format, let block else { return nil }
+        _ = samples.withUnsafeBytes { CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block, offsetIntoDestination: 0, dataLength: bytes) }
+        var sample: CMSampleBuffer?
+        CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block, formatDescription: format,
+                                                             sampleCount: samples.count,
+                                                             presentationTimeStamp: CMTime(value: start, timescale: CMTimeScale(rate)),
+                                                             packetDescriptions: nil, sampleBufferOut: &sample)
+        return sample
+    }
+}
+
+/// What a movie file says about itself, read back the way a player would.
+struct ClipFacts {
+    var size = CGSize.zero
+    var transform = CGAffineTransform.identity
+    var codec: FourCharCode = 0
+    var bitDepth = 8
+    var frames = 0
+    var times: [CMTime] = []
+    var dataRate = 0.0
+    var audioBytes = Data()
+    var audioTracks = 0
+    var videoTracks = 0
+    var metadataIdentifiers: [String] = []
+    var metadataValues: [String: String] = [:]
+    var language: String?
+    var extensions: [String: Any] = [:]
+    var timeScale: CMTimeScale = 0
+
+    static func read(_ url: URL) async throws -> ClipFacts {
+        var facts = ClipFacts()
+        let asset = AVURLAsset(url: url)
+        let videos = try await asset.loadTracks(withMediaType: .video)
+        facts.videoTracks = videos.count
+        guard let video = videos.first else { return facts }
+        facts.size = try await video.load(.naturalSize)
+        facts.transform = try await video.load(.preferredTransform)
+        facts.dataRate = Double(try await video.load(.estimatedDataRate))
+        facts.timeScale = try await video.load(.naturalTimeScale)
+        if let format = try await video.load(.formatDescriptions).first {
+            facts.codec = CMFormatDescriptionGetMediaSubType(format)
+            facts.extensions = (CMFormatDescriptionGetExtensions(format) as? [String: Any]) ?? [:]
+            let atoms = facts.extensions[kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms as String] as? [String: Any]
+            if let header = atoms?["hvcC"] as? Data, header.count > 17 { facts.bitDepth = Int(header[header.startIndex + 17] & 7) + 8 }
+        }
+        let reader = try AVAssetReader(asset: asset)
+        let videoOut = AVAssetReaderTrackOutput(track: video, outputSettings: nil)
+        reader.add(videoOut)
+        var audioOut: AVAssetReaderTrackOutput?
+        let audio = try await asset.loadTracks(withMediaType: .audio)
+        facts.audioTracks = audio.count
+        if let track = audio.first {
+            audioOut = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+            reader.add(audioOut!)
+            facts.language = try await track.load(.languageCode)
+        }
+        reader.startReading()
+        while let sample = videoOut.copyNextSampleBuffer() {
+            facts.frames += CMSampleBufferGetNumSamples(sample)
+            let time = CMSampleBufferGetPresentationTimeStamp(sample)
+            if time.isValid { facts.times.append(time) }
+        }
+        facts.times.sort()
+        while let sample = audioOut?.copyNextSampleBuffer() {
+            guard let block = CMSampleBufferGetDataBuffer(sample) else { continue }
+            var data = Data(count: CMBlockBufferGetDataLength(block))
+            data.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!) }
+            facts.audioBytes.append(data)
+        }
+        for item in try await asset.load(.metadata) {
+            guard let id = item.identifier?.rawValue else { continue }
+            facts.metadataIdentifiers.append(id)
+            if let value = try await item.load(.stringValue) { facts.metadataValues[id] = value }
+        }
+        return facts
+    }
+}

@@ -33,8 +33,12 @@ enum UserLooks {
     private static let entriesKey = "bokki.filter.imported.v1"
     private static let recipesKey = "bokki.filter.recipes.v1"
 
+    /// Where the app keeps its data. Tests point these at a temporary folder and their own defaults.
+    static var baseDirectory: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+    static var defaults = UserDefaults.standard
+
     private static var folder: URL? {
-        guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
+        guard let support = baseDirectory else { return nil }
         let folder = support.appendingPathComponent("ImportedLooks", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder
@@ -42,10 +46,10 @@ enum UserLooks {
 
     private static var entries: [Entry] {
         get {
-            UserDefaults.standard.data(forKey: entriesKey).flatMap { try? JSONDecoder().decode([Entry].self, from: $0) } ?? []
+            defaults.data(forKey: entriesKey).flatMap { try? JSONDecoder().decode([Entry].self, from: $0) } ?? []
         }
         set {
-            UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: entriesKey)
+            defaults.set(try? JSONEncoder().encode(newValue), forKey: entriesKey)
         }
     }
 
@@ -112,10 +116,10 @@ enum UserLooks {
 
     private static var recipes: [String: CameraLUTRecipe] {
         get {
-            UserDefaults.standard.data(forKey: recipesKey).flatMap { try? JSONDecoder().decode([String: CameraLUTRecipe].self, from: $0) } ?? [:]
+            defaults.data(forKey: recipesKey).flatMap { try? JSONDecoder().decode([String: CameraLUTRecipe].self, from: $0) } ?? [:]
         }
         set {
-            UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: recipesKey)
+            defaults.set(try? JSONEncoder().encode(newValue), forKey: recipesKey)
         }
     }
 

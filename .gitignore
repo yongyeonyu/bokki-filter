@@ -5,3 +5,5 @@ DerivedData/
 xcuserdata/
 .build/
 BOKKIFilter.xcodeproj/
+store/source/
+store/qa-layout/

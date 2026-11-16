@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import CameraLUTRender
 import UIKit
 import UniformTypeIdentifiers
 
@@ -6,6 +7,8 @@ struct BatchResult: Sendable {
     let saved: [URL]
     let failed: Int
     let failures: [(name: String, reason: String)]
+    /// What the movies' exports left out or could not carry, counted over all items.
+    var warnings = 0
 }
 
 /// Many files, one look, one at a time: a phone has few encoders, and one movie at a time already fills them.
@@ -15,7 +18,13 @@ enum BatchExport {
     /// `sources` are local copies of photos and movies. `progress` runs 0...1 across all of them. Cancelling throws
     /// `CancellationError` and removes every file made so far. One item failing is counted, and the rest carry on.
     /// A movie cut off by the phone locking starts again once the app is back; until then this call waits.
+    ///
+    /// Colour reference: each item is corrected with the reference in its own file; an item without one uses
+    /// `fallbackReference` (the reference shot the person set), and with neither it is not corrected. `usesReference` off
+    /// corrects nothing. `settings` set the size of the photos and movies made.
     static func run(_ sources: [URL], look: FilterLook, intensity: Double, usesFaces: Bool, engine: FilterEngine,
+                    settings: ExportSettings = ExportSettings(), usesReference: Bool = true,
+                    fallbackReference: ActiveColorReference? = nil,
                     progress: @escaping @Sendable (Double) -> Void) async throws -> BatchResult {
         removeEarlierBatches()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("batch-\(UUID().uuidString)", isDirectory: true)
@@ -27,6 +36,7 @@ enum BatchExport {
         let meter = Meter(progress)
 
         var saved: [URL] = []
+        var warnings = 0
         var failures: [(name: String, reason: String)] = []
         var finished = 0.0
         do {
@@ -34,10 +44,12 @@ enum BatchExport {
                 let base = finished
                 do {
                     try roomCheck(for: source)
-                    let made = try await make(source, look: look, intensity: intensity, usesFaces: usesFaces, engine: engine) { fraction in
-                        meter.report((base + weight * fraction) / total)
+                    let made = try await make(source, look: look, intensity: intensity, usesFaces: usesFaces, engine: engine, settings: settings,
+                                              usesReference: usesReference, fallback: fallbackReference) { fraction in
+                        meter.report(overall(finished: base, weight: weight, fraction: fraction, total: total))
                     }
-                    saved.append(try keep(made, from: source, look: look, in: folder, isOwnCopy: look.cube != nil))
+                    warnings += made.warnings
+                    saved.append(try keep(made.url, from: source, look: look, in: folder, isOwnCopy: !made.isSource))
                 } catch {
                     if error is CancellationError || Task.isCancelled { throw CancellationError() }
                     failures.append((source.lastPathComponent, reason(for: error)))
@@ -49,25 +61,43 @@ enum BatchExport {
             try? FileManager.default.removeItem(at: folder)
             throw error
         }
-        return BatchResult(saved: saved, failed: failures.count, failures: failures)
+        return BatchResult(saved: saved, failed: failures.count, failures: failures, warnings: warnings)
+    }
+
+    /// One item made. `isSource` means nothing had to change, so `url` is the source file itself.
+    private struct Made {
+        let url: URL
+        let isSource: Bool
+        let warnings: Int
     }
 
     private static func make(_ source: URL, look: FilterLook, intensity: Double, usesFaces: Bool, engine: FilterEngine,
-                             progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
-        // Original touches nothing, the same as saving one file.
-        guard look.cube != nil else {
-            guard FileManager.default.fileExists(atPath: source.path) else { throw CocoaError(.fileNoSuchFile) }
-            return source
-        }
+                             settings: ExportSettings, usesReference: Bool, fallback: ActiveColorReference?,
+                             progress: @escaping @Sendable (Double) -> Void) async throws -> Made {
+        let movie = isMovie(source)
+        // A look that is for photos only is not put on a movie.
+        if movie, CameraLUTPresets.isPhotoOnly(look.id) { throw VideoFilter.ExportError.photoOnlyLook(look.name) }
         for attempt in 1...attempts {
-            await waitUntilActive()
+            // A movie started in the foreground goes on in the background while the continued task is granted; any retry waits.
+            await waitUntilActive(allowBackground: attempt == 1 && BackgroundExport.isRunning)
             try Task.checkCancellation()
             do {
-                if isMovie(source) {
-                    return try await VideoFilter.export(source, look: look, intensity: intensity, usesFaces: usesFaces, progress: progress)
+                if movie {
+                    let own = await ColorReferences.read(videoAsset: AVURLAsset(url: source)).map { ActiveColorReference($0) }
+                    let active = own ?? fallback
+                    let correction = active?.correction(enabled: usesReference)
+                    let exported = try await VideoFilter.export(
+                        source, look: look, intensity: intensity, usesFaces: usesFaces, settings: settings, preCorrection: correction,
+                        outputMetadata: ColorReferences.videoMetadataWriter(active: active, correctionApplied: correction != nil),
+                        progress: progress)
+                    return Made(url: exported.url, isSource: exported.isOriginal, warnings: exported.warnings.count)
                 }
                 guard let photo = await engine.load(try Data(contentsOf: source)) else { throw CocoaError(.fileReadCorruptFile) }
-                return try await engine.export(photo, look: look, intensity: intensity, usesFaces: usesFaces)
+                let active = photo.colorReference.map { ActiveColorReference($0) } ?? fallback
+                let url = try await engine.export(photo, look: look, intensity: intensity, usesFaces: usesFaces,
+                                                  maxLongEdge: settings.photoLongEdge.pixels.map { Int($0) },
+                                                  preCorrection: active?.correction(enabled: usesReference), reference: active)
+                return Made(url: url, isSource: false, warnings: 0)
             } catch where isInterruption(error) && attempt < attempts {
                 continue
             }
@@ -85,7 +115,13 @@ enum BatchExport {
             target = folder.appendingPathComponent("BOKKI-\(stem)-\(look.name) \(number)").appendingPathExtension(suffix)
             number += 1
         }
-        if isOwnCopy { try FileManager.default.moveItem(at: made, to: target) } else { try FileManager.default.copyItem(at: made, to: target) }
+        if isOwnCopy {
+            try FileManager.default.moveItem(at: made, to: target)
+            // The export's own folder is empty now.
+            if made.deletingLastPathComponent().lastPathComponent.hasPrefix(ExportFiles.folderPrefix) { ExportFiles.discard(made) }
+        } else {
+            try FileManager.default.copyItem(at: made, to: target)
+        }
         return target
     }
 
@@ -96,7 +132,14 @@ enum BatchExport {
     /// Movies count by their length and a photo as one second, so the bar moves about evenly.
     private static func weight(of source: URL) async -> Double {
         guard isMovie(source), let info = try? await VideoFilter.info(source) else { return 1 }
-        return max(info.duration, 1)
+        return weight(duration: info.duration)
+    }
+
+    static func weight(duration: Double) -> Double { max(duration, 1) }
+
+    /// How far along all items are, from the finished weight, this item's weight and its own 0...1 progress.
+    static func overall(finished: Double, weight: Double, fraction: Double, total: Double) -> Double {
+        (finished + weight * fraction) / max(total, 1)
     }
 
     /// The system takes the encoder and the GPU from an app that leaves the screen.
@@ -106,8 +149,8 @@ enum BatchExport {
             && (error.code == AVError.Code.operationInterrupted.rawValue || error.code == AVError.Code.mediaServicesWereReset.rawValue)
     }
 
-    private static func waitUntilActive() async {
-        while await UIApplication.shared.applicationState != .active, !Task.isCancelled {
+    private static func waitUntilActive(allowBackground: Bool = false) async {
+        while !allowBackground, await UIApplication.shared.applicationState != .active, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(300))
         }
     }
@@ -115,12 +158,11 @@ enum BatchExport {
     /// A new file is about as big as its source, since it keeps the source's bit rate.
     private static func roomCheck(for source: URL) throws {
         let size = (try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        let values = try FileManager.default.temporaryDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        guard let room = values.volumeAvailableCapacityForImportantUsage else { return }
-        if room < Int64(Double(size) * 1.2) + 100_000_000 { throw CocoaError(.fileWriteOutOfSpace) }
+        try ExportFiles.requireRoom(forBytes: Int64(size))
     }
 
     private static func reason(for error: Error) -> String {
+        if let known = error as? VideoFilter.ExportError, case .photoOnlyLook = known { return "This look is for photos only." }
         let error = error as NSError
         if error.domain == NSCocoaErrorDomain, error.code == CocoaError.fileWriteOutOfSpace.rawValue { return "Not enough storage." }
         if error.domain == AVFoundationErrorDomain, error.code == AVError.Code.diskFull.rawValue { return "Not enough storage." }
@@ -137,7 +179,7 @@ enum BatchExport {
         }
     }
 
-    private final class Meter: @unchecked Sendable {
+    final class Meter: @unchecked Sendable {
         private let lock = NSLock()
         private var highest = 0.0
         private let report: @Sendable (Double) -> Void
