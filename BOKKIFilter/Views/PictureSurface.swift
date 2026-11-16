@@ -95,6 +95,8 @@ struct PictureSurface: View {
             .highPriorityGesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .named("bokki.split"))
                     .onChanged { value in
+                        // The same touch also starts the hold that shows the original; moving the line is not a hold.
+                        model.pressChanged(false)
                         let start = dragStart ?? model.splitFraction
                         dragStart = start
                         // The line follows the finger from where it was grabbed, not from the touch point.

@@ -9,7 +9,7 @@ BOKKI Filter
 City looks for photos & video
 
 ## Promotional Text (170)
-Not a LUT pack. 53 city looks that read your photo, keep skin natural, and run on our own video engine: fast exports, original quality, audio untouched.
+Not a LUT pack. 53 city looks that read your photo, keep skin natural, and run on our own video engine. Filter a whole album in one go, with colors matched across it.
 
 ## Description (4000)
 BOKKI Filter brings the city looks of BOKKI CAM to the photos and videos already in your library. It is not a LUT pack: every look is worked out for the picture in front of it, and video goes through our own encoder engine.
@@ -19,15 +19,23 @@ LOOKS THAT READ YOUR PHOTO
 • Many looks are calculated, not stored as a fixed table, so they follow the light of each picture.
 • Faces stay natural: skin tones are protected while the rest of the scene takes the look.
 • Set the strength of each look, or fine-tune contrast, warmth, tint, shadows and highlights and keep it as your own.
+• Drag the before/after line across a photo, or across a video while it plays.
+
+A WHOLE ALBUM IN ONE GO
+• Pick an album or a day and filter every photo and video in it. Results go into a new album next to the original.
+• Match colors: shots taken in different light are evened out first, so the whole set ends up with one feel.
+• No limit on how many. Items are handled one at a time, and you see how many are left.
 
 YOUR QUALITY, KEPT
 • Photos keep their format, bit depth, HDR gain map and metadata.
 • Video is re-encoded only where the picture changes. Audio, timecode and other tracks are copied as they are.
-• Size options start at "Same as source". Make a file smaller only when you want to.
+• After each save you see what was done: the format, the bit depth, that the audio was copied.
+• Size options start at "Same as source". Make a file smaller only when you want to, or just shrink videos with no look at all.
 
-FAST VIDEO, MANY FILES
+FAST VIDEO
 • Hardware encoding for quick exports, even for 4K.
-• Filter up to 50 photos and videos at once with the same look.
+• Apple Log footage is recognised and converted before the look. Log in, look out.
+• Set one size target for a whole batch of videos.
 
 COLOR REFERENCE
 • Shots from BOKKI CAM carry their color reference, and BOKKI Filter uses it before the look.
@@ -35,6 +43,7 @@ COLOR REFERENCE
 
 SAVE YOUR WAY
 • Save to Photos, export to Files, or share.
+• Shortcuts: the "Apply Look" action filters files in your own automations.
 • Works on iPhone and iPad, in portrait and landscape.
 
 Everything runs on your device. No account, no sign-up, no data collected.
@@ -54,15 +63,15 @@ https://bokkiyaw.com/products/filter/
 https://bokkiyaw.com/privacy/filter/
 
 ## 스크린샷 (순서, 제목 / 부제)
-가격이 보이는 구매 화면은 넣지 않는다(나라마다 가격이 다름).
+가격이 보이는 구매 화면은 넣지 않는다(나라마다 가격이 다름). 영상에 룩이 걸린 장면은 시뮬레이터에서 찍을 수 없어(재생기가 합성을 그리지 않음) 실기기 캡처로 바꿀 때까지 사진 장면을 쓴다.
 1. 53 city looks / for the photos and videos you have — Paris
-2. Looks that read your photo / skin stays natural — 얼굴 보호 켬·끔 비교
-3. Every city has its own light / Seoul, Jeju, Tokyo, Paris and more — Jeju
-4. Make any look your own / contrast, warmth, tint, shadows, highlights — Tokyo 조정
-5. Fast video, sound untouched / only the picture is re-encoded — 영상
-6. Your quality, kept / 실제 내보낸 파일의 원본 대비 정보 — 비교 그림
+2. Before and after, side by side / drag the line — 전후 비교
+3. A whole album in one go / results in a new album — 앨범 선택
+4. One feel across the set / exposure and white balance matched — Match colors
+5. Every city has its own light / Seoul, Jeju, Tokyo, Paris and more — Jeju
+6. Make any look your own / contrast, warmth, tint, shadows, highlights — Tokyo 조정
 7. Same as source, by default / or smaller, when you want it — 내보내기 옵션
-(실기기 측정 후) 영상 속도 숫자를 5번 부제로: "4K, 1 minute, exported in N seconds".
+(실기기 캡처 후 추가) Fast video, sound untouched / 저장 결과 표시 장면.
 
-## 미리보기 영상 (iPhone 6.9", 886×1920, 29.6초)
-자막 2개: "Looks that read your photo" → "Fast video. Sound untouched."
+## 미리보기 영상 (iPhone 6.9", 886×1920, 30초 이내)
+사진 구간(룩 넘기기) + 전후 비교 세로선 + 앨범 선택. 영상 구간은 실기기 녹화로 교체 예정.
