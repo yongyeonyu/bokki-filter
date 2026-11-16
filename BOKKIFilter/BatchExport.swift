@@ -4,64 +4,242 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct BatchResult: Sendable {
+    /// The files kept on disk, in order. Empty when a `sink` took them as they were made.
     let saved: [URL]
     let failed: Int
     let failures: [(name: String, reason: String)]
     /// What the movies' exports left out or could not carry, counted over all items.
     var warnings = 0
+    /// What the engine did for each saved or delivered item, in order.
+    var facts: [ExportFacts] = []
+    /// How many files the `sink` took.
+    var delivered = 0
+    /// Things to tell the person that are not about one item, in words (a colour match that could not be made).
+    var notes: [String] = []
+}
+
+/// One thing to filter, fetched only when the batch reaches it.
+struct BatchItem: Sendable {
+    let name: String
+    /// Seconds for movies, 1 for photos (see `BatchExport.weight`).
+    let weight: Double
+    let isMovie: Bool
+    /// Makes the source available as a local file and reports how far it is (0...1). Called when the batch reaches the item.
+    let fetch: @Sendable (_ progress: @escaping @Sendable (Double) -> Void) async throws -> URL
+    /// True when `fetch` made a temporary copy that the batch owns and deletes after the item.
+    let discardSourceAfter: Bool
+    /// Names the item for the colour measurements kept between runs; nil when they are not to be kept.
+    var cacheKey: String? = nil
 }
 
 /// Many files, one look, one at a time: a phone has few encoders, and one movie at a time already fills them.
 enum BatchExport {
     private static let attempts = 3
+    /// The share of an item's progress that fetching it takes; its export takes the rest.
+    static let fetchShare = 0.15
+    /// The share of the whole batch that the first pass of "Match colors: the average" takes.
+    static let measureShare = 0.15
 
     /// `sources` are local copies of photos and movies. `progress` runs 0...1 across all of them. Cancelling throws
     /// `CancellationError` and removes every file made so far. One item failing is counted, and the rest carry on.
     /// A movie cut off by the phone locking starts again once the app is back; until then this call waits.
-    ///
-    /// Colour reference: each item is corrected with the reference in its own file; an item without one uses
-    /// `fallbackReference` (the reference shot the person set), and with neither it is not corrected. `usesReference` off
-    /// corrects nothing. `settings` set the size of the photos and movies made.
+    /// A thin wrapper over `run(items:...)`: each source is an item that is already there and is never deleted.
     static func run(_ sources: [URL], look: FilterLook, intensity: Double, usesFaces: Bool, engine: FilterEngine,
                     settings: ExportSettings = ExportSettings(), usesReference: Bool = true,
                     fallbackReference: ActiveColorReference? = nil, conversion: DLogConversion? = nil,
+                    openItemStats: ToneMatch.Stats? = nil, statsCache: MatchStatsCache? = nil,
+                    progress: @escaping @Sendable (Double) -> Void) async throws -> BatchResult {
+        var items: [BatchItem] = []
+        for source in sources {
+            items.append(BatchItem(name: source.lastPathComponent, weight: await weight(of: source), isMovie: isMovie(source),
+                                   fetch: { _ in source }, discardSourceAfter: false, cacheKey: source.path))
+        }
+        return try await run(items: items, look: look, intensity: intensity, usesFaces: usesFaces, engine: engine, settings: settings,
+                             usesReference: usesReference, fallbackReference: fallbackReference, conversion: conversion,
+                             openItemStats: openItemStats, statsCache: statsCache, progress: progress)
+    }
+
+    /// The items in order, one at a time: fetch, make, then hand over or keep, then delete what the batch owns.
+    /// `sink`, when given, receives each finished file right away (to save it to Photos, say) and the file is deleted after it
+    /// returns; `saved` then lists nothing on disk. Without a sink the files are kept, as `saved` says, until the next batch.
+    /// A sink that throws fails that item, except `PhotoLibrarySaver.Failure` (no more access): that stops the batch.
+    ///
+    /// Colour reference: each item is corrected with the reference in its own file; an item without one uses
+    /// `fallbackReference` (the reference shot the person set), and with neither it is not corrected. `usesReference` off
+    /// corrects nothing. `settings` set the size of the photos and movies made, and `settings.toneMatch` the colour match:
+    /// `.openItem` brings every item to `openItemStats`, `.average` to the average of all items (measured first, with
+    /// progress; `statsCache` keeps what was measured). `itemFinished(done, total)` runs after each item, made or not.
+    static func run(items: [BatchItem], look: FilterLook, intensity: Double, usesFaces: Bool, engine: FilterEngine,
+                    settings: ExportSettings = ExportSettings(), usesReference: Bool = true,
+                    fallbackReference: ActiveColorReference? = nil, conversion: DLogConversion? = nil,
+                    openItemStats: ToneMatch.Stats? = nil, statsCache: MatchStatsCache? = nil,
+                    sink: (@Sendable (URL, ExportFacts) async throws -> Void)? = nil,
+                    itemFinished: (@Sendable (_ done: Int, _ total: Int) -> Void)? = nil,
                     progress: @escaping @Sendable (Double) -> Void) async throws -> BatchResult {
         removeEarlierBatches()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("batch-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let options = ItemOptions(look: look, intensity: intensity, usesFaces: usesFaces, settings: settings,
+        running.begin(folder.lastPathComponent)
+        defer { running.end(folder.lastPathComponent) }
+        var options = ItemOptions(look: look, intensity: intensity, usesFaces: usesFaces, settings: settings,
                                   usesReference: usesReference, conversion: conversion)
-
-        var weights: [Double] = []
-        for source in sources { weights.append(await weight(of: source)) }
-        let total = max(weights.reduce(0, +), 1)
+        let total = max(items.reduce(0) { $0 + $1.weight }, 1)
+        let movieSeconds = items.filter(\.isMovie).reduce(0) { $0 + $1.weight }
         let meter = Meter(progress)
+        let cache = statsCache ?? MatchStatsCache()
+        let scope = cacheScope(options: options, fallback: fallbackReference)
 
+        // The first pass of the average takes its own part of the bar.
+        let spentShare = settings.toneMatch == .average ? measureShare : 0.0
         var saved: [URL] = []
         var warnings = 0
+        var notes: [String] = []
+        var delivered = 0
+        var allFacts: [ExportFacts] = []
         var failures: [(name: String, reason: String)] = []
         var finished = 0.0
         do {
-            for (source, weight) in zip(sources, weights) {
-                let base = finished
-                do {
-                    let made = try await make(source, options: options, engine: engine, fallback: fallbackReference) { fraction in
-                        meter.report(overall(finished: base, weight: weight, fraction: fraction, total: total))
-                    }
-                    warnings += made.warnings
-                    saved.append(try keep(made.url, from: source, look: look, in: folder, isOwnCopy: !made.isSource))
-                } catch {
-                    if error is CancellationError || Task.isCancelled { throw CancellationError() }
-                    failures.append((source.lastPathComponent, ExportMessage.text(for: error)))
+            // Match colors: the target the items are brought to, found before the first export.
+            if settings.matchesTone {
+                let target = try await matchTarget(for: settings.toneMatch, items: items, options: options, engine: engine,
+                                                   fallback: fallbackReference, cache: cache, scope: scope, openItem: openItemStats,
+                                                   progress: { meter.report($0 * measureShare) })
+                options.matchTarget = target
+                if target == nil {
+                    warnings += 1
+                    notes.append(Self.matchFailedNote)
                 }
-                finished += weight
-                meter.report(finished / total)
+            }
+            let spent = spentShare
+            @Sendable func overallProgress(_ value: Double) -> Double { spent + (1 - spent) * value }
+
+            for (index, item) in items.enumerated() {
+                try Task.checkCancellation()
+                let base = finished
+                var source: URL?
+                var made: Made?
+                do {
+                    let fetched = try await item.fetch { fraction in
+                        meter.report(overallProgress(overall(finished: base, weight: item.weight, fraction: fetchShare * fraction, total: total)))
+                    }
+                    source = fetched
+                    try Task.checkCancellation()
+                    var itemOptions = options
+                    if item.isMovie { itemOptions.settings = settings.sharingTarget(duration: item.weight, totalDuration: movieSeconds) }
+                    let key = item.cacheKey.map { "\($0)|\(scope)" }
+                    let output = try await make(fetched, isMovie: item.isMovie, options: itemOptions, engine: engine, fallback: fallbackReference,
+                                                cache: cache, cacheKey: key) { fraction in
+                        meter.report(overallProgress(overall(finished: base, weight: item.weight,
+                                                             fraction: fetchShare + (1 - fetchShare) * fraction, total: total)))
+                    }
+                    made = output
+                    warnings += output.warnings
+                    let kept = try keep(output.url, from: item.name, look: look, in: folder, isOwnCopy: !output.isSource)
+                    made = nil
+                    if let sink {
+                        do {
+                            try await sink(kept, output.facts)
+                        } catch {
+                            try? FileManager.default.removeItem(at: kept)
+                            throw error
+                        }
+                        try? FileManager.default.removeItem(at: kept)
+                        delivered += 1
+                    } else {
+                        saved.append(kept)
+                    }
+                    allFacts.append(output.facts)
+                } catch {
+                    if let made, !made.isSource { ExportFiles.discard(made.url) }
+                    if item.discardSourceAfter, let source { try? FileManager.default.removeItem(at: source) }
+                    if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                    // The person's access to the library was taken away: nothing more can be delivered.
+                    if error is PhotoLibrarySaver.Failure { throw error }
+                    failures.append((item.name, ExportMessage.text(for: error)))
+                    finished += item.weight
+                    meter.report(overallProgress(finished / total))
+                    itemFinished?(index + 1, items.count)
+                    continue
+                }
+                if item.discardSourceAfter, let source { try? FileManager.default.removeItem(at: source) }
+                finished += item.weight
+                meter.report(overallProgress(finished / total))
+                itemFinished?(index + 1, items.count)
             }
         } catch {
             try? FileManager.default.removeItem(at: folder)
+            for url in saved { ExportFiles.discard(url) }
             throw error
         }
-        return BatchResult(saved: saved, failed: failures.count, failures: failures, warnings: warnings)
+        if sink != nil { try? FileManager.default.removeItem(at: folder) }
+        return BatchResult(saved: saved, failed: failures.count, failures: failures, warnings: warnings, facts: allFacts,
+                           delivered: delivered, notes: notes)
+    }
+
+    static let matchFailedNote = "Colors could not be matched, so the items were not adjusted."
+
+    /// What a measurement depends on besides the item: kept apart in the cache, so a change of reference or Log setting measures again.
+    static func cacheScope(options: ItemOptions, fallback: ActiveColorReference?) -> String {
+        let reference = fallback.map { $0.reference.matrix.map { String(format: "%.5f", $0) }.joined(separator: ",") } ?? "none"
+        return "\(options.usesReference)|\(reference)|\(options.conversion != nil)"
+    }
+
+    /// What every item is brought to; nil when matching is off or the target cannot be trusted.
+    private static func matchTarget(for target: ToneMatch.Target, items: [BatchItem], options: ItemOptions, engine: FilterEngine,
+                                    fallback: ActiveColorReference?, cache: MatchStatsCache, scope: String,
+                                    openItem: ToneMatch.Stats?, progress: @Sendable (Double) -> Void) async throws -> ToneMatch.Stats? {
+        switch target {
+        case .off:
+            return nil
+        case .openItem:
+            guard let openItem, openItem.reliable else { return nil }
+            return openItem
+        case .average:
+            var all: [ToneMatch.Stats] = []
+            for (index, item) in items.enumerated() {
+                try Task.checkCancellation()
+                let key = item.cacheKey.map { "\($0)|\(scope)" }
+                if let key, let known = cache.stats(for: key) {
+                    all.append(known)
+                } else {
+                    var source: URL?
+                    do {
+                        let fetched = try await item.fetch { _ in }
+                        source = fetched
+                        let stats = await ownStats(fetched, isMovie: item.isMovie, options: options, fallback: fallback)
+                        if let stats {
+                            if let key { cache.store(stats, for: key) }
+                            all.append(stats)
+                        }
+                    } catch {
+                        // An item that cannot be read here fails again, and is counted, when its own turn comes.
+                        if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                    }
+                    if item.discardSourceAfter, let source { try? FileManager.default.removeItem(at: source) }
+                }
+                progress(Double(index + 1) / Double(max(items.count, 1)))
+            }
+            return ToneMatch.average(all)
+        }
+    }
+
+    /// An item's own stats, after its colour reference's correction and, for a movie, its Log conversion.
+    static func ownStats(_ source: URL, isMovie: Bool, options: ItemOptions, fallback: ActiveColorReference?) async -> ToneMatch.Stats? {
+        if isMovie {
+            let own = await ColorReferences.read(videoAsset: AVURLAsset(url: source)).map { ActiveColorReference($0) }
+            let conversion = await effectiveConversion(for: source, manual: options.conversion)
+            return await ToneMeasure.movie(url: source, correction: (own ?? fallback)?.correction(enabled: options.usesReference),
+                                           conversion: conversion)
+        }
+        guard let data = try? Data(contentsOf: source) else { return nil }
+        let own = ColorReferences.read(photoData: data).map { ActiveColorReference($0) }
+        return ToneMeasure.photo(data: data, correction: (own ?? fallback)?.correction(enabled: options.usesReference))
+    }
+
+    /// The Log conversion a movie gets: Apple Log when its file says so (and then never D-Log on top), else the manual one.
+    static func effectiveConversion(for source: URL, manual: DLogConversion?) async -> DLogConversion? {
+        if let kind = await LogDetection.kind(of: AVURLAsset(url: source)), let detected = LogDetection.conversion(for: kind) { return detected }
+        return manual
     }
 
     /// What one item is made with; the same for a single export and for every item of a batch.
@@ -69,9 +247,18 @@ enum BatchExport {
         let look: FilterLook
         let intensity: Double
         let usesFaces: Bool
-        let settings: ExportSettings
+        var settings: ExportSettings
         let usesReference: Bool
+        /// The conversion switched on by hand (D-Log). A movie whose file says it is Apple Log gets that one instead.
         let conversion: DLogConversion?
+        /// What a batch's items are brought to (Match colors); nil: no matching.
+        var matchTarget: ToneMatch.Stats?
+
+        init(look: FilterLook, intensity: Double, usesFaces: Bool, settings: ExportSettings, usesReference: Bool,
+             conversion: DLogConversion?, matchTarget: ToneMatch.Stats? = nil) {
+            self.look = look; self.intensity = intensity; self.usesFaces = usesFaces; self.settings = settings
+            self.usesReference = usesReference; self.conversion = conversion; self.matchTarget = matchTarget
+        }
     }
 
     /// One item made. `isSource` means nothing had to change, so `url` is the source file itself.
@@ -79,53 +266,73 @@ enum BatchExport {
         let url: URL
         let isSource: Bool
         let warnings: Int
+        let facts: ExportFacts
     }
 
-    /// A batch item from its file: which reference applies (its own, else the batch's), then the shared per-item path.
-    private static func make(_ source: URL, options: ItemOptions, engine: FilterEngine, fallback: ActiveColorReference?,
+    /// A batch item from its file: which reference applies (its own, else the batch's), the colour match, then the shared per-item path.
+    private static func make(_ source: URL, isMovie: Bool, options: ItemOptions, engine: FilterEngine, fallback: ActiveColorReference?,
+                             cache: MatchStatsCache, cacheKey: String?,
                              progress: @escaping @Sendable (Double) -> Void) async throws -> Made {
-        if isMovie(source) {
+        func adjustment() async -> ToneMatch.Adjustment? {
+            guard let target = options.matchTarget else { return nil }
+            var stats = cacheKey.flatMap { cache.stats(for: $0) }
+            if stats == nil {
+                stats = await ownStats(source, isMovie: isMovie, options: options, fallback: fallback)
+                if let stats, let cacheKey { cache.store(stats, for: cacheKey) }
+            }
+            guard let stats else { return nil }
+            let found = ToneMatch.adjustment(from: stats, to: target)
+            return found.isIdentity ? nil : found
+        }
+        if isMovie {
             let own = await ColorReferences.read(videoAsset: AVURLAsset(url: source)).map { ActiveColorReference($0) }
-            return try await makeMovie(source, active: own ?? fallback, options: options, progress: progress)
+            return try await makeMovie(source, active: own ?? fallback, options: options, match: await adjustment(), progress: progress)
         }
         await waitUntilActive(allowBackground: BackgroundExport.isRunning)
         try Task.checkCancellation()
         guard let photo = await engine.load(try Data(contentsOf: source)) else { throw CocoaError(.fileReadCorruptFile) }
-        return try await makePhoto(photo, active: photo.colorReference.map { ActiveColorReference($0) } ?? fallback, options: options, engine: engine)
+        return try await makePhoto(photo, active: photo.colorReference.map { ActiveColorReference($0) } ?? fallback, options: options,
+                                   engine: engine, match: await adjustment())
     }
 
     /// A photo, as a single export and as a batch item: the same correction, size and encoder, so the same bytes.
-    static func makePhoto(_ photo: FilterEngine.Photo, active: ActiveColorReference?, options: ItemOptions, engine: FilterEngine) async throws -> Made {
+    static func makePhoto(_ photo: FilterEngine.Photo, active: ActiveColorReference?, options: ItemOptions, engine: FilterEngine,
+                          match: ToneMatch.Adjustment? = nil) async throws -> Made {
         try ExportFiles.requireRoom(forBytes: Int64(photo.info.data.count))
         try Task.checkCancellation()
-        let url = try await engine.export(photo, look: options.look, intensity: options.intensity, usesFaces: options.usesFaces,
+        let made = try await engine.exportWithFacts(photo, look: options.look, intensity: options.intensity, usesFaces: options.usesFaces,
                                           maxLongEdge: options.settings.photoLongEdge.pixels.map { Int($0) },
-                                          preCorrection: active?.correction(enabled: options.usesReference), reference: active)
+                                          preCorrection: active?.correction(enabled: options.usesReference), reference: active,
+                                          match: match)
         if Task.isCancelled {
-            ExportFiles.discard(url)
+            ExportFiles.discard(made.url)
             throw CancellationError()
         }
-        return Made(url: url, isSource: false, warnings: 0)
+        return Made(url: made.url, isSource: false, warnings: 0, facts: made.facts)
     }
 
     /// A movie, as a single export and as a batch item. A movie cut off by the phone locking starts again once the app is back.
-    /// The room needed is checked by the export itself, from the size it plans to write.
+    /// The room needed is checked by the export itself, from the size it plans to write. A movie that says it is Apple Log is
+    /// converted with the Apple Log conversion; otherwise `options.conversion` (D-Log, by hand) applies, never both.
     static func makeMovie(_ source: URL, active: ActiveColorReference?, options: ItemOptions,
+                          match: ToneMatch.Adjustment? = nil,
                           progress: @escaping @Sendable (Double) -> Void) async throws -> Made {
         // A look that is for photos only is not put on a movie.
         if CameraLUTPresets.isPhotoOnly(options.look.id) { throw VideoFilter.ExportError.photoOnlyLook(options.look.name) }
         let correction = active?.correction(enabled: options.usesReference)
+        let conversion = await effectiveConversion(for: source, manual: options.conversion)
         for attempt in 1...attempts {
             // A movie started in the foreground goes on in the background while the continued task is granted; any retry waits.
             await waitUntilActive(allowBackground: attempt == 1 && BackgroundExport.isRunning)
             try Task.checkCancellation()
             do {
                 let exported = try await VideoFilter.export(
-                    source, look: options.look, intensity: options.intensity, usesFaces: options.usesFaces, conversion: options.conversion,
-                    settings: options.settings, preCorrection: correction,
+                    source, look: options.look, intensity: options.intensity, usesFaces: options.usesFaces, conversion: conversion,
+                    settings: options.settings, preCorrection: correction, match: match,
                     outputMetadata: ColorReferences.videoMetadataWriter(active: active, correctionApplied: correction != nil),
                     progress: progress)
-                return Made(url: exported.url, isSource: exported.isOriginal, warnings: exported.warnings.count)
+                return Made(url: exported.url, isSource: exported.isOriginal, warnings: exported.warnings.count,
+                            facts: exported.facts)
             } catch where isInterruption(error) && attempt < attempts {
                 continue
             }
@@ -134,8 +341,8 @@ enum BatchExport {
     }
 
     /// The exports name files after the look alone, so each one moves out before the next begins.
-    private static func keep(_ made: URL, from source: URL, look: FilterLook, in folder: URL, isOwnCopy: Bool) throws -> URL {
-        let stem = ExportFiles.safeName(source.deletingPathExtension().lastPathComponent, fallback: "Item")
+    private static func keep(_ made: URL, from name: String, look: FilterLook, in folder: URL, isOwnCopy: Bool) throws -> URL {
+        let stem = ExportFiles.safeName((name as NSString).deletingPathExtension, fallback: "Item")
         let name = ExportFiles.safeName(look.name)
         let suffix = made.pathExtension
         var target = folder.appendingPathComponent("BOKKI-\(stem)-\(name)").appendingPathExtension(suffix)
@@ -191,10 +398,21 @@ enum BatchExport {
     /// The finished files stay until the next batch, because the share sheet is still reading them after this call returns.
     private static func removeEarlierBatches() {
         let temporary = FileManager.default.temporaryDirectory
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: temporary.path)) ?? [] where name.hasPrefix("batch-") {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: temporary.path)) ?? [] where name.hasPrefix("batch-") && !running.contains(name) {
             try? FileManager.default.removeItem(at: temporary.appendingPathComponent(name))
         }
     }
+
+    /// The folders of batches that are running now: another batch starting never clears one of these.
+    private final class RunningFolders: @unchecked Sendable {
+        private let lock = NSLock()
+        private var names: Set<String> = []
+        func begin(_ name: String) { lock.withLock { _ = names.insert(name) } }
+        func end(_ name: String) { lock.withLock { _ = names.remove(name) } }
+        func contains(_ name: String) -> Bool { lock.withLock { names.contains(name) } }
+    }
+
+    private static let running = RunningFolders()
 
     final class Meter: @unchecked Sendable {
         private let lock = NSLock()
@@ -221,6 +439,8 @@ enum ExportMessage {
             if case .photoOnlyLook = known { return "This look is for photos only." }
             return known.localizedDescription
         }
+        if let known = error as? PhotoLibrarySaver.Failure { return known.localizedDescription }
+        if let known = error as? PhotosNotSaved { return known.localizedDescription }
         let error = error as NSError
         if error.domain == NSCocoaErrorDomain {
             switch error.code {
@@ -236,4 +456,9 @@ enum ExportMessage {
         if error.domain == AVFoundationErrorDomain, error.code == AVError.Code.operationInterrupted.rawValue { return "The phone stopped the export." }
         return "This file could not be read."
     }
+}
+
+/// The Photos library did not take a file.
+struct PhotosNotSaved: LocalizedError {
+    var errorDescription: String? { "The photos could not be saved." }
 }

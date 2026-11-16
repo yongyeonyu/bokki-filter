@@ -23,6 +23,12 @@ enum TestClip {
         var secondVideo = false
         /// A real colour reference in the movie's metadata, in place of the placeholder item with the same identifier.
         var reference: CameraColorReference?
+        /// Every frame one flat grey (this value, 0...255) and never changing: for tests that follow a picture's level.
+        var flat: UInt8?
+        /// Frames carry the Apple Log tag on their pixel buffers, to see whether the file ends up declaring it.
+        var appleLog = false
+        /// BT.2020 colour with the plain BT.709 transfer and no HDR metadata: how a log camera tags its footage.
+        var wideSDR = false
     }
 
     static let customItems: [(String, String)] = [
@@ -66,6 +72,13 @@ enum TestClip {
             settings[AVVideoColorPropertiesKey] = [
                 AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_2020,
                 AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_2100_HLG,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020,
+            ]
+        }
+        if spec.wideSDR {
+            settings[AVVideoColorPropertiesKey] = [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_2020,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
                 AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020,
             ]
         }
@@ -127,7 +140,10 @@ enum TestClip {
             var made: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
             guard let buffer = made else { return nil }
-            paint(buffer, frame: index)
+            paint(buffer, frame: index, flat: spec.flat)
+            if spec.appleLog {
+                CVBufferSetAttachment(buffer, kCVImageBufferLogTransferFunctionKey, kCVImageBufferLogTransferFunction_AppleLog, .shouldPropagate)
+            }
             let time = CMTime(value: Int64(index), timescale: spec.fps)
             index += 1
             return sampleBuffer(buffer, time: time, fps: spec.fps)
@@ -168,11 +184,18 @@ enum TestClip {
     }
 
     /// A moving gradient with noise, so the encoder has something to spend its bit rate on.
-    private static func paint(_ buffer: CVPixelBuffer, frame: Int) {
+    private static func paint(_ buffer: CVPixelBuffer, frame: Int, flat: UInt8? = nil) {
         CVPixelBufferLockBaseAddress(buffer, [])
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
         guard let base = CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: UInt8.self) else { return }
         let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer), stride = CVPixelBufferGetBytesPerRow(buffer)
+        if let flat {
+            for y in 0..<height {
+                let row = base + y * stride
+                for x in 0..<width { row[x * 4] = flat; row[x * 4 + 1] = flat; row[x * 4 + 2] = flat; row[x * 4 + 3] = 255 }
+            }
+            return
+        }
         var seed = UInt32(truncatingIfNeeded: frame &* 2_654_435_761 &+ 12_345)
         for y in 0..<height {
             let row = base + y * stride

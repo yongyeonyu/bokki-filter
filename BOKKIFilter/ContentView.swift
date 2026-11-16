@@ -18,6 +18,12 @@ struct ContentView: View {
                 StartView(model: model)
             }
             if let progress = model.importProgress { OpeningBadge(progress: progress) }
+            if let text = model.progressText, model.status == nil {
+                VStack {
+                    Spacer()
+                    ProgressTextBadge(text: text).padding(.bottom, 120).padding(.horizontal, 20)
+                }
+            }
             if let status = model.status {
                 VStack {
                     Spacer()

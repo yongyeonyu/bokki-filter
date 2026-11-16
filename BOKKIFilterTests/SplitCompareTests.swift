@@ -1,0 +1,84 @@
+import CoreImage
+import Foundation
+import Testing
+@testable import BOKKIFilter
+
+struct SplitCompareTests {
+    @Test func clampedKeepsTheLineReachable() {
+        #expect(SplitCompare.clamped(-1) == 0.02)
+        #expect(SplitCompare.clamped(0) == 0.02)
+        #expect(SplitCompare.clamped(0.5) == 0.5)
+        #expect(SplitCompare.clamped(1) == 0.98)
+        #expect(SplitCompare.clamped(7) == 0.98)
+        #expect(SplitCompare.clamped(.nan) == 0.5)
+    }
+
+    @Test func leftRectCoversTheOriginalSide() {
+        let extent = CGRect(x: 10, y: 20, width: 200, height: 100)
+        let rect = SplitCompare.leftRect(fraction: 0.25, in: extent)
+        #expect(rect == CGRect(x: 10, y: 20, width: 50, height: 100))
+        #expect(SplitCompare.leftRect(fraction: 5, in: extent).width == 196)
+    }
+
+    @Test func dragMapsToAFraction() {
+        #expect(SplitCompare.fraction(forDragAt: 50, width: 200) == 0.25)
+        #expect(SplitCompare.fraction(forDragAt: -30, width: 200) == 0.02)
+        #expect(SplitCompare.fraction(forDragAt: 999, width: 200) == 0.98)
+        #expect(SplitCompare.fraction(forDragAt: 10, width: 0) == 0.5)
+    }
+
+    @Test func stepMovesByTenPercentAndStaysInRange() {
+        #expect(abs(SplitCompare.step(0.5, by: 0.1) - 0.6) < 1e-9)
+        #expect(abs(SplitCompare.step(0.5, by: -0.1) - 0.4) < 1e-9)
+        #expect(SplitCompare.step(0.95, by: 0.1) == 0.98)
+        #expect(SplitCompare.step(0.05, by: -0.1) == 0.02)
+    }
+
+    @Test func fittedRectCentresTheContent() {
+        let wide = SplitCompare.fittedRect(content: CGSize(width: 400, height: 200), in: CGSize(width: 300, height: 300))
+        #expect(wide == CGRect(x: 0, y: 75, width: 300, height: 150))
+        let tall = SplitCompare.fittedRect(content: CGSize(width: 100, height: 200), in: CGSize(width: 300, height: 100))
+        #expect(tall == CGRect(x: 125, y: 0, width: 50, height: 100))
+        let up = SplitCompare.fittedRect(content: CGSize(width: 10, height: 10), in: CGSize(width: 100, height: 50))
+        #expect(up == CGRect(x: 25, y: 0, width: 50, height: 50))
+        #expect(SplitCompare.fittedRect(content: .zero, in: CGSize(width: 10, height: 10)) == .zero)
+        #expect(SplitCompare.fittedRect(content: CGSize(width: 10, height: 10), in: .zero) == .zero)
+    }
+
+    @Test func positionSurvivesConcurrentUse() async {
+        let position = SplitPosition()
+        await withTaskGroup(of: Void.self) { group in
+            for i in 0..<200 {
+                group.addTask {
+                    position.fraction = Double(i % 10) / 5   // some values outside 0...1
+                    position.isOn = i.isMultiple(of: 2)
+                    let value = position.fraction
+                    #expect(value >= 0.02 && value <= 0.98)
+                }
+            }
+        }
+        position.fraction = 2
+        #expect(position.fraction == 0.98)
+        #expect(SplitPosition(fraction: -3).fraction == 0.02)
+        #expect(!SplitPosition().isOn)
+    }
+
+    @Test func compositeShowsTheOriginalLeftAndGradedRight() {
+        let extent = CGRect(x: 0, y: 0, width: 100, height: 50)
+        let red = CIImage(color: CIColor(red: 1, green: 0, blue: 0)).cropped(to: extent)
+        let blue = CIImage(color: CIColor(red: 0, green: 0, blue: 1)).cropped(to: extent)
+        let result = SplitCompare.composite(original: red, graded: blue, fraction: 0.5, extent: extent)
+        #expect(result.extent == extent)
+        let context = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
+        func pixel(_ x: Int) -> [UInt8] {
+            var rgba = [UInt8](repeating: 0, count: 4)
+            context.render(result, toBitmap: &rgba, rowBytes: 4, bounds: CGRect(x: x, y: 25, width: 1, height: 1),
+                           format: .RGBA8, colorSpace: nil)
+            return rgba
+        }
+        let left = pixel(10)
+        let right = pixel(90)
+        #expect(left[0] > 200 && left[2] < 50)
+        #expect(right[2] > 200 && right[0] < 50)
+    }
+}

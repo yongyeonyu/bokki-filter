@@ -22,6 +22,29 @@ struct OpeningBadge: View {
     }
 }
 
+/// How far a batch is, over the picture: "3 of 12 · about 2 min left".
+struct ProgressTextBadge: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressView().tint(Style.ink)
+            Text(text)
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .foregroundStyle(Style.ink)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+        }
+        .padding(.horizontal, 18)
+        .frame(minHeight: 44)
+        .background(.white, in: Capsule())
+        .shadow(color: Style.ink.opacity(0.1), radius: 14, y: 6)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("bokki.filter.progress.text")
+    }
+}
+
 /// What a save did, over the picture for a moment: "Saved to Photos", "48 saved, 2 could not be saved".
 struct StatusBadge: View {
     let text: String

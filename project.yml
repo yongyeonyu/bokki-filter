@@ -75,6 +75,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: BOKKI Filter
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: BOKKI Filter saves the photos and videos you filter to your library.
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: BOKKI Filter reads the album or day you choose so it can filter those photos and videos. Nothing leaves your device.
   BOKKIFilterTests:
     type: bundle.unit-test
     platform: iOS

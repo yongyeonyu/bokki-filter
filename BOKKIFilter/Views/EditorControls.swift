@@ -113,8 +113,9 @@ struct LookSign: View {
 
     /// By the name, the face marks turn the look's face work on and off once a face has been found.
     @ViewBuilder private func signIcons(_ look: FilterLook) -> some View {
-        if model.photo?.faces.isEmpty == false, CameraLUTFaceGuard.strength(forIdentifier: look.id) != nil
-            || CameraLUTFaceGuard.softGlow(forIdentifier: look.id) != nil {
+        let hasFaceWork = CameraLUTFaceGuard.strength(forIdentifier: look.id) != nil
+            || CameraLUTFaceGuard.softGlow(forIdentifier: look.id) != nil
+        if model.photo?.faces.isEmpty == false && hasFaceWork {
             Button {
                 model.usesFaces.toggle()
             } label: {

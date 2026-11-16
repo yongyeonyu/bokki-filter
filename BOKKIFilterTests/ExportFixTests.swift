@@ -25,6 +25,7 @@ struct ExportFixTests {
         model.looks = FilterEngine.loadLooks()
         model.exportGate = gate
         model.photoSaver = saver
+        model.processGate = ExportGate()
         return model
     }
 
@@ -148,6 +149,7 @@ struct ExportFixTests {
         model.looks = FilterEngine.loadLooks()
         model.exportGate = { true }
         model.photoSaver = saver
+        model.processGate = ExportGate()
         await model.open(try Data(contentsOf: source))
         model.selected = look.id
         model.usesFaces = false
@@ -193,6 +195,7 @@ struct ExportFixTests {
         model.looks = FilterEngine.loadLooks()
         model.exportGate = { true }
         model.photoSaver = saver
+        model.processGate = ExportGate()
         let good = try photoFile()
         let broken = FileManager.default.temporaryDirectory.appendingPathComponent("source-\(UUID().uuidString).jpg")
         try Data("not a picture".utf8).write(to: broken)

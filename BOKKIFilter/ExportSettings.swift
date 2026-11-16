@@ -69,6 +69,10 @@ struct ExportSettings: Sendable, Equatable, Codable {
     var videoSize = VideoSize.source
     var scaleMode = ScaleMode.fit
     var photoLongEdge = PhotoLongEdge.source
+    /// "Match colors" for a batch: evens out exposure and white balance across the items before the look. A single item ignores it.
+    var toneMatch = ToneMatch.Target.off
+    /// A target size for a batch is for all the movies together (split by length), not for each one.
+    var totalTarget = false
 
     /// Bit rate bounds of a resolved rate, as the original app had them.
     static let bitrateRange = 300_000...120_000_000
@@ -83,7 +87,10 @@ struct ExportSettings: Sendable, Equatable, Codable {
     var changesVideo: Bool { videoResolution != .source || videoSize != .source }
 
     /// Whether any picture, still or moving, comes out different from its source.
-    var changesPixels: Bool { changesVideo || photoLongEdge != .source }
+    var changesPixels: Bool { changesVideo || photoLongEdge != .source || matchesTone }
+
+    /// Match colors is on. Whether an item really changes is decided per item, by its adjustment (`ToneMatch.Adjustment.isIdentity`).
+    var matchesTone: Bool { toneMatch != .off }
 
     // MARK: Video size
 
@@ -205,6 +212,23 @@ struct ExportSettings: Sendable, Equatable, Codable {
         }
     }
 
+    /// A batch's total target size, in megabytes, taken by a movie of `duration` seconds out of `totalDuration` seconds of movies.
+    /// The shares of all the movies add up to the total.
+    static func share(ofTarget megabytes: Double, duration: Double, totalDuration: Double) -> Double {
+        guard megabytes.isFinite, megabytes > 0 else { return megabytes }
+        guard duration.isFinite, duration > 0, totalDuration.isFinite, totalDuration > 0 else { return megabytes }
+        return megabytes * min(1, duration / totalDuration)
+    }
+
+    /// These settings for one movie of a batch whose movies add up to `totalDuration` seconds: with "total for all videos"
+    /// on and a target size, the target becomes this movie's share of it.
+    func sharingTarget(duration: Double, totalDuration: Double) -> ExportSettings {
+        guard totalTarget, case .targetMegabytes(let megabytes) = videoSize else { return self }
+        var copy = self
+        copy.videoSize = .targetMegabytes(Self.share(ofTarget: megabytes, duration: duration, totalDuration: totalDuration))
+        return copy
+    }
+
     // MARK: Photos
 
     /// The pixel size of a photo after the long edge is set; a photo is never enlarged.
@@ -214,5 +238,19 @@ struct ExportSettings: Sendable, Equatable, Codable {
         guard long > edge else { return source }
         let scale = edge / long
         return CGSize(width: max(1, (source.width * scale).rounded()), height: max(1, (source.height * scale).rounded()))
+    }
+}
+
+extension ExportSettings {
+    /// Settings saved by an earlier version have fewer keys: every key is optional, and a missing one keeps its default.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        videoResolution = try values.decodeIfPresent(VideoResolution.self, forKey: .videoResolution) ?? videoResolution
+        videoSize = try values.decodeIfPresent(VideoSize.self, forKey: .videoSize) ?? videoSize
+        scaleMode = try values.decodeIfPresent(ScaleMode.self, forKey: .scaleMode) ?? scaleMode
+        photoLongEdge = try values.decodeIfPresent(PhotoLongEdge.self, forKey: .photoLongEdge) ?? photoLongEdge
+        toneMatch = try values.decodeIfPresent(ToneMatch.Target.self, forKey: .toneMatch) ?? toneMatch
+        totalTarget = try values.decodeIfPresent(Bool.self, forKey: .totalTarget) ?? totalTarget
     }
 }

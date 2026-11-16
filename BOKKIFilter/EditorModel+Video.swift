@@ -31,6 +31,10 @@ extension EditorModel {
         setReference(own: await ColorReferences.read(videoAsset: AVURLAsset(url: url)))
         usesColorReference = true
         guard video == url, token == openingSerial else { return .superseded }
+        // Apple Log is read from the file before the first picture is drawn, so it is never shown unconverted.
+        let kind = await LogDetection.kind(of: AVURLAsset(url: url))
+        guard video == url, token == openingSerial else { return .superseded }
+        detectedLog = kind
         await apply(lookID: plainLook.id)
         player.play()
         #if DEBUG
@@ -72,6 +76,7 @@ extension EditorModel {
 
     func closeVideo() {
         videoSession.close()
+        detectedLog = nil
     }
 
     /// Swaps the look on the playing movie; each look's composition is built once. `corrected` false draws it without the
@@ -82,7 +87,8 @@ extension EditorModel {
         if compositions[key] == nil {
             let built = try? await VideoFilter.previewComposition(video, look: look, intensity: intensity, usesFaces: usesFaces,
                                                                          conversion: logConversion,
-                                                                         preCorrection: corrected ? correction : nil)
+                                                                         preCorrection: corrected ? correction : nil,
+                                                                         split: split)
             // A movie opened meanwhile has its own compositions: this one is for the one that was open.
             guard self.video == video else { return }
             compositions[key] = built
@@ -95,12 +101,19 @@ extension EditorModel {
         player?.currentItem?.videoComposition = compositions[key]
     }
 
-    var logConversion: DLogConversion? { convertsLog ? DLogConversion.action6 : nil }
+    /// The conversion switched on by hand with the LOG button (D-Log).
+    var manualLogConversion: DLogConversion? { convertsLog ? DLogConversion.action6 : nil }
+
+    /// What the open movie is converted with: Apple Log when its file says so (then the button is on and the manual
+    /// conversion is not added on top), else the manual one.
+    var logConversion: DLogConversion? {
+        detectedLog.flatMap { LogDetection.conversion(for: $0) } ?? manualLogConversion
+    }
 
     /// What a composition depends on: the look and its settings, the log conversion, and the colour correction.
     func compositionKey(_ lookID: String, corrected: Bool = true) -> String {
         let reference = corrected ? referenceKey : "ref-off"
-        return lookID == plainLook.id && !convertsLog && reference == "ref-off" ? lookID : "\(lookID)|\(strength)|\(usesFaces)|\(convertsLog)|\(reference)"
+        return lookID == plainLook.id && logKey == "off" && reference == "ref-off" ? lookID : "\(lookID)|\(strength)|\(usesFaces)|\(logKey)|\(reference)"
     }
 
     func showComparison() async {

@@ -1,0 +1,157 @@
+import Foundation
+import Testing
+import UIKit
+@testable import BOKKIFilter
+
+struct PhotoLibrarySourceTests {
+    @Test func ownResultsAreRecognisedByTheirPrefix() {
+        #expect(PhotoLibraryReader.isOwnResult(filename: "BOKKI-Tokyo-1a2b3c4d.jpg"))
+        #expect(!PhotoLibraryReader.isOwnResult(filename: "IMG_0001.HEIC"))
+        #expect(!PhotoLibraryReader.isOwnResult(filename: "my-BOKKI-shot.jpg"))
+        #expect(!PhotoLibraryReader.isOwnResult(filename: ""))
+    }
+
+    @Test func resultAlbumTitleAppendsOnce() {
+        #expect(PhotoLibraryReader.resultAlbumTitle(for: "Holiday") == "Holiday · BOKKI")
+        let once = PhotoLibraryReader.resultAlbumTitle(for: "Holiday")
+        #expect(PhotoLibraryReader.resultAlbumTitle(for: once) == once)
+    }
+
+    @Test func daysAreCountedPerCalendarDayNewestFirst() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let midnight = calendar.date(from: DateComponents(year: 2026, month: 3, day: 10))!
+        let dates = [midnight.addingTimeInterval(-1), midnight, midnight.addingTimeInterval(3600),
+                     midnight.addingTimeInterval(86_399), midnight.addingTimeInterval(86_400)]
+        let groups = PhotoLibraryReader.dayGroups(dates: dates, calendar: calendar)
+        #expect(groups.map(\.count) == [1, 3, 1])
+        #expect(groups[0].day == midnight.addingTimeInterval(86_400))
+        #expect(groups[1].day == midnight)
+        #expect(PhotoLibraryReader.dayGroups(dates: [], calendar: calendar).isEmpty)
+    }
+
+    @Test func theSameMomentCanBeTwoDaysInTwoTimeZones() {
+        // 2026-03-10 23:30 UTC is already the 11th in Tokyo.
+        let moment = Date(timeIntervalSince1970: 1_773_185_400)
+        var utc = Calendar(identifier: .gregorian), tokyo = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        tokyo.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        let later = moment.addingTimeInterval(3 * 3600)
+        #expect(PhotoLibraryReader.dayGroups(dates: [moment, later], calendar: utc).count == 2)
+        #expect(PhotoLibraryReader.dayGroups(dates: [moment, later], calendar: tokyo).count == 1)
+    }
+
+    @Test func estimateCountsItemsAndOnlyVideoSeconds() {
+        let items = [item("a.jpg"), item("b.mov", movie: true, duration: 90), item("c.mov", movie: true, duration: 30.5)]
+        let estimate = PhotoLibraryReader.estimate(items)
+        #expect(estimate.count == 3)
+        #expect(estimate.videoSeconds == 120.5)
+        #expect(PhotoLibraryReader.estimate([]).count == 0)
+    }
+
+    @Test func theSummaryNamesVideoOnlyWhenThereIsSome() {
+        #expect(AlbumPickerView.summary(for: [item("a.jpg")]) == "1 item")
+        #expect(AlbumPickerView.summary(for: [item("a.jpg"), item("b.mov", movie: true, duration: 150)]) == "2 items · about 3 min of video")
+        #expect(AlbumPickerView.summary(for: [item("b.mov", movie: true, duration: 4)]) == "1 item · about 1 min of video")
+    }
+
+    @Test func safeNamesLoseSeparatorsAndStayUnique() throws {
+        #expect(PhotoLibraryReader.safeName("a/b:c") == "a_b_c")
+        #expect(!PhotoLibraryReader.safeName("..hidden").hasPrefix("."))
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data("x".utf8).write(to: folder.appendingPathComponent("IMG.jpg"))
+        #expect(PhotoLibraryReader.uniqueURL(in: folder, name: "IMG.jpg").lastPathComponent == "IMG 2.jpg")
+    }
+
+    // MARK: Fake reader
+
+    @Test func theFakeReaderLeavesOutOurOwnResults() async throws {
+        let source = try makeFolder(files: ["IMG_1.jpg": "a", "BOKKI-Tokyo-12345678.jpg": "b", "clip.mov": "c"])
+        defer { try? FileManager.default.removeItem(at: source) }
+        let reader = FakePhotoLibraryReader(folder: source)
+        let groups = await reader.groups()
+        #expect(groups.albums.count == 1 && groups.days.count == 1)
+        #expect(groups.albums[0].count == 2)
+        let items = await reader.items(in: groups.albums[0])
+        #expect(items.map(\.originalFilename) == ["IMG_1.jpg", "clip.mov"])
+        #expect(items.map(\.isMovie) == [false, true])
+        #expect(groups.albums[0].resultAlbumTitle == "Holiday · BOKKI")
+    }
+
+    @Test func aDeniedFakeLibraryHasNoGroups() async throws {
+        let source = try makeFolder(files: ["IMG_1.jpg": "a"])
+        defer { try? FileManager.default.removeItem(at: source) }
+        let reader = FakePhotoLibraryReader(folder: source, access: .denied("No"))
+        #expect(await reader.requestReadAccess() == .denied("No"))
+        #expect(await reader.groups().albums.isEmpty)
+    }
+
+    @Test func fetchCopiesTheFileAndReportsProgress() async throws {
+        let source = try makeFolder(files: ["IMG_1.jpg": "pixels"])
+        let target = try makeFolder()
+        defer { [source, target].forEach { try? FileManager.default.removeItem(at: $0) } }
+        let reader = FakePhotoLibraryReader(folder: source)
+        let group = try #require(await reader.groups().albums.first)
+        let item = try #require(await reader.items(in: group).first)
+        let seen = Seen()
+        let url = try await reader.fetch(item, into: target) { seen.add($0) }
+        #expect(url.deletingLastPathComponent().standardizedFileURL == target.standardizedFileURL)
+        #expect(try String(contentsOf: url, encoding: .utf8) == "pixels")
+        #expect(seen.values.last == 1)
+        #expect(seen.values == seen.values.sorted())
+        // A second fetch of the same name does not overwrite the first.
+        let again = try await reader.fetch(item, into: target) { _ in }
+        #expect(again != url)
+    }
+
+    @Test func fetchStopsWhenTheTaskIsCancelled() async throws {
+        let source = try makeFolder(files: ["IMG_1.jpg": "pixels"])
+        let target = try makeFolder()
+        defer { [source, target].forEach { try? FileManager.default.removeItem(at: $0) } }
+        let reader = FakePhotoLibraryReader(folder: source, delay: 30)
+        let group = try #require(await reader.groups().albums.first)
+        let item = try #require(await reader.items(in: group).first)
+        let task = Task { try await reader.fetch(item, into: target) { _ in } }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect((try? FileManager.default.contentsOfDirectory(atPath: target.path))?.isEmpty != false)
+    }
+
+    @Test func fetchingAGoneItemSaysSo() async throws {
+        let source = try makeFolder(files: ["IMG_1.jpg": "a"])
+        let target = try makeFolder()
+        defer { [source, target].forEach { try? FileManager.default.removeItem(at: $0) } }
+        let reader = FakePhotoLibraryReader(folder: source)
+        let group = try #require(await reader.groups().albums.first)
+        let item = try #require(await reader.items(in: group).first)
+        try FileManager.default.removeItem(at: source.appendingPathComponent("IMG_1.jpg"))
+        do {
+            _ = try await reader.fetch(item, into: target) { _ in }
+            Issue.record("expected an error")
+        } catch {
+            #expect(error.localizedDescription.contains("no longer in your library"))
+        }
+    }
+
+    // MARK: Helpers
+
+    private final class Seen: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: [Double] = []
+        var values: [Double] { lock.withLock { stored } }
+        func add(_ value: Double) { lock.withLock { stored.append(value) } }
+    }
+
+    private func item(_ name: String, movie: Bool = false, duration: Double = 0) -> BOKKIFilter.LibraryItem {
+        BOKKIFilter.LibraryItem(id: name, isMovie: movie, duration: duration, pixelWidth: 0, pixelHeight: 0, originalFilename: name)
+    }
+
+    private func makeFolder(files: [String: String] = [:]) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("library-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (name, text) in files { try Data(text.utf8).write(to: folder.appendingPathComponent(name)) }
+        return folder
+    }
+}

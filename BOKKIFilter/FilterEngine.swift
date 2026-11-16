@@ -177,11 +177,12 @@ actor FilterEngine {
             colorReference: ColorReferences.read(photoData: data))
     }
 
-    /// `preCorrection` (the colour reference's matrix) runs before the look. The engine's own global input
-    /// correction stays off: a batch has a different matrix for every file.
+    /// `preCorrection` (the colour reference's matrix) runs before the look, then `match` (Match colors, a batch's per-item
+    /// gain). The engine's own global input correction stays off: a batch has a different matrix for every file.
     private func graded(_ image: CIImage, look: FilterLook, photo: Photo, intensity: Double, usesFaces: Bool = true,
-                        includesFinish: Bool = true, preCorrection: PreCorrection? = nil) throws -> CIImage {
-        let image = preCorrection?(image) ?? image
+                        includesFinish: Bool = true, preCorrection: PreCorrection? = nil,
+                        match: ToneMatch.Adjustment? = nil) throws -> CIImage {
+        let image = Self.beforeLook(image, preCorrection: preCorrection, match: match)
         guard let cube = look.cube else { return image }
         let preparedCube: CameraPreparedLUTCube
         if let known = prepared[look.id] {
@@ -195,23 +196,32 @@ actor FilterEngine {
                                           includesFinish: includesFinish, includesCorrection: false)
     }
 
-    func preview(_ photo: Photo, look: FilterLook, intensity: Double = 1, usesFaces: Bool = true,
-                 preCorrection: PreCorrection? = nil) -> UIImage? {
-        render(photo.preview, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces, preCorrection: preCorrection)
+    /// What the look is given: the colour reference's correction, then the batch's match. One place, for the picture, the
+    /// graphs and the export.
+    static func beforeLook(_ image: CIImage, preCorrection: PreCorrection?, match: ToneMatch.Adjustment?) -> CIImage {
+        let corrected = preCorrection?(image) ?? image
+        return match?.apply(to: corrected) ?? corrected
     }
 
-    func thumbnail(_ photo: Photo, look: FilterLook, preCorrection: PreCorrection? = nil) -> UIImage? {
-        render(photo.thumbnail, look: look, photo: photo, intensity: 1, preCorrection: preCorrection)
+    func preview(_ photo: Photo, look: FilterLook, intensity: Double = 1, usesFaces: Bool = true,
+                 preCorrection: PreCorrection? = nil, match: ToneMatch.Adjustment? = nil) -> UIImage? {
+        render(photo.preview, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces, preCorrection: preCorrection,
+               match: match)
+    }
+
+    func thumbnail(_ photo: Photo, look: FilterLook, preCorrection: PreCorrection? = nil,
+                   match: ToneMatch.Adjustment? = nil) -> UIImage? {
+        render(photo.thumbnail, look: look, photo: photo, intensity: 1, preCorrection: preCorrection, match: match)
     }
 
     /// The graphs for one look at one strength.
     func scopes(_ photo: Photo, look: FilterLook, intensity: Double, usesFaces: Bool = true,
-                preCorrection: PreCorrection? = nil) -> LookScopes {
+                preCorrection: PreCorrection? = nil, match: ToneMatch.Adjustment? = nil) -> LookScopes {
         var scopes = LookScopes()
         if let image = try? graded(photo.thumbnail, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
-                                   preCorrection: preCorrection),
+                                   preCorrection: preCorrection, match: match),
            let pixels = LookScopes.pixels(image.cropped(to: photo.thumbnail.extent), context: readback),
-           let plain = LookScopes.pixels(preCorrection?(photo.thumbnail) ?? photo.thumbnail, context: readback) {
+           let plain = LookScopes.pixels(Self.beforeLook(photo.thumbnail, preCorrection: preCorrection, match: match), context: readback) {
             scopes.measure(bytes: pixels.bytes, plain: plain.bytes)
         }
         // The look alone, on known colours: no faces, no position-dependent finish.
@@ -233,9 +243,9 @@ actor FilterEngine {
     }
 
     private func render(_ image: CIImage, look: FilterLook, photo: Photo, intensity: Double, usesFaces: Bool = true,
-                        preCorrection: PreCorrection? = nil) -> UIImage? {
+                        preCorrection: PreCorrection? = nil, match: ToneMatch.Adjustment? = nil) -> UIImage? {
         guard let output = try? graded(image, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
-                                       preCorrection: preCorrection),
+                                       preCorrection: preCorrection, match: match),
               let cgImage = try? renderer.createCGImage(output.cropped(to: image.extent)) else { return nil }
         return UIImage(cgImage: cgImage)
     }
@@ -248,18 +258,39 @@ actor FilterEngine {
     /// `preCorrection` is the colour reference's correction: when given, the output's reference is re-written as
     /// `appliedToPixels`; otherwise the source's metadata is carried unchanged. `reference` says which reference
     /// that is (it defaults to the one in the file). "Original" with no correction and no resize returns the
-    /// file's own bytes.
+    /// file's own bytes. `match` is a batch's Match colors gain: it runs right after `preCorrection`, and an adjustment that
+    /// changes something counts as a change of the pixels (no pass-through).
     func export(_ photo: Photo, look: FilterLook, intensity: Double = 1, usesFaces: Bool = true, maxLongEdge: Int? = nil,
-                preCorrection: PreCorrection? = nil, reference: ActiveColorReference? = nil) throws -> URL {
+                preCorrection: PreCorrection? = nil, reference: ActiveColorReference? = nil,
+                match: ToneMatch.Adjustment? = nil) throws -> URL {
+        try exportWithFacts(photo, look: look, intensity: intensity, usesFaces: usesFaces, maxLongEdge: maxLongEdge,
+                            preCorrection: preCorrection, reference: reference, match: match).url
+    }
+
+    /// A finished photo export: the file, and what the engine did to make it.
+    struct PhotoExport: Sendable {
+        let url: URL
+        let facts: ExportFacts
+    }
+
+    /// `export`, with the facts of what was made. Same work, same file.
+    func exportWithFacts(_ photo: Photo, look: FilterLook, intensity: Double = 1, usesFaces: Bool = true, maxLongEdge: Int? = nil,
+                         preCorrection: PreCorrection? = nil, reference: ActiveColorReference? = nil,
+                         match: ToneMatch.Adjustment? = nil) throws -> PhotoExport {
+        let started = Date()
         let info = photo.info
         let long = max(photo.source.extent.width, photo.source.extent.height)
         let resizes = maxLongEdge.map { $0 > 0 && CGFloat($0) < long } ?? false
         let isOriginal = look.cube == nil || intensity <= 0
         let url: URL
         let data: Data
-        if isOriginal, preCorrection == nil, !resizes {
+        var facts: ExportFacts
+        let matches = match.map { !$0.isIdentity } ?? false
+        if isOriginal, preCorrection == nil, !matches, !resizes {
             data = info.data
             url = try ExportFiles.makeURL(look: look.name, extension: Self.originalExtension(for: info))
+            facts = ExportFacts(kind: .photo, format: ExportFacts.photoName(info.format), bitDepth: info.bitDepth > 0 ? info.bitDepth : 8,
+                                isHDR: info.isHDR, size: photo.source.extent.size, isOriginal: true)
         } else {
             guard !Self.isTooLarge(extent: photo.source.extent, deep: info.isDeep || info.isHDR) else { throw PhotoError.tooLarge }
             // A picture with transparency (PNG) is laid on white first: neither JPEG nor the 10-bit encoder keeps it, and
@@ -267,11 +298,15 @@ actor FilterEngine {
             let hasAlpha = info.properties[kCGImagePropertyHasAlpha as String] as? Bool == true
             let base = hasAlpha ? Self.flattenedOnWhite(photo.source) : photo.source
             let graded = try graded(base, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
-                                    preCorrection: preCorrection)
-            data = try encode(Self.resized(graded.cropped(to: photo.source.extent), maxLongEdge: maxLongEdge), info: info,
+                                    preCorrection: preCorrection, match: match)
+            let finished = Self.resized(graded.cropped(to: photo.source.extent), maxLongEdge: maxLongEdge)
+            data = try encode(finished, info: info,
                               preCorrected: preCorrection != nil, lookBaked: !isOriginal,
                               reference: reference ?? info.colorReference.map { ActiveColorReference($0) })
             url = try ExportFiles.makeURL(look: look.name, extension: info.format == .jpeg ? "jpg" : "heic")
+            let written = ExportFacts.encodedPhoto(format: info.format, isDeep: info.isDeep, isHDR: info.isHDR)
+            facts = ExportFacts(kind: .photo, format: written.name, bitDepth: written.bitDepth, isHDR: written.isHDR,
+                                size: finished.extent.size)
         }
         do {
             try data.write(to: url, options: .atomic)
@@ -279,7 +314,10 @@ actor FilterEngine {
             ExportFiles.discard(url)
             throw error
         }
-        return url
+        facts.seconds = Date().timeIntervalSince(started)
+        facts.sourceBytes = Int64(info.data.count)
+        facts.outputBytes = Int64(data.count)
+        return PhotoExport(url: url, facts: facts)
     }
 
     static func flattenedOnWhite(_ image: CIImage) -> CIImage {

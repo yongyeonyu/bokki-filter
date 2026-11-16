@@ -66,9 +66,14 @@ enum VideoFilter {
     // MARK: Preview
 
     /// Plays smaller than the file, so a 4K source keeps up on an old phone.
+    /// `split`, when on, shows the picture before the look (after the colour correction, the Log conversion and the batch's
+    /// colour match) to the left of the line and the graded picture to the right. It is only read here, per frame: an export
+    /// never takes it. `match` is the batch's Match colors gain for this movie, applied before the look.
     static func previewComposition(_ url: URL, look: FilterLook, intensity: Double = 1, usesFaces: Bool = true,
                                    conversion: DLogConversion? = nil,
-                                   preCorrection: (@Sendable (CIImage) -> CIImage)? = nil) async throws -> AVVideoComposition {
+                                   preCorrection: (@Sendable (CIImage) -> CIImage)? = nil,
+                                   match: ToneMatch.Adjustment? = nil,
+                                   split: SplitPosition? = nil) async throws -> AVVideoComposition {
         let asset = AVURLAsset(url: url)
         let info = try await info(url)
         let scale = min(1, previewSide / max(info.size.width, info.size.height))
@@ -78,7 +83,14 @@ enum VideoFilter {
             let small = request.sourceImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale)).cropped(to: canvas)
             let corrected = preCorrection?(small) ?? small
             let converted = conversion?.apply(to: corrected) ?? corrected
-            let result = grade?(converted, request.compositionTime.seconds) ?? converted
+            let before = match?.apply(to: converted) ?? converted
+            var result = before
+            if let grade {
+                let graded = grade(before, request.compositionTime.seconds)
+                result = split?.isOn == true
+                    ? SplitCompare.composite(original: before, graded: graded, fraction: split?.fraction ?? 0.5, extent: canvas)
+                    : graded
+            }
             #if DEBUG
             FilterBench.countPreviewFrame()
             #endif
@@ -111,10 +123,12 @@ enum VideoFilter {
 
     /// A finished export. `isOriginal` means nothing had to change, so `url` is the source file itself and is not the
     /// export's to delete. `warnings` name what was left out (an extra video track, a track the writer could not take).
+    /// `facts` says what the file is now and what was carried.
     struct Exported: Sendable {
         let url: URL
         let isOriginal: Bool
         let warnings: [String]
+        let facts: ExportFacts
     }
 
     final class CancelFlag: @unchecked Sendable {
@@ -132,26 +146,35 @@ enum VideoFilter {
     /// (the colour reference is re-written there when the correction was applied); nil carries the source's unchanged.
     static func export(_ source: URL, look: FilterLook?, intensity: Double = 1, usesFaces: Bool = true, conversion: DLogConversion? = nil,
                        settings: ExportSettings = ExportSettings(), preCorrection: (@Sendable (CIImage) -> CIImage)? = nil,
+                       match: ToneMatch.Adjustment? = nil,
                        outputMetadata: (@Sendable ([AVMetadataItem]) -> [AVMetadataItem])? = nil, forceReencode: Bool = false, inFlight: Int = framesInFlight,
                        progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Exported {
         if let look, CameraLUTPresets.isPhotoOnly(look.id) { throw ExportError.photoOnlyLook(look.name) }
-        let cube = look?.cube
-        if cube == nil, conversion == nil, preCorrection == nil, !settings.changesVideo, !forceReencode {
+        let started = Date()
+        // A look at strength 0 changes nothing, as for a photo: it counts as no look (unless the encode is forced).
+        let cube = intensity <= 0 && !forceReencode ? nil : look?.cube
+        // A colour match that changes nothing (the movie already is the target) leaves the picture alone.
+        let matches = match.map { !$0.isIdentity } ?? false
+        if cube == nil, conversion == nil, preCorrection == nil, !matches, !settings.changesVideo, !forceReencode {
             guard FileManager.default.fileExists(atPath: source.path) else { throw CocoaError(.fileNoSuchFile) }
-            return Exported(url: source, isOriginal: true, warnings: [])
+            let facts = await originalFacts(source, started: started)
+            return Exported(url: source, isOriginal: true, warnings: [], facts: facts)
         }
 
         let asset = AVURLAsset(url: source)
-        let plan = try await Plan.make(asset: asset, settings: settings)
+        // A converted Log picture is Rec.709 SDR: it is written and tagged as that, not with the source's Log tags.
+        let plan = try await Plan.make(asset: asset, settings: settings, convertsToRec709: conversion != nil)
         try ExportFiles.requireRoom(forBytes: plan.estimatedBytes)
         let failures = GradeFailures()
         let lookGrade = try cube.map { try grader($0, intensity: intensity, usesFaces: usesFaces, failures: failures) }
         var grade: (@Sendable (CIImage, Double) -> CIImage)?
-        if lookGrade != nil || conversion != nil || preCorrection != nil {
+        if lookGrade != nil || conversion != nil || preCorrection != nil || matches {
+            // The order: colour reference, Log conversion, colour match, look. The match is one fixed gain for the whole movie.
             grade = { image, time in
                 let corrected = preCorrection?(image) ?? image
                 let converted = conversion?.apply(to: corrected) ?? corrected
-                return lookGrade?(converted, time) ?? converted
+                let matched = match?.apply(to: converted) ?? converted
+                return lookGrade?(matched, time) ?? matched
             }
         }
         let output = try ExportFiles.makeURL(look: look?.name ?? "Video", extension: "mov")
@@ -162,7 +185,9 @@ enum VideoFilter {
                 do {
                     let warnings = try await transcode(plan, output: output, grade: grade, metadata: outputMetadata?(plan.metadata), inFlight: inFlight,
                                                         flag: flag, failures: failures, progress: progress)
-                    return Exported(url: output, isOriginal: false, warnings: plan.warnings + warnings)
+                    let all = plan.warnings + warnings
+                    return Exported(url: output, isOriginal: false, warnings: all,
+                                    facts: exportFacts(of: plan, output: output, source: source, started: started, warnings: all))
                 } catch {
                     ExportFiles.discard(output)
                     throw error
@@ -171,6 +196,39 @@ enum VideoFilter {
         } onCancel: {
             flag.cancel()
         }
+    }
+
+    /// What a re-encoded movie is, from the plan it was made with. Sound is carried or the export fails, so any audio
+    /// track in the plan was copied.
+    static func exportFacts(of plan: Plan, output: URL, source: URL, started: Date, warnings: [String]) -> ExportFacts {
+        ExportFacts(kind: .video, format: plan.color.codec == .h264 ? "H.264" : "HEVC", bitDepth: plan.color.isTenBit ? 10 : 8,
+                    isHDR: plan.color.isHDR, size: plan.outputSize, duration: plan.duration,
+                    audioCopied: plan.others.contains { $0.mediaType == .audio }, isOriginal: false,
+                    seconds: Date().timeIntervalSince(started), sourceBytes: ExportFacts.fileSize(source),
+                    outputBytes: ExportFacts.fileSize(output), warnings: warnings)
+    }
+
+    /// The facts of a movie passed through untouched, read from the source itself; what cannot be read stays at its
+    /// plain default.
+    private static func originalFacts(_ source: URL, started: Date) async -> ExportFacts {
+        let asset = AVURLAsset(url: source)
+        var facts = ExportFacts(kind: .video, format: "Video", isOriginal: true, sourceBytes: ExportFacts.fileSize(source),
+                                outputBytes: ExportFacts.fileSize(source))
+        if let info = try? await info(source) {
+            facts.size = info.size
+            facts.duration = info.duration
+        }
+        if let track = try? await asset.loadTracks(withMediaType: .video).first,
+           let description = (try? await track.load(.formatDescriptions))?.first {
+            let color = SourceColor(description)
+            let code = SourceFacts(description).subType
+            facts.format = ExportFacts.videoCodecName(CodecChoice.name(code))
+            facts.bitDepth = color.isTenBit ? 10 : 8
+            facts.isHDR = color.isHDR
+        }
+        facts.audioCopied = ((try? await asset.loadTracks(withMediaType: .audio)) ?? []).isEmpty == false
+        facts.seconds = Date().timeIntervalSince(started)
+        return facts
     }
 
     /// About how many bytes a movie exported with `settings` takes; nil when the file cannot be read.

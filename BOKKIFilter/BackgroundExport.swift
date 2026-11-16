@@ -30,6 +30,7 @@ final class BackgroundExport {
     private var background = UIBackgroundTaskIdentifier.invalid
     private var onExpire: (@MainActor () -> Void)?
     private var fraction = 0.0
+    private var title = ""
 
     var isActive: Bool { identifier != nil }
 
@@ -43,6 +44,7 @@ final class BackgroundExport {
     func begin(title: String, subtitle: String, onExpire: @escaping @MainActor () -> Void) {
         guard identifier == nil else { return }
         self.onExpire = onExpire
+        self.title = title
         fraction = 0
         let id = "\(Self.identifierPrefix).\(UUID().uuidString)"
         identifier = id
@@ -84,6 +86,13 @@ final class BackgroundExport {
         fraction = min(max(value, 0), 1)
         if #available(iOS 26.0, *), let continued = task as? BGContinuedProcessingTask {
             continued.progress.completedUnitCount = Int64((fraction * 1000).rounded())
+        }
+    }
+
+    /// New words under the title in the system's progress view ("3 of 12 · about 2 min left").
+    func update(subtitle: String) {
+        if #available(iOS 26.0, *), let continued = task as? BGContinuedProcessingTask {
+            continued.updateTitle(title, subtitle: subtitle)
         }
     }
 

@@ -55,6 +55,34 @@ final class EditorModel {
     var selected = "original"
     var group: String?
     var comparing = false
+    // MARK: - Split compare
+    /// The before/after line is on.
+    var splitOn = false
+    /// Where the line is, 0...1 across the picture; the views read this.
+    var splitFraction = 0.5
+    /// The same position for the video frame handler, which runs off the main actor.
+    @ObservationIgnored let split = SplitPosition()
+
+    func toggleSplit() {
+        splitOn.toggle()
+        split.isOn = splitOn
+        refreshVideoFrame()
+    }
+
+    func setSplit(_ fraction: Double) {
+        let clamped = SplitCompare.clamped(fraction)
+        guard clamped != splitFraction else { return }
+        splitFraction = clamped
+        split.fraction = clamped
+        refreshVideoFrame()
+    }
+
+    /// A paused movie shows the last frame it drew: a zero-tolerance seek to where it is draws it again through the handler.
+    /// While it plays, the next frame uses the new position by itself.
+    func refreshVideoFrame() {
+        guard let player, player.timeControlStatus != .playing, player.currentItem != nil else { return }
+        player.seek(to: player.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero)
+    }
     @ObservationIgnored var holding: Task<Void, Never>?
     @ObservationIgnored var importTask: Task<Void, Never>?
     var importProgress: Double?
@@ -141,10 +169,26 @@ final class EditorModel {
         set { videoSession.shownComposition = newValue }
     }
     var exportProgress: Double?
+    /// "3 of 12 · about 2 min left" while a batch runs; nil otherwise.
+    var progressText: String?
+    @ObservationIgnored var batchStarted: Date?
+    @ObservationIgnored var batchDone = 0
+    @ObservationIgnored var batchTotal = 0
     @ObservationIgnored var exportTask: Task<Void, Never>?
+    /// One export at a time for the whole app, Shortcuts included; tests give a model a gate of its own.
+    @ObservationIgnored var processGate = ExportGate.shared
+    /// The user album a batch saved to Photos goes into; nil for none.
+    @ObservationIgnored var batchAlbumTitle: String?
+    /// What was measured of the batch's items for Match colors, kept so nothing is measured twice.
+    @ObservationIgnored let matchStats = MatchStatsCache()
     var strength = 10.0
     var usesFaces = true
-    var convertsLog = false
+    /// The LOG button: D-Log footage converted by hand. Apple Log is found by itself (`detectedLog`).
+    var convertsLog = false {
+        didSet { if oldValue != convertsLog { logChanged() } }
+    }
+    /// The Log flavour the open movie's file declares, if any. Such a movie is always converted, and the button shows it.
+    var detectedLog: LogKind?
     var scopes: LookScopes?
     /// How many graph views are on screen; the graphs are measured only while there is one (or the tuning sheet is up).
     @ObservationIgnored var scopeViews = 0
@@ -176,6 +220,29 @@ final class EditorModel {
 
     /// A reference whose correction can still be turned on and off (one that is already in the pixels has nothing to toggle).
     var canCorrect: Bool { activeReference.map { !$0.reference.appliedToPixels } ?? false }
+
+    /// What is done to a movie's picture before the look, as part of a key: the detected Log flavour, the manual conversion, or none.
+    var logKey: String { detectedLog?.rawValue ?? (convertsLog ? "manual" : "off") }
+
+    /// What the thumbnails and graphs of the open item are given before the look: the colour correction and, for a movie, its
+    /// Log conversion, the same as the preview and the saved file get.
+    var previewCorrection: (@Sendable (CIImage) -> CIImage)? {
+        let reference = correction
+        let conversion = video != nil ? logConversion : nil
+        guard reference != nil || conversion != nil else { return nil }
+        return { image in
+            let corrected = reference?(image) ?? image
+            return conversion?.apply(to: corrected) ?? corrected
+        }
+    }
+
+    /// The Log conversion changed: what was drawn with the old one is drawn again.
+    func logChanged() {
+        guard video != nil else { return }
+        videoSession.resetCompositions()
+        thumbnails = [:]
+        if let photo { Task { await makeThumbnails(photo) } }
+    }
 
     /// Part of every key that stands for rendered pictures: changes with the reference and with the switch.
     var referenceKey: String {
@@ -227,7 +294,7 @@ final class EditorModel {
 
     /// Changes whenever the picture or its graphs have to be drawn again.
     var renderKey: String {
-        "\(opened)|\(looks.count)|\(selected)|\(strength)|\(usesFaces)|\(convertsLog)|\(recipeRevision)|\(referenceKey)"
+        "\(opened)|\(looks.count)|\(selected)|\(strength)|\(usesFaces)|\(logKey)|\(recipeRevision)|\(referenceKey)"
     }
 
     var showsEditor: Bool { photo != nil || player != nil }
@@ -391,18 +458,18 @@ final class EditorModel {
     /// written a few at a time, because every write redraws the stations.
     func makeThumbnails(_ loaded: FilterEngine.Photo) async {
         thumbnailTask?.cancel()
-        let key = referenceKey, correction = correction, list = looks
+        let key = referenceKey + "|" + logKey, correction = previewCorrection, list = looks
         let task = Task { @MainActor [weak self] in
             var pending: [String: UIImage] = [:]
             @MainActor func flush() {
-                guard let self, !pending.isEmpty, self.photo?.source === loaded.source, key == self.referenceKey else { pending = [:]; return }
+                guard let self, !pending.isEmpty, self.photo?.source === loaded.source, key == self.referenceKey + "|" + self.logKey else { pending = [:]; return }
                 self.thumbnails.merge(pending) { _, new in new }
                 pending = [:]
             }
             for look in list {
                 guard let self, !Task.isCancelled, self.thumbnails[look.id] == nil else { continue }
                 let image = await self.engine.thumbnail(loaded, look: look, preCorrection: correction)
-                guard self.photo?.source === loaded.source, key == self.referenceKey else { return }
+                guard self.photo?.source === loaded.source, key == self.referenceKey + "|" + self.logKey else { return }
                 pending[look.id] = image
                 if pending.count >= Self.thumbnailBatch { flush() }
             }
@@ -425,7 +492,7 @@ final class EditorModel {
         guard let photo else { return }
         // "Original" has nothing to draw, unless the colour correction changes the picture.
         guard look.cube != nil || correction != nil else { graded = nil; return }
-        let image = await engine.preview(photo, look: look, intensity: intensity, usesFaces: usesFaces, preCorrection: correction)
+        let image = await engine.preview(photo, look: look, intensity: intensity, usesFaces: usesFaces, preCorrection: previewCorrection)
         if !Task.isCancelled { graded = image }
     }
 
@@ -438,7 +505,7 @@ final class EditorModel {
         let key = renderKey
         try? await Task.sleep(for: .milliseconds(120))
         guard !Task.isCancelled, showsGraphs, key == renderKey, let photo, let look = selectedLook else { return }
-        let measured = await engine.scopes(photo, look: look, intensity: intensity, usesFaces: usesFaces, preCorrection: correction)
+        let measured = await engine.scopes(photo, look: look, intensity: intensity, usesFaces: usesFaces, preCorrection: previewCorrection)
         if !Task.isCancelled, key == renderKey { scopes = measured }
         #if DEBUG
         measured.dumpIfAsked(look: look.id, strength: strength, usesFaces: usesFaces, cancelled: Task.isCancelled)
@@ -492,7 +559,7 @@ final class EditorModel {
 
     func refreshTunedThumbnail() {
         guard let photo, let look = selectedLook else { return }
-        let correction = correction
+        let correction = previewCorrection
         Task { thumbnails[look.id] = await engine.thumbnail(photo, look: look, preCorrection: correction) }
     }
 }

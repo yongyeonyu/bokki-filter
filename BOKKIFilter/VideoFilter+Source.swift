@@ -202,6 +202,32 @@ extension VideoFilter {
         }
 
         var profileCodec: EncoderProfile.Codec { codec == .h264 ? .h264 : .hevc }
+
+        private init(base: SourceColor, tags: ColorTags) {
+            let resolved = tags.resolved
+            fileTags = tags
+            isHDR = false
+            primaries = resolved.primaries
+            transfer = resolved.transfer
+            matrix = resolved.matrix
+            codec = base.codec
+            isTenBit = base.isTenBit
+            isFullRange = base.isFullRange
+            isDolbyVision = false
+            isDelivery = base.isDelivery
+            chroma = base.chroma
+            masteringDisplay = nil
+            contentLight = nil
+        }
+
+        /// The colour of a picture that a Log conversion has turned into normal colour: SDR Rec.709 in all three tags, with no
+        /// HDR metadata and no Dolby Vision, whatever the Log source said (Apple Log is BT.2020 with its own curve). The depth,
+        /// range, codec and chroma stay the source's.
+        var convertedToRec709: SourceColor {
+            SourceColor(base: self, tags: ColorTags(primaries: AVVideoColorPrimaries_ITU_R_709_2,
+                                                     transfer: AVVideoTransferFunction_ITU_R_709_2,
+                                                     matrix: AVVideoYCbCrMatrix_ITU_R_709_2))
+        }
     }
 
     /// One track and what a player needs to treat it as the source did.
@@ -270,7 +296,8 @@ extension VideoFilter {
         /// The tracks other than the picture that go through untouched.
         static let carriedTypes: [AVMediaType] = [.audio, .timecode, .metadata, .text, .subtitle, .closedCaption]
 
-        static func make(asset: AVURLAsset, settings: ExportSettings) async throws -> Plan {
+        /// `convertsToRec709`: a Log conversion is on the picture, so it comes out as SDR Rec.709 (`SourceColor.convertedToRec709`).
+        static func make(asset: AVURLAsset, settings: ExportSettings, convertsToRec709: Bool = false) async throws -> Plan {
             let tracks = try await asset.load(.tracks)
             let videos = tracks.filter { $0.mediaType == .video }
             var chosen: AVAssetTrack?
@@ -282,7 +309,8 @@ extension VideoFilter {
 
             let (size, transform, rate, frameRate) = try await track.load(.naturalSize, .preferredTransform, .estimatedDataRate, .nominalFrameRate)
             let (formats, segments, range, timescale) = try await track.load(.formatDescriptions, .segments, .timeRange, .naturalTimeScale)
-            let color = SourceColor(formats.first)
+            let sourceColor = SourceColor(formats.first)
+            let color = convertsToRec709 ? sourceColor.convertedToRec709 : sourceColor
             let firstFrame = segments.first { !$0.isEmpty }?.timeMapping.target.start ?? .zero
             let assetDuration = try await asset.load(.duration)
             let duration = assetDuration.seconds

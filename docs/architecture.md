@@ -64,3 +64,14 @@
 - 한 번에 하나만 저장합니다. 저장 중에는 가져오기와 두 번째 저장을 막습니다.
 - 사진 보관함 권한(추가 전용)은 내보내기 전에 묻습니다. 거부되면 결과를 버리지 않습니다.
 - 긴 영상은 `BGContinuedProcessingTask`로 시스템 진행 표시와 함께 계속합니다. 백그라운드 GPU 권한(entitlement)은 쓰지 않으므로, 시스템이 작업을 끝내면 이유를 알려 줍니다.
+- 앱과 단축어(`ApplyLookIntent`)는 한 프로세스에서 `ExportGate.shared`로 한 번에 하나만 내보냅니다. 저장(`perform`)이 먼저 잡고 모든 출구에서 놓습니다. 단축어가 잡고 있으면 "BOKKI Filter is busy saving…"를 보이고 아무것도 하지 않습니다. 테스트의 모델은 `processGate`를 자기 것으로 바꿉니다.
+
+## 일괄 처리 (`BatchExport`, `BatchItem`, `ToneMeasure`)
+
+- 항목(`BatchItem`)은 차례가 올 때 가져옵니다(fetch → 만들기 → sink 또는 보관 → 가져오기가 만든 임시 원본 삭제). 항목 하나가 실패하면 이유와 함께 세고 계속합니다. 취소하면 멈추고 치웁니다. 진행은 항목 무게(영상은 초, 사진은 1) 안에서 가져오기 15% + 내보내기 85%이고 뒤로 가지 않습니다(`Meter`).
+- 사진 보관함으로 저장하면 sink가 항목마다 `photoSaver.save([file], toAlbum: batchAlbumTitle)`를 부르고 파일을 지웁니다. 파일·공유는 끝까지 모았다가 한 번에 넘기므로, 시작 전에 원본 크기 합으로 빈 공간을 확인합니다.
+- 진행 문구(`EditorModel.remainingText`): "3 of 12 · about 2 min left". 5초가 지나고 3%를 넘기기 전에는 시간을 말하지 않습니다.
+- Match colors(`ToneMatch`, `ExportSettings.toneMatch`): 순서는 색 기준 → Log 변환 → 톤 맞춤 → 필터. 항목마다 자기 통계(사진: 작은 복사본, 영상: 길이에 걸친 최대 5장)를 한 번 재고, 목표(`.openItem` = 열린 항목, `.average` = 모든 항목의 평균)로 가는 곱셈 하나(영상은 클립 전체에 같은 값)를 필터 앞에 적용합니다. 평균은 첫 패스에서 모든 항목을 가져와 재므로 진행의 처음 15%를 씁니다. 통계는 `MatchStatsCache`에 항목별로 남겨 두 번 재지 않습니다. 목표를 믿을 수 없으면 맞추지 않고 경고 하나를 더합니다. 항목이 하나뿐인 저장은 이 설정을 무시합니다.
+- 영상 총 목표 크기(`ExportSettings.totalTarget`): 켜면 목표 MB를 영상 길이 비율로 나눕니다(`ExportSettings.share`). 항목마다 `targetIsReachable`을 따로 봅니다. 해상도는 어떤 항목도 키우지 않습니다(`outputSize`).
+- Apple Log: 영상마다 `LogDetection`으로 찾고(찾으면 항상 Apple Log 변환, D-Log를 겹치지 않음), 못 찾았을 때만 LOG 버튼(D-Log)을 따릅니다. 변환한 영상은 SDR Rec.709로 태그를 씁니다(`SourceColor.convertedToRec709`). 썸네일과 그래프도 같은 변환을 거칩니다.
+- 나란히 보기(split)는 미리보기 합성 핸들러에서만 읽습니다. 내보내기는 읽지 않습니다.

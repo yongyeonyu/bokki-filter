@@ -14,7 +14,15 @@ final class FakePhotoSaver: PhotoSaving, @unchecked Sendable {
     private var stored: [URL] = []
     var failing = 0
     var denied = false
+    private var storedAlbums: [String?] = []
+    /// The album title of each `save(_:toAlbum:)` call, in order.
+    var albums: [String?] { lock.withLock { storedAlbums } }
     var copies: [URL] { lock.withLock { stored } }
+
+    func save(_ urls: [URL], toAlbum title: String?) async throws -> PhotoSaveOutcome {
+        lock.withLock { storedAlbums.append(title) }
+        return try await save(urls)
+    }
 
     func requestAccess() async -> PhotoAccess { denied ? .denied : .granted }
 
@@ -234,6 +242,7 @@ struct SavingTests {
         model.looks = FilterEngine.loadLooks()
         model.exportGate = { true }
         model.photoSaver = saver
+        model.processGate = ExportGate()
         return model
     }
 
@@ -244,7 +253,7 @@ struct SavingTests {
         await model.open(try PhotoFixture.make(PhotoFixture.Options()))
         await model.save(to: .photos)
         #expect(saver.copies.count == 1)
-        #expect(model.status == "Saved to Photos")
+        #expect(model.status?.hasPrefix("Saved to Photos") == true)
         #expect(model.message == nil)
         // Original, nothing to change: the file's own bytes.
         #expect(try Data(contentsOf: saver.copies[0]) == model.photo?.info.data)
@@ -303,7 +312,7 @@ struct SavingTests {
         #expect(saver.copies.count == 1)
         let facts = try await ClipFacts.read(saver.copies[0])
         #expect(facts.size == CGSize(width: 1280, height: 720))
-        #expect(model.status == "Saved to Photos")
+        #expect(model.status?.hasPrefix("Saved to Photos") == true)
         model.video = nil
     }
 

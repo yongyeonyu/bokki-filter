@@ -1,0 +1,68 @@
+import CoreImage
+import Foundation
+
+/// Where the split line is, shared with the video frame handler, which runs off the main actor.
+final class SplitPosition: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storedFraction: Double
+    private var storedOn = false
+
+    init(fraction: Double = 0.5) {
+        storedFraction = SplitCompare.clamped(fraction)
+    }
+
+    /// 0...1 across the picture's width, clamped.
+    var fraction: Double {
+        get { lock.lock(); defer { lock.unlock() }; return storedFraction }
+        set { lock.lock(); defer { lock.unlock() }; storedFraction = SplitCompare.clamped(newValue) }
+    }
+
+    var isOn: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return storedOn }
+        set { lock.lock(); defer { lock.unlock() }; storedOn = newValue }
+    }
+}
+
+/// The before/after split: pure geometry and the per-frame composite.
+enum SplitCompare {
+    /// Keeps the line reachable: it never sits on the very edge.
+    static func clamped(_ fraction: Double) -> Double {
+        guard fraction.isFinite else { return 0.5 }
+        return min(0.98, max(0.02, fraction))
+    }
+
+    /// The part that shows the original: from the left edge to the line, whole pixels.
+    static func leftRect(fraction: Double, in extent: CGRect) -> CGRect {
+        let width = (extent.width * clamped(fraction)).rounded()
+        return CGRect(x: extent.minX, y: extent.minY, width: width, height: extent.height)
+    }
+
+    /// Original on the left of the line, graded on the right; both images share `extent`. Used per video frame.
+    static func composite(original: CIImage, graded: CIImage, fraction: Double, extent: CGRect) -> CIImage {
+        let left = leftRect(fraction: fraction, in: extent)
+        let right = CGRect(x: left.maxX, y: extent.minY, width: extent.width - left.width, height: extent.height)
+        return graded.cropped(to: right)
+            .composited(over: original.cropped(to: left))
+            .cropped(to: extent)
+    }
+
+    /// The line's position for a touch at `x` in a picture `width` wide.
+    static func fraction(forDragAt x: CGFloat, width: CGFloat) -> Double {
+        guard width > 0 else { return 0.5 }
+        return clamped(Double(x / width))
+    }
+
+    /// For accessibility increment and decrement.
+    static func step(_ fraction: Double, by delta: Double) -> Double {
+        clamped(fraction + delta)
+    }
+
+    /// Where a picture of `content` size sits when it is fitted inside `bounds`, centred.
+    static func fittedRect(content: CGSize, in bounds: CGSize) -> CGRect {
+        guard content.width > 0, content.height > 0, bounds.width > 0, bounds.height > 0 else { return .zero }
+        let scale = min(bounds.width / content.width, bounds.height / content.height)
+        let size = CGSize(width: content.width * scale, height: content.height * scale)
+        return CGRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2,
+                      width: size.width, height: size.height)
+    }
+}

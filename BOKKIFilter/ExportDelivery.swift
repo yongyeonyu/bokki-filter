@@ -19,10 +19,17 @@ protocol PhotoSaving: Sendable {
     func requestAccess() async -> PhotoAccess
     /// Adds each file to the library as it is. Throws `PhotoLibrarySaver.Failure` when the library cannot be written to.
     func save(_ urls: [URL]) async throws -> PhotoSaveOutcome
+    /// Like `requestAccess()`, but when `forAlbum` is true asks for read-write access, which putting results into an album needs.
+    /// Falls back to add-only access when read-write is refused; the save then goes without the album.
+    func requestAccess(forAlbum: Bool) async -> PhotoAccess
+    /// Adds the files and, when `title` is given, puts them in the user album with that title (created if missing).
+    func save(_ files: [URL], toAlbum title: String?) async throws -> PhotoSaveOutcome
 }
 
 extension PhotoSaving {
     func requestAccess() async -> PhotoAccess { .granted }
+    func requestAccess(forAlbum: Bool) async -> PhotoAccess { await requestAccess() }
+    func save(_ files: [URL], toAlbum title: String?) async throws -> PhotoSaveOutcome { try await save(files) }
 }
 
 /// Saves into the Photos library with add-only access: the files are stored as they are (no re-encoding), in one change
@@ -51,32 +58,64 @@ struct PhotoLibrarySaver: PhotoSaving {
         }
     }
 
+    func requestAccess(forAlbum: Bool) async -> PhotoAccess {
+        guard forAlbum else { return await requestAccess() }
+        var status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if status == .notDetermined { status = await PHPhotoLibrary.requestAuthorization(for: .readWrite) }
+        switch status {
+        case .authorized, .limited: return .granted
+        // Refused: adding alone may still be allowed, and the files are then saved without the album.
+        default: return await requestAccess()
+        }
+    }
+
     func save(_ urls: [URL]) async throws -> PhotoSaveOutcome {
-        switch await requestAccess() {
+        try await save(urls, toAlbum: nil)
+    }
+
+    func save(_ urls: [URL], toAlbum title: String?) async throws -> PhotoSaveOutcome {
+        let wantsAlbum = title != nil
+        switch await requestAccess(forAlbum: wantsAlbum) {
         case .granted: break
         case .denied: throw Failure.denied
         case .restricted: throw Failure.restricted
         }
+        // The album needs read-write access; without it the files are saved on their own.
+        var album = title
+        if wantsAlbum {
+            let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+            if status != .authorized && status != .limited { album = nil }
+        }
         do {
-            try await Self.add(urls)
+            try await Self.add(urls, album: album)
             return PhotoSaveOutcome(saved: urls.count, failed: 0)
         } catch {
             // One bad file fails the whole change: find out which ones are fine.
             var saved = 0
-            for url in urls where (try? await Self.add([url])) != nil { saved += 1 }
+            for url in urls where (try? await Self.add([url], album: album)) != nil { saved += 1 }
             return PhotoSaveOutcome(saved: saved, failed: urls.count - saved)
         }
     }
 
-    private static func add(_ urls: [URL]) async throws {
+    private static func add(_ urls: [URL], album: String?) async throws {
         try await PHPhotoLibrary.shared().performChanges {
+            var placeholders: [PHObjectPlaceholder] = []
             for url in urls {
                 let isMovie = UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true
                 let options = PHAssetResourceCreationOptions()
                 options.shouldMoveFile = false
                 options.originalFilename = url.lastPathComponent
-                PHAssetCreationRequest.forAsset().addResource(with: isMovie ? .video : .photo, fileURL: url, options: options)
+                let request = PHAssetCreationRequest.forAsset()
+                request.addResource(with: isMovie ? .video : .photo, fileURL: url, options: options)
+                if let placeholder = request.placeholderForCreatedAsset { placeholders.append(placeholder) }
             }
+            guard let album, !placeholders.isEmpty else { return }
+            let options = PHFetchOptions()
+            options.predicate = NSPredicate(format: "title = %@", album)
+            let existing = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: options).firstObject
+            let change = existing.flatMap { PHAssetCollectionChangeRequest(for: $0) }
+                ?? PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: album)
+            change.addAssets(placeholders as NSArray)
         }
     }
 }

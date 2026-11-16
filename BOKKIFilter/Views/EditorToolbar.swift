@@ -24,22 +24,27 @@ struct EditorToolbar: View {
                 }
             }
             Spacer(minLength: 8)
-            // Only once a camera's log footage has been measured and the conversion ships with the app.
-            if model.video != nil, DLogConversion.action6 != nil {
+            // Apple Log is found by itself and always converted: the button then shows it and cannot be switched off. D-Log has
+            // no tag, so it is switched on by hand, once a camera's log footage has been measured and the conversion ships.
+            if model.video != nil, model.detectedLog != nil || DLogConversion.action6 != nil {
+                let detected = model.detectedLog != nil
+                let isOn = detected || model.convertsLog
                 Button {
-                    model.convertsLog.toggle()
+                    if !detected { model.convertsLog.toggle() }
                 } label: {
                     Text("LOG")
                         .font(.system(size: 12, weight: .bold, design: .rounded))
-                        .foregroundStyle(model.convertsLog ? Style.ink : Style.faded)
+                        .foregroundStyle(isOn ? Style.ink : Style.faded)
                         .frame(width: 36, height: 36)
-                        .background { if model.convertsLog { Circle().fill(Style.yellow) } }
+                        .background { if isOn { Circle().fill(Style.yellow) } }
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
+                .disabled(detected)
                 .hoverEffect(.highlight)
-                .accessibilityLabel("Convert D-Log footage")
-                .accessibilityValue(model.convertsLog ? "On" : "Off")
+                .accessibilityLabel(detected ? "Log footage detected" : "Convert D-Log footage")
+                .accessibilityValue(isOn ? "On" : "Off")
+                .accessibilityIdentifier("bokki.filter.log")
             }
             Menu {
                 Button { model.showsPhotoPicker = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
@@ -58,6 +63,19 @@ struct EditorToolbar: View {
             .disabled(model.exporting)
             .accessibilityLabel("Choose another photo or video")
             .accessibilityIdentifier("bokki.filter.choose.more")
+            Button { model.toggleSplit() } label: {
+                Image(systemName: "rectangle.split.2x1")
+                    .font(.system(size: 19))
+                    .foregroundStyle(model.splitOn ? Style.ink : Style.faded)
+                    .frame(width: 36, height: 36)
+                    .background { if model.splitOn { Circle().fill(Style.yellow) } }
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .hoverEffect(.highlight)
+            .accessibilityLabel("Compare before and after")
+            .accessibilityAddTraits(model.splitOn ? .isSelected : [])
+            .accessibilityIdentifier("bokki.filter.compare")
             Button { model.showsOptions = true } label: {
                 Image(systemName: "gearshape")
                     .font(.system(size: 19))

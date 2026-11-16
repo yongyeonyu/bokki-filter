@@ -38,7 +38,8 @@ struct ExportOptionsView: View {
             Form {
                 Section("Video resolution") {
                     ForEach(ExportSettings.VideoResolution.allCases, id: \.self) { resolution in
-                        let blocked = model.videoSize.map { settings.upscales(resolution, source: $0) } ?? false
+                        // A batch holds movies of other sizes: a size larger than one of them just does not enlarge that one.
+                        let blocked = isBatch ? false : (model.videoSize.map { settings.upscales(resolution, source: $0) } ?? false)
                         row(Self.title(resolution), selected: settings.videoResolution == resolution, enabled: !blocked,
                             id: "resolution.\(resolution.rawValue)") { model.exportSettings.videoResolution = resolution }
                     }
@@ -63,12 +64,16 @@ struct ExportOptionsView: View {
                                 }
                             Text("MB").foregroundStyle(.secondary)
                         }
+                        if movieCount > 1 {
+                            Toggle("Total for all videos", isOn: $model.exportSettings.totalTarget)
+                                .accessibilityIdentifier("bokki.filter.options.target.total")
+                        }
                     }
-                    if model.video != nil {
+                    if model.video != nil || (isBatch && movieCount > 0) {
                         HStack {
                             Text("Estimated size")
                             Spacer()
-                            Text(estimate.map { "about " + ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "…")
+                            Text(isBatch ? "varies by item" : (estimate.map { "about " + ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "…"))
                                 .foregroundStyle(.secondary)
                                 .accessibilityIdentifier("bokki.filter.options.estimate")
                         }
@@ -86,6 +91,19 @@ struct ExportOptionsView: View {
                         Text("Fit")
                     } footer: {
                         Text("Fit keeps the whole picture and adds bars. Fill crops the edges. Stretch changes the shape.")
+                    }
+                }
+                if isBatch {
+                    Section {
+                        ForEach(ToneMatch.Target.allCases, id: \.self) { target in
+                            row(Self.title(target), selected: settings.toneMatch == target, enabled: true, id: "match.\(target.rawValue)") {
+                                model.exportSettings.toneMatch = target
+                            }
+                        }
+                    } header: {
+                        Text("Match colors")
+                    } footer: {
+                        Text("Evens out exposure and white balance across the batch before the look.")
                     }
                 }
                 Section {
@@ -116,9 +134,15 @@ struct ExportOptionsView: View {
         .presentationDetents([.large])
     }
 
+    /// More than one item is picked: choices that depend on one item's size are not decided from the open one.
+    private var isBatch: Bool { model.batch.count > 1 }
+
+    private var movieCount: Int { model.batch.filter(\.isMovie).count }
+
     /// Fit, fill and stretch only matter when the frame's shape is not the movie's.
     private var showsFit: Bool {
         guard settings.videoResolution != .source else { return false }
+        if isBatch { return true }
         guard let size = model.videoSize else { return true }
         return settings.reshapes(source: size)
     }
@@ -170,6 +194,14 @@ struct ExportOptionsView: View {
         case .fhd1080: "1080p"
         case .hd720: "720p"
         case .sd480: "480p"
+        }
+    }
+
+    static func title(_ target: ToneMatch.Target) -> String {
+        switch target {
+        case .off: "Off"
+        case .openItem: "To this item"
+        case .average: "To the average"
         }
     }
 
