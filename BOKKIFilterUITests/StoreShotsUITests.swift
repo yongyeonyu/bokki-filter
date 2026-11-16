@@ -1,0 +1,99 @@
+import XCTest
+
+/// App Store screenshots and the preview recording, taken from the real app. Runs only when `/tmp/bokki-store-shots`
+/// exists; its contents name the output folder. The runner's environment picks the scene:
+/// `BOKKI_MODE` (start, editor, tuning, options, paywall, tour), `BOKKI_LOOK` (a look identifier),
+/// `BOKKI_SHOT` (the file name), `BOKKI_VIDEO` (1 opens Documents/bench-4k.mov instead of Documents/demo.jpg),
+/// `BOKKI_ORIENTATION` (landscape or portrait), `BOKKI_ARGS` (more debug arguments). The picture itself is whatever the caller put in the app's Documents.
+final class StoreShotsUITests: XCTestCase {
+    private var folder: String?
+    private let environment = ProcessInfo.processInfo.environment
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        folder = (try? String(contentsOfFile: "/tmp/bokki-store-shots", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        try XCTSkipIf(folder == nil || folder?.isEmpty == true, "no store shots requested")
+        XCUIDevice.shared.orientation = environment["BOKKI_ORIENTATION"] == "landscape" ? .landscapeLeft : .portrait
+    }
+
+    override func tearDown() {
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    private func shot(_ name: String) {
+        sleep(3)
+        let path = "\(folder ?? "/tmp")/\(name).png"
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: path))
+    }
+
+    private func look(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
+        app.buttons["bokki.filter.look.\(identifier)"]
+    }
+
+    private func launch(access: String = "trial") -> XCUIApplication {
+        let app = XCUIApplication()
+        var arguments = ["-BokkiAccess", access, environment["BOKKI_VIDEO"] == "1" ? "-BokkiDemoVideo" : "-BokkiDemoPhoto"]
+        if let identifier = environment["BOKKI_LOOK"] { arguments += ["-BokkiDemoLook", identifier] }
+        if environment["BOKKI_MODE"] == "tuning" { arguments += ["-BokkiDemoShowTuning"] }
+        // Any other debug arguments, space separated (for example "-BokkiDemoFacesOff").
+        arguments += (environment["BOKKI_ARGS"] ?? "").split(separator: " ").map(String.init)
+        app.launchArguments = arguments
+        app.launch()
+        return app
+    }
+
+    func testStoreScene() throws {
+        let mode = environment["BOKKI_MODE"] ?? "editor"
+        let name = environment["BOKKI_SHOT"] ?? mode
+        if mode == "start" {
+            let app = XCUIApplication()
+            app.launch()
+            XCTAssertTrue(app.buttons["bokki.filter.choose"].waitForExistence(timeout: 30))
+            shot(name)
+            return
+        }
+        let app = launch(access: mode == "paywall" ? "expired" : "trial")
+        if mode == "tuning" {
+            XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 90))
+            sleep(3)
+            shot(name)
+            return
+        }
+        let share = app.buttons["bokki.filter.share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 90))
+        if let identifier = environment["BOKKI_LOOK"] {
+            let button = look(app, identifier)
+            if button.waitForExistence(timeout: 30) { button.tap() }
+        }
+        sleep(4)
+        switch mode {
+        case "options":
+            app.buttons["bokki.filter.options"].tap()
+            XCTAssertTrue(app.buttons["bokki.filter.options.done"].waitForExistence(timeout: 10))
+            shot(name)
+        case "paywall":
+            share.tap()
+            XCTAssertTrue(app.otherElements["bokki.filter.paywall"].waitForExistence(timeout: 10))
+            sleep(6)
+            shot(name)
+        case "tour":
+            // About 20 seconds for the preview recording: a few looks, the options, then back.
+            let looks = (environment["BOKKI_TOUR"] ?? "").split(separator: ",").map(String.init)
+            for identifier in looks {
+                let button = look(app, identifier)
+                if button.waitForExistence(timeout: 10) {
+                    if !button.isHittable { app.swipeLeft() }
+                    button.tap()
+                    sleep(3)
+                }
+            }
+            app.buttons["bokki.filter.options"].tap()
+            XCTAssertTrue(app.buttons["bokki.filter.options.done"].waitForExistence(timeout: 10))
+            sleep(3)
+            app.buttons["bokki.filter.options.done"].tap()
+            sleep(2)
+        default:
+            shot(name)
+        }
+    }
+}
