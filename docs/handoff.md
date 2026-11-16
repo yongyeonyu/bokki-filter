@@ -18,7 +18,7 @@ BOKKI Filter(`~/Documents/BOKKI Filter`, iOS 26 SwiftUI, XcodeGen) 출시 작업
 
 ## 남은 일
 
-1. (이번 회차 결과는 아래 "마지막 실행" 참고) 전체 테스트가 통과했는지 확인, 커밋·푸시, TestFlight 업로드가 VALID + 내부 그룹 노출까지 됐는지.
+1. TestFlight 1.0(2) 업로드 완료(VALID, BOKKI Filter Internal 노출, 영수증 확인). 내부 테스터 기기에서 설치·구매(샌드박스) 확인 — 인앱 상품을 만들기 전에는 구매 화면이 "Try Again"으로 뜨는 것이 정상.
 2. App Store Connect에서 인앱 상품 2개 만들기(`com.bokki.filter.trial7` 무료 "7-day Trial", `com.bokki.filter.unlock` $9.99) — 대표 확인 후.
 3. 스토어 문구, 스크린샷(iPhone 6.9", iPad 13", Duo), 미리보기 영상: 실제 앱 화면으로 제작, 업로드 전 대표 확인. 소재는 `store/source/`(ElevenLabs).
 4. 실기기 확인: BOKKI CAM 메타데이터 왕복, BOKKI Chart 화면 기준 컷, 백그라운드 저장(백그라운드 GPU entitlement 없음 — 실제로 멈추는지), 사진 권한, 4K HDR 긴 영상 속도, 서명된 빌드에서 키체인 체험 바닥값.
@@ -30,4 +30,5 @@ BOKKI Filter(`~/Documents/BOKKI Filter`, iOS 26 SwiftUI, XcodeGen) 출시 작업
 - 2026-11-16 BOKKI-Filter-Test: 단위 201개(30 스위트) — 전체 실행에서 199 통과, 낡은 기대값 2개(색 기준 제거 규칙, 일괄 요약에 이유 추가)를 고친 뒤 해당 스위트 재실행 통과. 키체인 왕복 1개는 서명 안 된 시뮬레이터라 건너뜀.
 - UI 16개: 11 통과, 5 건너뜀(레이아웃 투어 4개는 플래그 파일 없을 때, 아이패드 전용 1개), 실패 0. 구매 화면 UI 테스트는 xcodebuild 실행에서 StoreKit 설정이 안 붙으면 건너뜀.
 - 전체 실행에서 한 번 멈춘 원인: 일괄 내보내기가 앱이 `.active`가 될 때까지 기다렸는데, 시스템 알림 등으로 `.inactive`면 영원히 기다림 → `.background`일 때만 기다리게 고침.
+- TestFlight: 1.0(2), Delivery d2b7d25f-2a11-4b1c-826b-de7609c4b828, VALID, 내부 그룹 노출.
 - BOKKI Cam 패키지: CameraLUTKit 104 통과, CameraQualityKit 146 중 1 실패(AirPodsMovieAudioTests 픽스처의 5초 인코더 대기, 이번 변경과 무관, 부하 때문으로 봄).
