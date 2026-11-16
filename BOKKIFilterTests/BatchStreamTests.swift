@@ -201,10 +201,11 @@ struct BatchStreamTests {
         let saver = FakePhotoSaver()
         defer { saver.cleanUp() }
         let model = model(saver: saver)
-        model.batchAlbumTitle = "Trip"
         let files = try [photo("one"), photo("two"), photo("three")]
         defer { files.forEach { try? FileManager.default.removeItem(at: $0) } }
         await model.open(items: files.map { ImportedItem.file($0) })
+        // An import that is not an album or a day clears the album, so it is set once the batch is open.
+        model.batchAlbumTitle = "Trip"
         model.selected = Self.look.id
         model.usesFaces = false
         await model.save(to: .photos)

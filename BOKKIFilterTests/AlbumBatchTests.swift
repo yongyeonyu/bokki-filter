@@ -1,0 +1,428 @@
+import CameraLUTRender
+import Foundation
+import Testing
+@testable import BOKKIFilter
+
+/// Opening an album or a day, and saving it: items fetched when the batch reaches them, results into the album.
+@Suite(.serialized) @MainActor
+struct AlbumBatchTests {
+    private static let look = FilterEngine.loadLooks().first { $0.cube != nil && !CameraLUTPresets.isPhotoOnly($0.id) }!
+
+    /// Records what the saver was asked, and what had been fetched from the library at that moment.
+    final class RecordingSaver: PhotoSaving, @unchecked Sendable {
+        let reader: FakePhotoLibraryReader
+        var albumAllowed = true
+        private let lock = NSLock()
+        private var storedAlbums: [String?] = []
+        private var storedFetched: [[String]] = []
+        private var storedRequests: [(forAlbum: Bool, fetched: [String])] = []
+        init(reader: FakePhotoLibraryReader) { self.reader = reader }
+        var albums: [String?] { lock.withLock { storedAlbums } }
+        var fetchedAtSave: [[String]] { lock.withLock { storedFetched } }
+        var requests: [(forAlbum: Bool, fetched: [String])] { lock.withLock { storedRequests } }
+
+        func requestAccess() async -> PhotoAccess { .granted }
+        func requestAccess(forAlbum: Bool) async -> PhotoAccess {
+            lock.withLock { storedRequests.append((forAlbum, reader.fetchedNames)) }
+            return .granted
+        }
+        func canPutInAlbum() async -> Bool { albumAllowed }
+        func save(_ urls: [URL]) async throws -> PhotoSaveOutcome { try await save(urls, toAlbum: nil) }
+        func save(_ files: [URL], toAlbum title: String?) async throws -> PhotoSaveOutcome {
+            lock.withLock {
+                storedAlbums.append(title)
+                storedFetched.append(reader.fetchedNames)
+            }
+            return PhotoSaveOutcome(saved: files.count, failed: 0)
+        }
+    }
+
+    actor Latch {
+        private var isOpen = false
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        func wait() async {
+            if isOpen { return }
+            await withCheckedContinuation { waiting.append($0) }
+        }
+        func open() {
+            isOpen = true
+            waiting.forEach { $0.resume() }
+            waiting = []
+        }
+    }
+
+    /// A library folder with one picture per exposure (a.jpg, b.jpg, ...) and the reader over it.
+    private func album(exposures: [Double] = [1, 1, 1]) throws -> (folder: URL, reader: FakePhotoLibraryReader) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("album-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (index, exposure) in exposures.enumerated() {
+            let made = try ToneBatchTests.scene(exposure: exposure)
+            try FileManager.default.moveItem(at: made, to: folder.appendingPathComponent("\(Character(UnicodeScalar(97 + index)!)).jpg"))
+        }
+        return (folder, FakePhotoLibraryReader(folder: folder))
+    }
+
+    private func model(reader: FakePhotoLibraryReader, saver: any PhotoSaving) -> EditorModel {
+        let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        model.looks = FilterEngine.loadLooks()
+        model.exportGate = { true }
+        model.processGate = ExportGate()
+        model.libraryReader = reader
+        model.photoSaver = saver
+        model.selected = Self.look.id
+        model.usesFaces = false
+        return model
+    }
+
+    private func pick(_ model: EditorModel, _ reader: FakePhotoLibraryReader, day: Bool = false) async throws -> LibraryGroup {
+        let groups = await reader.groups()
+        let group = try #require(day ? groups.days.first : groups.albums.first)
+        model.openLibraryGroup(group, items: await reader.items(in: group))
+        await model.importTask?.value
+        return group
+    }
+
+    private func waitUntil(_ what: String = "", _ condition: @MainActor () -> Bool) async {
+        for _ in 0..<500 where !condition() { try? await Task.sleep(nanoseconds: 20_000_000) }
+        #expect(condition(), "\(what)")
+    }
+
+    private func leftovers() -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: EditorModel.pickedFolder.path)) ?? []).filter { $0.hasPrefix("save-") }
+    }
+
+    // MARK: Opening
+
+    @Test func pickingAGroupOpensTheFirstItemAndSetsTheAlbum() async throws {
+        let (folder, reader) = try album()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = model(reader: reader, saver: RecordingSaver(reader: reader))
+        let group = try await pick(model, reader)
+        #expect(model.photo != nil)
+        #expect(model.batch.map(\.id) == (await reader.items(in: group)).map(\.id))
+        #expect(model.batchAlbumTitle == "Holiday · BOKKI")
+        #expect(model.batchGroupTitle == "Holiday")
+        #expect(reader.fetchedNames == ["a.jpg"], "only the item that is opened is fetched")
+        #expect(EditorModel.batchFactsLine(groupTitle: model.batchGroupTitle, count: model.batch.count) == "Holiday · 3 items")
+        #expect(model.importProgress == nil)
+    }
+
+    @Test func aDayWorksTheSameWay() async throws {
+        let (folder, reader) = try album()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = model(reader: reader, saver: RecordingSaver(reader: reader))
+        let group = try await pick(model, reader, day: true)
+        #expect(model.batchAlbumTitle == group.resultAlbumTitle)
+        #expect(model.batchGroupTitle == group.title)
+    }
+
+    @Test func aLaterFileImportClearsTheAlbumAndTheKeptFile() async throws {
+        let (folder, reader) = try album()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = model(reader: reader, saver: RecordingSaver(reader: reader))
+        _ = try await pick(model, reader)
+        let kept = try #require(model.keptAsset)
+        #expect(FileManager.default.fileExists(atPath: kept.url.path))
+        let other = try ToneBatchTests.scene(exposure: 1), another = try ToneBatchTests.scene(exposure: 1)
+        model.importFiles(.success([other, another]))
+        await model.importTask?.value
+        #expect(model.batchAlbumTitle == nil && model.batchGroupTitle == nil)
+        #expect(model.batch.count == 2)
+        #expect(model.keptAsset == nil)
+        #expect(!FileManager.default.fileExists(atPath: kept.url.path), "the album's file goes with its batch")
+        [other, another].forEach { try? FileManager.default.removeItem(at: $0) }
+        model.batch.forEach(model.removeCopy)
+    }
+
+    @Test func aSampleAlsoClearsTheAlbum() async throws {
+        let (folder, reader) = try album()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = model(reader: reader, saver: RecordingSaver(reader: reader))
+        _ = try await pick(model, reader)
+        model.trySample()
+        await model.importTask?.value
+        #expect(model.batchAlbumTitle == nil && model.batchGroupTitle == nil)
+        model.batch.forEach(model.removeCopy)
+    }
+
+    @Test func anImportThatCannotBeReadPutsTheAlbumBack() async throws {
+        let (folder, reader) = try album()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = model(reader: reader, saver: RecordingSaver(reader: reader))
+        _ = try await pick(model, reader)
+        let broken = FileManager.default.temporaryDirectory.appendingPathComponent("source-\(UUID().uuidString).jpg")
+        try Data("not a picture".utf8).write(to: broken)
+        await model.open(items: [.file(broken)])
+        #expect(model.batch.count == 3)
+        #expect(model.batchAlbumTitle == "Holiday · BOKKI" && model.batchGroupTitle == "Holiday")
+        #expect(model.keptAsset != nil && FileManager.default.fileExists(atPath: model.keptAsset!.url.path))
+    }
+
+    @Test func anUnreadableFirstItemIsSkippedWithTheMessage() async throws {
+        let (folder, reader) = try album()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = model(reader: reader, saver: RecordingSaver(reader: reader))
+        let group = try #require(await reader.groups().albums.first)
+        let items = await reader.items(in: group)
+        try FileManager.default.removeItem(atPath: items[0].id)
+        model.openLibraryGroup(group, items: items)
+        await model.importTask?.value
+        #expect(model.photo != nil)
+        #expect(model.batch.count == 2, "the item that could not be read is not in the batch")
+        #expect(model.message == "1 item could not be read and was skipped.")
+        #expect(model.batchAlbumTitle == "Holiday · BOKKI")
+    }
+
+    @Test func aGroupOfOneKeepsTheAlbumForItsSingleSave() async throws {
+        let (folder, reader) = try album(exposures: [1])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let saver = RecordingSaver(reader: reader)
+        let model = model(reader: reader, saver: saver)
+        _ = try await pick(model, reader)
+        #expect(model.batch.isEmpty && model.batchAlbumTitle == "Holiday · BOKKI")
+        await model.save(to: .photos)
+        #expect(saver.albums == ["Holiday · BOKKI"])
+        #expect(saver.requests.map(\.forAlbum) == [true])
+        #expect(model.status?.hasPrefix("Saved to Photos") == true)
+    }
+
+    // MARK: Saving
+
+    @Test func savingFetchesItemsOneByOneIntoTheAlbumAndLeavesNothingBehind() async throws {
+        let (folder, reader) = try album()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let saver = RecordingSaver(reader: reader)
+        let model = model(reader: reader, saver: saver)
+        _ = try await pick(model, reader)
+        await model.save(to: .photos)
+        #expect(saver.albums == Array(repeating: "Holiday · BOKKI", count: 3))
+        // The 2nd is not fetched before the 1st is saved, the 3rd not before the 2nd is.
+        #expect(saver.fetchedAtSave == [["a.jpg"], ["a.jpg", "b.jpg"], ["a.jpg", "b.jpg", "c.jpg"]])
+        #expect(reader.fetchedNames == ["a.jpg", "b.jpg", "c.jpg"], "the opened item is not downloaded again")
+        #expect(model.status?.hasPrefix("3 saved") == true)
+        #expect(model.message == nil && !model.exporting)
+        #expect(leftovers().isEmpty)
+        // What is left is the opened item's own file, which belongs to the batch until another is opened.
+        let kept = try #require(model.keptAsset)
+        #expect(FileManager.default.fileExists(atPath: kept.url.path))
+    }
+
+    @Test func accessForTheAlbumIsAskedBeforeAnythingIsFetched() async throws {
+        let (folder, reader) = try album()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let saver = RecordingSaver(reader: reader)
+        let model = model(reader: reader, saver: saver)
+        _ = try await pick(model, reader)
+        await model.save(to: .photos)
+        #expect(saver.requests.count == 1)
+        #expect(saver.requests.first?.forAlbum == true)
+        #expect(saver.requests.first?.fetched == ["a.jpg"], "nothing but the opened item was fetched by then")
+    }
+
+    @Test func withoutReadWriteAccessItStillSavesAndSaysTheAlbumWasSkipped() async throws {
+        let (folder, reader) = try album()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let saver = RecordingSaver(reader: reader)
+        saver.albumAllowed = false
+        let model = model(reader: reader, saver: saver)
+        _ = try await pick(model, reader)
+        await model.save(to: .photos)
+        #expect(saver.albums == [nil, nil, nil])
+        #expect(model.status == "3 saved (album access is off, so they were not put in an album)")
+        #expect(model.photosAccessMessage == nil)
+    }
+
+    @Test func aSingleSaveWithoutAlbumAccessSaysSoToo() async throws {
+        let (folder, reader) = try album(exposures: [1])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let saver = RecordingSaver(reader: reader)
+        saver.albumAllowed = false
+        let model = model(reader: reader, saver: saver)
+        _ = try await pick(model, reader)
+        await model.save(to: .photos)
+        #expect(saver.albums == [nil])
+        #expect(model.status?.hasPrefix("Saved to Photos (album access is off") == true)
+    }
+
+    @Test func aFetchThatFailsIsCountedAndTheBatchGoesOn() async throws {
+        let (folder, reader) = try album()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let saver = RecordingSaver(reader: reader)
+        let model = model(reader: reader, saver: saver)
+        _ = try await pick(model, reader)
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("b.jpg"))
+        await model.save(to: .photos)
+        #expect(saver.albums.count == 2)
+        #expect(model.status?.hasPrefix("2 saved, 1 could not be saved") == true)
+        #expect(reader.fetchedNames == ["a.jpg", "c.jpg"])
+        #expect(leftovers().isEmpty)
+    }
+
+    @Test func aVanishedOpenedFileIsFetchedAgain() async throws {
+        let (folder, reader) = try album()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let saver = RecordingSaver(reader: reader)
+        let model = model(reader: reader, saver: saver)
+        _ = try await pick(model, reader)
+        discard(model.keptAsset)
+        await model.save(to: .photos)
+        #expect(saver.albums.count == 3)
+        #expect(reader.fetchedNames == ["a.jpg", "a.jpg", "b.jpg", "c.jpg"])
+    }
+
+    private func discard(_ kept: (id: String, url: URL)?) {
+        if let kept { try? FileManager.default.removeItem(at: kept.url) }
+    }
+
+    @Test func importingIsRefusedWhileSaving() async throws {
+        let (folder, reader) = try album()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let saver = RecordingSaver(reader: reader)
+        let model = model(reader: reader, saver: saver)
+        let group = try await pick(model, reader)
+        let latch = Latch()
+        model.exportGate = { await latch.wait(); return true }
+        model.shareOrCancel(to: .photos)
+        #expect(model.exporting)
+        let day = try #require(await reader.groups().days.first)
+        model.openLibraryGroup(day, items: await reader.items(in: day))
+        let file = try ToneBatchTests.scene(exposure: 1)
+        defer { try? FileManager.default.removeItem(at: file) }
+        model.importFiles(.success([file]))
+        try await Task.sleep(nanoseconds: 100_000_000)
+        #expect(model.importProgress == nil)
+        #expect(model.batch.count == 3 && model.batchAlbumTitle == group.resultAlbumTitle)
+        #expect(reader.fetchedNames == ["a.jpg"], "nothing was fetched for the refused import")
+        await latch.open()
+        await model.exportTask?.value
+        #expect(saver.albums.count == 3)
+    }
+
+    // MARK: Large batches
+
+    @Test func aLargeBatchAsksBeforeItStartsAndCancelDoesNothing() async throws {
+        let (folder, reader) = try album()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let saver = RecordingSaver(reader: reader)
+        let model = model(reader: reader, saver: saver)
+        model.batchConfirmThreshold = 2
+        _ = try await pick(model, reader)
+        model.shareOrCancel(to: .photos)
+        await waitUntil("the question is shown") { model.batchPrompt != nil }
+        #expect(model.batchPrompt?.title == "Filter 3 items?")
+        #expect(saver.requests.isEmpty && saver.albums.isEmpty && reader.fetchedNames == ["a.jpg"], "nothing has started")
+        model.answerBatchPrompt(start: false)
+        await model.exportTask?.value
+        #expect(!model.exporting && model.batchPrompt == nil)
+        #expect(saver.albums.isEmpty && saver.requests.isEmpty && reader.fetchedNames == ["a.jpg"])
+    }
+
+    @Test func aLargeBatchStartsAfterStart() async throws {
+        let (folder, reader) = try album()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let saver = RecordingSaver(reader: reader)
+        let model = model(reader: reader, saver: saver)
+        model.batchConfirmThreshold = 2
+        _ = try await pick(model, reader)
+        model.shareOrCancel(to: .photos)
+        await waitUntil("the question is shown") { model.batchPrompt != nil }
+        model.answerBatchPrompt(start: true)
+        await model.exportTask?.value
+        #expect(saver.albums.count == 3)
+        #expect(model.status?.hasPrefix("3 saved") == true)
+    }
+
+    @Test func cancellingTheSaveWhileTheQuestionIsUpEndsIt() async throws {
+        let (folder, reader) = try album()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = model(reader: reader, saver: RecordingSaver(reader: reader))
+        model.batchConfirmThreshold = 2
+        _ = try await pick(model, reader)
+        model.shareOrCancel(to: .photos)
+        await waitUntil("the question is shown") { model.batchPrompt != nil }
+        model.shareOrCancel(to: .photos)
+        await model.exportTask?.value
+        #expect(!model.exporting && model.batchPrompt == nil)
+    }
+
+    @Test func thePurchaseCheckComesBeforeTheQuestion() async throws {
+        let (folder, reader) = try album()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = model(reader: reader, saver: RecordingSaver(reader: reader))
+        model.batchConfirmThreshold = 2
+        model.exportGate = { false }
+        _ = try await pick(model, reader)
+        await model.save(to: .photos)
+        #expect(model.showsPaywall)
+        #expect(model.batchPrompt == nil)
+    }
+
+    @Test func onlyMoreThanFiftyItemsAsk() {
+        let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        func items(_ count: Int) -> [ImportedItem] { (0..<count).map { .file(URL(fileURLWithPath: "/nonexistent/\($0).jpg")) } }
+        model.batch = items(50)
+        #expect(model.batchPromptIfNeeded() == nil)
+        model.batch = items(51)
+        #expect(model.batchPromptIfNeeded()?.title == "Filter 51 items?")
+    }
+
+    @Test func theNoticeSaysWhatIsKnownAndNothingElse() {
+        #expect(EditorModel.batchNotice(count: 60, videoSeconds: 720, sourceBytes: nil)
+                == "About 12 min of video. This can take a while. Keep BOKKI Filter open until it is done.")
+        #expect(EditorModel.batchNotice(count: 60, videoSeconds: 0, sourceBytes: nil)
+                == "This can take a while. Keep BOKKI Filter open until it is done.")
+        #expect(EditorModel.batchNotice(count: 60, videoSeconds: 20, sourceBytes: nil).hasPrefix("About 1 min of video."))
+        let withBytes = EditorModel.batchNotice(count: 60, videoSeconds: 0, sourceBytes: 3_000_000_000)
+        #expect(withBytes.contains("of originals.") && withBytes.contains("GB"))
+        #expect(!EditorModel.batchNotice(count: 60, videoSeconds: .nan, sourceBytes: 0).contains("video"))
+    }
+
+    @Test func theFactsLineNamesTheGroupOnlyForAlbumsAndDays() {
+        #expect(EditorModel.batchFactsLine(groupTitle: "Holiday", count: 128) == "Holiday · 128 items")
+        #expect(EditorModel.batchFactsLine(groupTitle: nil, count: 3) == "3 items")
+        #expect(EditorModel.batchFactsLine(groupTitle: "", count: 3) == "3 items")
+    }
+
+    // MARK: Match colors in the preview
+
+    @Test func theAdjustmentTowardTheAverageIsPureAndIdentityIsNil() {
+        let dark = ToneMatch.Stats(logLuminance: -3, neutral: SIMD3(1, 1, 1), reliable: true)
+        let bright = ToneMatch.Stats(logLuminance: -1, neutral: SIMD3(1, 1, 1), reliable: true)
+        let toAverage = EditorModel.previewAdjustment(own: dark, all: [dark, bright])
+        #expect(toAverage != nil && abs(toAverage!.gains.x - 2) < 1e-9, "one stop up")
+        #expect(EditorModel.previewAdjustment(own: dark, all: [dark, dark]) == nil)
+        let unreliable = ToneMatch.Stats(logLuminance: 0, neutral: SIMD3(1, 1, 1), reliable: false)
+        #expect(EditorModel.previewAdjustment(own: unreliable, all: [unreliable]) == nil)
+    }
+
+    @Test func thePreviewIsUnadjustedUntilTheBatchHasBeenMeasuredThenFollowsTheAverage() async throws {
+        let (folder, reader) = try album(exposures: [0.5, 1, 2])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let saver = RecordingSaver(reader: reader)
+        let model = model(reader: reader, saver: saver)
+        _ = try await pick(model, reader)
+        model.exportSettings.toneMatch = .average
+        #expect(model.matchAdjustment == nil, "nothing is measured for the preview")
+        #expect(model.matchStats.count == 0)
+        await model.save(to: .photos)
+        #expect(model.matchStats.count == 3, "the save measured every item")
+        let adjustment = try #require(model.matchAdjustment, "the darkest item is now shown brightened")
+        #expect(adjustment.gains.x > 1)
+        #expect(model.renderKey.contains("match-"))
+        // Switching it off, or to the open item (no change for it), goes back to the plain picture.
+        model.exportSettings.toneMatch = .openItem
+        #expect(model.matchAdjustment == nil)
+        model.exportSettings.toneMatch = .average
+        #expect(model.matchAdjustment != nil, "the kept measurements are used again, nothing is measured twice")
+        model.exportSettings.toneMatch = .off
+        #expect(model.matchAdjustment == nil)
+        // Another batch has other items: the old measurements do not apply.
+        model.exportSettings.toneMatch = .average
+        let other = try ToneBatchTests.scene(exposure: 1), another = try ToneBatchTests.scene(exposure: 1)
+        model.importFiles(.success([other, another]))
+        await model.importTask?.value
+        #expect(model.matchAdjustment == nil)
+        [other, another].forEach { try? FileManager.default.removeItem(at: $0) }
+        model.batch.forEach(model.removeCopy)
+    }
+}

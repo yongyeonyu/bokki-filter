@@ -180,8 +180,12 @@ enum BatchExport {
 
     /// What a measurement depends on besides the item: kept apart in the cache, so a change of reference or Log setting measures again.
     static func cacheScope(options: ItemOptions, fallback: ActiveColorReference?) -> String {
+        cacheScope(usesReference: options.usesReference, fallback: fallback, hasConversion: options.conversion != nil)
+    }
+
+    static func cacheScope(usesReference: Bool, fallback: ActiveColorReference?, hasConversion: Bool) -> String {
         let reference = fallback.map { $0.reference.matrix.map { String(format: "%.5f", $0) }.joined(separator: ",") } ?? "none"
-        return "\(options.usesReference)|\(reference)|\(options.conversion != nil)"
+        return "\(usesReference)|\(reference)|\(hasConversion)"
     }
 
     /// What every item is brought to; nil when matching is off or the target cannot be trusted.

@@ -54,6 +54,10 @@ struct ContentView: View {
             ExportOptionsView(model: model)
                 .presentationSizing(.form)
         }
+        .sheet(isPresented: $model.showsAlbumPicker) {
+            AlbumPickerView(reader: model.libraryReader) { group, items in model.openLibraryGroup(group, items: items) }
+                .presentationSizing(.form)
+        }
         .sheet(isPresented: $model.showsPaywall, onDismiss: model.paywallDismissed) {
             PaywallView(store: model.store)
                 .presentationSizing(.form)
@@ -83,8 +87,25 @@ struct ContentView: View {
         } message: {
             Text(model.photosAccessMessage ?? "")
         }
+        .modifier(BatchPromptAlert(model: model))
         .alert(model.message ?? "", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK", role: .cancel) {}
+        }
+    }
+}
+
+/// "Filter N items?" over a large batch: Start or Cancel answers the save that is waiting.
+private struct BatchPromptAlert: ViewModifier {
+    let model: EditorModel
+
+    func body(content: Content) -> some View {
+        content.alert(model.batchPrompt?.title ?? "", isPresented: Binding(get: { model.batchPrompt != nil }, set: { _ in })) {
+            Button("Start") { model.answerBatchPrompt(start: true) }
+                .accessibilityIdentifier("bokki.filter.batch.start")
+            Button("Cancel", role: .cancel) { model.answerBatchPrompt(start: false) }
+                .accessibilityIdentifier("bokki.filter.batch.cancel")
+        } message: {
+            Text(model.batchPrompt?.message ?? "")
         }
     }
 }
@@ -128,7 +149,7 @@ private struct KeyboardShortcuts: View {
     /// Nothing is triggered from behind a sheet or an alert.
     private var isFree: Bool {
         !model.showsOptions && !model.showsPaywall && model.tuning == nil && !model.importingFiles && !model.importingCube
-            && !model.showsPhotoPicker
+            && !model.showsPhotoPicker && !model.showsAlbumPicker && model.batchPrompt == nil
     }
 
     /// Open and Save do nothing while a save is running (the save button stops it); the arrow keys still step.

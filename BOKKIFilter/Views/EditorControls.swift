@@ -79,7 +79,7 @@ struct LookSign: View {
     }
 
     private var facts: some View {
-        Text(verbatim: model.batch.isEmpty ? model.facts : "\(model.batch.count) items")
+        Text(verbatim: model.batch.isEmpty ? model.facts : EditorModel.batchFactsLine(groupTitle: model.batchGroupTitle, count: model.batch.count))
             .font(Style.mono(factsSize))
             .foregroundStyle(Style.faded)
             .lineLimit(1)

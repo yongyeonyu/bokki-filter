@@ -65,6 +65,8 @@ struct StartView: View {
                     .accessibilityIdentifier("bokki.filter.choose.photos")
                 Button { model.importingFiles = true } label: { Label("Files", systemImage: "folder") }
                     .accessibilityIdentifier("bokki.filter.choose.files")
+                Button { model.showsAlbumPicker = true } label: { Label("Album or day", systemImage: "rectangle.stack") }
+                    .accessibilityIdentifier("bokki.filter.choose.album")
             } label: {
                 Text("Choose a photo or video")
                     .font(.system(size: buttonSize, weight: .semibold, design: .rounded))

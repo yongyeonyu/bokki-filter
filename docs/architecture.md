@@ -75,3 +75,14 @@
 - 영상 총 목표 크기(`ExportSettings.totalTarget`): 켜면 목표 MB를 영상 길이 비율로 나눕니다(`ExportSettings.share`). 항목마다 `targetIsReachable`을 따로 봅니다. 해상도는 어떤 항목도 키우지 않습니다(`outputSize`).
 - Apple Log: 영상마다 `LogDetection`으로 찾고(찾으면 항상 Apple Log 변환, D-Log를 겹치지 않음), 못 찾았을 때만 LOG 버튼(D-Log)을 따릅니다. 변환한 영상은 SDR Rec.709로 태그를 씁니다(`SourceColor.convertedToRec709`). 썸네일과 그래프도 같은 변환을 거칩니다.
 - 나란히 보기(split)는 미리보기 합성 핸들러에서만 읽습니다. 내보내기는 읽지 않습니다.
+
+## 앨범·날짜 일괄 (`EditorModel+Album`, `PhotoLibrarySource`, `AlbumPickerView`)
+
+- 시작 화면과 편집 툴바의 "Choose" 메뉴에 "Album or day"(`bokki.filter.choose.album`)가 있고, 시트에서 고르면 `openLibraryGroup`이 다른 가져오기와 같은 길(`beginImport` → `open(items:group:)`)로 `ImportedItem.asset`을 엽니다. 저장 중에는 막힙니다.
+- 열 때는 편집기에 띄울 첫 항목만 `libraryReader.fetch`로 가져옵니다. 나머지는 일괄 저장이 그 항목에 이를 때 가져옵니다(`BatchItem.fetch`). 처음 가져온 파일은 `keptAsset`으로 남겨 저장이 다시 받지 않게 하고, 일괄이 바뀌면 지웁니다.
+- 앨범·날짜가 아닌 가져오기(선택, 파일, 샘플)는 `batchAlbumTitle`과 `batchGroupTitle`을 비웁니다. 가져오기가 밀려나 이전 일괄로 돌아가면 이 값도 같이 돌아갑니다(`BatchState`).
+- 결과는 `<제목> · BOKKI` 앨범으로 갑니다(항목 하나짜리 그룹도). 앨범에는 읽기·쓰기 권한이 필요하고 저장 전에 먼저 묻습니다. 거부되고 추가 권한만 있으면 앨범 없이 저장하고 끝 문구가 그렇게 말합니다(`canPutInAlbum`).
+- 항목이 50개를 넘으면 구매 확인 뒤, 작업 전에 "Filter N items?"를 한 번 묻습니다(`batchConfirmThreshold`, `batchNotice`). 시간 추정은 말하지 않습니다.
+- 평균으로 맞추기(`.average`)는 첫 패스에서 모든 항목을 한 번씩 가져와 재므로, 앨범 일괄은 그 모드에서 항목을 두 번 받습니다(통계는 `matchStats`에 남음).
+- 미리보기의 Match colors: `.average`이고 일괄의 모든 항목 통계가 `matchStats`에 있을 때만 열린 항목에 평균 쪽 보정(`matchAdjustment`)을 보여 줍니다. 미리보기를 위해 새로 재지 않습니다. `.openItem`은 열린 항목에 변화가 없습니다.
+- 디버그: `-BokkiDemoAlbum <Documents 안 폴더>`(없으면 그라디언트 JPEG 5장)와 `-BokkiDemoOpenAlbum`.

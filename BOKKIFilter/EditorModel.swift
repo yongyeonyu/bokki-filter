@@ -11,11 +11,14 @@ import UniformTypeIdentifiers
 enum ImportedItem: Identifiable {
     case picker(PhotosPickerItem)
     case file(URL)
+    /// An item of an album or a day in the Photos library, known by identifier until its turn comes.
+    case asset(LibraryItem)
 
     var id: String {
         switch self {
         case .picker(let item): item.itemIdentifier ?? "picker-\(item.hashValue)"
         case .file(let url): url.path
+        case .asset(let item): item.id
         }
     }
 
@@ -23,6 +26,7 @@ enum ImportedItem: Identifiable {
         switch self {
         case .picker(let item): item.supportedContentTypes.contains { $0.conforms(to: .movie) }
         case .file(let url): UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true
+        case .asset(let item): item.isMovie
         }
     }
 }
@@ -44,6 +48,23 @@ final class EditorModel {
     /// The Files importer is up.
     var importingFiles = false
     var showsPhotoPicker = false
+    /// The album-or-day sheet is up.
+    var showsAlbumPicker = false
+    /// Reads the Photos library for the album-or-day sheet and for the items of such a batch; tests and debug runs swap it.
+    @ObservationIgnored var libraryReader: any PhotoLibraryReading = PhotoLibraryReader()
+    /// The album or day the batch came from, for the facts line ("Holiday · 128 items"); nil for any other batch.
+    var batchGroupTitle: String?
+    /// The first item of an album batch is fetched to open it; its file stays here for the batch to use, so it is not downloaded twice.
+    @ObservationIgnored var keptAsset: (id: String, url: URL)?
+    /// More items than this ask "Filter N items?" before they start.
+    @ObservationIgnored var batchConfirmThreshold = 50
+    /// The question over a large batch; the alert shows it while a save waits for the answer.
+    var batchPrompt: BatchPrompt?
+    @ObservationIgnored var batchAnswer: CheckedContinuation<Bool, Never>?
+    /// The save into Photos goes without the album because read-write access is off.
+    @ObservationIgnored var albumSkipped = false
+    /// Match colors "To the average" as it would be applied to the open item, once the batch's stats are known; nil until then.
+    var matchAdjustment: ToneMatch.Adjustment?
     /// The export options sheet is up.
     var showsOptions = false
     /// More than one picked: the first is shown, and saving goes through them all.
@@ -131,7 +152,10 @@ final class EditorModel {
 
     // Export options
     var exportSettings = ExportSettings() {
-        didSet { Self.store(exportSettings, in: defaults) }
+        didSet {
+            Self.store(exportSettings, in: defaults)
+            if oldValue.toneMatch != exportSettings.toneMatch { refreshMatch() }
+        }
     }
     /// The open movie's size as played, for the options that depend on it.
     var videoSize: CGSize? {
@@ -201,6 +225,7 @@ final class EditorModel {
         self.store = store ?? Store()
         self.defaults = defaults
         exportSettings = Self.loadSettings(from: defaults)
+        installDebugLibrary()
     }
 
     static let settingsKey = "bokki.filter.exportSettings"
@@ -229,15 +254,18 @@ final class EditorModel {
     var previewCorrection: (@Sendable (CIImage) -> CIImage)? {
         let reference = correction
         let conversion = video != nil ? logConversion : nil
-        guard reference != nil || conversion != nil else { return nil }
+        let match = matchAdjustment
+        guard reference != nil || conversion != nil || match != nil else { return nil }
         return { image in
             let corrected = reference?(image) ?? image
-            return conversion?.apply(to: corrected) ?? corrected
+            let converted = conversion?.apply(to: corrected) ?? corrected
+            return match?.apply(to: converted) ?? converted
         }
     }
 
     /// The Log conversion changed: what was drawn with the old one is drawn again.
     func logChanged() {
+        refreshMatch()
         guard video != nil else { return }
         videoSession.resetCompositions()
         thumbnails = [:]
@@ -262,6 +290,7 @@ final class EditorModel {
 
     /// Everything drawn with the old correction is drawn again.
     func referenceChanged() {
+        refreshMatch()
         videoSession.resetCompositions()
         thumbnails = [:]
         if let photo { Task { await makeThumbnails(photo) } }
@@ -294,7 +323,7 @@ final class EditorModel {
 
     /// Changes whenever the picture or its graphs have to be drawn again.
     var renderKey: String {
-        "\(opened)|\(looks.count)|\(selected)|\(strength)|\(usesFaces)|\(logKey)|\(recipeRevision)|\(referenceKey)"
+        "\(opened)|\(looks.count)|\(selected)|\(strength)|\(usesFaces)|\(logKey)|\(recipeRevision)|\(referenceKey)|\(matchKey)"
     }
 
     var showsEditor: Bool { photo != nil || player != nil }
@@ -328,6 +357,7 @@ final class EditorModel {
         if let photo { await makeThumbnails(photo) }
         #if DEBUG
         if !early { await openDebugPhoto() }
+        await openDebugAlbum()
         #endif
     }
 
@@ -372,6 +402,12 @@ final class EditorModel {
             guard let data else { return failed("This photo could not be read.") }
             guard !Task.isCancelled else { return .superseded }
             return await open(data, reportsFailure: reportsFailure)
+        case .asset(let libraryItem):
+            // `open(items:)` fetches the item it opens itself; this is for a caller that loads one directly.
+            switch await fetchOpened(libraryItem) {
+            case .success(let url): return await load(.file(url), keepsCopy: keepsCopy, reportsFailure: reportsFailure)
+            case .failure(let error): return failed(Self.libraryText(error))
+            }
         case .picker(let item):
             if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
                 guard let file = await loadVideoFile(item) else { return failed("This video could not be read.") }
@@ -458,18 +494,18 @@ final class EditorModel {
     /// written a few at a time, because every write redraws the stations.
     func makeThumbnails(_ loaded: FilterEngine.Photo) async {
         thumbnailTask?.cancel()
-        let key = referenceKey + "|" + logKey, correction = previewCorrection, list = looks
+        let key = thumbnailKey, correction = previewCorrection, list = looks
         let task = Task { @MainActor [weak self] in
             var pending: [String: UIImage] = [:]
             @MainActor func flush() {
-                guard let self, !pending.isEmpty, self.photo?.source === loaded.source, key == self.referenceKey + "|" + self.logKey else { pending = [:]; return }
+                guard let self, !pending.isEmpty, self.photo?.source === loaded.source, key == self.thumbnailKey else { pending = [:]; return }
                 self.thumbnails.merge(pending) { _, new in new }
                 pending = [:]
             }
             for look in list {
                 guard let self, !Task.isCancelled, self.thumbnails[look.id] == nil else { continue }
                 let image = await self.engine.thumbnail(loaded, look: look, preCorrection: correction)
-                guard self.photo?.source === loaded.source, key == self.referenceKey + "|" + self.logKey else { return }
+                guard self.photo?.source === loaded.source, key == self.thumbnailKey else { return }
                 pending[look.id] = image
                 if pending.count >= Self.thumbnailBatch { flush() }
             }
@@ -491,7 +527,7 @@ final class EditorModel {
         }
         guard let photo else { return }
         // "Original" has nothing to draw, unless the colour correction changes the picture.
-        guard look.cube != nil || correction != nil else { graded = nil; return }
+        guard look.cube != nil || correction != nil || matchAdjustment != nil else { graded = nil; return }
         let image = await engine.preview(photo, look: look, intensity: intensity, usesFaces: usesFaces, preCorrection: previewCorrection)
         if !Task.isCancelled { graded = image }
     }

@@ -31,7 +31,47 @@ extension EditorModel {
         #endif
     }
 
+    /// `-BokkiDemoAlbum <folder in Documents>` swaps the library for the files in that folder (a few generated pictures when there is
+    /// none, since a UI test cannot put files there); `-BokkiDemoOpenAlbum` then opens its album as if it had been picked.
+    func installDebugLibrary() {
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let at = arguments.firstIndex(of: "-BokkiDemoAlbum"), arguments.indices.contains(at + 1),
+              let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        var folder = documents.appendingPathComponent(arguments[at + 1], isDirectory: true)
+        let existing = (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.filter { !$0.hasPrefix(".") } ?? []
+        if existing.isEmpty { folder = Self.generatedAlbumFolder() }
+        libraryReader = FakePhotoLibraryReader(folder: folder)
+        #endif
+    }
+
+    func openDebugAlbum() async {
+        #if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("-BokkiDemoOpenAlbum"),
+              let group = await libraryReader.groups().albums.first else { return }
+        openLibraryGroup(group, items: await libraryReader.items(in: group))
+        #endif
+    }
+
     #if DEBUG
+    /// Five gradient pictures in a temporary folder: the album a UI test opens.
+    private static func generatedAlbumFolder() -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("demo-album", isDirectory: true)
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let pairs: [(UIColor, UIColor)] = [(.systemTeal, .systemOrange), (.systemPink, .systemYellow), (.systemIndigo, .systemMint),
+                                           (.systemGreen, .systemBlue), (.systemRed, .systemCyan)]
+        for (index, pair) in pairs.enumerated() {
+            let data = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400)).jpegData(withCompressionQuality: 0.9) { context in
+                let colors = [pair.0.cgColor, pair.1.cgColor] as CFArray
+                guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: nil) else { return }
+                context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 600, y: 400), options: [])
+            }
+            try? data.write(to: folder.appendingPathComponent(String(format: "IMG_%04d.jpg", index + 1)))
+        }
+        return folder
+    }
+
     private static func sampleGradientJPEG() -> Data? {
         UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400)).jpegData(withCompressionQuality: 0.9) { context in
             let colors = [UIColor.systemTeal.cgColor, UIColor.systemOrange.cgColor] as CFArray

@@ -24,12 +24,15 @@ protocol PhotoSaving: Sendable {
     func requestAccess(forAlbum: Bool) async -> PhotoAccess
     /// Adds the files and, when `title` is given, puts them in the user album with that title (created if missing).
     func save(_ files: [URL], toAlbum title: String?) async throws -> PhotoSaveOutcome
+    /// Whether files can be put into an album now (read-write access). False after `requestAccess(forAlbum: true)` fell back to adding alone.
+    func canPutInAlbum() async -> Bool
 }
 
 extension PhotoSaving {
     func requestAccess() async -> PhotoAccess { .granted }
     func requestAccess(forAlbum: Bool) async -> PhotoAccess { await requestAccess() }
     func save(_ files: [URL], toAlbum title: String?) async throws -> PhotoSaveOutcome { try await save(files) }
+    func canPutInAlbum() async -> Bool { true }
 }
 
 /// Saves into the Photos library with add-only access: the files are stored as they are (no re-encoding), in one change
@@ -67,6 +70,11 @@ struct PhotoLibrarySaver: PhotoSaving {
         // Refused: adding alone may still be allowed, and the files are then saved without the album.
         default: return await requestAccess()
         }
+    }
+
+    func canPutInAlbum() async -> Bool {
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        return status == .authorized || status == .limited
     }
 
     func save(_ urls: [URL]) async throws -> PhotoSaveOutcome {

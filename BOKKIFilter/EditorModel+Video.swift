@@ -88,6 +88,7 @@ extension EditorModel {
             let built = try? await VideoFilter.previewComposition(video, look: look, intensity: intensity, usesFaces: usesFaces,
                                                                          conversion: logConversion,
                                                                          preCorrection: corrected ? correction : nil,
+                                                                         match: corrected ? matchAdjustment : nil,
                                                                          split: split)
             // A movie opened meanwhile has its own compositions: this one is for the one that was open.
             guard self.video == video else { return }
@@ -113,7 +114,9 @@ extension EditorModel {
     /// What a composition depends on: the look and its settings, the log conversion, and the colour correction.
     func compositionKey(_ lookID: String, corrected: Bool = true) -> String {
         let reference = corrected ? referenceKey : "ref-off"
-        return lookID == plainLook.id && logKey == "off" && reference == "ref-off" ? lookID : "\(lookID)|\(strength)|\(usesFaces)|\(logKey)|\(reference)"
+        let match = corrected ? matchKey : "match-off"
+        return lookID == plainLook.id && logKey == "off" && reference == "ref-off" && match == "match-off"
+            ? lookID : "\(lookID)|\(strength)|\(usesFaces)|\(logKey)|\(reference)|\(match)"
     }
 
     func showComparison() async {

@@ -24,6 +24,11 @@ extension EditorModel {
         var wasDelivered = false
     }
 
+    /// Added to the end status when the results could not be put into the album.
+    static let albumOffNote = " (album access is off, so they were not put in an album)"
+
+    private var albumNote: String { albumSkipped ? Self.albumOffNote : "" }
+
     /// Said when a Shortcuts run holds the one export slot.
     static let busyText = "BOKKI Filter is busy saving. Try again in a moment."
 
@@ -76,6 +81,8 @@ extension EditorModel {
             batchStarted = nil
             batchTotal = 0
             batchDone = 0
+            // A save that measured the batch has filled the stats: the open item may now be shown matched.
+            refreshMatch()
             ExportFiles.endExport()
             exporting = false
             exportTask = nil
@@ -90,10 +97,16 @@ extension EditorModel {
             showsPaywall = true
             return
         }
+        // A large batch is confirmed after the purchase check and before anything is asked for or made.
+        if let prompt = batchPromptIfNeeded() {
+            guard await confirmBatch(prompt) else { return }
+        }
+        albumSkipped = false
         // Photos access is asked for now, not after a long export that would then have nowhere to go.
         if destination == .photos {
-            // A batch that goes into an album needs more than adding; the saver falls back to adding alone.
-            switch await photoSaver.requestAccess(forAlbum: !batch.isEmpty && batchAlbumTitle != nil) {
+            // Results that go into an album need more than adding; the saver falls back to adding alone.
+            let wantsAlbum = batchAlbumTitle != nil
+            switch await photoSaver.requestAccess(forAlbum: wantsAlbum) {
             case .granted: break
             case .denied:
                 photosAccessMessage = PhotoLibrarySaver.Failure.denied.localizedDescription
@@ -102,6 +115,8 @@ extension EditorModel {
                 photosAccessMessage = PhotoLibrarySaver.Failure.restricted.localizedDescription
                 return
             }
+            guard !Task.isCancelled else { return }
+            if wantsAlbum, !(await photoSaver.canPutInAlbum()) { albumSkipped = true }
             guard !Task.isCancelled else { return }
         }
         let current = ExportRun(cancel: { [weak self] in self?.exportTask?.cancel() }, progress: { [weak self] value in
@@ -203,7 +218,7 @@ extension EditorModel {
                 return
             }
             let text = Self.summary(saved: made.delivered, failed: made.failed, warnings: made.warnings, reason: made.firstFailure)
-            showStatus(Self.adding(Self.factsLine(made), to: text), failed: made.failed > 0)
+            showStatus(Self.adding(Self.factsLine(made), to: text + albumNote), failed: made.failed > 0 || albumSkipped)
             return
         }
         let summary = Self.summary(saved: made.urls.count, failed: made.failed, warnings: made.warnings, reason: made.firstFailure)
@@ -220,7 +235,7 @@ extension EditorModel {
             shared = files
         case .photos:
             do {
-                let outcome = try await photoSaver.save(made.urls)
+                let outcome = try await photoSaver.save(made.urls, toAlbum: albumSkipped ? nil : batchAlbumTitle)
                 discard(made)
                 if outcome.saved == 0 {
                     message = "The photos could not be saved."
@@ -230,7 +245,7 @@ extension EditorModel {
                 let text = made.isBatch || failed > 0 || made.warnings > 0
                     ? Self.summary(saved: outcome.saved, failed: failed, warnings: made.warnings, reason: made.firstFailure)
                     : "Saved to Photos"
-                showStatus(Self.adding(Self.factsLine(made), to: text), failed: failed > 0)
+                showStatus(Self.adding(Self.factsLine(made), to: text + albumNote), failed: failed > 0 || albumSkipped)
             } catch let denied as PhotoLibrarySaver.Failure {
                 // Access was taken away while the files were made: they are not thrown away. The share sheet offers Files,
                 // and the reason is said when it closes.
@@ -333,7 +348,7 @@ extension EditorModel {
             }
             try ExportFiles.requireRoom(forBytes: known)
         }
-        let saver = photoSaver, album = batchAlbumTitle
+        let saver = photoSaver, album = albumSkipped ? nil : batchAlbumTitle
         let toLibrary: @Sendable (URL, ExportFacts) async throws -> Void = { file, _ in
             let outcome = try await saver.save([file], toAlbum: album)
             if outcome.saved == 0 { throw PhotosNotSaved() }
@@ -371,6 +386,22 @@ extension EditorModel {
                                            guard FileManager.default.fileExists(atPath: url.path) else { throw CocoaError(.fileNoSuchFile) }
                                            return url
                                        }, discardSourceAfter: false, cacheKey: item.id))
+            case .asset(let library):
+                let reader = libraryReader
+                let weight = library.isMovie ? BatchExport.weight(duration: library.duration) : 1
+                if let kept = keptAsset, kept.id == library.id, FileManager.default.fileExists(atPath: kept.url.path) {
+                    // The item that was opened is already here: used as it is, and left for the batch's owner to remove.
+                    let url = kept.url
+                    items.append(BatchItem(name: number, weight: weight, isMovie: library.isMovie,
+                                           fetch: { progress in
+                                               if FileManager.default.fileExists(atPath: url.path) { progress(1); return url }
+                                               return try await reader.fetch(library, into: folder, progress: progress)
+                                           }, discardSourceAfter: false, cacheKey: item.id))
+                } else {
+                    items.append(BatchItem(name: number, weight: weight, isMovie: library.isMovie,
+                                           fetch: { progress in try await reader.fetch(library, into: folder, progress: progress) },
+                                           discardSourceAfter: true, cacheKey: item.id))
+                }
             case .picker(let picked):
                 let box = PickedBox(picked)
                 let isMovie = item.isMovie
