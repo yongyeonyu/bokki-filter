@@ -32,7 +32,13 @@ final class StoreShotsUITests: XCTestCase {
 
     private func launch(access: String = "trial") -> XCUIApplication {
         let app = XCUIApplication()
-        var arguments = ["-BokkiAccess", access, environment["BOKKI_VIDEO"] == "1" ? "-BokkiDemoVideo" : "-BokkiDemoPhoto"]
+        var arguments = ["-BokkiAccess", access]
+        // BOKKI_ALBUM names a folder in Documents that stands in for a library album; it is opened as if picked.
+        if let album = environment["BOKKI_ALBUM"], !album.isEmpty {
+            arguments += ["-BokkiDemoAlbum", album, "-BokkiDemoOpenAlbum"]
+        } else {
+            arguments.append(environment["BOKKI_VIDEO"] == "1" ? "-BokkiDemoVideo" : "-BokkiDemoPhoto")
+        }
         if let identifier = environment["BOKKI_LOOK"] { arguments += ["-BokkiDemoLook", identifier] }
         if environment["BOKKI_MODE"] == "tuning" { arguments += ["-BokkiDemoShowTuning"] }
         // Any other debug arguments, space separated (for example "-BokkiDemoFacesOff").
@@ -71,6 +77,35 @@ final class StoreShotsUITests: XCTestCase {
             app.buttons["bokki.filter.options"].tap()
             XCTAssertTrue(app.buttons["bokki.filter.options.done"].waitForExistence(timeout: 10))
             shot(name)
+        case "compare":
+            app.buttons["bokki.filter.compare"].tap()
+            let handle = app.descendants(matching: .any).matching(identifier: "bokki.filter.compare.handle").firstMatch
+            XCTAssertTrue(handle.waitForExistence(timeout: 10))
+            // A little left of the middle, so more of the filtered side shows.
+            let target = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.42, dy: 0.35))
+            handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.2, thenDragTo: target)
+            shot(name)
+        case "match":
+            app.buttons["bokki.filter.options"].tap()
+            let average = app.buttons["bokki.filter.options.match.average"]
+            XCTAssertTrue(app.buttons["bokki.filter.options.done"].waitForExistence(timeout: 10))
+            for _ in 0..<6 where !average.isHittable { app.swipeUp() }
+            if average.exists { average.tap() }
+            shot(name)
+        case "album":
+            let menu = app.buttons["bokki.filter.choose.more"].exists ? app.buttons["bokki.filter.choose.more"] : app.buttons["bokki.filter.choose"]
+            menu.tap()
+            app.buttons["bokki.filter.choose.album"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)["bokki.filter.album.sheet"].waitForExistence(timeout: 15))
+            let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'bokki.filter.album.row.'")).firstMatch
+            if row.waitForExistence(timeout: 15) { row.tap() }
+            _ = app.buttons["bokki.filter.album.use"].waitForExistence(timeout: 15)
+            shot(name)
+        case "saved":
+            share.tap()
+            let status = app.descendants(matching: .any)["bokki.filter.status"]
+            XCTAssertTrue(status.waitForExistence(timeout: 180))
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(folder ?? "/tmp")/\(name).png"))
         case "paywall":
             share.tap()
             XCTAssertTrue(app.otherElements["bokki.filter.paywall"].waitForExistence(timeout: 10))

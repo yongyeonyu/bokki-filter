@@ -5,7 +5,7 @@
 ## 고정 규칙
 
 - 필터 엔진(`CameraLUTKit`, 도시 목록, 레시피, 큐브)은 BOKKI CAM 저장소가 원본이다. 이 저장소에서 수정하지 않고, 복사본도 두지 않는다. 엔진 변경이 필요하면 BOKKI CAM에서 하고, 그 저장소의 규칙과 테스트를 따른다.
-- 앱 문구는 영어만 쓴다. 메뉴와 컨트롤은 요청 없이 늘리지 않는다.
+- 앱 문구는 영어만 쓴다. 메뉴와 컨트롤은 요청 없이 늘리지 않는다. 2026-11-17 대표 승인으로 추가된 것: 전후 비교 버튼(`bokki.filter.compare`), 선택 메뉴의 "Album or day", 옵션의 "Match colors" 구역과 "Total for all videos" 스위치, 50개 초과 일괄의 시작 확인. 이 밖의 새 컨트롤은 다시 확인받는다.
 - 커밋, 푸시, 배포는 요청이 있을 때만 한다. 원격은 `origin` = github.com/yongyeonyu/bokki-filter(비공개).
 - 가격은 앱·사이트·문구에 숫자로 쓰지 않는다. 앱은 `Product.displayPrice`만 쓴다.
 - D-Log 변환에 "정확한", "공식"이라고 쓰지 않는다([docs/dlog-action6.md](docs/dlog-action6.md)).
