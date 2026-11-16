@@ -76,8 +76,8 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 ## 남은 일 (2026-11-17 기준)
 
 - 인앱 상품 2개는 만들었고 Ready to Submit(심사용 스크린샷 포함). 첫 심사 때 앱 버전과 함께 제출.
-- 스토어 문구·스크린샷·미리보기 영상: `store/final/`, `store/listing.md`. 업로드는 대표 확인 후.
-- 웹사이트: Filter 제품 페이지와 개인정보 방침에 새 기능(앨범·날짜 읽기 권한, 단축어) 반영 후 배포(대표 승인, 잠금 `/tmp/bokkiyaw-site.lock`).
+- 스토어(2026-11-17 업로드): en-US 문구·부제·URL, 스크린샷 iPhone 6.9" 7장 + iPad 13" 7장, 미리보기 영상 1개(사진 룩 넘기기 → 전후 비교 → 앨범 선택, 29.5초). 원본은 `store/final/`, 문구는 `store/listing.md`. 영상에 룩이 걸린 장면은 시뮬레이터로 못 찍어 뺐다(다음 업데이트에 실기기 캡처로).
+- 웹사이트(2026-11-17 배포, 546349e): Filter 제품·지원 페이지와 개인정보 방침에 앨범·날짜 읽기 권한, 색감 맞추기, 전후 비교, Apple Log, 단축어 반영. 방침 시행일 2026-11-17.
 - 영상 룩 미리보기: 2026-11-17 대표가 아이폰(빌드 3)에서 룩을 바꾸면 재생 화면이 바뀌는 것을 확인. 시뮬레이터(iOS 27.0)에서만 재생기가 합성을 그리지 않는다 — 시뮬레이터 화면으로 영상 룩을 판단하지 말고 `VideoPreviewTests`(프레임을 직접 읽음)나 실기기로 확인한다. 영상의 전후 비교 세로선은 아직 기기에서 확인 전.
 - 실기기 확인: 실제 사진 보관함(앨범·날짜 목록, iCloud 원본 내려받기, 결과 앨범 생성, 권한 거부 경로), Apple Log 촬영본 자동 인식과 중간 회색, 재생 중 전후 비교 세로선, 긴 일괄의 백그라운드 진행, 단축어 실행(사진은 백그라운드, 영상은 앱으로 이어짐), CAM 메타데이터 왕복, 4K HDR 속도.
-- 공유 시트 확장(사진 앱 공유 → 앱에서 열기): 미구현. 확장과 앱이 파일을 주고받으려면 App Group(`group.com.bokki.filter`)이 필요한데 App Store Connect API로는 만들 수 없다(`/v1/appGroups` 없음). 개발자 포털(Certificates, Identifiers & Profiles → Identifiers → App Groups)에서 대표 계정으로 만들고 `com.bokki.filter`와 확장 번들 ID에 연결한 뒤 구현한다. 단축어 "Apply Look"은 확장 없이 들어가 있다.
+- 공유 시트 확장(사진 앱 공유 → 앱에서 열기): 대표 결정으로 1.0에서 빼고 1.1로. 미구현. 확장과 앱이 파일을 주고받으려면 App Group(`group.com.bokki.filter`)이 필요한데 App Store Connect API로는 만들 수 없다(`/v1/appGroups` 없음). 개발자 포털(Certificates, Identifiers & Profiles → Identifiers → App Groups)에서 대표 계정으로 만들고 `com.bokki.filter`와 확장 번들 ID에 연결한 뒤 구현한다. 단축어 "Apply Look"은 확장 없이 들어가 있다.
