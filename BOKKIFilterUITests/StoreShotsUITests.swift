@@ -106,6 +106,34 @@ final class StoreShotsUITests: XCTestCase {
             let status = app.descendants(matching: .any)["bokki.filter.status"]
             XCTAssertTrue(status.waitForExistence(timeout: 180))
             try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(folder ?? "/tmp")/\(name).png"))
+        case "showcase":
+            // For the preview recording: a few looks, the before/after line dragged both ways, then an album picked.
+            for identifier in (environment["BOKKI_TOUR"] ?? "").split(separator: ",").map(String.init) {
+                let button = look(app, identifier)
+                if button.waitForExistence(timeout: 10) {
+                    if !button.isHittable { app.swipeLeft() }
+                    button.tap()
+                    sleep(2)
+                }
+            }
+            app.buttons["bokki.filter.compare"].tap()
+            let line = app.descendants(matching: .any).matching(identifier: "bokki.filter.compare.handle").firstMatch
+            XCTAssertTrue(line.waitForExistence(timeout: 10))
+            let window = app.windows.firstMatch
+            for dx in [0.25, 0.75, 0.5] {
+                line.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    .press(forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.35)),
+                           withVelocity: .slow, thenHoldForDuration: 0.3)
+            }
+            sleep(1)
+            app.buttons["bokki.filter.compare"].tap()
+            app.buttons["bokki.filter.choose.more"].tap()
+            app.buttons["bokki.filter.choose.album"].tap()
+            let first = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'bokki.filter.album.row.'")).firstMatch
+            if first.waitForExistence(timeout: 15) { sleep(1); first.tap() }
+            let use = app.buttons["bokki.filter.album.use"]
+            if use.waitForExistence(timeout: 15) { sleep(2); use.tap() }
+            sleep(4)
         case "paywall":
             share.tap()
             XCTAssertTrue(app.otherElements["bokki.filter.paywall"].waitForExistence(timeout: 10))
