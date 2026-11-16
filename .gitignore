@@ -7,3 +7,4 @@ xcuserdata/
 BOKKIFilter.xcodeproj/
 store/source/
 store/qa-layout/
+__pycache__/

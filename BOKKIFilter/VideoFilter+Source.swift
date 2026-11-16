@@ -4,49 +4,188 @@ import CoreImage
 import VideoToolbox
 
 extension VideoFilter {
+    /// What a source's format description says, in plain values, before any decision is made from it.
+    struct SourceFacts: Sendable {
+        var subType: FourCharCode?
+        /// The tags as CoreMedia names them; nil when the file does not tag them.
+        var primaries: String?
+        var transfer: String?
+        var matrix: String?
+        var hvccDepth: Int?
+        var hvccChroma: Int?
+        var bitsPerComponent: Int?
+        var isFullRange = false
+        var masteringDisplay: Data?
+        var contentLight: Data?
+        var hasDolbyVisionAtom = false
+
+        init(subType: FourCharCode? = nil, primaries: String? = nil, transfer: String? = nil, matrix: String? = nil,
+             hvccDepth: Int? = nil, hvccChroma: Int? = nil, bitsPerComponent: Int? = nil, isFullRange: Bool = false,
+             masteringDisplay: Data? = nil, contentLight: Data? = nil, hasDolbyVisionAtom: Bool = false) {
+            self.subType = subType; self.primaries = primaries; self.transfer = transfer; self.matrix = matrix
+            self.hvccDepth = hvccDepth; self.hvccChroma = hvccChroma; self.bitsPerComponent = bitsPerComponent
+            self.isFullRange = isFullRange; self.masteringDisplay = masteringDisplay; self.contentLight = contentLight
+            self.hasDolbyVisionAtom = hasDolbyVisionAtom
+        }
+
+        init(_ description: CMFormatDescription?) {
+            func extra(_ key: CFString) -> Any? {
+                description.flatMap { CMFormatDescriptionGetExtension($0, extensionKey: key) }
+            }
+            subType = description.map { CMFormatDescriptionGetMediaSubType($0) }
+            primaries = extra(kCMFormatDescriptionExtension_ColorPrimaries) as? String
+            transfer = extra(kCMFormatDescriptionExtension_TransferFunction) as? String
+            matrix = extra(kCMFormatDescriptionExtension_YCbCrMatrix) as? String
+            // HEVC names its depth and chroma format in its header (hvcC bytes 16 and 17).
+            let atoms = extra(kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Any]
+            let header = atoms?["hvcC"] as? Data
+            hvccChroma = header.flatMap { $0.count > 17 ? Int($0[$0.startIndex + 16] & 3) : nil }
+            hvccDepth = header.flatMap { $0.count > 17 ? Int($0[$0.startIndex + 17] & 7) + 8 : nil }
+            bitsPerComponent = extra(kCMFormatDescriptionExtension_BitsPerComponent) as? Int
+            isFullRange = extra(kCMFormatDescriptionExtension_FullRangeVideo) as? Bool ?? false
+            masteringDisplay = extra(kCMFormatDescriptionExtension_MasteringDisplayColorVolume) as? Data
+            contentLight = extra(kCMFormatDescriptionExtension_ContentLightLevelInfo) as? Data
+            hasDolbyVisionAtom = ["dvcC", "dvvC", "dvwC"].contains { atoms?[$0] != nil }
+        }
+    }
+
+    /// The colour tags of a file mapped to the ones the writer takes. Nil is "the file does not say".
+    struct ColorTags: Equatable, Sendable {
+        var primaries: String?
+        var transfer: String?
+        var matrix: String?
+
+        init(primaries: String? = nil, transfer: String? = nil, matrix: String? = nil) {
+            self.primaries = primaries; self.transfer = transfer; self.matrix = matrix
+        }
+
+        init(_ facts: SourceFacts) {
+            func pick(_ value: String?, _ table: [(CFString, String)]) -> String? {
+                guard let value else { return nil }
+                return table.first { ($0.0 as String) == value }?.1
+            }
+            primaries = pick(facts.primaries, [
+                (kCMFormatDescriptionColorPrimaries_ITU_R_2020, AVVideoColorPrimaries_ITU_R_2020),
+                (kCMFormatDescriptionColorPrimaries_P3_D65, AVVideoColorPrimaries_P3_D65),
+                (kCMFormatDescriptionColorPrimaries_ITU_R_709_2, AVVideoColorPrimaries_ITU_R_709_2),
+                (kCMFormatDescriptionColorPrimaries_SMPTE_C, AVVideoColorPrimaries_SMPTE_C),
+            ])
+            transfer = pick(facts.transfer, [
+                (kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG, AVVideoTransferFunction_ITU_R_2100_HLG),
+                (kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ, AVVideoTransferFunction_SMPTE_ST_2084_PQ),
+                (kCMFormatDescriptionTransferFunction_ITU_R_709_2, AVVideoTransferFunction_ITU_R_709_2),
+                (kCMFormatDescriptionTransferFunction_sRGB, AVVideoTransferFunction_IEC_sRGB),
+                // A plain gamma (2.2 in practice) has no tag of its own in the writer; sRGB is the nearest.
+                (kCMFormatDescriptionTransferFunction_UseGamma, AVVideoTransferFunction_IEC_sRGB),
+                (kCMFormatDescriptionTransferFunction_Linear, AVVideoTransferFunction_Linear),
+            ])
+            matrix = pick(facts.matrix, [
+                (kCMFormatDescriptionYCbCrMatrix_ITU_R_2020, AVVideoYCbCrMatrix_ITU_R_2020),
+                (kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2, AVVideoYCbCrMatrix_ITU_R_709_2),
+                (kCMFormatDescriptionYCbCrMatrix_ITU_R_601_4, AVVideoYCbCrMatrix_ITU_R_601_4),
+            ])
+        }
+
+        /// All three tags present.
+        var isComplete: Bool { primaries != nil && transfer != nil && matrix != nil }
+
+        var isHDR: Bool { transfer == AVVideoTransferFunction_ITU_R_2100_HLG || transfer == AVVideoTransferFunction_SMPTE_ST_2084_PQ }
+
+        /// Every tag filled in: what the file says, and for what it leaves out, BT.2020 for HDR and BT.709 otherwise.
+        var resolved: (primaries: String, transfer: String, matrix: String) {
+            (primaries ?? (isHDR ? AVVideoColorPrimaries_ITU_R_2020 : AVVideoColorPrimaries_ITU_R_709_2),
+             transfer ?? AVVideoTransferFunction_ITU_R_709_2,
+             matrix ?? (isHDR ? AVVideoYCbCrMatrix_ITU_R_2020 : AVVideoYCbCrMatrix_ITU_R_709_2))
+        }
+    }
+
+    /// Which encoder a source is saved with, and at what depth. Pure.
+    enum CodecChoice {
+        static let proRes4444: Set<String> = ["ap4h", "ap4x"]
+        static let proRes: Set<String> = ["apcn", "apcs", "apco", "apch", "ap4h", "ap4x", "aprn", "aprh"]
+        static let dolbyVision: Set<String> = ["dvh1", "dvhe", "dav1", "dvav", "dva1"]
+        static let deliveryCodecs: Set<String> = ["avc1", "avc3", "hvc1", "hev1"]
+
+        static func name(_ code: FourCharCode?) -> String? {
+            guard let code else { return nil }
+            let bytes = [UInt8((code >> 24) & 0xFF), UInt8((code >> 16) & 0xFF), UInt8((code >> 8) & 0xFF), UInt8(code & 0xFF)]
+            return String(bytes: bytes, encoding: .macOSRoman)
+        }
+
+        /// 1 = 4:2:0, 2 = 4:2:2, 3 = 4:4:4; nil when nothing says.
+        static func chroma(_ facts: SourceFacts) -> Int? {
+            if let name = name(facts.subType), proRes.contains(name) { return proRes4444.contains(name) ? 3 : 2 }
+            return facts.hvccChroma.map { $0 == 0 ? 1 : $0 }
+        }
+
+        /// H.264 stays H.264 (8-bit); everything else (HEVC, ProRes, anything unknown) is saved as HEVC, in 10 bits when the
+        /// source is ProRes, deeper than 8 bits, HDR, or 4:2:2 or 4:4:4 without a stated depth.
+        static func decide(_ facts: SourceFacts) -> (codec: AVVideoCodecType, tenBit: Bool) {
+            if facts.subType == kCMVideoCodecType_H264 { return (.h264, false) }
+            let isProRes = name(facts.subType).map(proRes.contains) ?? false
+            let depth = facts.hvccDepth ?? facts.bitsPerComponent
+            let unknownDepth422 = depth == nil && (chroma(facts) ?? 1) >= 2
+            let tenBit = isProRes || unknownDepth422 || EncoderProfile.needsTenBit(bitsPerComponent: depth, transferFunction: facts.transfer)
+            return (.hevc, tenBit)
+        }
+
+        static func isDolbyVision(_ facts: SourceFacts) -> Bool {
+            facts.hasDolbyVisionAtom || (name(facts.subType).map(dolbyVision.contains) ?? false)
+        }
+
+        /// H.264 and HEVC sources have a data rate that says what the picture needs; others (ProRes) do not.
+        static func isDelivery(_ facts: SourceFacts) -> Bool {
+            guard let name = name(facts.subType) else { return true }
+            return deliveryCodecs.contains(name) || dolbyVision.contains(name)
+        }
+    }
+
     /// What the source's colour is, read from its file, and how to carry it through.
     struct SourceColor: Sendable {
         let isHDR: Bool
         let primaries: String
         let transfer: String
         let matrix: String
+        /// What the file itself tags, with nothing filled in: used when the picture is passed through unretagged.
+        let fileTags: ColorTags
         let codec: AVVideoCodecType
         let isTenBit: Bool
         let isFullRange: Bool
+        let isDolbyVision: Bool
+        let isDelivery: Bool
+        /// 1 = 4:2:0, 2 = 4:2:2, 3 = 4:4:4; nil when the file does not say.
+        let chroma: Int?
         /// HDR static metadata the encoder writes again: mastering display colour volume and content light level.
         let masteringDisplay: Data?
         let contentLight: Data?
 
-        init(_ description: CMFormatDescription?) {
-            func extra(_ key: CFString) -> Any? {
-                description.flatMap { CMFormatDescriptionGetExtension($0, extensionKey: key) }
-            }
-            func value(_ key: CFString) -> String? { extra(key) as? String }
-            let source = value(kCMFormatDescriptionExtension_TransferFunction)
-            let hlg = source == (kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String)
-            let pq = source == (kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String)
-            isHDR = hlg || pq
-            transfer = hlg ? AVVideoTransferFunction_ITU_R_2100_HLG : pq ? AVVideoTransferFunction_SMPTE_ST_2084_PQ
-                : AVVideoTransferFunction_ITU_R_709_2
-            let wanted = value(kCMFormatDescriptionExtension_ColorPrimaries)
-            primaries = wanted == (kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String) || isHDR ? AVVideoColorPrimaries_ITU_R_2020
-                : wanted == (kCMFormatDescriptionColorPrimaries_P3_D65 as String) ? AVVideoColorPrimaries_P3_D65
-                : AVVideoColorPrimaries_ITU_R_709_2
-            let table = value(kCMFormatDescriptionExtension_YCbCrMatrix)
-            matrix = table == (kCMFormatDescriptionYCbCrMatrix_ITU_R_2020 as String) || isHDR ? AVVideoYCbCrMatrix_ITU_R_2020
-                : table == (kCMFormatDescriptionYCbCrMatrix_ITU_R_601_4 as String) ? AVVideoYCbCrMatrix_ITU_R_601_4
-                : AVVideoYCbCrMatrix_ITU_R_709_2
-            let type = description.map { CMFormatDescriptionGetMediaSubType($0) }
-            codec = type == kCMVideoCodecType_H264 ? .h264 : .hevc
-            // HEVC names its depth in its header; D-Log is 10-bit without being tagged HDR. The H.264 encoder is 8-bit only.
-            let atoms = extra(kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Any]
-            let header = atoms?["hvcC"] as? Data
-            let depth = header.flatMap { $0.count > 17 ? Int($0[$0.startIndex + 17] & 7) + 8 : nil }
-                ?? (extra(kCMFormatDescriptionExtension_BitsPerComponent) as? Int)
-            isTenBit = codec == .hevc && EncoderProfile.needsTenBit(bitsPerComponent: depth, transferFunction: source)
-            isFullRange = extra(kCMFormatDescriptionExtension_FullRangeVideo) as? Bool ?? false
-            masteringDisplay = extra(kCMFormatDescriptionExtension_MasteringDisplayColorVolume) as? Data
-            contentLight = extra(kCMFormatDescriptionExtension_ContentLightLevelInfo) as? Data
+        init(_ description: CMFormatDescription?) { self.init(facts: SourceFacts(description)) }
+
+        init(facts: SourceFacts) {
+            let tags = ColorTags(facts)
+            let resolved = tags.resolved
+            fileTags = tags
+            isHDR = tags.isHDR
+            primaries = resolved.primaries
+            transfer = resolved.transfer
+            matrix = resolved.matrix
+            let choice = CodecChoice.decide(facts)
+            codec = choice.codec
+            isTenBit = choice.tenBit
+            isFullRange = facts.isFullRange
+            isDolbyVision = CodecChoice.isDolbyVision(facts)
+            isDelivery = CodecChoice.isDelivery(facts)
+            chroma = CodecChoice.chroma(facts)
+            masteringDisplay = facts.masteringDisplay
+            contentLight = facts.contentLight
+        }
+
+        /// What of the source does not survive the save, in words for the person.
+        var warnings: [String] {
+            var found: [String] = []
+            if isDolbyVision { found.append("Dolby Vision was saved as standard HDR.") }
+            if let chroma, chroma >= 2 { found.append("The \(chroma == 2 ? "4:2:2" : "4:4:4") colour detail was reduced to 4:2:0.") }
+            return found
         }
 
         var pixelFormat: OSType {
@@ -57,6 +196,7 @@ extension VideoFilter {
         var space: CGColorSpace? {
             if transfer == AVVideoTransferFunction_ITU_R_2100_HLG { return CGColorSpace(name: CGColorSpace.itur_2100_HLG) }
             if transfer == AVVideoTransferFunction_SMPTE_ST_2084_PQ { return CGColorSpace(name: CGColorSpace.itur_2100_PQ) }
+            if transfer == AVVideoTransferFunction_IEC_sRGB { return CGColorSpace(name: CGColorSpace.sRGB) }
             // The space a composition hands its frames in, so a saved file comes out the same as the preview.
             return primaries == AVVideoColorPrimaries_P3_D65 ? CGColorSpace(name: CGColorSpace.displayP3) : DLogConversion.videoRec709
         }
@@ -106,7 +246,7 @@ extension VideoFilter {
     struct Plan: @unchecked Sendable {
         let asset: AVAsset
         let video: TrackSource
-        /// Sound, timecode and timed metadata, in the source's order.
+        /// Sound, timecode, timed metadata, text and captions, in the source's order.
         let others: [TrackSource]
         let trackGroups: [[CMPersistentTrackID]]
         let metadata: [AVMetadataItem]
@@ -124,6 +264,11 @@ extension VideoFilter {
         let mediaTimeScale: CMTimeScale
         let estimatedBytes: Int64
         let warnings: [String]
+        /// When the movie was made, for a file whose own metadata does not say.
+        let creationDate: Date?
+
+        /// The tracks other than the picture that go through untouched.
+        static let carriedTypes: [AVMediaType] = [.audio, .timecode, .metadata, .text, .subtitle, .closedCaption]
 
         static func make(asset: AVURLAsset, settings: ExportSettings) async throws -> Plan {
             let tracks = try await asset.load(.tracks)
@@ -143,13 +288,19 @@ extension VideoFilter {
             let duration = assetDuration.seconds
 
             var others: [TrackSource] = []
-            for other in tracks where [.audio, .timecode, .metadata].contains(other.mediaType) {
+            for other in tracks where Self.carriedTypes.contains(other.mediaType) {
                 others.append(try await TrackSource(other))
             }
             let audioRate = others.filter { $0.mediaType == .audio }.reduce(0.0) { $0 + Double($1.dataRate) }
             let outputSize = settings.outputSize(source: size, transform: transform)
             let bitRate = settings.videoBitrate(sourceSize: size, outputSize: outputSize, sourceBitrate: Double(rate),
-                                                frameRate: Double(frameRate), duration: duration, audioBitrate: audioRate)
+                                                frameRate: Double(frameRate), duration: duration, audioBitrate: audioRate,
+                                                sourceIsDelivery: color.isDelivery)
+            warnings += color.warnings
+            if !settings.targetIsReachable(duration: duration, audioBitrate: audioRate) {
+                warnings.append("The target size is too small for this video's sound; the file will be larger.")
+            }
+            let creationDate = try? await asset.load(.creationDate)?.load(.dateValue)
             let frames = Int((Double(frameRate) * range.duration.seconds).rounded())
             let bytes = duration > 0 ? Int64((Double(bitRate) + audioRate) * duration / 8) : 0
             return Plan(asset: asset, video: try await TrackSource(track), others: others,
@@ -158,7 +309,8 @@ extension VideoFilter {
                         settings: settings, bitRate: bitRate, frameRate: frameRate, frameCount: frames, color: color,
                         firstFrame: firstFrame, duration: duration,
                         movieTimeScale: assetDuration.timescale > 0 ? assetDuration.timescale : 0,
-                        mediaTimeScale: timescale > 0 ? timescale : 0, estimatedBytes: bytes, warnings: warnings)
+                        mediaTimeScale: timescale > 0 ? timescale : 0, estimatedBytes: bytes, warnings: warnings,
+                        creationDate: creationDate ?? nil)
         }
     }
 }

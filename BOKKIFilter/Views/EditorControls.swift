@@ -7,6 +7,8 @@ struct ScopesPanel: View {
 
     var body: some View {
         LookScopesView(scopes: model.scopes, ink: Style.ink)
+            .onAppear { model.scopeViewAppeared() }
+            .onDisappear { model.scopeViewDisappeared() }
     }
 }
 
@@ -51,9 +53,7 @@ struct LookSign: View {
                 .frame(minHeight: chipHeight)
                 .background { Capsule().fill(isOn ? Style.yellow : Color.clear) }
                 .overlay { Capsule().stroke(isOn ? Color.clear : Style.track, lineWidth: 1) }
-                .frame(minHeight: 44)
-                .padding(.vertical, -9)
-                .contentShape(Rectangle())
+                .contentShape(MinimumHitShape())
         }
         .hoverEffect(.highlight)
         .accessibilityLabel(title)
@@ -101,11 +101,10 @@ struct LookSign: View {
                     Image(systemName: "slider.horizontal.3")
                         .font(.system(size: 17))
                         .foregroundStyle(Style.ink)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+                        .frame(minWidth: 44, minHeight: 28)
+                        .contentShape(MinimumHitShape())
                 }
                 .hoverEffect(.highlight)
-                .padding(.vertical, -8)
                 .accessibilityLabel("Tune \(selectedLook.name)")
                 .accessibilityIdentifier("bokki.filter.tune")
             }
@@ -125,11 +124,10 @@ struct LookSign: View {
                 }
                 .font(.system(size: 17))
                 .foregroundStyle(model.usesFaces ? Style.rose : Style.faded)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
+                .frame(minWidth: 44, minHeight: 28)
+                .contentShape(MinimumHitShape())
             }
             .hoverEffect(.highlight)
-            .padding(.vertical, -8)
             .accessibilityLabel("Face retouching")
             .accessibilityValue(model.usesFaces ? "On" : "Off")
             .accessibilityIdentifier("bokki.filter.faces")
@@ -156,6 +154,8 @@ struct StrengthControl: View {
         .frame(height: 32)
         .opacity(model.selectedLook?.cube == nil ? 0 : 1)
         .disabled(model.selectedLook?.cube == nil)
+        // Invisible when the look has nothing to strengthen: not there for VoiceOver either.
+        .accessibilityHidden(model.selectedLook?.cube == nil)
         .sensoryFeedback(.selection, trigger: model.strength)
     }
 }

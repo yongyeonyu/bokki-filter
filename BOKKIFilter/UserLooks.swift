@@ -72,7 +72,8 @@ enum UserLooks {
     static func importCube(from url: URL) throws -> FilterLook {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        // A size that cannot be read is an error, not an empty file.
+        guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize else { throw ImportError.notACube }
         guard size <= largestFile else { throw ImportError.tooLarge }
         guard let data = try? Data(contentsOf: url), let folder else { throw ImportError.notACube }
         let id = "user-\(UUID().uuidString)"
@@ -98,13 +99,29 @@ enum UserLooks {
 
     private static func parse(_ data: Data, id: String, name: String) throws -> CubeLUT {
         guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { throw ImportError.notACube }
-        // Answered from the header, before a too-large file costs any time.
-        for line in text.prefix(4096).split(whereSeparator: \.isNewline) {
+        // Answered from the header (every line up to the first row of numbers, however long the comments are),
+        // before a too-large file costs any time.
+        var early: ImportError?
+        text.enumerateLines { line, stop in
             let parts = line.split(whereSeparator: \.isWhitespace)
-            if parts.first == "LUT_1D_SIZE" { throw ImportError.oneDimensional }
-            if parts.first == "LUT_3D_SIZE", parts.count == 2, let size = Int(parts[1]), size > largestCube { throw ImportError.tooLarge }
+            guard let first = parts.first else { return }
+            if first == "LUT_1D_SIZE" { early = .oneDimensional; stop = true }
+            if first == "LUT_3D_SIZE", parts.count == 2, let size = Int(parts[1]), size > largestCube { early = .tooLarge; stop = true }
+            if first.first.map({ $0.isNumber || $0 == "-" || $0 == "+" || $0 == "." }) == true { stop = true }
         }
-        guard let cube = try? CubeLUTParser().parse(text, identifier: id, name: name) else { throw ImportError.notACube }
+        if let early { throw early }
+        let cube: CubeLUT
+        do {
+            cube = try CubeLUTParser().parse(text, identifier: id, name: name)
+        } catch CubeLUTError.cubeTooLarge {
+            throw ImportError.tooLarge
+        } catch CubeLUTError.unsupportedDomain {
+            throw ImportError.unsupportedRange
+        } catch {
+            throw ImportError.notACube
+        }
+        guard cube.descriptor.dimension == .threeD else { throw ImportError.oneDimensional }
+        guard cube.descriptor.size <= largestCube else { throw ImportError.tooLarge }
         guard cube.domainMinimum == (try? LUTRGB(red: 0, green: 0, blue: 0)), cube.domainMaximum == (try? LUTRGB(red: 1, green: 1, blue: 1)),
               cube.values.allSatisfy({ valueLimits.contains($0.red) && valueLimits.contains($0.green) && valueLimits.contains($0.blue) }) else {
             throw ImportError.unsupportedRange

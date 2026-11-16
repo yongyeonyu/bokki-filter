@@ -66,7 +66,10 @@ struct PaywallView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bokki.filter.paywall")
         .onChange(of: store.canExport) { _, allowed in if allowed { dismiss() } }
-        .task { if store.unlockProduct == nil, !store.loadingProducts { await store.loadProducts() } }
+        .task {
+            store.errorMessage = nil
+            if store.unlockProduct == nil, !store.loadingProducts { await store.loadProducts() }
+        }
     }
 
     @ViewBuilder private var buttons: some View {
@@ -79,6 +82,11 @@ struct PaywallView: View {
             } else {
                 if starting {
                     action("Start 7-Day Free Trial", primary: true, id: "trial") { await store.startTrial() }
+                    Text(trialNote)
+                        .font(.system(.footnote, design: .rounded))
+                        .foregroundStyle(Style.faded)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("bokki.filter.paywall.trialnote")
                     action(unlockTitle, primary: false, id: "unlock") { await store.buyUnlock() }
                 } else {
                     action(unlockTitle, primary: true, id: "unlock") { await store.buyUnlock() }
@@ -112,6 +120,13 @@ struct PaywallView: View {
         .font(.system(.footnote, design: .rounded))
         .foregroundStyle(Style.ink.opacity(0.6))
         .frame(minHeight: 44)
+    }
+
+    private var trialNote: String {
+        guard let price = store.unlockProduct?.displayPrice else {
+            return "Free for 7 days. After that, saving needs a one-time unlock. Previews stay free."
+        }
+        return "Free for 7 days. After that, saving needs a one-time unlock for \(price). Previews stay free."
     }
 
     /// The price comes from the App Store in the person's currency; there is no hard-coded amount.

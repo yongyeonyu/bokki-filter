@@ -46,7 +46,7 @@ struct StatusBadge: View {
 }
 
 /// The save button. A tap saves to Photos; the menu (press and hold) offers Save to Files and Share. While a movie or a
-/// batch is being made it shows the percentage and stops it; while a photo is made, a spinner.
+/// batch is being made it shows the percentage and stops it; while a photo is made, a spinner that stops it too.
 struct ShareButton: View {
     let model: EditorModel
 
@@ -96,9 +96,9 @@ struct ShareButton: View {
             .foregroundStyle(Style.ink)
             .frame(width: 44, height: 44)
         }
-        .disabled(model.exportProgress == nil)
         .hoverEffect(.highlight)
         .accessibilityLabel("Cancel saving")
+        .accessibilityValue(model.exportProgress.map { "\(Int($0 * 100)) percent" } ?? "")
         .accessibilityIdentifier("bokki.filter.share")
     }
 }

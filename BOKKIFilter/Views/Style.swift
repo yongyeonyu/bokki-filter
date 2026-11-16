@@ -38,3 +38,10 @@ struct BokkiMark: View {
         Circle().fill(color).opacity(0.82).frame(width: 452 * k, height: 452 * k).offset(x: x * k, y: y * k)
     }
 }
+
+/// A touch area at least 44 x 44 points around a smaller view, without changing the view's own size or the layout.
+struct MinimumHitShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(rect.insetBy(dx: -max(0, (44 - rect.width) / 2), dy: -max(0, (44 - rect.height) / 2)))
+    }
+}

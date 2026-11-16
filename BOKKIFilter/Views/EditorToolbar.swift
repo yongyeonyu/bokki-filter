@@ -54,6 +54,8 @@ struct EditorToolbar: View {
                     .contentShape(Rectangle())
             }
             .hoverEffect(.highlight)
+            // Opening something else would pull the files out from under a running save.
+            .disabled(model.exporting)
             .accessibilityLabel("Choose another photo or video")
             .accessibilityIdentifier("bokki.filter.choose.more")
             Button { model.showsOptions = true } label: {

@@ -30,7 +30,7 @@ struct VideoFile: Transferable {
 /// The preview alone is reduced. Reading the source is in `VideoFilter+Source`, the encode in `VideoFilter+Transcode`.
 enum VideoFilter {
     /// Frames rendering at once. A13 reaches the encoder's own speed at this many and no further.
-    static let framesInFlight = 3
+    static let framesInFlight = VideoLimits.framesInFlight
     private static let previewSide: CGFloat = 1280
 
     struct Info: Sendable {
@@ -96,11 +96,15 @@ enum VideoFilter {
     enum ExportError: LocalizedError {
         case audioNotCarried
         case photoOnlyLook(String)
+        case tooLarge
+        case lookFailed
 
         var errorDescription: String? {
             switch self {
             case .audioNotCarried: "This movie's sound can't be kept."
             case .photoOnlyLook(let name): "\(name) is a look for photos only."
+            case .tooLarge: "This video is too large to filter on this device."
+            case .lookFailed: "The look could not be applied to this video."
             }
         }
     }
@@ -140,7 +144,8 @@ enum VideoFilter {
         let asset = AVURLAsset(url: source)
         let plan = try await Plan.make(asset: asset, settings: settings)
         try ExportFiles.requireRoom(forBytes: plan.estimatedBytes)
-        let lookGrade = try cube.map { try grader($0, intensity: intensity, usesFaces: usesFaces) }
+        let failures = GradeFailures()
+        let lookGrade = try cube.map { try grader($0, intensity: intensity, usesFaces: usesFaces, failures: failures) }
         var grade: (@Sendable (CIImage, Double) -> CIImage)?
         if lookGrade != nil || conversion != nil || preCorrection != nil {
             grade = { image, time in
@@ -156,7 +161,7 @@ enum VideoFilter {
             try await Task.detached(priority: .userInitiated) {
                 do {
                     let warnings = try await transcode(plan, output: output, grade: grade, metadata: outputMetadata?(plan.metadata), inFlight: inFlight,
-                                                        flag: flag, progress: progress)
+                                                        flag: flag, failures: failures, progress: progress)
                     return Exported(url: output, isOriginal: false, warnings: plan.warnings + warnings)
                 } catch {
                     ExportFiles.discard(output)
@@ -174,14 +179,20 @@ enum VideoFilter {
     }
 
     /// The same work on every frame: faces looked up every 0.2 s of movie time unless turned off, then the whole look.
-    private static func grader(_ cube: CubeLUT, intensity: Double, usesFaces: Bool) throws -> @Sendable (CIImage, Double) -> CIImage {
+    /// A frame the look fails on goes through ungraded and is counted; the export decides what that many failures mean.
+    private static func grader(_ cube: CubeLUT, intensity: Double, usesFaces: Bool, failures: GradeFailures? = nil) throws -> @Sendable (CIImage, Double) -> CIImage {
         let renderer = CameraLUTRenderer()
         let prepared = try renderer.prepare(cube)
         let tracker = usesFaces ? CameraFaceRegionTracker(interval: 0.2) : nil
         return { image, time in
             let faces = tracker?.faces(in: image, at: time) ?? []
-            return (try? renderer.filteredImage(image, lut: cube, intensity: intensity, preparedCube: prepared,
-                                                canvas: image.extent, faces: faces)) ?? image
+            do {
+                return try renderer.filteredImage(image, lut: cube, intensity: intensity, preparedCube: prepared,
+                                                  canvas: image.extent, faces: faces)
+            } catch {
+                failures?.record()
+                return image
+            }
         }
     }
 }

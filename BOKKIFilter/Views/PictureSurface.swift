@@ -24,6 +24,8 @@ struct PictureSurface: View {
         .onLongPressGesture(minimumDuration: 0.12, perform: {}, onPressingChanged: { pressing in
             model.pressChanged(pressing)
         })
+        // Holding is not possible with VoiceOver: the same comparison as an action.
+        .accessibilityAction(named: model.comparing ? "Show with look" : "Show as it came") { model.comparing.toggle() }
         .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
             guard abs(value.translation.width) > abs(value.translation.height) else { return }
             model.step(value.translation.width < 0 ? 1 : -1)

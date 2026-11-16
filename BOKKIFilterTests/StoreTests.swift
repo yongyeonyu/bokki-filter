@@ -44,6 +44,49 @@ struct AccessResolveTests {
         #expect(Access.resolve(trialStartedAt: start, unlocked: false, now: floor.advance(start.addingTimeInterval(3600))) == .expired)
     }
 
+    @Test func aClockSetToTwentyThirtyAndBackResumesTheTrialWithFreshTrustedTime() {
+        let floor = TimeFloor.memory()
+        let year2030 = Date(timeIntervalSince1970: 1_893_456_000)
+        let real = start.addingTimeInterval(3 * 86_400)
+        #expect(floor.advance(year2030) == year2030)
+        // Without a fresh App Store time the floor holds (this is the rollback defence).
+        #expect(floor.advance(real) == year2030)
+        // With one, the floor comes down to it and the trial runs again.
+        #expect(floor.advance(real, trusted: real) == real)
+        #expect(Access.resolve(trialStartedAt: start, unlocked: false, now: real) != .expired)
+    }
+
+    @Test func rollbackWithoutTrustedTimeNeverExtendsATrial() {
+        let floor = TimeFloor.memory()
+        let late = start.addingTimeInterval(week + 3_600)
+        #expect(floor.advance(late) == late)
+        let back = floor.advance(start.addingTimeInterval(3_600))
+        #expect(back == late)
+        #expect(Access.resolve(trialStartedAt: start, unlocked: false, now: back) == .expired)
+    }
+
+    @Test func aTrustedTimeNotBehindTheFloorChangesNothing() {
+        let floor = TimeFloor.memory()
+        let late = start.addingTimeInterval(week + 3_600)
+        _ = floor.advance(late)
+        // A trusted time within two days of the floor (or after it) is no reason to lower it.
+        #expect(floor.advance(start, trusted: late.addingTimeInterval(-86_400)) == late)
+        #expect(floor.advance(start, trusted: late) == late)
+    }
+
+    @Test(.enabled(if: TimeFloor.keychainIsAvailable(), "The keychain needs a signed build; unsigned simulator builds get errSecMissingEntitlement. The floor logic is covered with the memory store above."))
+    func keychainFloorRoundTrips() {
+        let service = "com.bokki.filter.tests.clock.\(UUID().uuidString)"
+        defer { TimeFloor.deleteKeychain(service: service) }
+        let floor = TimeFloor.keychainStore(service: service)
+        #expect(floor.load() == nil)
+        #expect(floor.save(start))
+        #expect(floor.load() == start)
+        #expect(floor.save(start.addingTimeInterval(60)))
+        #expect(floor.load() == start.addingTimeInterval(60))
+        #expect(floor.advance(start, trusted: start) == start.addingTimeInterval(60))
+    }
+
     @Test func accessAllowsExportOnlyInTrialOrUnlocked() async {
         let store = await MainActor.run { Store(floor: .memory()) }
         #expect(await store.canExport == false)
@@ -164,7 +207,26 @@ struct StoreKitTests {
         await store.load()
         await store.restore()
         #expect(store.access == .notStarted)
-        #expect(store.errorMessage != nil)
+        #expect(store.errorMessage?.contains("No purchases") == true)
+    }
+
+    @Test func restoreWithOnlyAnExpiredTrialSaysTheTrialEnded() async {
+        let store = await makeStore()
+        await store.load()
+        await store.startTrial()
+        clock.offset = Access.trialLength + 60
+        #expect(await store.allowsExport() == false)
+        await store.restore()
+        #expect(store.access == .expired)
+        #expect(store.errorMessage == "Your free trial has ended. Unlock to keep saving.")
+    }
+
+    @Test func aSuccessfulReloadClearsTheError() async {
+        let store = await makeStore()
+        await store.load()
+        store.errorMessage = "Could not reach the App Store. Check your connection and try again."
+        await store.loadProducts()
+        #expect(store.errorMessage == nil)
     }
 
     @Test func askToBuyIsPendingNotAFailure() async {

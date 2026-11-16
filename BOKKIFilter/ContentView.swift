@@ -27,6 +27,10 @@ struct ContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: model.status)
+        // The badge goes away after a few seconds; VoiceOver hears it once when it appears.
+        .onChange(of: model.status) { _, text in
+            if let text { AccessibilityNotification.Announcement(text).post() }
+        }
         .preferredColorScheme(.light)
         .modifier(EditorDrivers(model: model))
         .task { await model.start() }
@@ -103,9 +107,9 @@ private struct KeyboardShortcuts: View {
 
     var body: some View {
         ZStack {
-            shortcut("o", [.command]) { model.showsPhotoPicker = true }
-            shortcut("o", [.command, .shift]) { model.importingFiles = true }
-            shortcut("s", [.command]) { if model.showsEditor { model.shareOrCancel(to: .photos) } }
+            shortcut("o", [.command], whileSaving: false) { model.showsPhotoPicker = true }
+            shortcut("o", [.command, .shift], whileSaving: false) { model.importingFiles = true }
+            shortcut("s", [.command], whileSaving: false) { if model.showsEditor { model.shareOrCancel(to: .photos) } }
             shortcut(.leftArrow, []) { if model.showsEditor { model.step(-1) } }
             shortcut(.rightArrow, []) { if model.showsEditor { model.step(1) } }
         }
@@ -121,8 +125,10 @@ private struct KeyboardShortcuts: View {
             && !model.showsPhotoPicker
     }
 
-    private func shortcut(_ key: KeyEquivalent, _ modifiers: EventModifiers, action: @escaping () -> Void) -> some View {
-        Button(action: { if isFree { action() } }) { EmptyView() }
+    /// Open and Save do nothing while a save is running (the save button stops it); the arrow keys still step.
+    private func shortcut(_ key: KeyEquivalent, _ modifiers: EventModifiers, whileSaving allowed: Bool = true,
+                          action: @escaping () -> Void) -> some View {
+        Button(action: { if isFree, allowed || !model.exporting { action() } }) { EmptyView() }
             .keyboardShortcut(key, modifiers: modifiers)
     }
 }

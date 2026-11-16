@@ -92,7 +92,9 @@ struct ColorReferenceTests {
         }
     }
 
-    @Test func exportWithoutCorrectionCarriesTheReferenceUnchanged() async throws {
+    /// With a look baked and no correction applied, the reference is dropped: opened again, it would otherwise be applied
+    /// to graded pixels. (A resize alone keeps it: see PhotoMetadataFixesTests.)
+    @Test func exportWithoutCorrectionDropsTheReferenceFromGradedPixels() async throws {
         let engine = FilterEngine()
         let looks = FilterEngine.loadLooks()
         for type in [UTType.jpeg, UTType.heic] {
@@ -103,7 +105,7 @@ struct ColorReferenceTests {
             let url = try await engine.export(photo, look: looks[1])
             defer { ExportFiles.discard(url) }
             let output = try #require(EncodedPhoto(Data(contentsOf: url)))
-            #expect(output.reference == Self.reference())
+            #expect(output.reference == nil)
         }
     }
 

@@ -14,6 +14,8 @@ struct LookTuning: View {
     @State private var recipe = CameraLUTRecipe()
     @State private var settle: Task<Void, Never>?
     @State private var confirmingRemoval = false
+    /// The look was removed: closing the sheet must not write its recipe back.
+    @State private var removed = false
     /// The content's own height: the sheet opens exactly this tall (or full height when it is taller), and scrolls if cut short.
     @State private var contentHeight: CGFloat = 0
     @ScaledMetric(relativeTo: .footnote) private var labelWidth = 74.0
@@ -34,14 +36,18 @@ struct LookTuning: View {
     private var content: some View {
         VStack(spacing: 8) {
             HStack {
-                Button("Reset") { update { $0 = CameraLUTRecipe(replacesCube: !isImported) } }
+                Button { update { $0 = CameraLUTRecipe(replacesCube: !isImported) } } label: {
+                    Text("Reset").contentShape(MinimumHitShape())
+                }
                     .disabled(recipe.isIdentity)
                 if isImported {
-                    Button("Remove", role: .destructive) { confirmingRemoval = true }
+                    Button(role: .destructive) { confirmingRemoval = true } label: {
+                        Text("Remove").contentShape(MinimumHitShape())
+                    }
                         .padding(.leading, 12)
                 }
                 Spacer()
-                Button("Done") { dismiss() }.fontWeight(.semibold)
+                Button { dismiss() } label: { Text("Done").contentShape(MinimumHitShape()) }.fontWeight(.semibold)
             }
             .font(.system(.subheadline, design: .rounded))
             .frame(minHeight: 44)
@@ -65,10 +71,12 @@ struct LookTuning: View {
         .onAppear { recipe = CameraLUTRecipe.recipe(forIdentifier: look.id) ?? CameraLUTRecipe() }
         .onDisappear {
             settle?.cancel()
-            save(persisting: true)
+            if !removed { save(persisting: true) }
         }
         .confirmationDialog("Remove \(look.name)?", isPresented: $confirmingRemoval, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
+                removed = true
+                settle?.cancel()
                 dismiss()
                 onRemove()
             }

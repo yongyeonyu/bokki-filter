@@ -46,9 +46,17 @@ enum ChartReference {
 
     /// Average ΔE2000 after the fit must stay at or under this. The scale: ΔE2000 near 1 is just noticeable, 2 to 3 is a
     /// small difference side by side, 5 and more is plain to see. A 3×3 matrix on a developed photo (tone curve and all)
-    /// cannot reach a perfect fit, so the line sits at 8; with the patches misplaced, the wrong way round, or not there at
+    /// cannot reach a perfect fit, so the line sits at 6; with the patches misplaced, the wrong way round, or not there at
     /// all, a fit stays far above it (random and non-chart pictures land at 20 and more).
-    static let maxAverageAfter = 8.0
+    static let maxAverageAfter = 6.0
+    /// Patches that can be used: shown by the screen as defined and not blown out in the photo (no channel above
+    /// `clipLevel`). At least this many of the 24 have to be left.
+    static let minReliablePatches = 18
+    static let clipLevel = 0.98
+    /// The corner markers must make a convex quadrilateral covering at least this share of the frame, with no side
+    /// more than `maxSideRatio` times another.
+    static let minQuadArea = 0.05
+    static let maxSideRatio = 4.0
     /// The fit has to remove at least a tenth of the error: after must be under 0.9 × before.
     static let requiredImprovement = 0.9
     /// No single patch may stay worse than this after the fit.
@@ -56,8 +64,9 @@ enum ChartReference {
     /// Measured luminance must follow the chart's own, patch by patch (Pearson correlation): the grey ramp and the
     /// colours must come in the right places.
     static let minLuminanceCorrelation = 0.9
-    /// Row sums of the matrix (what white becomes) outside this range mean a fit that would wreck the exposure.
-    static let rowSumRange = 0.3...3.5
+    /// Row sums of the matrix (what white becomes) outside this range mean a fit that would wreck the exposure. The
+    /// matrix carries no overall gain (see `solve`), so a good one stays near 1.
+    static let rowSumRange = 0.8...1.25
     /// The longest side of the picture the analysis reads.
     static let analysisSide = 1400.0
 
@@ -140,17 +149,21 @@ enum ChartReference {
         guard let bitmap = CameraCalibrationAnalysis.Bitmap(image: reduced, context: context) else { throw Failure.unreadable }
         let found: [SIMD2<Double>]
         do { found = try CameraCalibrationAnalysis.findFiducials(in: bitmap) } catch { throw Failure.notFound }
+        guard quadIsSane(found, width: Double(bitmap.width), height: Double(bitmap.height)) else { throw Failure.notFound }
 
         // The screen's shape is not known, and the camera may sit at any turn: try each, and keep the one whose patches fit best.
         var best: (score: Double, aspect: Double, values: [SIMD3<Double>])?
+        var tooFewPatches = false
         func attempt(aspect: Double) {
             let canvas = SIMD2(aspect * 1000, 1000)
             let screen = CameraCalibrationAnalysis.fiducialCentres(width: canvas.x, height: canvas.y)
             for turn in 0..<4 {
                 let corners = (0..<4).map { found[($0 + turn) % 4] }
-                guard let h = CameraCalibrationAnalysis.homography(from: screen, to: corners) else { continue }
+                guard let h = CameraCalibrationAnalysis.homography(from: screen, to: corners),
+                      homographyIsUsable(h, canvas: canvas, width: Double(bitmap.width), height: Double(bitmap.height)) else { continue }
                 let values = CameraCalibrationAnalysis.samplePatches(in: bitmap, homography: h, layout: layout, patches: targets, canvas: canvas)
-                guard let score = score(values) else { continue }
+                guard let solution = solve(values) else { tooFewPatches = true; continue }
+                let score = solution.after
                 if best == nil || score < best!.score { best = (score, aspect, values) }
             }
         }
@@ -159,15 +172,47 @@ enum ChartReference {
         if let coarse = best?.aspect {
             for offset in [-0.05, 0.05] { attempt(aspect: coarse + offset) }
         }
-        guard let chosen = best else { throw Failure.notFound }
+        guard let chosen = best else { throw tooFewPatches ? Failure.notTrusted(before: 0, after: 0) : Failure.notFound }
 
         let device = (properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any])?[kCGImagePropertyTIFFModel as String] as? String
         let lens = (properties[kCGImagePropertyExifDictionary as String] as? [String: Any])?[kCGImagePropertyExifLensModel as String] as? String
-        let display = CalibrationDisplayInfo(brightnessLocked: false, widthPx: Int((chosen.aspect * 1000).rounded()), heightPx: 1000)
-        guard let profile = CameraCalibrationProfile.fit(
-            measured: chosen.values, patches: targets, deviceModel: device ?? "unknown", cameraID: lens ?? "unknown",
-            chartID: chartID, checkerDevice: "reference shot", display: display, sensorFields: [:], now: createdAt) else { throw Failure.notFound }
-        return try trusted(profile, measured: chosen.values, patches: targets, aspect: chosen.aspect, createdAt: createdAt)
+        guard let solution = solve(chosen.values) else { throw Failure.notTrusted(before: 0, after: 0) }
+        return try trusted(solution, deviceModel: String((device ?? "unknown").prefix(ColorReferences.longestText)),
+                           cameraID: String((lens ?? "unknown").prefix(ColorReferences.longestText)), aspect: chosen.aspect, createdAt: createdAt)
+    }
+
+    // MARK: Geometry
+
+    /// The four marker centres (in order around the screen) as a usable quadrilateral: finite, convex, big enough in the
+    /// frame, and not squeezed to a sliver.
+    static func quadIsSane(_ corners: [SIMD2<Double>], width: Double, height: Double) -> Bool {
+        guard corners.count == 4, width > 0, height > 0, corners.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { return false }
+        var sign = 0.0, area = 0.0
+        var shortest = Double.infinity, longest = 0.0
+        for i in 0..<4 {
+            let a = corners[i], b = corners[(i + 1) % 4], c = corners[(i + 2) % 4]
+            let cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
+            guard cross != 0, sign == 0 || (cross > 0) == (sign > 0) else { return false }
+            sign = cross
+            area += a.x * b.y - b.x * a.y
+            let side = simd_length(b - a)
+            shortest = min(shortest, side)
+            longest = max(longest, side)
+        }
+        return shortest > 0 && abs(area) / 2 >= minQuadArea * width * height && longest / shortest <= maxSideRatio
+    }
+
+    /// A homography that sends the whole screen canvas to finite points in front of the camera, so no sample point is
+    /// not-a-number or far outside the picture (which would trap when turned into a pixel position).
+    private static func homographyIsUsable(_ h: [Double], canvas: SIMD2<Double>, width: Double, height: Double) -> Bool {
+        guard h.count == 9, h.allSatisfy(\.isFinite) else { return false }
+        for p in [SIMD2(0.0, 0.0), SIMD2(canvas.x, 0), SIMD2(canvas.x, canvas.y), SIMD2(0, canvas.y)] {
+            let w = h[6] * p.x + h[7] * p.y + h[8]
+            guard w.isFinite, w > 1e-9 else { return false }
+            let x = (h[0] * p.x + h[1] * p.y + h[2]) / w, y = (h[3] * p.x + h[4] * p.y + h[5]) / w
+            guard x.isFinite, y.isFinite, abs(x) < width * 4, abs(y) < height * 4 else { return false }
+        }
+        return true
     }
 
     /// A video's poster frame, read the same way. The model comes from the movie's own metadata when it has one.
@@ -183,37 +228,74 @@ enum ChartReference {
         return try fit(image: image, properties: properties)
     }
 
-    /// Mean ΔE2000 after a least-squares matrix over the readable patches; nil when no matrix can be fitted.
-    private static func score(_ values: [SIMD3<Double>]) -> Double? {
-        let kept = zip(patches, values).filter { $0.0.isReliable }
-        let targets = kept.map { SIMD3($0.0.p3[0], $0.0.p3[1], $0.0.p3[2]) }
-        let measured = kept.map(\.1)
-        guard let m = CameraCalibrationAnalysis.fitMatrix(measured: measured, target: targets) else { return nil }
-        let total = zip(measured, targets).reduce(0.0) { sum, pair in
-            let corrected = CameraCalibrationAnalysis.gamma(m * CameraCalibrationAnalysis.linear(pair.0))
-            return sum + CameraCalibrationAnalysis.deltaE2000(CameraCalibrationAnalysis.lab(p3: pair.1), CameraCalibrationAnalysis.lab(p3: corrected))
+    /// What the matrix fit found for one reading of the 24 patches.
+    struct Solution {
+        /// The matrix to keep: weighted ridge fit, then scaled so the neutral patches keep their measured luminance.
+        let matrix: simd_double3x3
+        let before: Double
+        /// ΔE2000 after the fit as it left the least squares, before the gain was taken out: the quality of the colour fit,
+        /// not of the exposure the reference shot happened to have.
+        let after: Double
+        let maxAfter: Double
+        let used: Int
+        let target: [Double]
+        let seen: [Double]
+    }
+
+    /// Fits the matrix for one reading. Patches the screen cannot show, and patches blown out in the photo, are left out;
+    /// nil when fewer than `minReliablePatches` remain or no matrix exists.
+    ///
+    /// The fit is the engine's weighted ridge fit (the same one a calibration run uses). It would also bake the exposure
+    /// of the reference shot into the matrix, so the overall gain is taken out afterwards: the neutral patches keep the
+    /// luminance they were measured with. The correction fixes colour, not brightness, whatever the batch's own exposures.
+    static func solve(_ measured: [SIMD3<Double>]) -> Solution? {
+        let kept = zip(patches, measured).filter {
+            $0.0.isReliable && $0.1.x.isFinite && $0.1.y.isFinite && $0.1.z.isFinite && $0.1.min() >= 0 && $0.1.max() <= clipLevel
         }
-        return total / Double(max(kept.count, 1))
+        guard kept.count >= minReliablePatches else { return nil }
+        let codes = kept.map { SIMD3($0.0.p3[0], $0.0.p3[1], $0.0.p3[2]) }
+        let seenCodes = kept.map(\.1)
+        let linearSeen = seenCodes.map(CameraCalibrationAnalysis.linear)
+        let linearTarget = codes.map(CameraCalibrationAnalysis.linear)
+        guard let raw = CameraCalibrationAnalysis.fitLinearMatrix(measured: linearSeen, target: linearTarget,
+                                                                  weights: Array(repeating: 1, count: kept.count)) else { return nil }
+        func deltaE(_ target: SIMD3<Double>, _ shown: SIMD3<Double>) -> Double {
+            CameraCalibrationAnalysis.deltaE2000(CameraCalibrationAnalysis.lab(p3: target), CameraCalibrationAnalysis.lab(p3: shown))
+        }
+        var before = 0.0, after = 0.0, worst = 0.0
+        for (index, code) in codes.enumerated() {
+            before += deltaE(code, seenCodes[index])
+            let e = deltaE(code, CameraCalibrationAnalysis.gamma(raw * linearSeen[index]))
+            after += e
+            worst = max(worst, e)
+        }
+        // The grey ramp (white and the neutrals, not the black) says what the exposure did.
+        let neutral = kept.indices.filter { kept[$0].0.name.hasPrefix("white") || kept[$0].0.name.hasPrefix("neutral") }
+        guard !neutral.isEmpty else { return nil }
+        let measuredY = neutral.reduce(0.0) { $0 + CameraCalibrationAnalysis.luminanceOf(linearSeen[$1]) }
+        let correctedY = neutral.reduce(0.0) { $0 + CameraCalibrationAnalysis.luminanceOf(raw * linearSeen[$1]) }
+        guard measuredY > 0, correctedY > 0, (measuredY / correctedY).isFinite else { return nil }
+        let matrix = raw * (measuredY / correctedY)
+        func luminance(_ code: SIMD3<Double>) -> Double { CameraCalibrationAnalysis.luminanceOf(CameraCalibrationAnalysis.linear(code)) }
+        return Solution(matrix: matrix, before: before / Double(kept.count), after: after / Double(kept.count), maxAfter: worst,
+                        used: kept.count, target: codes.map(luminance), seen: seenCodes.map(luminance))
     }
 
     /// The decision: every test below has to pass.
-    private static func trusted(_ profile: CameraCalibrationProfile, measured: [SIMD3<Double>], patches: [CalibrationPatch],
-                                aspect: Double, createdAt: Date) throws -> Fit {
-        let before = profile.averageDeltaEBefore, after = profile.averageDeltaEAfter
-        let kept = zip(patches, measured).filter { $0.0.isReliable }
-        func luminance(_ code: SIMD3<Double>) -> Double {
-            CameraCalibrationAnalysis.luminanceOf(CameraCalibrationAnalysis.linear(code))
+    private static func trusted(_ solution: Solution, deviceModel: String, cameraID: String, aspect: Double, createdAt: Date) throws -> Fit {
+        let before = solution.before, after = solution.after
+        let m = solution.matrix
+        // Row-major, linear Display P3 (simd is column-major).
+        let flat = [m[0][0], m[1][0], m[2][0], m[0][1], m[1][1], m[2][1], m[0][2], m[1][2], m[2][2]]
+        let rowSums: [Double] = (0..<3).map { row in flat[row * 3] + flat[row * 3 + 1] + flat[row * 3 + 2] }
+        guard after.isFinite, after <= maxAverageAfter, after <= before * requiredImprovement, solution.maxAfter <= maxPatchAfter,
+              solution.used >= minReliablePatches, correlation(solution.target, solution.seen) >= minLuminanceCorrelation,
+              flat.allSatisfy(\.isFinite), rowSums.allSatisfy({ rowSumRange.contains($0) }) else {
+            throw Failure.notTrusted(before: before, after: after)
         }
-        let target: [Double] = kept.map { luminance(SIMD3($0.0.p3[0], $0.0.p3[1], $0.0.p3[2])) }
-        let seen: [Double] = kept.map { luminance($0.1) }
-        let m = profile.matrix
-        let rowSums: [Double] = (0..<3).map { row in m[row * 3] + m[row * 3 + 1] + m[row * 3 + 2] }
-        guard after.isFinite, after <= maxAverageAfter, after <= before * requiredImprovement, profile.maxDeltaEAfter <= maxPatchAfter,
-              correlation(target, seen) >= minLuminanceCorrelation, profile.matrix.allSatisfy(\.isFinite),
-              rowSums.allSatisfy({ rowSumRange.contains($0) }) else { throw Failure.notTrusted(before: before, after: after) }
-        let reference = CameraColorReference(matrix: profile.matrix, chartID: chartID, focus: nil, deviceModel: profile.deviceModel,
-                                             cameraID: profile.cameraID, createdAt: createdAt, appliedToPixels: false)
-        return Fit(reference: reference, averageBefore: before, averageAfter: after, maxAfter: profile.maxDeltaEAfter, aspect: aspect)
+        let reference = CameraColorReference(matrix: flat, chartID: chartID, focus: nil, deviceModel: deviceModel,
+                                             cameraID: cameraID, createdAt: createdAt, appliedToPixels: false)
+        return Fit(reference: reference, averageBefore: before, averageAfter: after, maxAfter: solution.maxAfter, aspect: aspect)
     }
 
     private static func correlation(_ a: [Double], _ b: [Double]) -> Double {

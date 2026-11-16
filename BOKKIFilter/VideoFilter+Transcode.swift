@@ -5,211 +5,19 @@ import CoreImage.CIFilterBuiltins
 import VideoToolbox
 
 extension VideoFilter {
-    // MARK: Resize
+    // MARK: Metadata
 
-    /// The resize of every frame, done by Core Image in the same render as the grade, in the frame's own colour space,
-    /// so HDR and 10-bit frames are not tone mapped on the way.
-    struct Resize: Sendable {
-        let sourceSize: CGSize
-        let outputSize: CGSize
-        let transform: CGAffineTransform
-        let letterboxes: Bool
-
-        var isIdentity: Bool { sourceSize == outputSize }
-        var outputRect: CGRect { CGRect(origin: .zero, size: outputSize) }
-
-        init(settings: ExportSettings, sourceSize: CGSize, outputSize: CGSize) {
-            self.sourceSize = sourceSize
-            self.outputSize = outputSize
-            transform = settings.scaleTransform(from: sourceSize, to: outputSize)
-            letterboxes = settings.letterboxes(from: sourceSize, to: outputSize)
-        }
-
-        /// The picture at its new size, before the grade. With bars it is only the picture; `finish` adds the bars.
-        func scaled(_ image: CIImage) -> CIImage {
-            guard !isIdentity else { return image }
-            let filter = CIFilter.lanczosScaleTransform()
-            filter.inputImage = image
-            filter.scale = Float(transform.d)
-            filter.aspectRatio = Float(transform.a / transform.d)
-            let resampled = (filter.outputImage ?? image.transformed(by: CGAffineTransform(scaleX: transform.a, y: transform.d)))
-                .transformed(by: CGAffineTransform(translationX: transform.tx, y: transform.ty))
-            let content = CGRect(x: transform.tx, y: transform.ty, width: sourceSize.width * transform.a, height: sourceSize.height * transform.d)
-            return resampled.cropped(to: letterboxes ? content : outputRect)
-        }
-
-        /// The graded picture on the frame: bars behind it where it does not fill it.
-        func finish(_ image: CIImage) -> CIImage {
-            guard !isIdentity else { return image }
-            let frame = letterboxes ? image.composited(over: CIImage(color: .black)) : image
-            return frame.cropped(to: outputRect)
-        }
-    }
-
-    // MARK: Writer settings
-
-    /// Encoder settings from the richest to the plainest. The first one the writer accepts is used, so a device or
-    /// simulator that refuses a key still saves the movie.
-    static func videoSettingsLadder(_ plan: Plan) -> [[String: Any]] {
-        func settings(hints: Bool, hdr: Bool, profile: Bool) -> [String: Any] {
-            var compression: [String: Any] = [AVVideoAverageBitRateKey: plan.bitRate]
-            if plan.frameRate > 0 { compression[AVVideoExpectedSourceFrameRateKey] = plan.frameRate }
-            if profile {
-                compression[AVVideoAllowFrameReorderingKey] = false
-                compression[AVVideoProfileLevelKey] = EncoderProfile.profileLevel(codec: plan.color.profileCodec, tenBit: plan.color.isTenBit)
-            }
-            if hints { EncoderPerformanceHints.apply(to: &compression, sourceFrameCount: plan.frameCount) }
-            if hdr {
-                if let data = plan.color.masteringDisplay { compression[kVTCompressionPropertyKey_MasteringDisplayColorVolume as String] = data }
-                if let data = plan.color.contentLight { compression[kVTCompressionPropertyKey_ContentLightLevelInfo as String] = data }
-            }
-            return [
-                AVVideoCodecKey: plan.color.codec,
-                AVVideoWidthKey: Int(plan.outputSize.width),
-                AVVideoHeightKey: Int(plan.outputSize.height),
-                AVVideoCompressionPropertiesKey: compression,
-                AVVideoColorPropertiesKey: [
-                    AVVideoColorPrimariesKey: plan.color.primaries,
-                    AVVideoTransferFunctionKey: plan.color.transfer,
-                    AVVideoYCbCrMatrixKey: plan.color.matrix,
-                ],
-            ]
-        }
-        return [settings(hints: true, hdr: true, profile: true), settings(hints: false, hdr: true, profile: true),
-                settings(hints: false, hdr: false, profile: true), settings(hints: false, hdr: false, profile: false)]
-    }
-
-    // MARK: Pipes
-
-    /// The pipes of one export: the first error, and a count of those still running.
-    final class Pipes: @unchecked Sendable {
-        let group = DispatchGroup()
-        private let lock = NSLock()
-        private var failure: Error?
-        var error: Error? { lock.withLock { failure } }
-        func fail(_ error: Error) { lock.withLock { if failure == nil { failure = error } } }
-    }
-
-    /// One track that goes through untouched, fed whenever its input has room: no decoding, no waiting on the picture.
-    private static func feed(_ out: AVAssetReaderTrackOutput, into input: AVAssetWriterInput, writer: AVAssetWriter,
-                             label: String, pipes: Pipes, flag: CancelFlag) {
-        pipes.group.enter()
-        let queue = DispatchQueue(label: "bokki.filter.feed.\(label)")
-        nonisolated(unsafe) var finished = false
-        input.requestMediaDataWhenReady(on: queue) {
-            while !finished, input.isReadyForMoreMediaData {
-                if !flag.isCancelled, let sample = out.copyNextSampleBuffer() {
-                    if input.append(sample) {
-                        #if DEBUG
-                        if input.mediaType == .audio { FilterBench.audioSamples += 1 }
-                        #endif
-                        continue
-                    }
-                    pipes.fail(writer.error ?? CancellationError())
-                    flag.cancel()
-                }
-                finished = true
-                input.markAsFinished()
-                pipes.group.leave()
-            }
-        }
-    }
-
-    /// The picture: frames read, resized and graded up to `inFlight` at once, and appended in the order they were read.
-    /// It runs when the writer's input has room (`requestMediaDataWhenReady`), so nothing blocks waiting for the encoder.
-    private final class FrameLoop: @unchecked Sendable {
-        typealias Pending = (task: CIRenderTask?, buffer: CVPixelBuffer, time: CMTime)
-        let plan: Plan, out: AVAssetReaderTrackOutput, input: AVAssetWriterInput, adaptor: AVAssetWriterInputPixelBufferAdaptor
-        let writer: AVAssetWriter
-        let resize: Resize, grade: (@Sendable (CIImage, Double) -> CIImage)?, inFlight: Int
-        let flag: CancelFlag, pipes: Pipes, progress: @Sendable (Double) -> Void
-        let context = CIContext(options: [.cacheIntermediates: false])
-        var pending: [Pending] = []
-        var frames = 0
-        var readerDone = false
-        var finished = false
-
-        init(plan: Plan, out: AVAssetReaderTrackOutput, input: AVAssetWriterInput, adaptor: AVAssetWriterInputPixelBufferAdaptor,
-             writer: AVAssetWriter, grade: (@Sendable (CIImage, Double) -> CIImage)?, inFlight: Int,
-             flag: CancelFlag, pipes: Pipes, progress: @escaping @Sendable (Double) -> Void) {
-            self.plan = plan; self.out = out; self.input = input; self.adaptor = adaptor; self.writer = writer
-            self.grade = grade; self.inFlight = inFlight; self.flag = flag; self.pipes = pipes; self.progress = progress
-            resize = Resize(settings: plan.settings, sourceSize: plan.size, outputSize: plan.outputSize)
-        }
-
-        func start(on queue: DispatchQueue) {
-            pipes.group.enter()
-            input.requestMediaDataWhenReady(on: queue) { [self] in run() }
-        }
-
-        private func finish(_ error: Error? = nil) {
-            guard !finished else { return }
-            finished = true
-            if let error { pipes.fail(error); flag.cancel() }
-            input.markAsFinished()
-            pipes.group.leave()
-        }
-
-        private func run() {
-            guard !finished else { return }
-            do {
-                while !finished, input.isReadyForMoreMediaData {
-                    if flag.isCancelled { return finish() }
-                    var done = false
-                    try autoreleasepool {
-                        #if DEBUG
-                        FilterBench.exportStage = "decode, frame \(frames)"
-                        #endif
-                        try topUp()
-                        guard let next = pending.first else { done = true; return }
-                        #if DEBUG
-                        FilterBench.exportStage = "render wait, frame \(frames)"
-                        #endif
-                        _ = try next.task?.waitUntilCompleted()
-                        // The encoder can have filled up while the frame rendered: it stays first in line.
-                        guard input.isReadyForMoreMediaData else { return }
-                        pending.removeFirst()
-                        guard adaptor.append(next.buffer, withPresentationTime: next.time) else { throw writer.error ?? CancellationError() }
-                        frames += 1
-                        if frames % 15 == 0, plan.duration > 0 { progress(min(1, next.time.seconds / plan.duration)) }
-                        try topUp()
-                    }
-                    if done { return finish() }
-                }
-            } catch {
-                finish(error)
-            }
-        }
-
-        /// Reads and starts frames until `inFlight` are under way.
-        private func topUp() throws {
-            while !readerDone, pending.count < inFlight {
-                if flag.isCancelled { throw CancellationError() }
-                guard let sample = out.copyNextSampleBuffer() else { readerDone = true; break }
-                guard let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
-                let time = CMSampleBufferGetPresentationTimeStamp(sample)
-                // A movie whose video starts after 0:00 reads as a blank frame at 0:00 first. The gap stays; the blank doesn't.
-                if time < plan.firstFrame { continue }
-                if grade == nil, resize.isIdentity {
-                    pending.append((nil, buffer, time))
-                    continue
-                }
-                guard let pool = adaptor.pixelBufferPool else { throw writer.error ?? CancellationError() }
-                var made: CVPixelBuffer?
-                CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
-                guard let target = made else { throw CancellationError() }
-                let destination = CIRenderDestination(pixelBuffer: target)
-                let space = plan.color.space
-                destination.colorSpace = space
-                // Read in the space it is written in: left to itself, Core Image reads a 709 frame's tone differently
-                // from how the destination writes it, and shadows come out lifted.
-                let frame = plan.color.isHDR || space == nil ? CIImage(cvPixelBuffer: buffer)
-                    : CIImage(cvPixelBuffer: buffer, options: [.colorSpace: space as Any])
-                let sized = resize.scaled(frame)
-                let image = resize.finish(grade?(sized, time.seconds) ?? sized)
-                pending.append((try context.startTask(toRender: image, to: destination), target, time))
-            }
-        }
+    /// The movie's own items, with the date it was made added when the file does not carry one, so Photos shows the shot date.
+    static func withCreationDate(_ items: [AVMetadataItem], date: Date?) -> [AVMetadataItem] {
+        guard let date, !items.contains(where: { $0.identifier == .quickTimeMetadataCreationDate }) else { return items }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ssZ"
+        let item = AVMutableMetadataItem()
+        item.identifier = .quickTimeMetadataCreationDate
+        item.dataType = kCMMetadataBaseDataType_UTF8 as String
+        item.value = formatter.string(from: date) as NSString
+        return items + [item]
     }
 
     // MARK: Transcode
@@ -217,7 +25,7 @@ extension VideoFilter {
     /// Reads the source, grades and resizes the picture, writes it with everything else carried over as it was.
     /// Returns what could not be carried.
     static func transcode(_ plan: Plan, output: URL, grade: (@Sendable (CIImage, Double) -> CIImage)?,
-                          metadata: [AVMetadataItem]? = nil, inFlight: Int, flag: CancelFlag, progress: @escaping @Sendable (Double) -> Void) async throws -> [String] {
+                          metadata: [AVMetadataItem]? = nil, inFlight: Int, flag: CancelFlag, failures: GradeFailures? = nil, progress: @escaping @Sendable (Double) -> Void) async throws -> [String] {
         let color = plan.color
         let reader = try AVAssetReader(asset: plan.asset)
         let videoOut = AVAssetReaderTrackOutput(track: plan.video.track, outputSettings: [
@@ -228,12 +36,14 @@ extension VideoFilter {
         reader.add(videoOut)
 
         let writer = try AVAssetWriter(outputURL: output, fileType: .mov)
-        writer.metadata = metadata ?? plan.metadata
+        writer.metadata = withCreationDate(metadata ?? plan.metadata, date: plan.creationDate)
         // The source's own time scales keep frame times such as 1001/30000 s exact (the writer's default is 600).
         if plan.movieTimeScale > 0 { writer.movieTimeScale = plan.movieTimeScale }
         var warnings: [String] = []
 
-        let settings = videoSettingsLadder(plan)
+        // A picture that goes through as it is keeps the file's own colour tags: nothing is filled in or changed.
+        let passthrough = grade == nil && plan.size == plan.outputSize
+        let settings = videoSettingsLadder(plan, retag: !passthrough)
         let accepted = settings.first { writer.canApply(outputSettings: $0, forMediaType: .video) } ?? settings[settings.count - 1]
         let videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: accepted)
         videoIn.expectsMediaDataInRealTime = false
@@ -296,6 +106,9 @@ extension VideoFilter {
         guard reader.startReading() else { throw reader.error ?? CancellationError() }
         guard writer.startWriting() else {
             reader.cancelReading()
+            // A size the encoder cannot take shows up here, as a failure to start.
+            let pixels = max(plan.outputSize.width * plan.outputSize.height, plan.size.width * plan.size.height)
+            if pixels > VideoLimits.largePixels { throw ExportError.tooLarge }
             throw writer.error ?? CancellationError()
         }
         writer.startSession(atSourceTime: .zero)
@@ -306,7 +119,9 @@ extension VideoFilter {
             Self.feed(feed.out, into: feed.input, writer: writer, label: "\(index)", pipes: pipes, flag: flag)
         }
         let loop = FrameLoop(plan: plan, out: videoOut, input: videoIn, adaptor: adaptor, writer: writer, grade: grade,
-                             inFlight: max(1, inFlight), flag: flag, pipes: pipes, progress: progress)
+                             inFlight: VideoLimits.inFlight(requested: inFlight, pixels: max(plan.outputSize.width * plan.outputSize.height,
+                                                                                          plan.size.width * plan.size.height)),
+                             flag: flag, pipes: pipes, failures: failures, progress: progress)
         loop.start(on: DispatchQueue(label: "bokki.filter.frames"))
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             pipes.group.notify(queue: .global()) { done.resume() }
@@ -318,6 +133,15 @@ extension VideoFilter {
             reader.cancelReading()
             writer.cancelWriting()
             throw failure ?? CancellationError()
+        }
+        let failed = failures?.count ?? 0
+        switch VideoLimits.gradeVerdict(failed: failed, total: loop.frames) {
+        case .clean: break
+        case .warn: warnings.append("The look could not be applied to \(failed) frame\(failed == 1 ? "" : "s").")
+        case .fail:
+            reader.cancelReading()
+            writer.cancelWriting()
+            throw ExportError.lookFailed
         }
         await writer.finishWriting()
         guard writer.status == .completed else { throw writer.error ?? CancellationError() }

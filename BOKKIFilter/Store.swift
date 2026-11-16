@@ -1,7 +1,7 @@
 import Foundation
 import Observation
-import Security
 import StoreKit
+import UIKit
 
 /// What the person may do with saving and sharing. Everything else in the app is always open.
 enum Access: Equatable, Sendable {
@@ -23,48 +23,6 @@ enum Access: Equatable, Sendable {
         guard let start = trialStartedAt else { return .notStarted }
         let end = start.addingTimeInterval(trialLength)
         return max(now, start) < end ? .trial(endsAt: end) : .expired
-    }
-}
-
-/// The latest moment the app has seen, kept so that setting the clock back cannot bring an ended trial back.
-///
-/// It lives in the keychain, not UserDefaults: the trial itself comes from the App Store and survives a reinstall, so the
-/// floor has to survive one too, and a keychain item is not wiped with the app's data or edited by a backup restore.
-/// Only the clock is defended here; someone who rewrites the system can still do it, and that is not worth more code.
-struct TimeFloor {
-    var load: () -> Date?
-    var save: (Date) -> Void
-
-    /// `now`, or the latest earlier sighting when the clock has gone backwards. Remembers the later of the two.
-    func advance(_ now: Date) -> Date {
-        let seen = load()
-        if let seen, seen >= now { return seen }
-        save(now)
-        return now
-    }
-
-    static let keychain = TimeFloor(
-        load: {
-            let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.bokki.filter.clock",
-                                        kSecAttrAccount as String: "latest", kSecReturnData as String: true]
-            var item: CFTypeRef?
-            guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data,
-                  let text = String(data: data, encoding: .utf8), let seconds = Double(text) else { return nil }
-            return Date(timeIntervalSince1970: seconds)
-        },
-        save: { date in
-            let key: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.bokki.filter.clock",
-                                      kSecAttrAccount as String: "latest"]
-            let data = Data(String(date.timeIntervalSince1970).utf8)
-            if SecItemUpdate(key as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecItemNotFound {
-                SecItemAdd(key.merging([kSecValueData as String: data, kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock]) { $1 } as CFDictionary, nil)
-            }
-        })
-
-    /// For tests: nothing is remembered between runs.
-    static func memory(_ start: Date? = nil) -> TimeFloor {
-        var value = start
-        return TimeFloor(load: { value }, save: { value = $0 })
     }
 }
 
@@ -97,8 +55,9 @@ final class Store {
     private var unlocked = false
     private let clock: () -> Date
     private let floor: TimeFloor
-    @ObservationIgnored private nonisolated(unsafe) var updatesTask: Task<Void, Never>?
-    @ObservationIgnored private nonisolated(unsafe) var expiryTask: Task<Void, Never>?
+    /// The App Store's signing date from a fetch made this run, used only to repair a floor pushed far ahead by a wrong clock.
+    private var trustedAt: Date?
+    @ObservationIgnored private let tasks = TaskHolder()
     #if DEBUG
     /// `-BokkiAccess notStarted|trial|expired|unlocked` fixes the state for screenshots and UI tests.
     private var forced: Access?
@@ -122,10 +81,7 @@ final class Store {
         #endif
     }
 
-    deinit {
-        updatesTask?.cancel()
-        expiryTask?.cancel()
-    }
+    deinit { tasks.cancelAll() }
 
     // MARK: Loading
 
@@ -137,6 +93,7 @@ final class Store {
     }
 
     func loadProducts() async {
+        errorMessage = nil
         defer { loadingProducts = false }
         do {
             let products = try await Product.products(for: [Self.trialID, Self.unlockID])
@@ -164,9 +121,17 @@ final class Store {
                 break
             }
         }
+        await repairFloorIfNeeded()
         trialStartedAt = start
         unlocked = owned
         recompute()
+    }
+
+    /// A floor far ahead of the clock is either a rolled-back clock or one that was once set too far forward. Only a time
+    /// freshly signed by the App Store can tell them apart, so ask for one (this is rare, and only then).
+    private func repairFloorIfNeeded() async {
+        guard trustedAt == nil, let seen = floor.load(), seen > clock().addingTimeInterval(TimeFloor.tolerance) else { return }
+        if case .verified(let app)? = try? await AppTransaction.refresh() { trustedAt = app.signedDate }
     }
 
     /// The state for the clock as it is now. Cheap; the export gate calls it so that a trial ends on time.
@@ -174,12 +139,13 @@ final class Store {
         #if DEBUG
         if let forced { access = forced; return }
         #endif
-        let now = floor.advance(clock())
+        let now = floor.advance(clock(), trusted: trustedAt)
         let next = Access.resolve(trialStartedAt: trialStartedAt, unlocked: unlocked, now: now)
         if next != access { access = next }
-        expiryTask?.cancel()
+        tasks.expiry?.cancel()
+        tasks.expiry = nil
         if case .trial(let end) = next {
-            expiryTask = Task { [weak self] in
+            tasks.expiry = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(max(end.timeIntervalSince(now), 0) + 0.5))
                 guard !Task.isCancelled else { return }
                 self?.recompute()
@@ -195,8 +161,8 @@ final class Store {
     }
 
     private func listenForUpdates() {
-        guard updatesTask == nil else { return }
-        updatesTask = Task { [weak self] in
+        guard tasks.updates == nil else { return }
+        tasks.updates = Task { [weak self] in
             for await result in Transaction.updates {
                 guard !Task.isCancelled else { return }
                 if case .verified(let transaction) = result { await transaction.finish() }
@@ -235,7 +201,11 @@ final class Store {
             return
         }
         await refreshEntitlements()
-        if !canExport && access != .unlocked { errorMessage = "No purchases were found for this Apple Account." }
+        if access == .expired {
+            errorMessage = "Your free trial has ended. Unlock to keep saving."
+        } else if !canExport && access != .unlocked {
+            errorMessage = "No purchases were found for this Apple Account."
+        }
     }
 
     private func purchase(_ product: Product?) async {
@@ -249,7 +219,7 @@ final class Store {
         busy = true
         defer { busy = false }
         do {
-            switch try await product.purchase() {
+            switch try await purchaseResult(product) {
             case .success(.verified(let transaction)):
                 await transaction.finish()
                 await refreshEntitlements()
@@ -267,5 +237,36 @@ final class Store {
         } catch {
             errorMessage = "The purchase did not go through. Please try again."
         }
+    }
+
+    /// On iPad with several windows the App Store sheet must belong to the window the person is using.
+    private func purchaseResult(_ product: Product) async throws -> Product.PurchaseResult {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        if let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first {
+            return try await product.purchase(confirmIn: scene)
+        }
+        return try await product.purchase()
+    }
+}
+
+/// The two long-lived tasks, behind a lock so that `deinit` (which is not on the main actor) can cancel them safely.
+private final class TaskHolder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _updates: Task<Void, Never>?
+    private var _expiry: Task<Void, Never>?
+
+    var updates: Task<Void, Never>? {
+        get { lock.withLock { _updates } }
+        set { lock.withLock { _updates = newValue } }
+    }
+    var expiry: Task<Void, Never>? {
+        get { lock.withLock { _expiry } }
+        set { lock.withLock { _expiry = newValue } }
+    }
+
+    func cancelAll() {
+        let tasks = lock.withLock { (_updates, _expiry) }
+        tasks.0?.cancel()
+        tasks.1?.cancel()
     }
 }

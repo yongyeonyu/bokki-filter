@@ -14,9 +14,40 @@ enum ExportFiles {
     }
 
     static func fileName(look: String, id: String) -> String {
-        let cleaned = look.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-        return "BOKKI-\(cleaned)-\(id.prefix(8))"
+        "BOKKI-\(safeName(look))-\(id.prefix(8))"
     }
+
+    static let nameLimit = 80
+    private static let unsafeCharacters = CharacterSet.controlCharacters
+        .union(.newlines).union(.illegalCharacters)
+        .union(CharacterSet(charactersIn: "/\\:*?\"<>|\u{FEFF}\u{200B}\u{200E}\u{200F}\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}"))
+
+    /// Text that is safe in a file name: control and path characters become "-", spaces are tidied, a leading dot is dropped,
+    /// the length is capped, and it is never empty.
+    static func safeName(_ text: String, fallback: String = "Look") -> String {
+        var cleaned = ""
+        for scalar in text.unicodeScalars { cleaned.unicodeScalars.append(unsafeCharacters.contains(scalar) ? "-" : scalar) }
+        cleaned = cleaned.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let edge = CharacterSet(charactersIn: ". ")
+        func trimmed(_ value: String) -> String { value.trimmingCharacters(in: edge) }
+        cleaned = trimmed(String(trimmed(cleaned).prefix(nameLimit)))
+        return cleaned.isEmpty ? fallback : cleaned
+    }
+
+    // MARK: Cleaning up
+
+    private final class Busy: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        var isBusy: Bool { lock.withLock { count > 0 } }
+        func change(_ by: Int) { lock.withLock { count = max(0, count + by) } }
+    }
+
+    private static let busy = Busy()
+
+    /// An export is running: `removeAll` leaves every folder alone until it is over.
+    static func beginExport() { busy.change(1) }
+    static func endExport() { busy.change(-1) }
 
     /// Removes a file made by `makeURL` together with its folder.
     static func discard(_ url: URL) {
@@ -28,8 +59,9 @@ enum ExportFiles {
         }
     }
 
-    /// Earlier exports; run at launch and before a new single export.
+    /// Earlier exports; run at launch. Does nothing while an export is running, so it never takes away a folder in use.
     static func removeAll() {
+        guard !busy.isBusy else { return }
         let temporary = FileManager.default.temporaryDirectory
         for name in (try? FileManager.default.contentsOfDirectory(atPath: temporary.path)) ?? [] where name.hasPrefix(folderPrefix) {
             try? FileManager.default.removeItem(at: temporary.appendingPathComponent(name))

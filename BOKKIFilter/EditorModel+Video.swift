@@ -3,9 +3,14 @@ import SwiftUI
 
 extension EditorModel {
     /// Plays first; the still that the thumbnails and graphs read comes after, behind the moving picture.
-    func open(video url: URL) async {
+    @discardableResult
+    func open(video url: URL, reportsFailure: Bool = true) async -> OpenOutcome {
+        openingSerial += 1
+        let token = openingSerial
         closeVideo()
         video = url
+        // A group of photo-only looks has nothing to show for a movie.
+        if group != nil, !looks.isEmpty, visibleLooks.isEmpty { group = nil }
         // Asked for before the player starts: left until it is playing, the request did not come back on the phone.
         let still = Task { try? await VideoFilter.poster(url) }
         let player = AVPlayer(playerItem: AVPlayerItem(url: url))
@@ -13,7 +18,7 @@ extension EditorModel {
         player.actionAtItemEnd = .none
         firstFrame = await Self.firstFrameTime(url)
         await player.seek(to: firstFrame, toleranceBefore: .zero, toleranceAfter: .zero)
-        guard video == url else { return }
+        guard video == url, token == openingSerial else { return .superseded }
         self.player = player
         photo = nil
         graded = nil
@@ -25,7 +30,7 @@ extension EditorModel {
         // The reference in the movie's own metadata; without one, the batch's reference shot.
         setReference(own: await ColorReferences.read(videoAsset: AVURLAsset(url: url)))
         usesColorReference = true
-        guard video == url else { return }
+        guard video == url, token == openingSerial else { return .superseded }
         await apply(lookID: plainLook.id)
         player.play()
         #if DEBUG
@@ -34,27 +39,27 @@ extension EditorModel {
             FilterBench.importMark("playing")
         }
         #endif
-        guard let info = try? await VideoFilter.info(url), video == url else { return }
+        guard let info = try? await VideoFilter.info(url), video == url else { return .superseded }
         #if DEBUG
         FilterBench.importMark("info")
         #endif
         facts = "MOV \(Int(info.size.width))×\(Int(info.size.height))"
         videoSize = info.size
         importProgress = nil
-        guard let poster = await still.value, let loaded = await engine.load(poster), video == url else {
-            if video == url {
-                closeVideo()
-                message = "This video could not be read."
-            }
-            return
+        guard let poster = await still.value, let loaded = await engine.load(poster), video == url, token == openingSerial else {
+            guard video == url, token == openingSerial else { return .superseded }
+            closeVideo()
+            if reportsFailure { message = "This video could not be read." }
+            return .failed
         }
         #if DEBUG
         FilterBench.importMark("engine_load")
         #endif
-        await show(loaded)
+        await show(loaded, token: token)
         #if DEBUG
         FilterBench.importMark("thumbnails")
         #endif
+        return .opened
     }
 
     /// Where the picture starts. A movie's video can begin after 0:00, and before that a composition draws black.
@@ -66,13 +71,7 @@ extension EditorModel {
     }
 
     func closeVideo() {
-        player?.pause()
-        player = nil
-        compositions = [:]
-        shownComposition = nil
-        if let video { try? FileManager.default.removeItem(at: video) }
-        video = nil
-        videoSize = nil
+        videoSession.close()
     }
 
     /// Swaps the look on the playing movie; each look's composition is built once. `corrected` false draws it without the
@@ -81,9 +80,12 @@ extension EditorModel {
         guard let video, let look = lookID == plainLook.id ? plainLook : looks.first(where: { $0.id == lookID }) else { return }
         let key = compositionKey(lookID, corrected: corrected)
         if compositions[key] == nil {
-            compositions[key] = try? await VideoFilter.previewComposition(video, look: look, intensity: intensity, usesFaces: usesFaces,
+            let built = try? await VideoFilter.previewComposition(video, look: look, intensity: intensity, usesFaces: usesFaces,
                                                                          conversion: logConversion,
                                                                          preCorrection: corrected ? correction : nil)
+            // A movie opened meanwhile has its own compositions: this one is for the one that was open.
+            guard self.video == video else { return }
+            compositions[key] = built
         }
         guard self.video == video, !Task.isCancelled, shownComposition != key else { return }
         shownComposition = key

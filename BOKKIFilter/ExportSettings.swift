@@ -121,6 +121,11 @@ struct ExportSettings: Sendable, Equatable, Codable {
         return CGFloat(rounded.isMultiple(of: 2) ? rounded : rounded - 1)
     }
 
+    /// The nearest even whole number, at least 2.
+    static func nearestEven(_ value: CGFloat) -> CGFloat { max(2, 2 * (value / 2).rounded()) }
+    /// The even whole number at or below `value`, at least 0.
+    static func evenDown(_ value: CGFloat) -> CGFloat { max(0, 2 * (value / 2).rounded(.down)) }
+
     private func mode(from source: CGSize, to output: CGSize) -> ScaleMode {
         guard source.width > 0, source.height > 0, output.width > 0, output.height > 0 else { return .stretch }
         let different = abs(source.width / source.height - output.width / output.height) > Self.aspectTolerance
@@ -142,9 +147,11 @@ struct ExportSettings: Sendable, Equatable, Codable {
             return CGAffineTransform(scaleX: rx, y: ry)
         case .fit:
             let s = min(rx, ry)
-            let w = max(1, (source.width * s).rounded()), h = max(1, (source.height * s).rounded())
+            // Even sizes and offsets keep the 4:2:0 chroma samples off the bar edge (no colour fringe).
+            let w = min(Self.evenDown(output.width), Self.nearestEven(source.width * s))
+            let h = min(Self.evenDown(output.height), Self.nearestEven(source.height * s))
             return CGAffineTransform(a: w / source.width, b: 0, c: 0, d: h / source.height,
-                                     tx: ((output.width - w) / 2).rounded(.down), ty: ((output.height - h) / 2).rounded(.down))
+                                     tx: Self.evenDown((output.width - w) / 2), ty: Self.evenDown((output.height - h) / 2))
         case .fill:
             let s = max(rx, ry)
             let w = max(output.width, (source.width * s - 1e-6).rounded(.up)), h = max(output.height, (source.height * s - 1e-6).rounded(.up))
@@ -155,13 +162,26 @@ struct ExportSettings: Sendable, Equatable, Codable {
 
     // MARK: Data rate
 
+    /// The video rate that makes a file of `megabytes` over `duration` seconds with `audioBitrate` of sound, before the bounds.
+    static func targetRate(megabytes: Double, duration: Double, audioBitrate: Double) -> Double {
+        megabytes * 8_000_000 / duration * VideoLimits.containerOverheadFactor - audioBitrate
+    }
+
+    /// Whether a target size leaves the video its lowest rate once the sound is paid for. False: the target cannot be met.
+    func targetIsReachable(duration: Double, audioBitrate: Double) -> Bool {
+        guard case .targetMegabytes(let megabytes) = videoSize else { return true }
+        guard megabytes.isFinite, megabytes > 0, duration > 0, duration.isFinite else { return true }
+        return Self.targetRate(megabytes: megabytes, duration: duration, audioBitrate: audioBitrate) >= Double(Self.bitrateRange.lowerBound)
+    }
+
     /// The video bit rate of the output, in bits per second.
     /// - Parameters:
     ///   - sourceSize, outputSize: pixel sizes in any one orientation.
     ///   - sourceBitrate: the source's video data rate; 0 or less when the file does not say.
     ///   - audioBitrate: what the carried sound uses, taken off a target size.
+    ///   - sourceIsDelivery: the source is H.264 or HEVC, so its rate is a fair guide; otherwise the rate comes from bits per pixel.
     func videoBitrate(sourceSize: CGSize, outputSize: CGSize, sourceBitrate: Double, frameRate: Double,
-                      duration: Double, audioBitrate: Double = 0) -> Int {
+                      duration: Double, audioBitrate: Double = 0, sourceIsDelivery: Bool = true) -> Int {
         let outPixels = max(1, outputSize.width * outputSize.height)
         let sourcePixels = max(1, sourceSize.width * sourceSize.height)
         let fps = min(max(frameRate > 0 ? frameRate : 30, 1), 120)
@@ -170,17 +190,18 @@ struct ExportSettings: Sendable, Equatable, Codable {
         }
         switch videoSize {
         case .source:
+            guard sourceIsDelivery else { return clamped(outPixels * fps * VideoLimits.intermediateBitsPerPixel) }
             guard sourceBitrate > 0 else { return clamped(outPixels * fps * Self.fallbackBitsPerPixel) }
-            // The source's own rate is kept as it is, even above the bounds.
-            if outPixels == sourcePixels { return Int(sourceBitrate.rounded()) }
+            // The source's own rate is kept, even above the usual bounds, up to what the encoder takes.
+            if outPixels == sourcePixels { return min(Int(sourceBitrate.rounded()), VideoLimits.hevcBitrateCeiling) }
             return clamped(sourceBitrate * outPixels / sourcePixels)
         case .low, .mid, .high:
             return clamped(outPixels * fps * (videoSize.bitsPerPixel ?? Self.fallbackBitsPerPixel))
         case .targetMegabytes(let megabytes):
-            guard duration > 0, duration.isFinite, megabytes > 0 else {
+            guard megabytes.isFinite, megabytes > 0, duration > 0, duration.isFinite else {
                 return clamped(outPixels * fps * (VideoSize.mid.bitsPerPixel ?? Self.fallbackBitsPerPixel))
             }
-            return clamped(megabytes * 8_000_000 / duration - audioBitrate)
+            return clamped(Self.targetRate(megabytes: megabytes, duration: duration, audioBitrate: audioBitrate))
         }
     }
 

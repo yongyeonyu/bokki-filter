@@ -1,46 +1,69 @@
 # BOKKI Filter
 
-사진과 동영상에 필터를 입히는 앱입니다. 지금은 사진 선택, 도시 필터 적용, 공유까지 됩니다. 동영상, D-Log, Custom, 가져온 LUT는 아직 없습니다.
+이미 찍은 사진과 영상에 BOKKI CAM의 도시 필터를 입히는 iPhone·iPad 앱입니다. 원본 화질(해상도, 프레임 수, 비트레이트, 형식, 비트 심도, HDR, 메타데이터)을 그대로 지키고, BOKKI Chart 기준 컷이나 BOKKI CAM 색 정보가 있으면 필터 전에 색을 보정합니다.
 
-## 만들려는 것
+- 판매: 무료 다운로드 + 7일 무료 체험(0원 비소모성 `com.bokki.filter.trial7`) + 1회 구매(`com.bokki.filter.unlock`). 출시가 $9.99, 나중에 $14.99로 인상 예정. 가격은 App Store Connect에서만 정하고 앱은 `Product.displayPrice`만 보여 줍니다.
+- 체험이 끝나면 미리보기는 계속 되고, 저장·공유할 때만 구매 화면이 뜹니다.
+- 기기: iPhone, iPad(모든 방향, 분할 화면), iPhone Duo(접힘·펼침). iOS / iPadOS 26 이상. 앱 문구는 영어만.
 
-- 도시 필터: 고정 프리셋으로 배포하고, 사용자가 바꿀 수 없습니다.
-- 사용자 정의 필터 1개.
-- 외부에서 가져온 LUT: 레시피로 튜닝할 수 있습니다.
-- 사진과 동영상 모두 필터 적용. DJI Osmo Pocket 3, Osmo Action의 D-Log 원본 지원.
-- LUT 적용과 인코딩이 빨라야 합니다.
+## 기능
 
-## 정해진 규칙
+| 영역 | 내용 |
+|---|---|
+| 필터 | 도시 필터 53개(BOKKI CAM과 같은 목록, 그룹: Clean·Warm·Cinematic·Cool 등), 강도 0~10, 얼굴 피부 보호, 사용자 조정 필터 1개, `.cube` 3D LUT 가져오기(최대 65³, 32MB) |
+| 영상 | 영상 트랙만 하드웨어 재인코딩(원본 설정 유지), 오디오·타임코드·메타데이터·자막 트랙은 무인코딩 복사, 픽셀이 안 바뀌면 원본 파일 그대로 |
+| 사진 | HEIC→HEIC, JPEG→JPEG(품질 1.0), 그 외→HEIC, 10비트·HDR 게인맵·EXIF/GPS/XMP 유지 |
+| 색 보정 | BOKKI CAM이 기록한 색 기준(XMP / QuickTime 메타데이터) 자동 사용, BOKKI Chart 화면을 찍은 "기준 컷" 지정 |
+| 일괄 | 사진·영상 섞어 최대 50개, 항목별 실패는 건너뛰고 요약 |
+| 크기 | 영상 해상도(원본·4K·1440p·1080p·720p·480p), 영상 용량(원본·Low·Medium·High·목표 MB), 맞춤(fit·fill·stretch), 사진 긴 변(원본·4096·2048·1080). 기본값은 항상 원본 |
+| 저장 | 사진 보관함(추가 전용 권한), 파일 앱, 공유. 긴 영상은 `BGContinuedProcessingTask`로 백그라운드 계속 |
+| 샘플 | 앱에 포함된 사진 2장(거리 인물, 비 오는 밤)과 영상 1개 — "Try a sample" |
+| D-Log | DJI Osmo Action 6 D-Log 변환(눈으로 맞춘 임시값, [docs/dlog-action6.md](docs/dlog-action6.md)) |
 
-- 앱 문구는 영어만 씁니다.
-- 필터 이름은 도시 이름이고, 중국 도시(홍콩, 마카오 포함)는 쓰지 않습니다.
-- 메뉴와 컨트롤은 요청 없이 늘리지 않습니다.
-- 색이 바뀌면 재인코딩이 필요합니다. 무인코딩은 자르기, 합치기처럼 색을 건드리지 않는 작업에만 씁니다.
+## 저장소 구조
 
-## 구조
+```
+BOKKIFilter/            앱 코드 (SwiftUI, @Observable)
+  Views/                화면 조각 (시작, 편집기, 툴바, 캐러셀, 컨트롤, 옵션, 구매, 진행)
+  EditorModel*.swift    편집기 상태와 가져오기·영상·내보내기
+  FilterEngine.swift    사진 미리보기·내보내기 (actor)
+  VideoFilter*.swift    영상 내보내기 (reader/writer, 무인코딩 복사)
+  ColorReference.swift  색 기준 읽기·쓰기    ChartReference.swift  기준 컷 차트 분석
+  Store.swift, TimeFloor.swift  체험·구매
+  Samples/              앱에 넣는 샘플 사진·영상
+BOKKIFilterTests/       단위 테스트 (Swift Testing)
+BOKKIFilterUITests/     UI 테스트 (XCTest)
+Scripts/                TestFlight 파이프라인 (BOKKI CAM 것을 옮김)
+docs/                   architecture.md, release.md, dlog-action6.md
+store/                  스토어 소재 (source/, qa-layout/은 git에 넣지 않음)
+tools/dlog_fit.py       D-Log 짝 영상 맞춤 스크립트
+```
 
-- **필터 엔진은 받아 쓰기만 합니다.** 원본은 BOKKI CAM 저장소이고, 여기서 수정하지 않습니다.
-  - 엔진과 도시 목록: `../BOKKI Cam/Packages/CameraLUTKit`
-  - 큐브 파일: `../BOKKI Cam/ShotGuide/LUTs`
-  - 두 폴더가 `~/Documents`에 나란히 있어야 빌드됩니다. 엔진을 고치면 다음 빌드에 바로 반영됩니다.
-- 무손실 편집 엔진 후보: `../BOKKI Editor`의 `BOKKICore`. 아직 연결하지 않았습니다.
+## 의존성
 
-## 빌드
+`~/Documents` 아래에 나란히 있어야 빌드됩니다. 경로 참조라 엔진을 고치면 다음 빌드에 바로 반영됩니다.
 
-`project.yml`에서 프로젝트를 만듭니다. `.xcodeproj`는 저장소에 넣지 않습니다.
+- `../BOKKI Cam/Packages/CameraLUTKit` — 필터 엔진, 도시 목록, 색 기준 계약(`CameraColorReference`). **원본은 BOKKI CAM. 여기서 고치지 않습니다.**
+- `../BOKKI Cam/Packages/CameraQualityKit` — 차트 분석(`CameraMediaProcessing`)
+- `../BOKKI Cam/ShotGuide/LUTs` — 큐브 파일
+- `../bokki-encoder-kit` — 인코더 설정 도우미(`BokkiEncoderCore`)
+
+## 빌드와 테스트
+
+`.xcodeproj`는 `project.yml`에서 만들고 저장소에 넣지 않습니다. 빌드 산출물은 외장 볼륨에 둡니다(맥북 디스크에 만들지 않음, [AGENTS.md](AGENTS.md)).
 
 ```bash
 xcodegen generate
 ```
 
 ```bash
-xcodebuild -project BOKKIFilter.xcodeproj -scheme BOKKIFilter -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+xcodebuild build-for-testing -project BOKKIFilter.xcodeproj -scheme BOKKIFilter -destination "id=DCAAAB62-0561-446E-AF6D-1BD0F5D8DC22" -derivedDataPath /Volumes/BOKKIFilterWork/DerivedData CODE_SIGNING_ALLOWED=NO
 ```
 
-## 가격 구조 (미정)
+```bash
+xcodebuild test-without-building -project BOKKIFilter.xcodeproj -scheme BOKKIFilter -destination "id=DCAAAB62-0561-446E-AF6D-1BD0F5D8DC22" -derivedDataPath /Volumes/BOKKIFilterWork/DerivedData -only-testing:BOKKIFilterTests -parallel-testing-enabled NO
+```
 
-유료 다운로드의 프로모 코드는 버전·플랫폼당 최대 100개, 4주 유효입니다. 인앱 결제는 프로모 코드가 2026-03-26에 종료되어 오퍼 코드(앱당 분기 100만 개, 최대 6개월)를 씁니다.
+## 출시
 
-## 아직 안 한 것
-
-번들 ID `com.bokki.filter`는 프로젝트에만 적었고, App Store Connect에는 등록하지 않았습니다. D-Log 변환, 내보내기 경로, 화면은 시작 전입니다.
+App Store Connect 앱, 인앱 상품, TestFlight, 개인정보, 웹사이트, 스토어 소재는 [docs/release.md](docs/release.md)에 모았습니다.

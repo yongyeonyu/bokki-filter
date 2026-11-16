@@ -189,9 +189,9 @@ struct ExportSettingsTests {
     }
 
     @Test func targetSizeIsTheBudgetOverTheDurationLessTheSound() {
-        // 50 MB of 8,000,000 bits over 100 s is 4,000,000 bit/s, less 128,000 of sound.
-        #expect(rate(settings(size: .targetMegabytes(50)), duration: 100) == 3_872_000)
-        #expect(rate(settings(size: .targetMegabytes(50)), duration: 100, audio: 0) == 4_000_000)
+        // 50 MB of 8,000,000 bits over 100 s is 4,000,000 bit/s; 95% of it is video and container, less 128,000 of sound.
+        #expect(rate(settings(size: .targetMegabytes(50)), duration: 100) == 3_672_000)
+        #expect(rate(settings(size: .targetMegabytes(50)), duration: 100, audio: 0) == 3_800_000)
         // Clamps: a tiny target and a huge one.
         #expect(rate(settings(size: .targetMegabytes(0.5)), duration: 600) == 300_000)
         #expect(rate(settings(size: .targetMegabytes(5000)), duration: 10) == 120_000_000)
@@ -200,6 +200,10 @@ struct ExportSettingsTests {
         // No duration or no target: the mid preset.
         #expect(rate(settings(size: .targetMegabytes(50)), duration: 0) == rate(settings(size: .mid)))
         #expect(rate(settings(size: .targetMegabytes(0)), duration: 10) == rate(settings(size: .mid)))
+        #expect(rate(settings(size: .targetMegabytes(.infinity)), duration: 10) == rate(settings(size: .mid)))
+        #expect(rate(settings(size: .targetMegabytes(.nan)), duration: 10) == rate(settings(size: .mid)))
+        #expect(rate(settings(size: .targetMegabytes(-3)), duration: 10) == rate(settings(size: .mid)))
+        #expect(rate(settings(size: .targetMegabytes(50)), duration: .infinity) == rate(settings(size: .mid)))
     }
 
     // MARK: Photos

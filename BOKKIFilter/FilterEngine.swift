@@ -2,6 +2,7 @@ import CameraContracts
 import CameraLUTCore
 import CameraLUTRender
 import CoreImage
+import CoreVideo
 import Foundation
 import ImageIO
 import UIKit
@@ -80,6 +81,27 @@ actor FilterEngine {
         var colorReference: CameraColorReference? { info.colorReference }
     }
 
+    /// What an export refuses to do, in words the person can act on.
+    enum PhotoError: Error, LocalizedError, Equatable {
+        case tooLarge
+
+        var errorDescription: String? {
+            switch self {
+            case .tooLarge: "This photo is too large to filter on this device."
+            }
+        }
+    }
+
+    /// The most pixels a photo may have to be filtered: 8-bit pictures up to about 120 MP, deeper ones (10-bit, RAW)
+    /// up to about 60 MP, because those render in 16-bit float.
+    static let maxPixels8Bit = 120_000_000.0
+    static let maxPixelsDeep = 60_000_000.0
+
+    static func isTooLarge(extent: CGRect, deep: Bool) -> Bool {
+        guard !extent.isInfinite, !extent.isNull, extent.width.isFinite, extent.height.isFinite else { return true }
+        return extent.width * extent.height > (deep ? maxPixelsDeep : maxPixels8Bit)
+    }
+
     /// JPEG output quality. ImageIO's 1.0 is the only setting that keeps full-resolution chroma and the
     /// finest quantisation (anything below it drops to 4:2:0: mean error 0.7 against 5.9 levels in a
     /// chroma-heavy test); it costs about 4x the bytes of 0.98, which is the price of "no quality loss".
@@ -92,8 +114,8 @@ actor FilterEngine {
 
     /// The shared cities, without the identity and Custom entries, with "Original" first.
     static func loadLooks() -> [FilterLook] {
-        guard let directory = Bundle.main.resourceURL?.appendingPathComponent("LUTs", isDirectory: true),
-              let cubes = try? CameraLUTPresets.load(cubesIn: directory) else { return [] }
+        guard let directory = Bundle.main.resourceURL?.appendingPathComponent("LUTs", isDirectory: true) else { return [] }
+        let cubes = CameraLUTPresets.load(cubesIn: directory, onSkipped: nil)
         let cities = cubes.compactMap { cube -> FilterLook? in
             guard let group = CameraLUTPresets.group(forIdentifier: cube.descriptor.identifier) else { return nil }
             return FilterLook(id: cube.descriptor.identifier, name: cube.descriptor.name, group: group, cube: cube)
@@ -239,10 +261,15 @@ actor FilterEngine {
             data = info.data
             url = try ExportFiles.makeURL(look: look.name, extension: Self.originalExtension(for: info))
         } else {
-            let graded = try graded(photo.source, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
+            guard !Self.isTooLarge(extent: photo.source.extent, deep: info.isDeep || info.isHDR) else { throw PhotoError.tooLarge }
+            // A picture with transparency (PNG) is laid on white first: neither JPEG nor the 10-bit encoder keeps it, and
+            // transparent pixels are black underneath.
+            let hasAlpha = info.properties[kCGImagePropertyHasAlpha as String] as? Bool == true
+            let base = hasAlpha ? Self.flattenedOnWhite(photo.source) : photo.source
+            let graded = try graded(base, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
                                     preCorrection: preCorrection)
             data = try encode(Self.resized(graded.cropped(to: photo.source.extent), maxLongEdge: maxLongEdge), info: info,
-                              preCorrected: preCorrection != nil,
+                              preCorrected: preCorrection != nil, lookBaked: !isOriginal,
                               reference: reference ?? info.colorReference.map { ActiveColorReference($0) })
             url = try ExportFiles.makeURL(look: look.name, extension: info.format == .jpeg ? "jpg" : "heic")
         }
@@ -253,6 +280,11 @@ actor FilterEngine {
             throw error
         }
         return url
+    }
+
+    static func flattenedOnWhite(_ image: CIImage) -> CIImage {
+        guard !image.extent.isInfinite else { return image }
+        return image.composited(over: CIImage(color: .white).cropped(to: image.extent)).cropped(to: image.extent)
     }
 
     private static func originalExtension(for info: SourceInfo) -> String {
@@ -300,11 +332,17 @@ actor FilterEngine {
         return CameraImageColorContract(input: descriptor, working: descriptor, output: descriptor)
     }
 
-    private func encode(_ image: CIImage, info: SourceInfo, preCorrected: Bool, reference: ActiveColorReference?) throws -> Data {
+    private func encode(_ image: CIImage, info: SourceInfo, preCorrected: Bool, lookBaked: Bool,
+                        reference: ActiveColorReference?) throws -> Data {
         let size = image.extent.size
         let properties = Self.outputProperties(from: info.properties, width: Int(size.width), height: Int(size.height))
         let metadata = Self.outputMetadata(info.metadata, width: Int(size.width), height: Int(size.height))
-        let carried = ColorReferences.photoMetadata(source: metadata, active: reference, correctionApplied: preCorrected)
+        var carried = ColorReferences.photoMetadata(source: metadata, active: reference, correctionApplied: preCorrected)
+        // A look is now in the pixels and the correction was not applied: the reference must not stay to be applied
+        // on top of graded pixels when the file is opened again.
+        if lookBaked, !preCorrected, let kept = carried, let found = CameraColorReference.reference(in: kept), !found.appliedToPixels {
+            carried = ColorReferences.strippingReference(from: kept)
+        }
         let auxiliary = info.gainMap.flatMap { Self.upright($0, orientation: info.orientation) }.map { [$0] } ?? []
         let contract = Self.outputContract(for: info)
         if info.format == .jpeg {
@@ -356,7 +394,41 @@ actor FilterEngine {
         update("tiff:Orientation", "1")
         update("exif:PixelXDimension", String(width))
         update("exif:PixelYDimension", String(height))
+        update("tiff:ImageWidth", String(width))
+        update("tiff:ImageLength", String(height))
+        // The output is never RAW: develop settings of the RAW file (Camera Raw `crs:`) would mislead an editor.
+        removeTags(in: mutable, namespace: "http://ns.adobe.com/camera-raw-settings/1.0/")
         return mutable
+    }
+
+    /// Removes the top-level tags of `namespace` (all of them, or only the one called `name`).
+    static func removeTags(in metadata: CGMutableImageMetadata, namespace: String, name only: String? = nil) {
+        guard let tags = CGImageMetadataCopyTags(metadata) as? [CGImageMetadataTag] else { return }
+        for tag in tags {
+            guard (CGImageMetadataTagCopyNamespace(tag) as String?) == namespace,
+                  let name = CGImageMetadataTagCopyName(tag) as String?, only == nil || only == name,
+                  let prefix = CGImageMetadataTagCopyPrefix(tag) as String? else { continue }
+            CGImageMetadataRemoveTagWithPath(metadata, nil, "\(prefix):\(name)" as CFString)
+        }
+    }
+
+    /// Bytes in one pixel of a gain map, from its PixelFormat; nil for a format not known.
+    static func bytesPerPixel(pixelFormat: Int?, width: Int, bytesPerRow: Int) -> Int? {
+        if let pixelFormat, let code = UInt32(exactly: pixelFormat) {
+            switch code {
+            case kCVPixelFormatType_OneComponent8: return 1
+            case kCVPixelFormatType_OneComponent16Half, kCVPixelFormatType_OneComponent16, kCVPixelFormatType_TwoComponent8: return 2
+            case kCVPixelFormatType_24RGB, kCVPixelFormatType_24BGR: return 3
+            case kCVPixelFormatType_OneComponent32Float, kCVPixelFormatType_TwoComponent16Half, kCVPixelFormatType_32BGRA,
+                 kCVPixelFormatType_32ARGB, kCVPixelFormatType_32RGBA, kCVPixelFormatType_32ABGR: return 4
+            case kCVPixelFormatType_TwoComponent32Float, kCVPixelFormatType_64RGBAHalf: return 8
+            case kCVPixelFormatType_128RGBAFloat: return 16
+            default: break
+            }
+        }
+        // No usable format: an unpadded row says it (bytesPerRow is a whole multiple of the width).
+        guard pixelFormat == nil, width > 0, bytesPerRow % width == 0, (1...16).contains(bytesPerRow / width) else { return nil }
+        return bytesPerRow / width
     }
 
     /// The gain map turned the same way as the pixels (orientation 1), so the map still lines up with the picture.
@@ -368,9 +440,9 @@ actor FilterEngine {
               let width = description["Width"] as? Int, let height = description["Height"] as? Int,
               let bytesPerRow = description["BytesPerRow"] as? Int, width > 0, height > 0, bytesPerRow >= width,
               data.count >= bytesPerRow * height else { return nil }
-        // Rows can be padded, so a pixel is what the unpadded row holds: map data is 1 byte per pixel in practice.
-        let pixel = (description["BytesPerPixel"] as? Int) ?? 1
-        guard pixel * width <= bytesPerRow else { return nil }
+        // A map whose pixel size is not known is dropped rather than turned as garbage.
+        guard let pixel = bytesPerPixel(pixelFormat: (description["PixelFormat"] as? NSNumber)?.intValue, width: width,
+                                        bytesPerRow: bytesPerRow), pixel * width <= bytesPerRow else { return nil }
         let swaps = orientation >= 5
         let outWidth = swaps ? height : width, outHeight = swaps ? width : height
         var out = Data(count: outWidth * outHeight * pixel)

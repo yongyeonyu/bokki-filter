@@ -40,9 +40,25 @@ struct ActiveColorReference: Sendable, Equatable {
 }
 
 enum ColorReferences {
-    /// The reference BOKKI CAM wrote into a photo (HEIC, JPEG, DNG, ...), if any.
+    /// What a reference read from a file has to look like to be used: the current version, nine finite entries within
+    /// ±5, rows that keep white near white, a matrix that can be undone, and short text fields. A file is not trusted.
+    static let entryLimit = 5.0
+    static let minimumDeterminant = 0.05
+    static let longestText = 128
+
+    static func isSane(_ reference: CameraColorReference) -> Bool {
+        guard reference.version == CameraColorReference.currentVersion, reference.matrix.count == 9,
+              reference.matrix.allSatisfy({ $0.isFinite && abs($0) <= entryLimit }) else { return false }
+        let m = reference.matrix
+        for row in 0..<3 where !ChartReference.rowSumRange.contains(m[row * 3] + m[row * 3 + 1] + m[row * 3 + 2]) { return false }
+        let det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6])
+        guard det.isFinite, abs(det) > minimumDeterminant else { return false }
+        return [reference.deviceModel, reference.cameraID, reference.chartID, reference.focus ?? ""].allSatisfy { $0.count <= longestText }
+    }
+
+    /// The reference BOKKI CAM wrote into a photo (HEIC, JPEG, DNG, ...), if any and if it passes `isSane`.
     static func read(photoData: Data) -> CameraColorReference? {
-        CameraColorReference.reference(inImageData: photoData)
+        CameraColorReference.reference(inImageData: photoData).flatMap { isSane($0) ? $0 : nil }
     }
 
     /// The reference in a movie's asset-level metadata, whatever the container's metadata format.
@@ -54,7 +70,7 @@ enum ColorReferences {
                 if let more = try? await videoAsset.loadMetadata(for: format) { items += more }
             }
         }
-        return await CameraColorReference.loadReference(from: items)
+        return await CameraColorReference.loadReference(from: items).flatMap { isSane($0) ? $0 : nil }
     }
 
     /// Photo metadata for an output: the source's XMP, with the reference re-written as `appliedToPixels`
@@ -62,14 +78,41 @@ enum ColorReferences {
     /// reference in it) is carried unchanged.
     static func photoMetadata(source: CGImageMetadata?, active: ActiveColorReference?, correctionApplied: Bool) -> CGImageMetadata? {
         guard correctionApplied, let active else { return source }
-        return try? active.output(correctionApplied: true).writing(into: source)
+        if let written = try? active.output(correctionApplied: true).writing(into: source) { return written }
+        // The write was refused: the rest of the metadata stays, and the old reference goes, so the corrected pixels
+        // never carry a reference that says "not applied".
+        return strippingReference(from: source)
+    }
+
+    /// A copy of `metadata` without the colour reference tag, whatever prefix the file used for it.
+    static func strippingReference(from metadata: CGImageMetadata?) -> CGImageMetadata? {
+        guard let metadata else { return nil }
+        guard let mutable = CGImageMetadataCreateMutableCopy(metadata) else { return metadata }
+        CameraColorReference.remove(from: mutable)
+        return mutable
     }
 
     /// The same for data already encoded: writes the output reference without touching the pixels.
     /// Returns `data` unchanged when nothing needs writing or the container refuses it.
     static func writing(_ active: ActiveColorReference?, correctionApplied: Bool, intoImageData data: Data) -> Data {
         guard correctionApplied, let active else { return data }
-        return active.output(correctionApplied: true).embedding(inImageData: data) ?? data
+        if let written = active.output(correctionApplied: true).embedding(inImageData: data) { return written }
+        return strippingReference(fromImageData: data) ?? data
+    }
+
+    /// The encoded image with its colour reference tag removed and everything else copied as it is; nil when the
+    /// container refuses the copy.
+    static func strippingReference(fromImageData data: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) == 1,
+              let type = CGImageSourceGetType(source), let existing = CGImageSourceCopyMetadataAtIndex(source, 0, nil),
+              let stripped = strippingReference(from: existing) else { return nil }
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(output, type, 1, nil),
+              CGImageDestinationCopyImageSource(destination, source, [
+                kCGImageDestinationMetadata: stripped, kCGImageDestinationMergeMetadata: false
+              ] as CFDictionary, nil),
+              CameraColorReference.reference(inImageData: output as Data) == nil else { return nil }
+        return output as Data
     }
 
     /// Movie metadata items for an output file: the source's items with the reference item replaced by

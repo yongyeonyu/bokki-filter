@@ -38,8 +38,10 @@ extension EditorModel {
     }
 
     func beginImport(_ items: @escaping () async -> [ImportedItem]) {
+        // Opening something else deletes the copies and the movie that a running export reads.
+        guard !exporting else { return }
         importTask?.cancel()
-        scanTask?.cancel()
+        referenceSession.cancelScan()
         importProgress = nil
         #if DEBUG
         FilterBench.importBegin()
@@ -52,17 +54,51 @@ extension EditorModel {
         }
     }
 
-    /// The first of `items` is shown; with more than one, saving goes through them all.
+    /// The first readable one of `items` is shown; with more than one, saving goes through them all. The batch is taken over
+    /// only once an item has opened: until then the open picture keeps its own batch and reference. Items that could not be
+    /// read are left out and named in a message.
     func open(items: [ImportedItem]) async {
-        guard let first = items.first else {
+        guard !exporting else { items.forEach(removeCopy); return }
+        guard !items.isEmpty else {
             if !Task.isCancelled { importProgress = nil; message = "Nothing could be read." }
             return
         }
-        batch.forEach(removeCopy)
-        batch = items.count > 1 ? items : []
-        batchReference = nil
-        chartCandidate = nil
-        await load(first)
+        let previous = (batch: batch, reference: batchReference, candidate: chartCandidate)
+        for index in items.indices {
+            let rest = Array(items[index...])
+            let batched = rest.count > 1
+            batch = batched ? rest : []
+            batchReference = nil
+            chartCandidate = nil
+            if index > 0, importProgress == nil { importProgress = 0 }
+            let outcome = await load(rest[0], keepsCopy: batched, reportsFailure: items.count == 1)
+            switch outcome {
+            case .opened:
+                previous.batch.forEach(removeCopy)
+                items[..<index].forEach(removeCopy)
+                if index > 0 {
+                    message = index == 1 ? "1 item could not be read and was skipped."
+                                         : "\(index) items could not be read and were skipped."
+                }
+                return
+            case .superseded:
+                // Something newer took over (or the import was cancelled): this batch is not wanted.
+                restore(previous)
+                items.forEach(removeCopy)
+                return
+            case .failed:
+                removeCopy(rest[0])
+            }
+        }
+        restore(previous)
+        importProgress = nil
+        if items.count > 1 { message = "Nothing could be read." }
+    }
+
+    private func restore(_ previous: (batch: [ImportedItem], reference: ActiveColorReference?, candidate: ChartReference.Fit?)) {
+        batch = previous.batch
+        batchReference = previous.reference
+        chartCandidate = previous.candidate
     }
 
     func removeCopy(_ item: ImportedItem) {
@@ -78,7 +114,9 @@ extension EditorModel {
         scanTask?.cancel()
         chartCandidate = nil
         guard batchReference == nil, let photo else { return }
-        let video = video, others = Array(batch.dropFirst())
+        let video = video
+        // A batch can be 50 photos: only the first few after the open one are decoded for a chart.
+        let others = Array(batch.dropFirst().filter { !$0.isMovie }.prefix(Self.chartScanLimit))
         scanTask = Task(priority: .utility) { [weak self] in
             let first: ChartReference.Fit? = await Task.detached(priority: .utility) {
                 if let video { return try? await ChartReference.fit(videoAt: video) }
@@ -92,6 +130,8 @@ extension EditorModel {
             }
         }
     }
+
+    nonisolated static let chartScanLimit = 5
 
     nonisolated static func photoData(of item: ImportedItem) async -> Data? {
         switch item {

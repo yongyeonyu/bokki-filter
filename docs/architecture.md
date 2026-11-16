@@ -1,0 +1,66 @@
+# BOKKI Filter 구조
+
+코드를 고치기 전에 읽는 설계 요약입니다. 바꿀 때 이 문서도 같이 고칩니다.
+
+## 화면과 상태
+
+- `ContentView`는 얇은 루트입니다. 상태는 `@Observable @MainActor` `EditorModel` 하나가 들고, 화면은 `Views/` 조각이 읽습니다.
+- `EditorModel`은 조정자입니다. 색 기준·차트 상태와 영상 세션 상태는 작은 타입으로 나눠 들고(`EditorSessions.swift`), 화면용 전달 속성을 둡니다.
+- 레이아웃은 크기로만 정합니다(`EditorLayout.swift`): `.stacked`(세로, 좁은 폭) · `.landscape`(아이폰 가로) · `.wide`(아이패드 가로, 듀오 펼침 가로). 회전이나 창 크기 변경에도 상태를 잃지 않습니다. 아이패드 세로와 듀오 펼침 세로는 `.stacked`.
+- 창은 하나만 씁니다(`UIApplicationSupportsMultipleScenes` 끔). 두 창이 같은 임시 폴더를 지우는 문제를 막습니다.
+
+## 사진 (`FilterEngine`, actor)
+
+1. 원본을 읽어 방향을 바로 세운 `CIImage`로 만듭니다. 미리보기 1800px, 썸네일 240px.
+2. 색 기준이 있으면 필터 전에 3×3 행렬(선형 Display P3)을 적용합니다. 엔진 호출은 항상 `includesCorrection: false`이고 파일별 행렬을 직접 적용합니다. 엔진의 전역 훅(`CameraLUTInputCorrection.install`)은 일괄 처리에서 파일마다 값이 달라 쓰지 않습니다.
+3. 필터(`CameraLUTRender`) → 크기 조절(Lanczos, 확대 안 함) → 인코딩.
+4. 형식: HEIC→HEIC, JPEG→JPEG(품질 1.0), 그 외→HEIC. 원본이 10비트 이상이거나 HDR이면 10비트. 게인맵은 원본 것을 방향에 맞춰 돌려 붙입니다. EXIF/GPS/XMP는 유지하고 크기·방향 태그는 새 값으로 씁니다.
+5. Original + 보정 없음 + 크기 그대로면 원본 바이트를 그대로 돌려줍니다.
+6. 너무 큰 사진(약 120MP, 10비트는 60MP 초과)은 메모리 보호를 위해 거절하고 이유를 보여 줍니다.
+7. 투명한 부분이 있는 사진(PNG 등)은 흰 바탕에 합친 뒤 필터를 입힙니다.
+
+알려진 한계(2026-11-16 측정, `HighlightSurvivalTests`): 엔진의 큐브 단계(`CIColorCubeWithColorSpace`)는 0~1 밖의 값을 늘리지 않습니다. 그래서 필터에 따라 HDR 하이라이트와 sRGB 밖의 색이 눌립니다. 예: Seoul은 PQ 사진의 SDR 흰색 2배 → 0.94, P3 초록이 sRGB 안으로 들어옴. Jeju는 하이라이트와 색역을 유지, Sapporo는 하이라이트는 유지하고 색역은 바뀜. Original(필터 없음)은 HDR과 넓은 색역을 그대로 지킵니다. 고치려면 BOKKI CAM 엔진에서 큐브 단계의 extrapolate/확장 범위 처리를 정해야 합니다.
+
+## 영상 (`VideoFilter*`)
+
+- 하이브리드: 영상 트랙만 `AVAssetReader` → Core Image 렌더 → `AVAssetWriter`(하드웨어 HEVC/H.264)로 다시 인코딩하고, 오디오·타임코드·메타데이터·자막 트랙은 `outputSettings: nil`로 무인코딩 복사합니다.
+- 원본 설정 유지: 해상도, 프레임 타이밍, 비트레이트(못 읽으면 픽셀×fps×bpp 보호값), 코덱(H.264면 H.264, 그 외 HEVC), 비트 심도(hvcC로 판별, ProRes는 10비트), 색 태그, HDR 정적 메타데이터, 생성 날짜.
+- 비트레이트 상한: 하드웨어 HEVC가 받는 범위로 자릅니다. ProRes 같은 원본은 원본 비트레이트가 아니라 bpp 식으로 정합니다.
+- 픽셀이 안 바뀌면(Original, 보정 없음, 크기 그대로) 원본 파일을 그대로 저장합니다.
+- 크기 조절은 같은 렌더 단계의 Core Image로 합니다(HDR을 톤매핑하는 `AVVideoComposition` 스케일러는 쓰지 않음). 레터박스 오프셋과 크기는 짝수.
+- 동시에 처리하는 프레임 수는 해상도에 따라 줄입니다(8K에서 1).
+- 사진 전용 필터(`CameraLUTPresets.isPhotoOnly`)는 영상에 쓰지 않습니다.
+- 경고로 알리는 것: Dolby Vision이 HLG로 바뀜, 4:2:2/4:4:4가 4:2:0으로 바뀜, 복사하지 못한 트랙, 일부 프레임 필터 실패.
+
+## 색 기준 (`ColorReference.swift`, 계약은 엔진의 `CameraColorReference`)
+
+- 사진: XMP 네임스페이스 `https://bokki.app/ns/colorreference/1.0/`, 접두사 `bokkicr`, 속성 `bokkicr:ColorReference`(JSON).
+- 영상: QuickTime 키 `mdta/com.bokki.colorreference`(JSON).
+- 내용: 스키마 버전, 3×3 행렬(행 우선), chartID, focus, deviceModel, cameraID, 생성 시각, `appliedToPixels`.
+- 읽을 때 검사: 버전 1만, 유한한 값 ±5 이내, 행 합 범위, |det| > 0.05, 문자열 길이 제한. 통과 못 하면 무시합니다.
+- 이중 보정 방지: `appliedToPixels == true`면 다시 적용하지 않습니다. 보정을 적용해 저장하면 `true`로 기록하고, 보정 없이 필터를 구워 저장하면 기준 태그를 지웁니다.
+- 우선순위: 파일 자체의 기준 > 같은 일괄 작업의 기준 컷.
+
+## 기준 컷 (`ChartReference.swift`)
+
+- BOKKI Chart의 "Chart for BOKKI Filter" 화면(검은 바탕, 네 모서리 흰 표식 + ColorChecker 24패치, `ChartTargets.json` = cc24_after2014)을 찍은 사진이나 영상 프레임에서 행렬을 구합니다.
+- 표식 4개 → 호모그래피 → 패치 샘플링 → ΔE2000 → 가중 릿지 최소제곱 3×3. 노출 차이는 행렬에 넣지 않습니다(밝기 이득 제거).
+- 받아들이는 조건: 표식 발견, 사각형이 볼록·충분히 큼, 신뢰 패치 수, 평균 ΔE(보정 후) ≤ 6이고 보정 전의 0.9배 이하, 최대 ≤ 20, 밝기 상관 ≥ 0.9, 행 합 0.8~1.25.
+- 화면은 인쇄 카드가 아니므로 "정확한 측정"이라고 쓰지 않습니다. CAM이 RAW로 측정한 메타데이터보다 정확도가 낮습니다.
+
+## 체험과 구매 (`Store.swift`, `TimeFloor.swift`)
+
+- StoreKit 2. 체험 시작 = 0원 비소모성 체험 상품 거래의 `originalPurchaseDate`(재설치·다른 기기에서도 같음). App Review 지침 3.1.1의 방식입니다.
+- 시계를 되돌려도 체험이 늘지 않도록 키체인에 "본 적 있는 가장 늦은 시각"(`TimeFloor`)을 두고, 판정 시각은 max(저장값, 시계)입니다. 저장값은 시계를 따라 자유롭게 올라갑니다.
+- 시계를 잠깐 미래(예: 2030년)로 돌렸던 정직한 사용자가 잠기지 않게: 저장값이 시계보다 2일 넘게 앞서 있을 때만 그 실행에서 한 번 `AppTransaction.refresh()`로 새로 서명된 App Store 시각 T를 받고, 저장값이 T보다 2일 넘게 뒤(미래)면 T로 내립니다. 캐시된 오래된 서명 시각은 쓰지 않습니다(되돌리기 구멍이 됨). 오프라인이면 다음 온라인 실행까지 그대로입니다.
+- 키체인 쓰기가 거부되면(서명 안 된 빌드 등) 그 실행 동안 메모리 값으로 계속합니다. 키체인 왕복 테스트는 서명된 빌드에서만 돌고 시뮬레이터 테스트에서는 건너뜁니다.
+- 저장·공유 경로는 모두 `save(to:)`의 권한 확인을 지납니다. 환불·취소는 `Transaction.updates`로 반영됩니다.
+- 구매 화면: 가격은 `displayPrice`, 구매 복원, 개인정보 처리방침·이용약관(Apple 표준 EULA)·지원 링크.
+- `-BokkiAccess` 등 디버그 실행 인자는 `#if DEBUG` 안에만 있습니다.
+
+## 저장 (`EditorModel+Export`, `ExportDelivery`, `ExportFiles`, `BackgroundExport`)
+
+- 내보내기마다 `export-<UUID>` 폴더. 취소·실패 시 지우고, 실행 중인 내보내기 폴더는 정리 대상에서 뺍니다.
+- 한 번에 하나만 저장합니다. 저장 중에는 가져오기와 두 번째 저장을 막습니다.
+- 사진 보관함 권한(추가 전용)은 내보내기 전에 묻습니다. 거부되면 결과를 버리지 않습니다.
+- 긴 영상은 `BGContinuedProcessingTask`로 시스템 진행 표시와 함께 계속합니다. 백그라운드 GPU 권한(entitlement)은 쓰지 않으므로, 시스템이 작업을 끝내면 이유를 알려 줍니다.

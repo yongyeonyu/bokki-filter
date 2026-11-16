@@ -142,9 +142,9 @@ struct LookScopesView: View {
     var body: some View {
         VStack(spacing: 6) {
             HStack(spacing: 6) {
-                tile("Histogram") { Canvas { histogram(&$0, $1) } }
-                tile("Vectorscope") { Canvas { vectorscope(&$0, $1) } }
-                tile("Curves") { Canvas { curves(&$0, $1) } }
+                tile("Histogram", label: "Histogram of the picture with this look") { Canvas { histogram(&$0, $1) } }
+                tile("Vectorscope", label: "Vectorscope of the picture's colours") { Canvas { vectorscope(&$0, $1) } }
+                tile("Curves", label: "Curves of this look") { Canvas { curves(&$0, $1) } }
             }
             .frame(height: 66)
             HStack(spacing: 6) {
@@ -174,11 +174,13 @@ struct LookScopesView: View {
         }
     }
 
-    private func tile<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+    private func tile<Content: View>(_ title: String, label: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.system(size: 8, weight: .semibold, design: .rounded)).foregroundStyle(ink.opacity(0.55))
             content()
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
         .padding(6)
         .background(.white.opacity(0.75), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }

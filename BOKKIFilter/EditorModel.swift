@@ -73,41 +73,85 @@ final class EditorModel {
     @ObservationIgnored var folderExporter: any FolderExporting = FilesExporter()
     @ObservationIgnored let defaults: UserDefaults
 
-    // Colour reference
-    /// The reference in effect for the open item: the one in its own file, else the batch's reference shot.
-    var activeReference: ActiveColorReference?
+    // Colour reference: the state lives in `ReferenceSession`, forwarded here.
+    @ObservationIgnored let referenceSession = ReferenceSession()
     /// The correction is on; true again whenever something new is opened that has a reference.
     var usesColorReference = true
+    /// The reference in effect for the open item: the one in its own file, else the batch's reference shot.
+    var activeReference: ActiveColorReference? {
+        get { referenceSession.active }
+        set { referenceSession.active = newValue }
+    }
     /// The reference shot the person chose for the whole batch (a photo of the BOKKI Chart screen in it).
-    var batchReference: ActiveColorReference?
+    var batchReference: ActiveColorReference? {
+        get { referenceSession.batch }
+        set { referenceSession.batch = newValue }
+    }
     /// A chart the scan found in the open item or the batch, offered as "Use as reference".
-    var chartCandidate: ChartReference.Fit?
-    @ObservationIgnored var ownReference: CameraColorReference?
-    @ObservationIgnored var scanTask: Task<Void, Never>?
+    var chartCandidate: ChartReference.Fit? {
+        get { referenceSession.chartCandidate }
+        set { referenceSession.chartCandidate = newValue }
+    }
+    var ownReference: CameraColorReference? {
+        get { referenceSession.own }
+        set { referenceSession.own = newValue }
+    }
+    var scanTask: Task<Void, Never>? {
+        get { referenceSession.scanTask }
+        set { referenceSession.scanTask = newValue }
+    }
 
     // Export options
     var exportSettings = ExportSettings() {
         didSet { Self.store(exportSettings, in: defaults) }
     }
     /// The open movie's size as played, for the options that depend on it.
-    var videoSize: CGSize?
-    var tuning: FilterLook?
+    var videoSize: CGSize? {
+        get { videoSession.size }
+        set { videoSession.size = newValue }
+    }
+    var tuning: FilterLook? {
+        didSet { if tuning != nil { scheduleScopes() } }
+    }
     var recipeRevision = 0
     var importingCube = false
     var exporting = false
     var message: String?
     var facts = ""
-    var video: URL?
-    var player: AVPlayer?
-    var firstFrame = CMTime.zero
-    @ObservationIgnored var compositions: [String: AVVideoComposition] = [:]
-    @ObservationIgnored var shownComposition: String?
+    // The open movie: the state lives in `VideoSession`, forwarded here.
+    @ObservationIgnored let videoSession = VideoSession()
+    var video: URL? {
+        get { videoSession.url }
+        set { videoSession.url = newValue }
+    }
+    var player: AVPlayer? {
+        get { videoSession.player }
+        set { videoSession.player = newValue }
+    }
+    var firstFrame: CMTime {
+        get { videoSession.firstFrame }
+        set { videoSession.firstFrame = newValue }
+    }
+    var compositions: [String: AVVideoComposition] {
+        get { videoSession.compositions }
+        set { videoSession.compositions = newValue }
+    }
+    var shownComposition: String? {
+        get { videoSession.shownComposition }
+        set { videoSession.shownComposition = newValue }
+    }
     var exportProgress: Double?
     @ObservationIgnored var exportTask: Task<Void, Never>?
     var strength = 10.0
     var usesFaces = true
     var convertsLog = false
     var scopes: LookScopes?
+    /// How many graph views are on screen; the graphs are measured only while there is one (or the tuning sheet is up).
+    @ObservationIgnored var scopeViews = 0
+    @ObservationIgnored var scopeTask: Task<Void, Never>?
+    @ObservationIgnored var thumbnailTask: Task<Void, Never>?
+    /// Counts what has been opened, so a slower, older load can tell that something newer came in and drop its result.
+    @ObservationIgnored var openingSerial = 0
 
     init(store: Store? = nil, defaults: UserDefaults = .standard) {
         self.store = store ?? Store()
@@ -141,8 +185,7 @@ final class EditorModel {
 
     /// Sets what the open item's own file carries; without one the batch's reference shot stands in.
     func setReference(own: CameraColorReference?) {
-        ownReference = own
-        activeReference = own.map { ActiveColorReference($0) } ?? batchReference
+        referenceSession.setOwn(own)
     }
 
     func toggleColorReference() {
@@ -152,8 +195,7 @@ final class EditorModel {
 
     /// Everything drawn with the old correction is drawn again.
     func referenceChanged() {
-        compositions = [:]
-        shownComposition = nil
+        videoSession.resetCompositions()
         thumbnails = [:]
         if let photo { Task { await makeThumbnails(photo) } }
     }
@@ -163,7 +205,7 @@ final class EditorModel {
         guard let fit = chartCandidate else { return }
         batchReference = ActiveColorReference(fit.reference, source: .referenceShot)
         chartCandidate = nil
-        scanTask?.cancel()
+        referenceSession.cancelScan()
         setReference(own: ownReference)
         usesColorReference = true
         referenceChanged()
@@ -207,7 +249,10 @@ final class EditorModel {
         // About 30 cube files: off the main thread, or the first screen waits for them.
         looks = await Task.detached(priority: .userInitiated) { FilterEngine.loadLooks() + [UserLooks.customLook] }.value
         // After the cities, so a large imported cube does not hold up the list.
-        looks += await Task.detached(priority: .userInitiated) { UserLooks.loadImported() }.value
+        let imported = await Task.detached(priority: .userInitiated) { UserLooks.loadImported() }.value
+        // A look imported while these were loading is already in the list.
+        let known = Set(looks.map(\.id))
+        looks += imported.filter { !known.contains($0.id) }
         #if DEBUG
         await FilterBench.runIfAsked(looks: looks, engine: engine)
         #endif
@@ -225,57 +270,74 @@ final class EditorModel {
         selected = list[min(max(index + by, 0), list.count - 1)].id
     }
 
-    func load(_ item: ImportedItem) async {
+    /// How opening one item went: it is open, it could not be read, or something newer was opened meanwhile (or it was cancelled).
+    enum OpenOutcome { case opened, failed, superseded }
+
+    /// `keepsCopy`: the file is part of a batch that saves later, so it must stay. `reportsFailure` shows the alert on failure.
+    @discardableResult
+    func load(_ item: ImportedItem, keepsCopy: Bool = false, reportsFailure: Bool = true) async -> OpenOutcome {
         defer { if !Task.isCancelled { importProgress = nil } }
+        func failed(_ text: String) -> OpenOutcome {
+            if reportsFailure, !Task.isCancelled { message = text }
+            return Task.isCancelled ? .superseded : .failed
+        }
         switch item {
         case .file(let url):
             if item.isMovie {
                 // A batch keeps its copy for saving; the open movie is deleted when it closes, so it gets one of its own.
                 var shown = url
-                if !batch.isEmpty {
+                if keepsCopy {
                     shown = FileManager.default.temporaryDirectory.appendingPathComponent("source-\(UUID().uuidString)")
                         .appendingPathExtension(url.pathExtension)
                     guard (try? FileManager.default.copyItem(at: url, to: shown)) != nil else {
-                        message = "This video could not be read."
-                        return
+                        return failed("This video could not be read.")
                     }
                 }
-                guard !Task.isCancelled else { return }
-                await open(video: shown)
-            } else if let data = await Task.detached(priority: .userInitiated, operation: { try? Data(contentsOf: url) }).value, !Task.isCancelled {
-                if batch.isEmpty { try? FileManager.default.removeItem(at: url) }
-                await open(data)
-            } else if !Task.isCancelled {
-                message = "This photo could not be read."
+                guard !Task.isCancelled else {
+                    if shown != url { try? FileManager.default.removeItem(at: shown) }
+                    return .superseded
+                }
+                return await open(video: shown, reportsFailure: reportsFailure)
             }
+            let data = await Task.detached(priority: .userInitiated, operation: { try? Data(contentsOf: url) }).value
+            // The copy goes when it is not kept, also when the import was cancelled meanwhile.
+            if !keepsCopy { try? FileManager.default.removeItem(at: url) }
+            guard let data else { return failed("This photo could not be read.") }
+            guard !Task.isCancelled else { return .superseded }
+            return await open(data, reportsFailure: reportsFailure)
         case .picker(let item):
             if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
-                guard let file = await loadVideoFile(item) else {
-                    if !Task.isCancelled { message = "This video could not be read." }
-                    return
-                }
+                guard let file = await loadVideoFile(item) else { return failed("This video could not be read.") }
                 guard !Task.isCancelled else {
                     try? FileManager.default.removeItem(at: file.url)
-                    return
+                    return .superseded
                 }
-                await open(video: file.url)
-            } else if let data = try? await item.loadTransferable(type: Data.self), !Task.isCancelled {
-                await open(data)
+                return await open(video: file.url, reportsFailure: reportsFailure)
             }
+            // An iCloud photo that cannot be fetched (offline) fails here.
+            guard let data = try? await item.loadTransferable(type: Data.self) else { return failed("This photo could not be read.") }
+            guard !Task.isCancelled else { return .superseded }
+            return await open(data, reportsFailure: reportsFailure)
         }
     }
 
-    func open(_ data: Data) async {
-        guard let loaded = await engine.load(data) else {
-            message = "This photo could not be read."
-            return
+    @discardableResult
+    func open(_ data: Data, reportsFailure: Bool = true) async -> OpenOutcome {
+        openingSerial += 1
+        let token = openingSerial
+        let loaded = await engine.load(data)
+        guard token == openingSerial, !Task.isCancelled else { return .superseded }
+        guard let loaded else {
+            if reportsFailure { message = "This photo could not be read." }
+            return .failed
         }
         closeVideo()
         selected = plainLook.id
         facts = "\(loaded.formatLabel) \(Int(loaded.source.extent.width))×\(Int(loaded.source.extent.height))"
         setReference(own: loaded.colorReference)
         usesColorReference = true
-        await show(loaded)
+        await show(loaded, token: token)
+        return token == openingSerial ? .opened : .superseded
     }
 
     func loadVideoFile(_ item: PhotosPickerItem) async -> VideoFile? {
@@ -307,26 +369,50 @@ final class EditorModel {
 
     // MARK: Pictures
 
-    func show(_ loaded: FilterEngine.Photo) async {
+    /// `token` is the `openingSerial` of the open that produced `loaded`; when something newer was opened meanwhile, nothing is written.
+    func show(_ loaded: FilterEngine.Photo, token: Int? = nil) async {
+        let token = token ?? openingSerial
+        guard token == openingSerial else { return }
         photo = loaded
         opened += 1
         thumbnails = [:]
+        thumbnailTask?.cancel()
         usesFaces = true
         graded = nil
         // What it came as: never corrected, so holding the picture shows the untouched original.
-        original = await engine.preview(loaded, look: plainLook)
+        let first = await engine.preview(loaded, look: plainLook)
+        guard token == openingSerial, !Task.isCancelled else { return }
+        original = first
         startChartScan()
         await makeThumbnails(loaded)
     }
 
+    /// Thumbnails of the looks that have none yet. One task at a time: a new call stops the one before it. They are
+    /// written a few at a time, because every write redraws the stations.
     func makeThumbnails(_ loaded: FilterEngine.Photo) async {
-        let key = referenceKey, correction = correction
-        for look in looks where thumbnails[look.id] == nil {
-            let image = await engine.thumbnail(loaded, look: look, preCorrection: correction)
-            guard photo?.source === loaded.source, key == referenceKey else { return }
-            thumbnails[look.id] = image
+        thumbnailTask?.cancel()
+        let key = referenceKey, correction = correction, list = looks
+        let task = Task { @MainActor [weak self] in
+            var pending: [String: UIImage] = [:]
+            @MainActor func flush() {
+                guard let self, !pending.isEmpty, self.photo?.source === loaded.source, key == self.referenceKey else { pending = [:]; return }
+                self.thumbnails.merge(pending) { _, new in new }
+                pending = [:]
+            }
+            for look in list {
+                guard let self, !Task.isCancelled, self.thumbnails[look.id] == nil else { continue }
+                let image = await self.engine.thumbnail(loaded, look: look, preCorrection: correction)
+                guard self.photo?.source === loaded.source, key == self.referenceKey else { return }
+                pending[look.id] = image
+                if pending.count >= Self.thumbnailBatch { flush() }
+            }
+            flush()
         }
+        thumbnailTask = task
+        await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
+
+    nonisolated static let thumbnailBatch = 4
 
     func renderSelected() async {
         guard let look = selectedLook else { return }
@@ -343,13 +429,35 @@ final class EditorModel {
         if !Task.isCancelled { graded = image }
     }
 
+    /// The graphs are drawn somewhere: a graph view is on screen, or the tuning sheet is up.
+    var showsGraphs: Bool { scopeViews > 0 || tuning != nil }
+
+    /// Measures the graphs after a short pause, so a dragged slider measures where it rests; nothing when no graph is shown.
     func measureSelected() async {
-        guard let photo, let look = selectedLook, !Task.isCancelled else { return }
+        guard showsGraphs else { return }
+        let key = renderKey
+        try? await Task.sleep(for: .milliseconds(120))
+        guard !Task.isCancelled, showsGraphs, key == renderKey, let photo, let look = selectedLook else { return }
         let measured = await engine.scopes(photo, look: look, intensity: intensity, usesFaces: usesFaces, preCorrection: correction)
-        if !Task.isCancelled { scopes = measured }
+        if !Task.isCancelled, key == renderKey { scopes = measured }
         #if DEBUG
         measured.dumpIfAsked(look: look.id, strength: strength, usesFaces: usesFaces, cancelled: Task.isCancelled)
         #endif
+    }
+
+    /// Measures now, outside the render driver: a graph view appeared that the last measurement skipped.
+    func scheduleScopes() {
+        scopeTask?.cancel()
+        scopeTask = Task { await measureSelected() }
+    }
+
+    func scopeViewAppeared() {
+        scopeViews += 1
+        if scopeViews == 1 { scheduleScopes() }
+    }
+
+    func scopeViewDisappeared() {
+        scopeViews = max(0, scopeViews - 1)
     }
 
     /// Hold to see the photo as it came: the press is reported at once, the comparison waits for a real hold.

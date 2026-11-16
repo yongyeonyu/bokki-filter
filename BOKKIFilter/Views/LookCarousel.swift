@@ -30,6 +30,24 @@ struct GroupChips: View {
                 .contentShape(Rectangle())
         }
         .hoverEffect(.highlight)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// No looks to show: the cube files are still being read, or the chosen group has none for this picture.
+private struct EmptyLooks: View {
+    let model: EditorModel
+
+    var body: some View {
+        if model.looks.isEmpty {
+            ProgressView().tint(Style.ink)
+        } else {
+            Text(model.video == nil ? "No looks in this group." : "No looks in this group for videos.")
+                .font(.system(.footnote, design: .rounded))
+                .foregroundStyle(Style.faded)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 20)
+        }
     }
 }
 
@@ -127,6 +145,7 @@ struct LookCarousel: View {
                         .hoverEffect(.highlight)
                         .id(look.id)
                         .accessibilityLabel(look.name)
+                        .accessibilityAddTraits(look.id == model.selected ? .isSelected : [])
                         .accessibilityIdentifier("bokki.filter.look.\(look.id)")
                     }
                     if model.group == nil || model.group == UserLooks.groupName, !list.isEmpty {
@@ -136,7 +155,7 @@ struct LookCarousel: View {
                 .padding(.horizontal, 12)
             }
             .frame(height: metrics.carouselHeight)
-            .overlay { if list.isEmpty { ProgressView().tint(Style.ink) } }
+            .overlay { if list.isEmpty { EmptyLooks(model: model) } }
             .onAppear { reader.scrollTo(model.selected, anchor: .center) }
             .onChange(of: model.selected) { _, id in
                 withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(id, anchor: .center) }
@@ -165,6 +184,7 @@ struct LookGrid: View {
                     .hoverEffect(.highlight)
                     .id(look.id)
                     .accessibilityLabel(look.name)
+                    .accessibilityAddTraits(look.id == model.selected ? .isSelected : [])
                     .accessibilityIdentifier("bokki.filter.look.\(look.id)")
                 }
                 if model.group == nil || model.group == UserLooks.groupName, !list.isEmpty {
@@ -173,7 +193,7 @@ struct LookGrid: View {
             }
             .padding(.horizontal, 8)
             .padding(.bottom, 12)
-            .overlay { if list.isEmpty { ProgressView().tint(Style.ink) } }
+            .overlay { if list.isEmpty { EmptyLooks(model: model) } }
             .onAppear { if scrollsToSelection { reader.scrollTo(model.selected, anchor: .center) } }
             .onChange(of: model.selected) { _, id in
                 guard scrollsToSelection else { return }

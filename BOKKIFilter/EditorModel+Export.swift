@@ -15,97 +15,124 @@ extension EditorModel {
         var failed = 0
         var warnings = 0
         var isBatch = false
+        /// Why the first item that failed did, in words for the person.
+        var firstFailure: String?
     }
 
-    /// The save button: starts saving, or stops a movie that is being saved.
+    /// The save button: starts saving, or stops a save that is running. A second save never starts beside the first.
     func shareOrCancel(to destination: SaveDestination = .photos) {
-        if exportProgress != nil { exportTask?.cancel() } else { exportTask = Task { await save(to: destination) } }
+        if exporting || exportTask != nil {
+            exportTask?.cancel()
+            return
+        }
+        startSave(to: destination)
+    }
+
+    /// `exporting` is set before anything is awaited, so a second tap or shortcut sees the first save.
+    private func startSave(to destination: SaveDestination) {
+        exporting = true
+        exportTask = Task { await perform(destination) }
     }
 
     func save(to destination: SaveDestination) async {
+        guard !exporting else { return }
+        exporting = true
+        await perform(destination)
+    }
+
+    /// One save, from the gate to the delivery. `exporting` is already set.
+    private func perform(_ destination: SaveDestination) async {
+        ExportFiles.beginExport()
+        var run: ExportRun?
+        var produced: Produced?
+        var succeeded = false
+        defer {
+            run?.finish(success: succeeded)
+            exportProgress = nil
+            ExportFiles.endExport()
+            exporting = false
+            exportTask = nil
+        }
         guard photo != nil, let look = selectedLook else { return }
         var allowed = false
         if let gate = exportGate { allowed = await gate() } else { allowed = await store.allowsExport() }
+        guard !Task.isCancelled else { return }
         guard allowed else {
             pendingDestination = destination
             exportWaitsForPaywall = true
             showsPaywall = true
             return
         }
-        exporting = true
-        defer { exporting = false }
-        var produced: Produced?
+        // Photos access is asked for now, not after a long export that would then have nowhere to go.
+        if destination == .photos {
+            switch await photoSaver.requestAccess() {
+            case .granted: break
+            case .denied:
+                photosAccessMessage = PhotoLibrarySaver.Failure.denied.localizedDescription
+                return
+            case .restricted:
+                photosAccessMessage = PhotoLibrarySaver.Failure.restricted.localizedDescription
+                return
+            }
+            guard !Task.isCancelled else { return }
+        }
+        let current = ExportRun(cancel: { [weak self] in self?.exportTask?.cancel() }, progress: { [weak self] value in
+            self?.advanceProgress(to: value)
+        })
+        run = current
         do {
-            let made = try await produce(look: look)
+            let made = try await produce(look: look, run: current)
             produced = made
+            try Task.checkCancellation()
             try await deliver(made, to: destination)
-        } catch is CancellationError {
-            // The person asked for this; nothing to report.
-            discard(produced)
+            succeeded = true
         } catch {
             discard(produced)
-            message = error.localizedDescription
+            if current.expired {
+                message = ExportRun.expiredMessage
+            } else if !(error is CancellationError) {
+                message = ExportMessage.text(for: error)
+            }
         }
     }
 
-    /// The files for the open item, or for the whole batch.
-    private func produce(look: FilterLook) async throws -> Produced {
+    /// The bar only moves forward.
+    func advanceProgress(to value: Double) {
+        guard let current = exportProgress, value > current else { return }
+        exportProgress = value
+        BackgroundExport.shared.update(fraction: value)
+    }
+
+    /// The files for the open item, or for the whole batch. A single export is a batch of one: the same per-item work.
+    private func produce(look: FilterLook, run: ExportRun) async throws -> Produced {
         guard let photo else { throw CancellationError() }
         if !batch.isEmpty {
-            beginBackgroundCover(title: "Filtering \(batch.count) items")
-            defer { BackgroundExport.shared.end(success: !Task.isCancelled) }
-            return try await produceBatch(look: look)
+            run.beginLong(title: "Filtering \(batch.count) items", subtitle: look.name)
+            return try await produceBatch(look: look, run: run)
         }
+        let options = BatchExport.ItemOptions(look: look, intensity: intensity, usesFaces: usesFaces, settings: exportSettings,
+                                              usesReference: usesColorReference, conversion: logConversion)
         if let video {
             // The look on a movie takes real time; the phone stays awake for it.
-            UIApplication.shared.isIdleTimerDisabled = true
-            beginBackgroundCover(title: "Filtering video")
-            defer {
-                UIApplication.shared.isIdleTimerDisabled = false
-                exportProgress = nil
-                BackgroundExport.shared.end(success: !Task.isCancelled)
-            }
-            ExportFiles.removeAll()
-            let active = activeReference
-            let correction = correction
-            if look.cube == nil, !convertsLog, correction == nil, !exportSettings.changesVideo {
-                return Produced(urls: [video], owned: [])
-            }
+            run.beginLong(title: "Filtering video", subtitle: look.name)
             exportProgress = 0
-            let saved = try await VideoFilter.export(
-                video, look: look, intensity: intensity, usesFaces: usesFaces, conversion: logConversion, settings: exportSettings,
-                preCorrection: correction,
-                outputMetadata: ColorReferences.videoMetadataWriter(active: active, correctionApplied: correction != nil)
-            ) { [weak self] value in
-                Task { @MainActor in
-                    guard let self, self.exportProgress != nil else { return }
-                    self.exportProgress = value
-                    BackgroundExport.shared.update(fraction: value)
-                }
-            }
-            return Produced(urls: [saved.url], owned: saved.isOriginal ? [] : [saved.url], warnings: saved.warnings.count)
+            let relay = run.relay
+            let made = try await BatchExport.makeMovie(video, active: activeReference, options: options) { relay.report($0) }
+            return Produced(urls: [made.url], owned: made.isSource ? [] : [made.url], warnings: made.warnings)
         }
-        ExportFiles.removeAll()
-        let active = activeReference
-        let url = try await engine.export(photo, look: look, intensity: intensity, usesFaces: usesFaces,
-                                          maxLongEdge: exportSettings.photoLongEdge.pixels.map { Int($0) },
-                                          preCorrection: correction, reference: active)
-        return Produced(urls: [url], owned: [url])
-    }
-
-    private func beginBackgroundCover(title: String) {
-        BackgroundExport.shared.begin(title: title, subtitle: selectedLook?.name ?? "BOKKI Filter") { [weak self] in
-            // The system took the time back: stop cleanly; the files made so far are removed by the export itself.
-            self?.exportTask?.cancel()
-        }
+        run.beginShort()
+        let made = try await BatchExport.makePhoto(photo, active: activeReference, options: options, engine: engine)
+        return Produced(urls: [made.url], owned: [made.url])
     }
 
     // MARK: Delivering
 
     private func deliver(_ made: Produced, to destination: SaveDestination) async throws {
-        let summary = Self.summary(saved: made.urls.count, failed: made.failed, warnings: made.warnings)
+        let summary = Self.summary(saved: made.urls.count, failed: made.failed, warnings: made.warnings, reason: made.firstFailure)
         if made.urls.isEmpty {
-            message = made.failed > 0 ? "\(made.failed) of \(made.failed) items could not be saved." : nil
+            if made.failed > 0 {
+                message = "\(made.failed) of \(made.failed) items could not be saved." + (made.firstFailure.map { " \($0)" } ?? "")
+            }
             return
         }
         switch destination {
@@ -121,12 +148,16 @@ extension EditorModel {
                     message = "The photos could not be saved."
                     return
                 }
-                showStatus(made.isBatch || outcome.failed > 0 || made.failed > 0 || made.warnings > 0
-                           ? Self.summary(saved: outcome.saved, failed: made.failed + outcome.failed, warnings: made.warnings)
-                           : "Saved to Photos", failed: made.failed + outcome.failed > 0)
+                let failed = made.failed + outcome.failed
+                showStatus(made.isBatch || failed > 0 || made.warnings > 0
+                           ? Self.summary(saved: outcome.saved, failed: failed, warnings: made.warnings, reason: made.firstFailure)
+                           : "Saved to Photos", failed: failed > 0)
             } catch let denied as PhotoLibrarySaver.Failure {
-                discard(made)
-                photosAccessMessage = denied.localizedDescription
+                // Access was taken away while the files were made: they are not thrown away. The share sheet offers Files,
+                // and the reason is said when it closes.
+                let files = SharedFiles(urls: made.urls, temporary: !made.owned.isEmpty, note: denied.localizedDescription)
+                lastShared = files
+                shared = files
             }
         case .files:
             let saved = await folderExporter.export(made.urls)
@@ -140,10 +171,13 @@ extension EditorModel {
         made?.owned.forEach { ExportFiles.discard($0) }
     }
 
-    /// "48 saved, 2 could not be saved" (and a count of the movies' warnings, when there are some).
-    nonisolated static func summary(saved: Int, failed: Int, warnings: Int) -> String {
+    /// "48 saved, 2 could not be saved (This file could not be read)" (and a count of the movies' warnings, when there are some).
+    nonisolated static func summary(saved: Int, failed: Int, warnings: Int, reason: String? = nil) -> String {
         var text = "\(saved) saved"
-        if failed > 0 { text += ", \(failed) could not be saved" }
+        if failed > 0 {
+            text += ", \(failed) could not be saved"
+            if let reason, !reason.isEmpty { text += " (\(reason.trimmingCharacters(in: CharacterSet(charactersIn: ". "))))" }
+        }
         if warnings > 0 { text += ", \(warnings) \(warnings == 1 ? "warning" : "warnings")" }
         return text
     }
@@ -163,7 +197,7 @@ extension EditorModel {
         guard exportWaitsForPaywall else { return }
         exportWaitsForPaywall = false
         let destination = pendingDestination
-        if store.canExport { exportTask = Task { await save(to: destination) } }
+        if store.canExport, !exporting { startSave(to: destination) }
     }
 
     // MARK: Batch
@@ -181,13 +215,8 @@ extension EditorModel {
 
     /// Everything picked through the open look, one at a time. Each item is corrected with the reference in its own file;
     /// an item without one uses the reference shot, if one was chosen.
-    private func produceBatch(look: FilterLook) async throws -> Produced {
-        UIApplication.shared.isIdleTimerDisabled = true
+    private func produceBatch(look: FilterLook, run: ExportRun) async throws -> Produced {
         exportProgress = 0
-        defer {
-            UIApplication.shared.isIdleTimerDisabled = false
-            exportProgress = nil
-        }
         // Numbered in a folder of their own, because each saved file is named after its source.
         let folder = Self.pickedFolder
         try? FileManager.default.removeItem(at: folder)
@@ -198,20 +227,18 @@ extension EditorModel {
         for (index, item) in batch.enumerated() {
             try Task.checkCancellation()
             if let file = await loadBatchFile(item, as: String(format: "%03d", index + 1), in: folder) { sources.append(file) } else { unread += 1 }
-            exportProgress = Self.batchLoadingProgress(done: index + 1, of: batch.count)
+            advanceProgress(to: Self.batchLoadingProgress(done: index + 1, of: batch.count))
         }
         try Task.checkCancellation()
+        let relay = run.relay
         let result = try await BatchExport.run(sources, look: look, intensity: intensity, usesFaces: usesFaces, engine: engine,
                                                settings: exportSettings, usesReference: usesColorReference,
-                                               fallbackReference: batchReference) { [weak self] value in
-            Task { @MainActor in
-                guard let self, self.exportProgress != nil else { return }
-                let shown = Self.batchProgress(exportFraction: value)
-                self.exportProgress = shown
-                BackgroundExport.shared.update(fraction: shown)
-            }
+                                               fallbackReference: batchReference, conversion: logConversion) { value in
+            relay.report(Self.batchProgress(exportFraction: value))
         }
-        return Produced(urls: result.saved, owned: result.saved, failed: result.failed + unread, warnings: result.warnings, isBatch: true)
+        let reason = unread > 0 ? "This file could not be read." : result.failures.first?.reason
+        return Produced(urls: result.saved, owned: result.saved, failed: result.failed + unread, warnings: result.warnings,
+                        isBatch: true, firstFailure: reason)
     }
 
     /// Hands the finished files over as they are: kept for the share sheet and removed when it closes.

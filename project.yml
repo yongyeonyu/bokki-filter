@@ -51,12 +51,17 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        # One window only: every window's start and save clean the same temp folders.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        # Only Apple frameworks and the keychain; no export-compliance question on each upload.
+        ITSAppUsesNonExemptEncryption: false
     dependencies:
       - package: CameraLUTKit
         product: CameraLUTRender
       - package: CameraLUTKit
         product: CameraLUTCore
-      # Not used yet; they resolve and link for the upgrade.
+      # Encoder settings (profile, level, 10-bit, speed hints) and the chart analysis for reference shots.
       - package: BokkiEncoderKit
         product: BokkiEncoderCore
       - package: CameraQualityKit

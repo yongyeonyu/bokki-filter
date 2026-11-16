@@ -16,6 +16,8 @@ final class FakePhotoSaver: PhotoSaving, @unchecked Sendable {
     var denied = false
     var copies: [URL] { lock.withLock { stored } }
 
+    func requestAccess() async -> PhotoAccess { denied ? .denied : .granted }
+
     func save(_ urls: [URL]) async throws -> PhotoSaveOutcome {
         if denied { throw PhotoLibrarySaver.Failure.denied }
         for url in urls {
@@ -160,8 +162,13 @@ struct BatchReferenceTests {
         #expect(ownOn.reference?.matrix == PhotoFixture.sample.matrix)
         let moved = apart(try #require(ownOn.color(atX: 0.1, y: 0.5)), try #require(ownOff.color(atX: 0.1, y: 0.5)))
         #expect(moved > 10, "the correction moved nothing (\(moved))")
-        // With the switch off nothing is applied and the reference is carried unchanged.
-        #expect(ownOff.reference == PhotoFixture.sample)
+        // With the switch off nothing is applied. Original keeps the reference unchanged; a baked look drops it,
+        // so importing the graded file again never corrects it a second time.
+        if looks[lookIndex].cube == nil {
+            #expect(ownOff.reference == PhotoFixture.sample)
+        } else {
+            #expect(ownOff.reference == nil)
+        }
         // The item without one is not touched by a correction that is not its own.
         #expect(plainOn.reference == nil && plainOff.reference == nil)
         #expect(apart(try #require(plainOn.color(atX: 0.1, y: 0.5)), try #require(plainOff.color(atX: 0.1, y: 0.5))) <= 2)
@@ -267,7 +274,9 @@ struct SavingTests {
         #expect(model.activeReference?.reference == PhotoFixture.sample)
         await model.save(to: .photos)
         #expect(saver.copies.count == 2)
-        #expect(model.status == "2 saved, 1 could not be saved")
+        // The first reason comes after the count, e.g. "2 saved, 1 could not be saved (This file could not be read.)".
+        #expect(model.status?.hasPrefix("2 saved, 1 could not be saved") == true)
+        #expect(model.status?.contains("(") == true)
         #expect(EditorModel.summary(saved: 48, failed: 2, warnings: 0) == "48 saved, 2 could not be saved")
         #expect(EditorModel.summary(saved: 3, failed: 0, warnings: 0) == "3 saved")
         #expect(EditorModel.summary(saved: 3, failed: 1, warnings: 2) == "3 saved, 1 could not be saved, 2 warnings")

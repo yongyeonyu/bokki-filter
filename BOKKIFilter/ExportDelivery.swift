@@ -9,9 +9,20 @@ struct PhotoSaveOutcome: Sendable, Equatable {
     var failed: Int
 }
 
+/// Whether the library may be added to.
+enum PhotoAccess: Sendable, Equatable {
+    case granted, denied, restricted
+}
+
 protocol PhotoSaving: Sendable {
+    /// Asks for add-only access if it was never asked, so the person is not asked after a long export.
+    func requestAccess() async -> PhotoAccess
     /// Adds each file to the library as it is. Throws `PhotoLibrarySaver.Failure` when the library cannot be written to.
     func save(_ urls: [URL]) async throws -> PhotoSaveOutcome
+}
+
+extension PhotoSaving {
+    func requestAccess() async -> PhotoAccess { .granted }
 }
 
 /// Saves into the Photos library with add-only access: the files are stored as they are (no re-encoding), in one change
@@ -19,17 +30,33 @@ protocol PhotoSaving: Sendable {
 struct PhotoLibrarySaver: PhotoSaving {
     enum Failure: Error, Equatable, LocalizedError {
         case denied
+        case restricted
 
         var errorDescription: String? {
-            "BOKKI Filter cannot add to your Photos library. Allow adding photos in Settings, or use Save to Files."
+            switch self {
+            case .denied: "BOKKI Filter cannot add to your Photos library. Allow adding photos in Settings, or use Save to Files."
+            case .restricted: "Adding to the Photos library is restricted on this device (for example by Screen Time or a profile). Use Save to Files."
+            }
+        }
+    }
+
+    func requestAccess() async -> PhotoAccess {
+        var status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        if status == .notDetermined { status = await PHPhotoLibrary.requestAuthorization(for: .addOnly) }
+        // Adding works with full or limited access; limited only restricts what an app may read back.
+        switch status {
+        case .authorized, .limited: return .granted
+        case .restricted: return .restricted
+        default: return .denied
         }
     }
 
     func save(_ urls: [URL]) async throws -> PhotoSaveOutcome {
-        var status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
-        if status == .notDetermined { status = await PHPhotoLibrary.requestAuthorization(for: .addOnly) }
-        // Adding works with full or limited access; limited only restricts what an app may read back.
-        guard status == .authorized || status == .limited else { throw Failure.denied }
+        switch await requestAccess() {
+        case .granted: break
+        case .denied: throw Failure.denied
+        case .restricted: throw Failure.restricted
+        }
         do {
             try await Self.add(urls)
             return PhotoSaveOutcome(saved: urls.count, failed: 0)
@@ -67,13 +94,11 @@ final class FilesExporter: NSObject, FolderExporting, UIDocumentPickerDelegate {
     @MainActor func export(_ urls: [URL]) async -> Bool {
         let picker = UIDocumentPickerViewController(forExporting: urls, asCopy: true)
         picker.delegate = self
+        // A picker still waiting is answered before another takes its place, so no save waits for ever.
+        finish(false)
         return await withCheckedContinuation { continuation in
             self.continuation = continuation
-            guard Presenter.present(picker, anchor: Presenter.shareAnchor) else {
-                self.continuation = nil
-                continuation.resume(returning: false)
-                return
-            }
+            guard Presenter.present(picker, anchor: Presenter.shareAnchor) else { finish(false); return }
         }
     }
 
@@ -81,8 +106,9 @@ final class FilesExporter: NSObject, FolderExporting, UIDocumentPickerDelegate {
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { finish(false) }
 
     private func finish(_ saved: Bool) {
-        continuation?.resume(returning: saved)
+        let waiting = continuation
         continuation = nil
+        waiting?.resume(returning: saved)
     }
 }
 
@@ -100,11 +126,15 @@ enum Presenter {
         return top
     }
 
+    /// False when nothing could be presented: no screen, or the top controller is in the middle of appearing or going away
+    /// (UIKit would drop the request), so the caller does not wait for a controller that never shows.
     @discardableResult
     static func present(_ controller: UIViewController, anchor: UIView?) -> Bool {
-        guard let top = topController() else { return false }
+        guard let top = topController(), !top.isBeingPresented, !top.isBeingDismissed, !top.isMovingFromParent,
+              top.viewIfLoaded?.window != nil else { return false }
         if let popover = controller.popoverPresentationController {
-            if let anchor {
+            // A view that is not on a screen cannot anchor a popover.
+            if let anchor, anchor.window != nil {
                 popover.sourceView = anchor
                 popover.sourceRect = anchor.bounds
             } else {
@@ -114,7 +144,8 @@ enum Presenter {
             }
         }
         top.present(controller, animated: true)
-        return true
+        // A refused request leaves the controller without a presenter.
+        return controller.presentingViewController != nil
     }
 
     /// The share sheet for finished files, as a popover at the button on an iPad. `finished` runs when it is dismissed.
