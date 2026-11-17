@@ -4,7 +4,6 @@
 
 ## 1. 출시까지 (대표 결정·승인 필요)
 
-- [ ] **TestFlight 1.0(4)**: 리뷰·성능 수정(a0469f1, 50ca64a, 69b6f77 이후)과 새 엔진(BOKKI Cam main: `.cubebin`, Float 큐브, HDR 할레이션·블룸)은 빌드 3에 없다. 올린 뒤 VALID + 내부 그룹 + 영수증 확인.
 - [ ] **심사 제출**: 앱 버전 1.0과 인앱 상품 2개(`trial7`, `unlock`, 둘 다 Ready to Submit)를 함께. 심사 메모는 release.md.
 - [ ] 외장 볼륨의 `/Volumes/BOKKIFilterWork/DerivedData-release`(308MB) 삭제 — 세션에서는 안전 검사에 막혀 대표가 직접.
 
