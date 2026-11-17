@@ -30,6 +30,25 @@ struct WiringTests {
         #expect(EditorModel().processGate === ExportGate.shared)
     }
 
+    @Test func nothingIsSavedWhileAPictureIsStillComingIn() async throws {
+        let saver = FakePhotoSaver()
+        defer { saver.cleanUp() }
+        let model = model(saver: saver)
+        await model.open(try PhotoFixture.make(PhotoFixture.Options()))
+        model.importProgress = 0.5
+        // The button, the paywall's return and a direct save all stop at the model.
+        model.shareOrCancel(to: .photos)
+        #expect(!model.exporting && model.exportTask == nil)
+        model.exportWaitsForPaywall = true
+        model.paywallDismissed()
+        #expect(!model.exporting && model.exportTask == nil)
+        await model.save(to: .photos)
+        #expect(saver.copies.isEmpty)
+        model.importProgress = nil
+        await model.save(to: .photos)
+        #expect(saver.copies.count == 1)
+    }
+
     @Test func aSaveWhileShortcutsHoldTheGateSaysBusyAndDoesNothing() async throws {
         let saver = FakePhotoSaver()
         defer { saver.cleanUp() }
@@ -83,6 +102,29 @@ struct WiringTests {
         await task.value
         #expect(await !gate.isBusy)
         #expect(!model.exporting)
+    }
+
+    @Test func aSaveThatWasAwaitedDirectlyCanBeStoppedLikeOneFromTheButton() async throws {
+        let saver = FakePhotoSaver()
+        defer { saver.cleanUp() }
+        let model = model(saver: saver)
+        await model.open(try PhotoFixture.make(PhotoFixture.Options()))
+        model.exportGate = { try? await Task.sleep(for: .milliseconds(300)); return true }
+        let direct = Task { await model.save(to: .photos) }
+        for _ in 0..<200 where model.exportTask == nil { try await Task.sleep(for: .milliseconds(5)) }
+        // What the button and the system's "time is up" both do.
+        #expect(model.exportTask != nil)
+        model.shareOrCancel(to: .photos)
+        await direct.value
+        #expect(saver.copies.isEmpty)
+        #expect(!model.exporting && model.exportTask == nil)
+        // And the caller being cancelled stops it too.
+        let again = Task { await model.save(to: .photos) }
+        for _ in 0..<200 where model.exportTask == nil { try await Task.sleep(for: .milliseconds(5)) }
+        again.cancel()
+        await again.value
+        #expect(saver.copies.isEmpty)
+        #expect(!model.exporting && model.exportTask == nil)
     }
 
     // MARK: The split line is not part of a file

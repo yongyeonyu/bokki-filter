@@ -104,17 +104,75 @@ struct ExportReviewGroupTests {
         #expect(batchFolders().subtracting(before).isEmpty)
     }
 
-    @Test func cancellingDropsTheFilesStillWaiting() async throws {
+    @Test func cancellingStillSavesTheFilesThatWereMade() async throws {
         let calls = Calls()
         let before = batchFolders()
-        let items = photos(5, calls: calls)
-        let task = Task { try await self.run(items, groupSink: { files in calls.add(files); return files.map { _ in true } }) }
-        // The fifth photo's fetch is the last thing before the end; cancel as soon as some are made.
-        while calls.made.count < 2 { try await Task.sleep(nanoseconds: 5_000_000) }
-        task.cancel()
-        do { _ = try await task.value } catch { #expect(error is CancellationError) }
+        let box = TaskBox()
+        // Fewer than a group, so nothing is handed over before the end; the stop comes as the fourth photo is asked for.
+        var items = photos(5, calls: calls)
+        items[3] = BatchItem(name: "3.jpg", weight: 1, isMovie: false, fetch: { _ in
+            box.cancel()
+            throw CancellationError()
+        }, discardSourceAfter: true)
+        let task = Task { try await self.run(items, groupSink: { files in
+            for file in files { #expect(FileManager.default.fileExists(atPath: file.path)) }
+            calls.add(files)
+            return files.map { _ in true }
+        }) }
+        box.set(task)
+        do { _ = try await task.value; Issue.record("the batch was stopped") } catch { #expect(error is CancellationError) }
+        // The three photos made before the stop went to the library in one group; the fifth was never asked for.
+        #expect(calls.all.map(\.count) == [3])
+        #expect(calls.made.count == 3)
+        for group in calls.all { for file in group { #expect(!FileManager.default.fileExists(atPath: file.path)) } }
         for file in calls.made { #expect(!FileManager.default.fileExists(atPath: file.path)) }
         #expect(batchFolders().subtracting(before).isEmpty)
+    }
+
+    @Test func aCancelDoesNotCutAHandOverShort() async throws {
+        let calls = Calls()
+        let count = BatchExport.groupCount + 2
+        let box = TaskBox()
+        let task = Task { try await self.run(self.photos(count, calls: calls), groupSink: { files in
+            // The stop arrives while the library is taking the first group.
+            box.cancel()
+            try await Task.sleep(nanoseconds: 20_000_000)
+            try Task.checkCancellation()
+            calls.add(files)
+            return files.map { _ in true }
+        }) }
+        box.set(task)
+        do { _ = try await task.value } catch { #expect(error is CancellationError) }
+        #expect(calls.all.first?.count == BatchExport.groupCount, "the group that was being saved was saved whole")
+        #expect(calls.made.count == BatchExport.groupCount, "and nothing more was fetched")
+    }
+
+    final class TaskBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var task: Task<BatchResult, Error>?
+        private var cancelled = false
+        func set(_ value: Task<BatchResult, Error>) { lock.withLock { task = value; if cancelled { value.cancel() } } }
+        func cancel() { lock.withLock { cancelled = true; task?.cancel() } }
+    }
+
+    @Test func aFolderTheShareSheetIsReadingIsNotCleared() throws {
+        let temporary = FileManager.default.temporaryDirectory
+        let shared = temporary.appendingPathComponent("batch-\(UUID().uuidString)", isDirectory: true)
+        let old = temporary.appendingPathComponent("batch-\(UUID().uuidString)", isDirectory: true)
+        for folder in [shared, old] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        let file = shared.appendingPathComponent("BOKKI-a.jpg")
+        try Data([1]).write(to: file)
+        let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        model.lastShared = SharedFiles(urls: [file], temporary: true, note: nil)
+        #expect(BatchExport.isHeld(file))
+        // What a Shortcuts run does when it starts while the sheet is open.
+        BatchExport.clearEarlierBatchesForTesting()
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        #expect(!FileManager.default.fileExists(atPath: old.path))
+        model.finishSharing()
+        #expect(!BatchExport.isHeld(file))
+        BatchExport.clearEarlierBatchesForTesting()
+        #expect(!FileManager.default.fileExists(atPath: shared.path))
     }
 
     @Test func progressNeverGoesBackAndEndsAtOne() async throws {

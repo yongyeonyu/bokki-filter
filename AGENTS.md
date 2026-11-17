@@ -1,6 +1,6 @@
 # BOKKI Filter 작업 규칙
 
-먼저 읽을 것: [README.md](README.md)(무엇·어떻게 빌드), [docs/architecture.md](docs/architecture.md)(설계), [docs/release.md](docs/release.md)(출시·운영).
+먼저 읽을 것: [README.md](README.md)(무엇·어떻게 빌드), [docs/architecture.md](docs/architecture.md)(설계), [docs/release.md](docs/release.md)(출시·운영), [docs/todo.md](docs/todo.md)(남은 일 — 여기에만 적고, 끝낸 항목은 지운다).
 
 ## 고정 규칙
 

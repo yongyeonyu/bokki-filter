@@ -149,7 +149,10 @@ struct PhotoLibraryReader: PhotoLibraryReading {
 
     func fetch(_ item: LibraryItem, into folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         try Task.checkCancellation()
-        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [item.id], options: nil).firstObject else { throw LibraryFetchError.gone }
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [item.id], options: nil).firstObject else {
+            if let lost = Self.accessFailure(for: PHPhotoLibrary.authorizationStatus(for: .readWrite)) { throw lost }
+            throw LibraryFetchError.gone
+        }
         guard let resource = Self.bestResource(of: asset) else { throw LibraryFetchError.noOriginal }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let target = Self.uniqueURL(in: folder, name: Self.fileName(for: resource, fallback: item.originalFilename))
@@ -182,6 +185,7 @@ struct PhotoLibraryReader: PhotoLibraryReading {
             try? FileManager.default.removeItem(at: target)
             if Task.isCancelled || error is CancellationError { throw CancellationError() }
             if (error as? PHPhotosError)?.code == .userCancelled { throw CancellationError() }
+            if let lost = Self.accessFailure(for: PHPhotoLibrary.authorizationStatus(for: .readWrite)) { throw lost }
             throw LibraryFetchError.download(error.localizedDescription)
         }
         if Task.isCancelled {
@@ -193,6 +197,16 @@ struct PhotoLibraryReader: PhotoLibraryReading {
     }
 
     // MARK: Helpers
+
+    /// An item could not be read: if that is because the person took the library away in Settings while a batch ran, it is
+    /// not this item's failure. The batch stops on this error instead of failing every item after it one by one.
+    static func accessFailure(for status: PHAuthorizationStatus) -> PhotoLibrarySaver.Failure? {
+        switch status {
+        case .denied: .readDenied
+        case .restricted: .readRestricted
+        default: nil
+        }
+    }
 
     /// Holds the request's id so a cancellation that arrives before or after it is known still cancels it.
     private final class DataRequest: @unchecked Sendable {

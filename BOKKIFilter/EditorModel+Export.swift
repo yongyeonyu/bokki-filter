@@ -43,15 +43,21 @@ extension EditorModel {
     }
 
     /// `exporting` is set before anything is awaited, so a second tap or shortcut sees the first save.
+    /// Nothing is saved while a picture is still coming in: the views disable the button, and this holds for every other way here.
     private func startSave(to destination: SaveDestination) {
+        guard importProgress == nil else { return }
         exporting = true
         exportTask = Task { await perform(destination) }
     }
 
     func save(to destination: SaveDestination) async {
-        guard !exporting else { return }
+        guard !exporting, importProgress == nil else { return }
         exporting = true
-        await perform(destination)
+        // The work is the model's own task here too, so that everything that stops a save (the button, the system taking
+        // back its background time) reaches it; a caller that is cancelled stops it as well.
+        let task = Task { await perform(destination) }
+        exportTask = task
+        await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
 
     /// One save, from the gate to the delivery. `exporting` is already set. The whole app (and Shortcuts) exports one at a time:
@@ -89,7 +95,11 @@ extension EditorModel {
         }
         guard photo != nil, let look = selectedLook else { return }
         var allowed = false
+        #if DEBUG
         if let gate = exportGate { allowed = await gate() } else { allowed = await store.allowsExport() }
+        #else
+        allowed = await store.allowsExport()
+        #endif
         guard !Task.isCancelled else { return }
         guard allowed else {
             pendingDestination = destination

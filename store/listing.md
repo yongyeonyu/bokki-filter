@@ -1,4 +1,4 @@
-# App Store 문구 (en-US) — 초안, 업로드 전 대표 확인
+# App Store 문구 (en-US) — 2026-11-17 App Store Connect에 올린 내용
 
 규칙: 영어만, 가격 숫자 금지, "accurate/official/lab-grade" 금지. 글자 수 한도는 괄호 안.
 
@@ -71,7 +71,7 @@ https://bokkiyaw.com/privacy/filter/
 5. Every city has its own light / Seoul, Jeju, Tokyo, Paris and more — Jeju
 6. Make any look your own / contrast, warmth, tint, shadows, highlights — Tokyo 조정
 7. Same as source, by default / or smaller, when you want it — 내보내기 옵션
-(실기기 캡처 후 추가) Fast video, sound untouched / 저장 결과 표시 장면.
+추가할 장면(실기기 캡처 뒤)은 docs/todo.md 4.
 
 ## 미리보기 영상 (iPhone 6.9", 886×1920, 30초 이내)
-사진 구간(룩 넘기기) + 전후 비교 세로선 + 앨범 선택. 영상 구간은 실기기 녹화로 교체 예정.
+사진 구간(룩 넘기기) + 전후 비교 세로선 + 앨범 선택.

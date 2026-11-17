@@ -61,6 +61,8 @@ final class Store {
     private var askedForTrustedTime = false
     /// Counts the entitlement reads; a slower, older read that finishes after a newer one has started is dropped.
     private var refreshSerial = 0
+    /// The newest read whose answer is in use.
+    private var appliedSerial = 0
     /// What the App Store says is owned; tests give their own.
     private let readEntitlements: () async -> Entitlements
     /// A time signed by the App Store, fetched fresh; nil when there is none (offline, no answer).
@@ -129,8 +131,11 @@ final class Store {
         let serial = refreshSerial
         let found = await readEntitlements()
         await repairFloorIfNeeded()
-        // A read that began later is the newer answer (a refund or a purchase may have come in between): this one is stale.
-        guard serial == refreshSerial else { return }
+        // A read that began later and has already answered is the newer answer (a refund or a purchase may have come in
+        // between): this one is stale. One that began later and is still reading does not hold this one back: whoever waits
+        // for this call (Restore) must find its answer applied, and the later read replaces it when it comes.
+        guard serial > appliedSerial else { return }
+        appliedSerial = serial
         trialStartedAt = found.trialStart
         unlocked = found.unlocked
         recompute()

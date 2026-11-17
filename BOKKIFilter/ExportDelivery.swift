@@ -56,9 +56,14 @@ struct PhotoLibrarySaver: PhotoSaving {
     enum Failure: Error, Equatable, LocalizedError {
         case denied
         case restricted
+        /// The library can no longer be read (access taken away while a batch from an album or a day ran).
+        case readDenied
+        case readRestricted
 
         var errorDescription: String? {
             switch self {
+            case .readDenied: "BOKKI Filter can no longer read your Photos library. Allow access to your photos in Settings."
+            case .readRestricted: "Reading the Photos library is restricted on this device (for example by Screen Time or a profile)."
             case .denied: "BOKKI Filter cannot add to your Photos library. Allow adding photos in Settings, or use Save to Files."
             case .restricted: "Adding to the Photos library is restricted on this device (for example by Screen Time or a profile). Use Save to Files."
             }

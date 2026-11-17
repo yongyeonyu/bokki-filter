@@ -1,5 +1,6 @@
 import CameraLUTRender
 import Foundation
+import Photos
 import Testing
 @testable import BOKKIFilter
 
@@ -127,6 +128,30 @@ struct BatchStreamTests {
         }
         #expect(events.all == ["fetch a"], "the next item is not even fetched")
         #expect(events.tracked.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
+    }
+
+    @Test func lostAccessWhileReadingTheLibraryStopsTheBatchToo() async throws {
+        let events = Events()
+        let lost = BatchItem(name: "b.jpg", weight: 1, isMovie: false, fetch: { _ in
+            events.note("fetch b")
+            throw PhotoLibrarySaver.Failure.denied
+        }, discardSourceAfter: true)
+        let items = [item("a", events: events), lost, item("c", events: events)]
+        await #expect(throws: PhotoLibrarySaver.Failure.denied) {
+            _ = try await run(items, events: events, sink: { _, _ in events.note("deliver") })
+        }
+        #expect(events.all == ["fetch a", "deliver", "fetch b"], "the items after the one that lost access are not asked for")
+    }
+
+    @Test func aRevokedLibraryIsAnAccessFailureAndAnythingElseIsNot() {
+        #expect(PhotoLibraryReader.accessFailure(for: .denied) == .readDenied)
+        #expect(PhotoLibraryReader.accessFailure(for: .restricted) == .readRestricted)
+        // The words are about reading, not about adding: the save may be going to Files.
+        #expect(PhotoLibrarySaver.Failure.readDenied.localizedDescription.contains("read"))
+        #expect(!PhotoLibrarySaver.Failure.readDenied.localizedDescription.contains("Save to Files"))
+        #expect(PhotoLibraryReader.accessFailure(for: .authorized) == nil)
+        #expect(PhotoLibraryReader.accessFailure(for: .limited) == nil)
+        #expect(PhotoLibraryReader.accessFailure(for: .notDetermined) == nil)
     }
 
     @Test func cancellingMidBatchLeavesNothingAndDoesNotFetchTheRest() async throws {

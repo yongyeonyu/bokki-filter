@@ -238,6 +238,34 @@ struct EditorReviewTests {
         #expect(!store.canExport)
     }
 
+    @Test func aReadSomeoneWaitsForIsAppliedEvenWhileALaterOneIsStillReading() async {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let reads = Counter()
+        let release = ReleaseLatch()
+        let first = ReleaseLatch()
+        // Restore's read finds the purchase; an App Store update starts another read right behind it, which takes longer.
+        let store = Store(clock: { now }, floor: .memory(),
+                          entitlements: {
+                              if await reads.next() == 1 {
+                                  await first.wait()
+                                  return Store.Entitlements(trialStart: nil, unlocked: true)
+                              }
+                              await release.wait()
+                              return Store.Entitlements(trialStart: nil, unlocked: true)
+                          },
+                          trustedTime: { nil })
+        let waited = Task { await store.refreshEntitlements() }
+        while await reads.value < 1 { await Task.yield() }
+        let later = Task { await store.refreshEntitlements() }
+        while await reads.value < 2 { await Task.yield() }
+        await first.open()
+        await waited.value
+        #expect(store.access == .unlocked, "the caller finds its own answer, not the state from before it asked")
+        await release.open()
+        await later.value
+        #expect(store.access == .unlocked)
+    }
+
     actor ReleaseLatch {
         private var isOpen = false
         private var waiting: [CheckedContinuation<Void, Never>] = []

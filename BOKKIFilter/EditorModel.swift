@@ -116,15 +116,23 @@ final class EditorModel {
     var importProgress: Double?
     var opened = 0
     var shared: SharedFiles?
-    @ObservationIgnored var lastShared: SharedFiles?
+    /// What the share sheet is showing. Its batch folder is held until the sheet closes, so nothing clears it meanwhile.
+    @ObservationIgnored var lastShared: SharedFiles? {
+        didSet {
+            BatchExport.release(oldValue?.urls ?? [])
+            BatchExport.hold(lastShared?.urls ?? [])
+        }
+    }
     /// A short confirmation shown over the picture ("Saved to Photos").
     var status: String?
     @ObservationIgnored var statusTask: Task<Void, Never>?
     /// Photos access is off: the alert offers Settings.
     var photosAccessMessage: String?
     @ObservationIgnored var pendingDestination = SaveDestination.photos
-    /// Replaces the store's answer to "may this be saved?"; for tests.
+    #if DEBUG
+    /// Replaces the store's answer to "may this be saved?"; for tests. Not in a release build: there the store always decides.
     @ObservationIgnored var exportGate: (() async -> Bool)?
+    #endif
     @ObservationIgnored var photoSaver: any PhotoSaving = PhotoLibrarySaver()
     @ObservationIgnored var folderExporter: any FolderExporting = FilesExporter()
     @ObservationIgnored let defaults: UserDefaults

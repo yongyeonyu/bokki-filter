@@ -8,6 +8,8 @@
 - `EditorModel`은 조정자입니다. 색 기준·차트 상태와 영상 세션 상태는 작은 타입으로 나눠 들고(`EditorSessions.swift`), 화면용 전달 속성을 둡니다.
 - 레이아웃은 크기로만 정합니다(`EditorLayout.swift`): `.stacked`(세로, 좁은 폭) · `.landscape`(아이폰 가로) · `.wide`(아이패드 가로, 듀오 펼침 가로). 회전이나 창 크기 변경에도 상태를 잃지 않습니다. 아이패드 세로와 듀오 펼침 세로는 `.stacked`.
 - 창은 하나만 씁니다(`UIApplicationSupportsMultipleScenes` 끔). 두 창이 같은 임시 폴더를 지우는 문제를 막습니다.
+- 가져오기가 겹칠 때: 가져오기마다 번호(`importGeneration`)를 받고, 가장 최근 것만 화면과 일괄 상태를 바꿉니다. 밀려난 가져오기는 자기가 받은 파일만 지웁니다. 가져오는 동안 열려 있던 일괄 상태는 `committedBatch`에 두었다가 실패하거나 밀려나면 그대로 되돌립니다. 보관함 항목은 일괄 상태를 바꾸기 전에 먼저 받습니다.
+- "Opening" 표시(`importProgress`)는 첫 미리보기가 보이면 끝납니다(썸네일 줄이 다 될 때까지 기다리지 않음). 그동안 저장 버튼은 꺼져 있고, 모델도 저장을 받지 않습니다(`startSave`, `save(to:)`의 `importProgress == nil` 확인).
 
 ## 사진 (`FilterEngine`, actor)
 
@@ -55,6 +57,8 @@
 - 시계를 잠깐 미래(예: 2030년)로 돌렸던 정직한 사용자가 잠기지 않게: 저장값이 시계보다 2일 넘게 앞서 있을 때만 그 실행에서 한 번 `AppTransaction.refresh()`로 새로 서명된 App Store 시각 T를 받고, 저장값이 T보다 2일 넘게 뒤(미래)면 T로 내립니다. 캐시된 오래된 서명 시각은 쓰지 않습니다(되돌리기 구멍이 됨). 오프라인이면 다음 온라인 실행까지 그대로입니다.
 - 키체인 쓰기가 거부되면(서명 안 된 빌드 등) 그 실행 동안 메모리 값으로 계속합니다. 키체인 왕복 테스트는 서명된 빌드에서만 돌고 시뮬레이터 테스트에서는 건너뜁니다.
 - 저장·공유 경로는 모두 `save(to:)`의 권한 확인을 지납니다. 환불·취소는 `Transaction.updates`로 반영됩니다.
+- 권한 조회가 겹치면 나중에 시작한 것이 이깁니다(`refreshSerial`, `appliedSerial`): 더 늦게 시작한 조회가 이미 답을 낸 뒤에 끝난 조회 결과는 버립니다. 늦게 시작한 조회가 아직 읽는 중이면 먼저 끝난 답을 일단 적용합니다(구매 복원이 자기 답을 보고 판단하도록). 서명된 App Store 시각 요청은 실행당 한 번입니다.
+- 테스트가 구매 확인을 바꿔 끼우는 `EditorModel.exportGate`는 `#if DEBUG` 안에만 있습니다. 릴리스 빌드에는 `store.allowsExport()`를 건너뛰는 길이 없습니다.
 - 구매 화면: 가격은 `displayPrice`, 구매 복원, 개인정보 처리방침·이용약관(Apple 표준 EULA)·지원 링크.
 - `-BokkiAccess` 등 디버그 실행 인자는 `#if DEBUG` 안에만 있습니다.
 
@@ -62,13 +66,17 @@
 
 - 내보내기마다 `export-<UUID>` 폴더. 취소·실패 시 지우고, 실행 중인 내보내기 폴더는 정리 대상에서 뺍니다.
 - 한 번에 하나만 저장합니다. 저장 중에는 가져오기와 두 번째 저장을 막습니다.
+- 저장 작업은 어느 경로로 시작하든 `exportTask`에 있습니다(버튼의 `startSave`, 직접 기다리는 `save(to:)`). 그래서 저장 버튼의 중지와 시스템의 백그라운드 시간 회수(`ExportRun`)가 둘 다에 닿습니다.
 - 사진 보관함 권한(추가 전용)은 내보내기 전에 묻습니다. 거부되면 결과를 버리지 않습니다.
 - 긴 영상은 `BGContinuedProcessingTask`로 시스템 진행 표시와 함께 계속합니다. 백그라운드 GPU 권한(entitlement)은 쓰지 않으므로, 시스템이 작업을 끝내면 이유를 알려 줍니다.
 - 앱과 단축어(`ApplyLookIntent`)는 한 프로세스에서 `ExportGate.shared`로 한 번에 하나만 내보냅니다. 저장(`perform`)이 먼저 잡고 모든 출구에서 놓습니다. 단축어가 잡고 있으면 "BOKKI Filter is busy saving…"를 보이고 아무것도 하지 않습니다. 테스트의 모델은 `processGate`를 자기 것으로 바꿉니다.
+- 단축어의 룩 목록(`LookQuery.catalog`)은 프로세스에서 한 번만 읽어 둡니다.
 
 ## 일괄 처리 (`BatchExport`, `BatchItem`, `ToneMeasure`)
 
 - 항목(`BatchItem`)은 차례가 올 때 가져옵니다(fetch → 만들기 → sink 또는 보관 → 가져오기가 만든 임시 원본 삭제). 항목 하나가 실패하면 이유와 함께 세고 계속합니다. 취소하면 멈추고 치웁니다. 진행은 항목 무게(영상은 초, 사진은 1) 안에서 가져오기 15% + 내보내기 85%이고 뒤로 가지 않습니다(`Meter`).
+- 사진 앱으로 가는 사진은 최대 8장(또는 200MB)씩 한 번의 보관함 변경으로 넘깁니다(`groupSink`). 취소해도 이미 만든 대기분은 넘긴 뒤 멈추고, 넘기는 중인 변경은 취소로 끊기지 않습니다(권한이 사라진 경우는 넘기지 않음).
+- 공유 시트가 읽는 `batch-*` 폴더는 시트가 닫힐 때까지 잡아 둡니다(`EditorModel.lastShared` → `BatchExport.hold/release`). 그동안 시작하는 다른 일괄(단축어)은 그 폴더를 지우지 않습니다.
 - 사진 보관함으로 저장하면 sink가 항목마다 `photoSaver.save([file], toAlbum: batchAlbumTitle)`를 부르고 파일을 지웁니다. 파일·공유는 끝까지 모았다가 한 번에 넘기므로, 시작 전에 원본 크기 합으로 빈 공간을 확인합니다.
 - 진행 문구(`EditorModel.remainingText`): "3 of 12 · about 2 min left". 5초가 지나고 3%를 넘기기 전에는 시간을 말하지 않습니다.
 - Match colors(`ToneMatch`, `ExportSettings.toneMatch`): 순서는 색 기준 → Log 변환 → 톤 맞춤 → 필터. 항목마다 자기 통계(사진: 작은 복사본, 영상: 길이에 걸친 최대 5장)를 한 번 재고, 목표(`.openItem` = 열린 항목, `.average` = 모든 항목의 평균)로 가는 곱셈 하나(영상은 클립 전체에 같은 값)를 필터 앞에 적용합니다. 평균은 첫 패스에서 모든 항목을 가져와 재므로 진행의 처음 15%를 씁니다. 통계는 `MatchStatsCache`에 항목별로 남겨 두 번 재지 않습니다. 목표를 믿을 수 없으면 맞추지 않고 경고 하나를 더합니다. 항목이 하나뿐인 저장은 이 설정을 무시합니다.
@@ -81,6 +89,7 @@
 - 시작 화면과 편집 툴바의 "Choose" 메뉴에 "Album or day"(`bokki.filter.choose.album`)가 있고, 시트에서 고르면 `openLibraryGroup`이 다른 가져오기와 같은 길(`beginImport` → `open(items:group:)`)로 `ImportedItem.asset`을 엽니다. 저장 중에는 막힙니다.
 - 열 때는 편집기에 띄울 첫 항목만 `libraryReader.fetch`로 가져옵니다. 나머지는 일괄 저장이 그 항목에 이를 때 가져옵니다(`BatchItem.fetch`). 처음 가져온 파일은 `keptAsset`으로 남겨 저장이 다시 받지 않게 하고, 일괄이 바뀌면 지웁니다.
 - 앨범·날짜가 아닌 가져오기(선택, 파일, 샘플)는 `batchAlbumTitle`과 `batchGroupTitle`을 비웁니다. 가져오기가 밀려나 이전 일괄로 돌아가면 이 값도 같이 돌아갑니다(`BatchState`).
+- 일괄 도중 보관함 권한이 회수되면(`PhotoLibraryReader.accessFailure`) 항목별 실패로 세지 않고 일괄을 멈춘 뒤 설정 안내를 보입니다. 이미 저장된 것은 남습니다.
 - 결과는 `<제목> · BOKKI` 앨범으로 갑니다(항목 하나짜리 그룹도). 앨범에는 읽기·쓰기 권한이 필요하고 저장 전에 먼저 묻습니다. 거부되고 추가 권한만 있으면 앨범 없이 저장하고 끝 문구가 그렇게 말합니다(`canPutInAlbum`).
 - 항목이 50개를 넘으면 구매 확인 뒤, 작업 전에 "Filter N items?"를 한 번 묻습니다(`batchConfirmThreshold`, `batchNotice`). 시간 추정은 말하지 않습니다.
 - 평균으로 맞추기(`.average`)는 첫 패스에서 모든 항목을 한 번씩 가져와 재므로, 앨범 일괄은 그 모드에서 항목을 두 번 받습니다(통계는 `matchStats`에 남음).

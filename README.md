@@ -14,10 +14,14 @@
 | 영상 | 영상 트랙만 하드웨어 재인코딩(원본 설정 유지), 오디오·타임코드·메타데이터·자막 트랙은 무인코딩 복사, 픽셀이 안 바뀌면 원본 파일 그대로 |
 | 사진 | HEIC→HEIC, JPEG→JPEG(품질 1.0), 그 외→HEIC, 10비트·HDR 게인맵·EXIF/GPS/XMP 유지 |
 | 색 보정 | BOKKI CAM이 기록한 색 기준(XMP / QuickTime 메타데이터) 자동 사용, BOKKI Chart 화면을 찍은 "기준 컷" 지정 |
-| 일괄 | 사진·영상 섞어 최대 50개, 항목별 실패는 건너뛰고 요약 |
+| 일괄 | 사진·영상을 섞어 개수 제한 없이(50개 초과는 시작 전에 확인), 항목을 하나씩 받아 처리. 항목별 실패는 건너뛰고 요약. 사진 보관함의 앨범·날짜를 통째로 골라 "<이름> · BOKKI" 앨범에 저장 |
+| 색감 맞추기 | Match colors: 묶음의 노출·화이트밸런스를 연 항목이나 묶음의 중앙값에 맞춘 뒤 룩 |
+| 비교 | 전후 비교 세로선(사진, 재생 중 영상), 길게 눌러 원본 보기 |
 | 크기 | 영상 해상도(원본·4K·1440p·1080p·720p·480p), 영상 용량(원본·Low·Medium·High·목표 MB), 맞춤(fit·fill·stretch), 사진 긴 변(원본·4096·2048·1080). 기본값은 항상 원본 |
 | 저장 | 사진 보관함(추가 전용 권한), 파일 앱, 공유. 긴 영상은 `BGContinuedProcessingTask`로 백그라운드 계속 |
 | 샘플 | 앱에 포함된 사진 2장(거리 인물, 비 오는 밤)과 영상 1개 — "Try a sample" |
+| Apple Log | 자동 인식해 변환한 뒤 룩 적용 |
+| 단축어 | "Apply Look" 한 가지(App Intents) |
 | D-Log | DJI Osmo Action 6 D-Log 변환(눈으로 맞춘 임시값, [docs/dlog-action6.md](docs/dlog-action6.md)) |
 
 ## 저장소 구조
@@ -34,7 +38,7 @@ BOKKIFilter/            앱 코드 (SwiftUI, @Observable)
 BOKKIFilterTests/       단위 테스트 (Swift Testing)
 BOKKIFilterUITests/     UI 테스트 (XCTest)
 Scripts/                TestFlight 파이프라인 (BOKKI CAM 것을 옮김)
-docs/                   architecture.md, release.md, dlog-action6.md
+docs/                   todo.md(남은 일), architecture.md, release.md, idea.md, handoff.md, dlog-action6.md
 store/                  스토어 소재 (source/, qa-layout/은 git에 넣지 않음)
 tools/dlog_fit.py       D-Log 짝 영상 맞춤 스크립트
 ```
@@ -63,6 +67,10 @@ xcodebuild build-for-testing -project BOKKIFilter.xcodeproj -scheme BOKKIFilter 
 ```bash
 xcodebuild test-without-building -project BOKKIFilter.xcodeproj -scheme BOKKIFilter -destination "id=DCAAAB62-0561-446E-AF6D-1BD0F5D8DC22" -derivedDataPath /Volumes/BOKKIFilterWork/DerivedData -only-testing:BOKKIFilterTests -parallel-testing-enabled NO
 ```
+
+## 남은 일
+
+[docs/todo.md](docs/todo.md) 한 곳에만 적습니다. 끝낸 항목은 지웁니다.
 
 ## 출시
 

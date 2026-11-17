@@ -108,7 +108,7 @@ extension EditorModel {
         }
         if arguments.contains("-BokkiDemoShowTuning") { tuning = selectedLook }
         if arguments.contains("-BokkiDemoGroupYours") { group = UserLooks.groupName }
-        if arguments.contains("-BokkiDemoSave") { exportTask = Task { await save(to: .share) } }
+        if arguments.contains("-BokkiDemoSave") { Task { await save(to: .share) } }
         if let list = value("-BokkiDemoBatch"), let look = selectedLook {
             // Copies of files in Documents, standing in for picked items; the result goes to a log.
             var sources: [URL] = []

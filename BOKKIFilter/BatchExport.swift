@@ -67,7 +67,8 @@ enum BatchExport {
     /// `groupSink` is the same for Photos, but takes several finished files at once (one library change instead of one per
     /// photo) and answers for each whether it was saved; a file it did not save fails only that item. It is used instead of
     /// `sink`. A group is handed over after `groupCount` files or `groupBytes`, before a movie starts, after a movie, and at
-    /// the end. Cancelling drops the files still waiting (they were never saved); the files in earlier groups stay saved.
+    /// the end. Cancelling stops the batch, but the files already made and still waiting are handed over first: nothing that
+    /// was made is thrown away. A hand-over is never cut short by a cancel.
     ///
     /// Colour reference: each item is corrected with the reference in its own file; an item without one uses
     /// `fallbackReference` (the reference shot the person set), and with neither it is not corrected. `usesReference` off
@@ -116,9 +117,11 @@ enum BatchExport {
             var results: [Bool] = []
             var reason = ExportMessage.text(for: PhotosNotSaved())
             do {
-                results = try await groupSink(group.map(\.url))
+                // In a task of its own: a cancel that arrives while the library takes the files does not cut the change short.
+                let urls = group.map(\.url)
+                results = try await Task { try await groupSink(urls) }.value
             } catch {
-                if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                if error is CancellationError { throw error }
                 if error is PhotoLibrarySaver.Failure { throw error }
                 reason = ExportMessage.text(for: error)
             }
@@ -220,6 +223,8 @@ enum BatchExport {
             }
             try await flush()
         } catch {
+            // Stopped by the person (or the system): what was made before that is still saved. Not when access was lost.
+            if error is CancellationError || Task.isCancelled { try? await flush() }
             try? FileManager.default.removeItem(at: folder)
             for url in saved { ExportFiles.discard(url) }
             throw error
@@ -296,6 +301,8 @@ enum BatchExport {
                     } catch {
                         // An item that cannot be read here fails again, and is counted, when its own turn comes.
                         if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                        // Without the library there is nothing to measure or to make.
+                        if error is PhotoLibrarySaver.Failure { throw error }
                     }
                     if item.discardSourceAfter, let source { try? FileManager.default.removeItem(at: source) }
                 }
@@ -480,7 +487,7 @@ enum BatchExport {
     /// The finished files stay until the next batch, because the share sheet is still reading them after this call returns.
     private static func removeEarlierBatches() {
         let temporary = FileManager.default.temporaryDirectory
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: temporary.path)) ?? [] where name.hasPrefix("batch-") && !running.contains(name) {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: temporary.path)) ?? [] where name.hasPrefix("batch-") && !running.contains(name) && !held.contains(name) {
             try? FileManager.default.removeItem(at: temporary.appendingPathComponent(name))
         }
     }
@@ -495,6 +502,22 @@ enum BatchExport {
     }
 
     private static let running = RunningFolders()
+    /// The folders an open share sheet is reading: they outlive their batch, and a batch that starts meanwhile (a Shortcuts
+    /// run) leaves them alone.
+    private static let held = RunningFolders()
+
+    private static func batchFolders(of urls: [URL]) -> Set<String> {
+        Set(urls.map { $0.deletingLastPathComponent().lastPathComponent }.filter { $0.hasPrefix("batch-") })
+    }
+
+    /// Called when the share sheet is given these files, and `release` when it has closed.
+    static func hold(_ urls: [URL]) { batchFolders(of: urls).forEach { held.begin($0) } }
+    static func release(_ urls: [URL]) { batchFolders(of: urls).forEach { held.end($0) } }
+    static func isHeld(_ url: URL) -> Bool { batchFolders(of: [url]).contains { held.contains($0) } }
+    #if DEBUG
+    /// What a batch does when it starts; for tests.
+    static func clearEarlierBatchesForTesting() { removeEarlierBatches() }
+    #endif
 
     final class Meter: @unchecked Sendable {
         private let lock = NSLock()
