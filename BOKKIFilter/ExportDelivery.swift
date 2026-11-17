@@ -26,6 +26,9 @@ protocol PhotoSaving: Sendable {
     func save(_ files: [URL], toAlbum title: String?) async throws -> PhotoSaveOutcome
     /// Whether files can be put into an album now (read-write access). False after `requestAccess(forAlbum: true)` fell back to adding alone.
     func canPutInAlbum() async -> Bool
+    /// Like `save(_:toAlbum:)`, but says for each file whether it was saved, so a batch can fail one item and not the group.
+    /// Throws `PhotoLibrarySaver.Failure` when the library cannot be written to.
+    func saveEach(_ files: [URL], toAlbum title: String?) async throws -> [Bool]
 }
 
 extension PhotoSaving {
@@ -33,11 +36,23 @@ extension PhotoSaving {
     func requestAccess(forAlbum: Bool) async -> PhotoAccess { await requestAccess() }
     func save(_ files: [URL], toAlbum title: String?) async throws -> PhotoSaveOutcome { try await save(files) }
     func canPutInAlbum() async -> Bool { true }
+    /// A saver that cannot tell which file failed gets one change per file, which is always right.
+    func saveEach(_ files: [URL], toAlbum title: String?) async throws -> [Bool] {
+        var results: [Bool] = []
+        for file in files {
+            let outcome = try await save([file], toAlbum: title)
+            results.append(outcome.saved == 1)
+        }
+        return results
+    }
 }
 
 /// Saves into the Photos library with add-only access: the files are stored as they are (no re-encoding), in one change
 /// request for the whole batch, and nothing in the library is read or changed.
 struct PhotoLibrarySaver: PhotoSaving {
+    /// Makes one library change for the files (and puts them in the album). Replaced in tests, which have no library.
+    var perform: @Sendable (_ urls: [URL], _ album: String?) async throws -> Void = { urls, album in try await PhotoLibrarySaver.add(urls, album: album) }
+
     enum Failure: Error, Equatable, LocalizedError {
         case denied
         case restricted
@@ -82,6 +97,12 @@ struct PhotoLibrarySaver: PhotoSaving {
     }
 
     func save(_ urls: [URL], toAlbum title: String?) async throws -> PhotoSaveOutcome {
+        let results = try await saveEach(urls, toAlbum: title)
+        let saved = results.filter { $0 }.count
+        return PhotoSaveOutcome(saved: saved, failed: urls.count - saved)
+    }
+
+    func saveEach(_ urls: [URL], toAlbum title: String?) async throws -> [Bool] {
         let wantsAlbum = title != nil
         switch await requestAccess(forAlbum: wantsAlbum) {
         case .granted: break
@@ -94,18 +115,47 @@ struct PhotoLibrarySaver: PhotoSaving {
             let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
             if status != .authorized && status != .limited { album = nil }
         }
+        return try await addEach(urls, album: album)
+    }
+
+    /// One change for all the files; when it fails, one change per file, so only the bad files are lost.
+    func addEach(_ urls: [URL], album: String?) async throws -> [Bool] {
+        guard !urls.isEmpty else { return [] }
         do {
-            try await Self.add(urls, album: album)
-            return PhotoSaveOutcome(saved: urls.count, failed: 0)
+            try await perform(urls, album)
+            return Array(repeating: true, count: urls.count)
         } catch {
+            // Access taken away while the change ran is no bad file: it stops the save (and a batch), not one item.
+            if let lost = Self.failure(for: error) { throw lost }
+            if error is CancellationError || Task.isCancelled { throw CancellationError() }
             // One bad file fails the whole change: find out which ones are fine.
-            var saved = 0
-            for url in urls where (try? await Self.add([url], album: album)) != nil { saved += 1 }
-            return PhotoSaveOutcome(saved: saved, failed: urls.count - saved)
+            guard urls.count > 1 else { return [false] }
+            var results: [Bool] = []
+            for url in urls {
+                do {
+                    try await perform([url], album)
+                    results.append(true)
+                } catch {
+                    if let lost = Self.failure(for: error) { throw lost }
+                    if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                    results.append(false)
+                }
+            }
+            return results
         }
     }
 
-    private static func add(_ urls: [URL], album: String?) async throws {
+    /// The failure that Photos' own "no access" errors mean; nil for any other error.
+    static func failure(for error: Error) -> Failure? {
+        guard let photos = error as? PHPhotosError else { return nil }
+        switch photos.code {
+        case .accessUserDenied: return .denied
+        case .accessRestricted: return .restricted
+        default: return nil
+        }
+    }
+
+    static func add(_ urls: [URL], album: String?) async throws {
         try await PHPhotoLibrary.shared().performChanges {
             var placeholders: [PHObjectPlaceholder] = []
             for url in urls {

@@ -64,6 +64,11 @@ enum BatchExport {
     /// returns; `saved` then lists nothing on disk. Without a sink the files are kept, as `saved` says, until the next batch.
     /// A sink that throws fails that item, except `PhotoLibrarySaver.Failure` (no more access): that stops the batch.
     ///
+    /// `groupSink` is the same for Photos, but takes several finished files at once (one library change instead of one per
+    /// photo) and answers for each whether it was saved; a file it did not save fails only that item. It is used instead of
+    /// `sink`. A group is handed over after `groupCount` files or `groupBytes`, before a movie starts, after a movie, and at
+    /// the end. Cancelling drops the files still waiting (they were never saved); the files in earlier groups stay saved.
+    ///
     /// Colour reference: each item is corrected with the reference in its own file; an item without one uses
     /// `fallbackReference` (the reference shot the person set), and with neither it is not corrected. `usesReference` off
     /// corrects nothing. `settings` set the size of the photos and movies made, and `settings.toneMatch` the colour match:
@@ -74,7 +79,9 @@ enum BatchExport {
                     fallbackReference: ActiveColorReference? = nil, conversion: DLogConversion? = nil,
                     openItemStats: ToneMatch.Stats? = nil, statsCache: MatchStatsCache? = nil,
                     sink: (@Sendable (URL, ExportFacts) async throws -> Void)? = nil,
+                    groupSink: (@Sendable ([URL]) async throws -> [Bool])? = nil,
                     itemFinished: (@Sendable (_ done: Int, _ total: Int) -> Void)? = nil,
+                    roomLeft: @Sendable () -> Bool = BatchExport.diskHasRoom,
                     progress: @escaping @Sendable (Double) -> Void) async throws -> BatchResult {
         removeEarlierBatches()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("batch-\(UUID().uuidString)", isDirectory: true)
@@ -98,6 +105,34 @@ enum BatchExport {
         var allFacts: [ExportFacts] = []
         var failures: [(name: String, reason: String)] = []
         var finished = 0.0
+        // Finished files waiting for the next group hand-over (`groupSink` only).
+        var pending: [PendingFile] = []
+        var pendingBytes: Int64 = 0
+        func flush() async throws {
+            guard let groupSink, !pending.isEmpty else { return }
+            let group = pending
+            pending = []
+            pendingBytes = 0
+            var results: [Bool] = []
+            var reason = ExportMessage.text(for: PhotosNotSaved())
+            do {
+                results = try await groupSink(group.map(\.url))
+            } catch {
+                if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                if error is PhotoLibrarySaver.Failure { throw error }
+                reason = ExportMessage.text(for: error)
+            }
+            for (number, file) in group.enumerated() {
+                try? FileManager.default.removeItem(at: file.url)
+                if number < results.count, results[number] {
+                    delivered += 1
+                    warnings += file.warnings
+                    allFacts.append(file.facts)
+                } else {
+                    failures.append((file.name, reason))
+                }
+            }
+        }
         do {
             // Match colors: the target the items are brought to, found before the first export.
             if settings.matchesTone {
@@ -115,6 +150,8 @@ enum BatchExport {
 
             for (index, item) in items.enumerated() {
                 try Task.checkCancellation()
+                // Finished photos are not left waiting while a movie is made.
+                if item.isMovie { try await flush() }
                 let base = finished
                 var source: URL?
                 var made: Made?
@@ -133,22 +170,29 @@ enum BatchExport {
                                                              fraction: fetchShare + (1 - fetchShare) * fraction, total: total)))
                     }
                     made = output
-                    warnings += output.warnings
                     let kept = try keep(output.url, from: item.name, look: look, in: folder, isOwnCopy: !output.isSource)
                     made = nil
-                    if let sink {
-                        do {
-                            try await sink(kept, output.facts)
-                        } catch {
-                            try? FileManager.default.removeItem(at: kept)
-                            throw error
-                        }
-                        try? FileManager.default.removeItem(at: kept)
-                        delivered += 1
+                    if groupSink != nil {
+                        // Counted when the group is handed over: only a file that was saved adds warnings and facts.
+                        pending.append(PendingFile(url: kept, name: item.name, warnings: output.warnings, facts: output.facts))
+                        pendingBytes += ExportFacts.fileSize(kept) ?? 0
                     } else {
-                        saved.append(kept)
+                        if let sink {
+                            do {
+                                try await sink(kept, output.facts)
+                            } catch {
+                                try? FileManager.default.removeItem(at: kept)
+                                throw error
+                            }
+                            try? FileManager.default.removeItem(at: kept)
+                            delivered += 1
+                        } else {
+                            saved.append(kept)
+                        }
+                        // Only an item that was made and handed over counts: a failed one adds no warnings and no facts.
+                        warnings += output.warnings
+                        allFacts.append(output.facts)
                     }
-                    allFacts.append(output.facts)
                 } catch {
                     if let made, !made.isSource { ExportFiles.discard(made.url) }
                     if item.discardSourceAfter, let source { try? FileManager.default.removeItem(at: source) }
@@ -159,21 +203,55 @@ enum BatchExport {
                     finished += item.weight
                     meter.report(overallProgress(finished / total))
                     itemFinished?(index + 1, items.count)
+                    // The disk is full: every item after this one would fetch its source only to fail the same way.
+                    if isOutOfSpace(error), !roomLeft() {
+                        for rest in items[(index + 1)...] { failures.append((rest.name, storageFullText)) }
+                        meter.report(overallProgress(1))
+                        if index + 1 < items.count { itemFinished?(items.count, items.count) }
+                        break
+                    }
                     continue
                 }
                 if item.discardSourceAfter, let source { try? FileManager.default.removeItem(at: source) }
                 finished += item.weight
                 meter.report(overallProgress(finished / total))
                 itemFinished?(index + 1, items.count)
+                if item.isMovie || pending.count >= groupCount || pendingBytes >= groupBytes { try await flush() }
             }
+            try await flush()
         } catch {
             try? FileManager.default.removeItem(at: folder)
             for url in saved { ExportFiles.discard(url) }
             throw error
         }
-        if sink != nil { try? FileManager.default.removeItem(at: folder) }
+        if sink != nil || groupSink != nil { try? FileManager.default.removeItem(at: folder) }
         return BatchResult(saved: saved, failed: failures.count, failures: failures, warnings: warnings, facts: allFacts,
                            delivered: delivered, notes: notes)
+    }
+
+    /// How many finished files, or bytes, wait before a group goes to the library.
+    static let groupCount = 8
+    static let groupBytes: Int64 = 200_000_000
+
+    private struct PendingFile {
+        let url: URL
+        let name: String
+        let warnings: Int
+        let facts: ExportFacts
+    }
+
+    static let storageFullText = "Not enough storage."
+
+    /// The default for `roomLeft`: whether the temporary folder's volume has room for even the smallest item.
+    @Sendable static func diskHasRoom() -> Bool { (try? ExportFiles.requireRoom(forBytes: 0)) != nil }
+
+    /// Whether an error says the disk is full, in any of the shapes it comes in.
+    static func isOutOfSpace(_ error: Error) -> Bool {
+        let error = error as NSError
+        if error.domain == NSCocoaErrorDomain { return error.code == CocoaError.fileWriteOutOfSpace.rawValue }
+        if error.domain == AVFoundationErrorDomain { return error.code == AVError.Code.diskFull.rawValue }
+        if error.domain == NSPOSIXErrorDomain { return error.code == Int(ENOSPC) }
+        return false
     }
 
     static let matchFailedNote = "Colors could not be matched, so the items were not adjusted."
@@ -185,7 +263,7 @@ enum BatchExport {
 
     static func cacheScope(usesReference: Bool, fallback: ActiveColorReference?, hasConversion: Bool) -> String {
         let reference = fallback.map { $0.reference.matrix.map { String(format: "%.5f", $0) }.joined(separator: ",") } ?? "none"
-        return "\(usesReference)|\(reference)|\(hasConversion)"
+        return "\(usesReference)|\(reference)|\(fallback?.reference.appliedToPixels ?? false)|\(hasConversion)"
     }
 
     /// What every item is brought to; nil when matching is off or the target cannot be trusted.
@@ -377,7 +455,7 @@ enum BatchExport {
         return weight(duration: info.duration)
     }
 
-    static func weight(duration: Double) -> Double { max(duration, 1) }
+    static func weight(duration: Double) -> Double { duration.isFinite ? max(duration, 1) : 1 }
 
     /// How far along all items are, from the finished weight, this item's weight and its own 0...1 progress.
     static func overall(finished: Double, weight: Double, fraction: Double, total: Double) -> Double {
@@ -448,15 +526,13 @@ enum ExportMessage {
         let error = error as NSError
         if error.domain == NSCocoaErrorDomain {
             switch error.code {
-            case CocoaError.fileWriteOutOfSpace.rawValue: return "Not enough storage."
             case CocoaError.fileReadCorruptFile.rawValue, CocoaError.fileReadUnknown.rawValue,
                  CocoaError.fileReadNoSuchFile.rawValue, CocoaError.fileNoSuchFile.rawValue:
                 return "This file could not be read."
             default: break
             }
         }
-        if error.domain == AVFoundationErrorDomain, error.code == AVError.Code.diskFull.rawValue { return "Not enough storage." }
-        if error.domain == NSPOSIXErrorDomain, error.code == Int(ENOSPC) { return "Not enough storage." }
+        if BatchExport.isOutOfSpace(error) { return BatchExport.storageFullText }
         if error.domain == AVFoundationErrorDomain, error.code == AVError.Code.operationInterrupted.rawValue { return "The phone stopped the export." }
         return "This file could not be read."
     }

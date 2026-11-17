@@ -103,13 +103,13 @@ extension VideoFilter {
             }
         }
 
-        guard reader.startReading() else { throw reader.error ?? CancellationError() }
+        guard reader.startReading() else { throw failure(reader.error) }
         guard writer.startWriting() else {
             reader.cancelReading()
             // A size the encoder cannot take shows up here, as a failure to start.
             let pixels = max(plan.outputSize.width * plan.outputSize.height, plan.size.width * plan.size.height)
             if pixels > VideoLimits.largePixels { throw ExportError.tooLarge }
-            throw writer.error ?? CancellationError()
+            throw failure(writer.error)
         }
         writer.startSession(atSourceTime: .zero)
 
@@ -129,10 +129,12 @@ extension VideoFilter {
 
         // Every pipe has stopped appending, so the writer can be told to stop.
         if flag.isCancelled || pipes.error != nil || reader.status != .completed {
-            let failure = pipes.error ?? (reader.status == .failed ? reader.error : nil)
+            let reason = pipes.error ?? (reader.status == .failed ? reader.error : nil)
             reader.cancelReading()
             writer.cancelWriting()
-            throw failure ?? CancellationError()
+            // Only the person's (or the system's) stop is a cancellation; a reader that ended early with no word is a failure.
+            if reason == nil, !flag.isCancelled { throw failure(nil) }
+            throw reason ?? CancellationError()
         }
         let failed = failures?.count ?? 0
         switch VideoLimits.gradeVerdict(failed: failed, total: loop.frames) {
@@ -144,7 +146,7 @@ extension VideoFilter {
             throw ExportError.lookFailed
         }
         await writer.finishWriting()
-        guard writer.status == .completed else { throw writer.error ?? CancellationError() }
+        guard writer.status == .completed else { throw failure(writer.error) }
         if flag.isCancelled { throw CancellationError() }
         progress(1)
         return warnings

@@ -2,6 +2,16 @@ import UIKit
 
 /// Passes an export's progress on to the screen: never backwards, and nothing once the export is over.
 final class ProgressRelay: @unchecked Sendable {
+    /// Smaller steps than this are not seen on a bar or in the system's progress view (a thousand units), and a batch of
+    /// thousands of photos would otherwise wake the main actor for every one of them. The end (1) always passes.
+    static let smallestStep = 0.001
+
+    /// Whether a new value is worth passing on after `highest`.
+    static func isWorthReporting(_ value: Double, after highest: Double) -> Bool {
+        guard value > highest else { return false }
+        return value >= 1 || value - highest >= smallestStep
+    }
+
     private let lock = NSLock()
     private var highest = 0.0
     private var closed = false
@@ -12,7 +22,7 @@ final class ProgressRelay: @unchecked Sendable {
     func report(_ value: Double) {
         let next: Double? = lock.withLock {
             let clamped = min(max(value, 0), 1)
-            guard !closed, clamped > highest else { return nil }
+            guard !closed, Self.isWorthReporting(clamped, after: highest) else { return nil }
             highest = clamped
             return clamped
         }

@@ -72,6 +72,11 @@ struct ExportFacts: Equatable, Sendable {
 
     // MARK: Building
 
+    /// The size a movie plays at: the stored frame size turned by the track's transform (a portrait movie is stored sideways).
+    static func uprightSize(_ stored: CGSize, transform: CGAffineTransform) -> CGSize {
+        ExportSettings.isQuarterTurn(transform) ? CGSize(width: stored.height, height: stored.width) : stored
+    }
+
     /// Size of a file in bytes, nil when it cannot be read.
     static func fileSize(_ url: URL) -> Int64? {
         (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) }

@@ -349,17 +349,18 @@ extension EditorModel {
             try ExportFiles.requireRoom(forBytes: known)
         }
         let saver = photoSaver, album = albumSkipped ? nil : batchAlbumTitle
-        let toLibrary: @Sendable (URL, ExportFacts) async throws -> Void = { file, _ in
-            let outcome = try await saver.save([file], toAlbum: album)
-            if outcome.saved == 0 { throw PhotosNotSaved() }
+        // To Photos, finished files go to the library in groups: one change for several photos, and a file that does not
+        // save fails only its own item.
+        let toLibrary: @Sendable ([URL]) async throws -> [Bool] = { files in
+            try await saver.saveEach(files, toAlbum: album)
         }
-        let sink: (@Sendable (URL, ExportFacts) async throws -> Void)? = toPhotos ? toLibrary : nil
+        let groupSink: (@Sendable ([URL]) async throws -> [Bool])? = toPhotos ? toLibrary : nil
 
         let relay = run.relay
         let result = try await BatchExport.run(
             items: items, look: look, intensity: intensity, usesFaces: usesFaces, engine: engine, settings: exportSettings,
             usesReference: usesColorReference, fallbackReference: batchReference, conversion: manualLogConversion,
-            openItemStats: await openItemStats(), statsCache: matchStats, sink: sink,
+            openItemStats: await openItemStats(), statsCache: matchStats, groupSink: groupSink,
             itemFinished: { [weak self] done, _ in
                 Task { @MainActor in
                     self?.batchDone = done

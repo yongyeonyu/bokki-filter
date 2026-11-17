@@ -27,7 +27,7 @@ extension VideoFilter {
                         #endif
                         continue
                     }
-                    pipes.fail(writer.error ?? CancellationError())
+                    pipes.fail(failure(writer.error))
                     flag.cancel()
                 }
                 finished = true

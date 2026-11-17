@@ -296,6 +296,23 @@ extension VideoFilter {
         /// The tracks other than the picture that go through untouched.
         static let carriedTypes: [AVMediaType] = [.audio, .timecode, .metadata, .text, .subtitle, .closedCaption]
 
+        /// A length in seconds that is a real number: an indefinite or invalid time (NaN, infinity) and a negative one are 0.
+        static func finiteSeconds(_ seconds: Double) -> Double { seconds.isFinite ? max(seconds, 0) : 0 }
+
+        /// About how many frames a track holds; 0 when the rate or the length is not a real number (never a crash).
+        static func frameCount(frameRate: Double, seconds: Double) -> Int {
+            let frames = frameRate * seconds
+            guard frames.isFinite, frames > 0, frames < Double(Int32.max) else { return 0 }
+            return Int(frames.rounded())
+        }
+
+        /// About how many bytes a movie of `duration` seconds takes at the video rate and the sound's rate.
+        static func estimatedBytes(bitRate: Int, audioRate: Double, duration: Double) -> Int64 {
+            let bytes = (Double(bitRate) + audioRate) * duration / 8
+            guard duration > 0, bytes.isFinite, bytes > 0 else { return 0 }
+            return bytes >= Double(Int64.max) ? Int64.max : Int64(bytes)
+        }
+
         /// `convertsToRec709`: a Log conversion is on the picture, so it comes out as SDR Rec.709 (`SourceColor.convertedToRec709`).
         static func make(asset: AVURLAsset, settings: ExportSettings, convertsToRec709: Bool = false) async throws -> Plan {
             let tracks = try await asset.load(.tracks)
@@ -313,7 +330,7 @@ extension VideoFilter {
             let color = convertsToRec709 ? sourceColor.convertedToRec709 : sourceColor
             let firstFrame = segments.first { !$0.isEmpty }?.timeMapping.target.start ?? .zero
             let assetDuration = try await asset.load(.duration)
-            let duration = assetDuration.seconds
+            let duration = finiteSeconds(assetDuration.seconds)
 
             var others: [TrackSource] = []
             for other in tracks where Self.carriedTypes.contains(other.mediaType) {
@@ -329,8 +346,8 @@ extension VideoFilter {
                 warnings.append("The target size is too small for this video's sound; the file will be larger.")
             }
             let creationDate = try? await asset.load(.creationDate)?.load(.dateValue)
-            let frames = Int((Double(frameRate) * range.duration.seconds).rounded())
-            let bytes = duration > 0 ? Int64((Double(bitRate) + audioRate) * duration / 8) : 0
+            let frames = frameCount(frameRate: Double(frameRate), seconds: range.duration.seconds)
+            let bytes = estimatedBytes(bitRate: bitRate, audioRate: audioRate, duration: duration)
             return Plan(asset: asset, video: try await TrackSource(track), others: others,
                         trackGroups: try await asset.load(.trackGroups).map { $0.trackIDs.map(\.int32Value) },
                         metadata: try await asset.load(.metadata), size: size, outputSize: outputSize, transform: transform,

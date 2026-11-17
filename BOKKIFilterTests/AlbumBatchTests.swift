@@ -196,8 +196,9 @@ struct AlbumBatchTests {
         _ = try await pick(model, reader)
         await model.save(to: .photos)
         #expect(saver.albums == Array(repeating: "Holiday · BOKKI", count: 3))
-        // The 2nd is not fetched before the 1st is saved, the 3rd not before the 2nd is.
-        #expect(saver.fetchedAtSave == [["a.jpg"], ["a.jpg", "b.jpg"], ["a.jpg", "b.jpg", "c.jpg"]])
+        // Finished photos are handed to the library as a group (this saver takes them one by one), so all three
+        // were fetched, one after the other, before the first save.
+        #expect(saver.fetchedAtSave == Array(repeating: ["a.jpg", "b.jpg", "c.jpg"], count: 3))
         #expect(reader.fetchedNames == ["a.jpg", "b.jpg", "c.jpg"], "the opened item is not downloaded again")
         #expect(model.status?.hasPrefix("3 saved") == true)
         #expect(model.message == nil && !model.exporting)

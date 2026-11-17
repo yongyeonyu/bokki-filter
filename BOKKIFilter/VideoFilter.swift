@@ -44,7 +44,7 @@ enum VideoFilter {
         let (natural, transform) = try await track.load(.naturalSize, .preferredTransform)
         let turned = natural.applying(transform)
         return Info(size: CGSize(width: abs(turned.width), height: abs(turned.height)),
-                    duration: try await asset.load(.duration).seconds)
+                    duration: Plan.finiteSeconds(try await asset.load(.duration).seconds))
     }
 
     /// The first frame, as a still file the photo path can read for the thumbnails.
@@ -110,6 +110,8 @@ enum VideoFilter {
         case photoOnlyLook(String)
         case tooLarge
         case lookFailed
+        /// The reader or writer stopped without saying why: the movie could not be made, and nobody cancelled it.
+        case writeFailed
 
         var errorDescription: String? {
             switch self {
@@ -117,9 +119,14 @@ enum VideoFilter {
             case .photoOnlyLook(let name): "\(name) is a look for photos only."
             case .tooLarge: "This video is too large to filter on this device."
             case .lookFailed: "The look could not be applied to this video."
+            case .writeFailed: "This video could not be saved."
             }
         }
     }
+
+    /// The reason a reader or writer gave, or `writeFailed` when it gave none. Never `CancellationError`: that is for the
+    /// person (or the system) stopping the export, and a batch treats it as the end of the whole batch.
+    static func failure(_ reason: Error?) -> Error { reason ?? ExportError.writeFailed }
 
     /// A finished export. `isOriginal` means nothing had to change, so `url` is the source file itself and is not the
     /// export's to delete. `warnings` name what was left out (an extra video track, a track the writer could not take).
@@ -202,7 +209,7 @@ enum VideoFilter {
     /// track in the plan was copied.
     static func exportFacts(of plan: Plan, output: URL, source: URL, started: Date, warnings: [String]) -> ExportFacts {
         ExportFacts(kind: .video, format: plan.color.codec == .h264 ? "H.264" : "HEVC", bitDepth: plan.color.isTenBit ? 10 : 8,
-                    isHDR: plan.color.isHDR, size: plan.outputSize, duration: plan.duration,
+                    isHDR: plan.color.isHDR, size: ExportFacts.uprightSize(plan.outputSize, transform: plan.transform), duration: plan.duration,
                     audioCopied: plan.others.contains { $0.mediaType == .audio }, isOriginal: false,
                     seconds: Date().timeIntervalSince(started), sourceBytes: ExportFacts.fileSize(source),
                     outputBytes: ExportFacts.fileSize(output), warnings: warnings)

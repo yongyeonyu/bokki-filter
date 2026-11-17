@@ -193,14 +193,16 @@ struct ExportSettings: Sendable, Equatable, Codable {
         let sourcePixels = max(1, sourceSize.width * sourceSize.height)
         let fps = min(max(frameRate > 0 ? frameRate : 30, 1), 120)
         func clamped(_ value: Double) -> Int {
-            min(max(Int(value.rounded()), Self.bitrateRange.lowerBound), Self.bitrateRange.upperBound)
+            // Bounded as a number first: a rate that is not a real number or is astronomically large never reaches `Int(_:)`.
+            let low = Double(Self.bitrateRange.lowerBound), high = Double(Self.bitrateRange.upperBound)
+            return Int((value.isNaN ? low : min(max(value, low), high)).rounded())
         }
         switch videoSize {
         case .source:
             guard sourceIsDelivery else { return clamped(outPixels * fps * VideoLimits.intermediateBitsPerPixel) }
-            guard sourceBitrate > 0 else { return clamped(outPixels * fps * Self.fallbackBitsPerPixel) }
+            guard sourceBitrate > 0, sourceBitrate.isFinite else { return clamped(outPixels * fps * Self.fallbackBitsPerPixel) }
             // The source's own rate is kept, even above the usual bounds, up to what the encoder takes.
-            if outPixels == sourcePixels { return min(Int(sourceBitrate.rounded()), VideoLimits.hevcBitrateCeiling) }
+            if outPixels == sourcePixels { return Int(min(sourceBitrate, Double(VideoLimits.hevcBitrateCeiling)).rounded()) }
             return clamped(sourceBitrate * outPixels / sourcePixels)
         case .low, .mid, .high:
             return clamped(outPixels * fps * (videoSize.bitsPerPixel ?? Self.fallbackBitsPerPixel))

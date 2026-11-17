@@ -100,7 +100,7 @@ extension VideoFilter {
                         // The encoder can have filled up while the frame rendered: it stays first in line.
                         guard input.isReadyForMoreMediaData else { return }
                         pending.removeFirst()
-                        guard adaptor.append(next.buffer, withPresentationTime: next.time) else { throw writer.error ?? CancellationError() }
+                        guard adaptor.append(next.buffer, withPresentationTime: next.time) else { throw VideoFilter.failure(writer.error) }
                         frames += 1
                         if frames % VideoLimits.progressStep == 0, plan.duration > 0 { progress(min(1, next.time.seconds / plan.duration)) }
                         // A look that keeps failing is not worth rendering the rest of the movie for.
@@ -127,10 +127,10 @@ extension VideoFilter {
                     pending.append((nil, buffer, time))
                     continue
                 }
-                guard let pool = adaptor.pixelBufferPool else { throw writer.error ?? CancellationError() }
+                guard let pool = adaptor.pixelBufferPool else { throw VideoFilter.failure(writer.error) }
                 var made: CVPixelBuffer?
                 CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
-                guard let target = made else { throw CancellationError() }
+                guard let target = made else { throw VideoFilter.failure(writer.error) }
                 let destination = CIRenderDestination(pixelBuffer: target)
                 let space = plan.color.space
                 destination.colorSpace = space
