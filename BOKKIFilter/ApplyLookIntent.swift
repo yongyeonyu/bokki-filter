@@ -95,7 +95,7 @@ struct ApplyLookIntent: AppIntent {
         }
     }
 
-    func perform() async throws -> some IntentResult & ReturnsValue<[IntentFile]> {
+    func perform() async throws -> some IntentResult & ReturnsValue<[IntentFile]> & ProvidesDialog {
         guard !files.isEmpty else { throw ApplyLookError.noFiles }
         guard let chosen = LookQuery.allLooks().first(where: { $0.id == look.id }) else { throw ApplyLookError.unknownLook }
         let inputs = files
@@ -113,7 +113,8 @@ struct ApplyLookIntent: AppIntent {
             }
             return try await Self.process(inputs, look: chosen, intensity: intensity, usesFaces: faces)
         }
-        return .result(value: made)
+        let note = Self.failureNote(failed: made.failedCount, total: inputs.count, reason: made.firstFailure)
+        return .result(value: made.files, dialog: IntentDialog(stringLiteral: note ?? ""))
     }
 
     // MARK: Pure helpers
@@ -129,6 +130,21 @@ struct ApplyLookIntent: AppIntent {
     static func outputName(for input: String, look: String) -> String {
         let stem = ExportFiles.safeName((input as NSString).deletingPathExtension, fallback: "Item")
         return "BOKKI-\(stem)-\(ExportFiles.safeName(look))"
+    }
+
+    /// What a run says when some files did not come out. Nil when every file worked (nothing to add to the result).
+    static func failureNote(failed: Int, total: Int, reason: String?) -> String? {
+        guard failed > 0 else { return nil }
+        let head = failed == 1 ? "1 of \(total) files could not be filtered and is left out." : "\(failed) of \(total) files could not be filtered and are left out."
+        guard let reason, !reason.isEmpty else { return head }
+        return "\(head) \(reason)"
+    }
+
+    /// The new files, and what went wrong for the ones that are missing.
+    struct Outcome {
+        var files: [IntentFile]
+        var failedCount: Int
+        var firstFailure: String?
     }
 
     // MARK: Gate and access
@@ -156,7 +172,7 @@ struct ApplyLookIntent: AppIntent {
 
     /// Each file on its own through `BatchExport.run` (the app's path for one item), so each result is known by its input.
     /// The inputs' copies go when this returns; the outputs sit in an `export-` folder that the launch cleanup removes later.
-    private static func process(_ inputs: [IntentFile], look: FilterLook, intensity: Double, usesFaces: Bool) async throws -> [IntentFile] {
+    private static func process(_ inputs: [IntentFile], look: FilterLook, intensity: Double, usesFaces: Bool) async throws -> Outcome {
         ExportFiles.beginExport()
         defer { ExportFiles.endExport() }
         let fileManager = FileManager.default
@@ -170,6 +186,7 @@ struct ApplyLookIntent: AppIntent {
         let engine = FilterEngine()
         var results: [IntentFile] = []
         var firstFailure: String?
+        var failedCount = 0
         for (index, input) in inputs.enumerated() {
             do {
                 try Task.checkCancellation()
@@ -191,6 +208,7 @@ struct ApplyLookIntent: AppIntent {
                     try? fileManager.removeItem(at: outputFolder)
                     throw CancellationError()
                 }
+                failedCount += 1
                 if firstFailure == nil {
                     if case ApplyLookError.failed(let reason) = error { firstFailure = reason } else { firstFailure = ExportMessage.text(for: error) }
                 }
@@ -200,7 +218,7 @@ struct ApplyLookIntent: AppIntent {
             try? fileManager.removeItem(at: outputFolder)
             throw ApplyLookError.failed(firstFailure ?? "This file could not be read.")
         }
-        return results
+        return Outcome(files: results, failedCount: failedCount, firstFailure: firstFailure)
     }
 
     /// The input as a local file with a name and an extension the app's code recognises.

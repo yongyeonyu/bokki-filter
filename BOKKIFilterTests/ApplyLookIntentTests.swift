@@ -57,6 +57,13 @@ struct ApplyLookIntentTests {
         #expect(try await query.entities(for: ["no-such-look", ""]).isEmpty)
     }
 
+    @Test func failureNoteIsSilentOnlyWhenEverythingWorked() {
+        #expect(ApplyLookIntent.failureNote(failed: 0, total: 3, reason: nil) == nil)
+        #expect(ApplyLookIntent.failureNote(failed: 1, total: 3, reason: nil) == "1 of 3 files could not be filtered and is left out.")
+        #expect(ApplyLookIntent.failureNote(failed: 2, total: 5, reason: "Not enough space.")
+                == "2 of 5 files could not be filtered and are left out. Not enough space.")
+    }
+
     @Test func refusesWhenAccessHasExpiredAndReleasesTheGate() async {
         let gate = ExportGate()
         var ran = false
