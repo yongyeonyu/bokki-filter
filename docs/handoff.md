@@ -35,6 +35,8 @@ BOKKI Filter(`~/Documents/BOKKI Filter`, iOS 26 SwiftUI, XcodeGen) 출시 작업
 ## 마지막 실행
 
 - 2026-11-17 `BOKKI-Filter-Test`: 단위 344개(43 스위트) 전부 통과. UI 22개 — 16 통과, 6 건너뜀(레이아웃 투어 4, 스토어 촬영 1, 아이패드 전용 1), 실패 0(전후 비교 테스트 1개는 한 번 실패 후 원인 수정, 2회 연속 통과).
+- 2026-11-17 리뷰·성능 작업 뒤(BOKKI Cam main 6b8397c: `.cubebin` 번들, Float 큐브 값, HDR 할레이션·블룸): 단위 445개(52 스위트) 통과, 실패 0, 건너뜀 2(`BOKKI_PERF=1`일 때만 도는 계측). UI 22개 — 16 통과, 6 건너뜀, 실패 0. 이 변경은 TestFlight 1.0(3)에 들어 있지 않다.
+- 리뷰에서 고치지 않고 남긴 것: Apple Log 2 색역 근사, 색 기준 행렬 ±5 허용, `FilterEngine.prepared` 상한 없음, 룩 뒤 축소 순서(48MP에서 느림, 바꾸면 픽셀이 달라져 대표 승인 필요), 12MP 첫 미리보기 측정 변동. 실기기 확인: Apple Log 곡선(`CIColorCurves` 513 샘플), 큰 사진 빠른 경로의 미리보기, HDR·RAW 미리보기.
 - TestFlight: 아래 "TestFlight 기록" 참고.
 - 촬영·빌드 보조 스크립트는 외장 볼륨 `/Volumes/BOKKIFilterWork/shots/`(build.sh, unit.sh, ui.sh, scene.sh, quick.sh, compose.py). 볼륨을 비우면 사라지므로 필요하면 다시 만든다.
 

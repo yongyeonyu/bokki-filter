@@ -53,12 +53,12 @@ struct LookTuning: View {
             .frame(minHeight: 44)
             LookScopesView(scopes: scopes, ink: ink)
             VStack(spacing: 2) {
-                row("Saturation", \.baseChroma, 0...2, neutral: 1)
-                row("Contrast", \.contrast, -0.4...0.4, neutral: 0)
-                row("Warmth", \.warmth, -0.04...0.04, neutral: 0)
-                row("Tint", \.tint, -0.04...0.04, neutral: 0)
-                row("Shadows", \.shadows, -0.1...0.1, neutral: 0)
-                row("Highlights", \.highlights, -0.1...0.1, neutral: 0)
+                row("Saturation", \.baseChroma, UserLooks.Tuning.saturation, neutral: 1)
+                row("Contrast", \.contrast, UserLooks.Tuning.contrast, neutral: 0)
+                row("Warmth", \.warmth, UserLooks.Tuning.warmth, neutral: 0)
+                row("Tint", \.tint, UserLooks.Tuning.tint, neutral: 0)
+                row("Shadows", \.shadows, UserLooks.Tuning.shadows, neutral: 0)
+                row("Highlights", \.highlights, UserLooks.Tuning.highlights, neutral: 0)
             }
         }
         .padding(.horizontal, 20)
@@ -68,7 +68,7 @@ struct LookTuning: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         .tint(tint)
         .foregroundStyle(ink)
-        .onAppear { recipe = CameraLUTRecipe.recipe(forIdentifier: look.id) ?? CameraLUTRecipe() }
+        .onAppear { recipe = UserLooks.sanitized(CameraLUTRecipe.recipe(forIdentifier: look.id) ?? CameraLUTRecipe()) }
         .onDisappear {
             settle?.cancel()
             if !removed { save(persisting: true) }

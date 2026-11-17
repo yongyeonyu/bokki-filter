@@ -13,7 +13,8 @@ enum ToneMeasure {
     static let movieFrames = 5
 
     /// A photo from its file data, after the colour reference's correction. The small copy is decoded by ImageIO (no full-size
-    /// decode) and turned upright. Nil when the data cannot be read.
+    /// decode) and turned upright. A picture with transparency is laid on white first, as an export does, so that the numbers
+    /// are those of the saved picture. Nil when the data cannot be read.
     static func photo(data: Data, correction: FilterEngine.PreCorrection?) -> ToneMatch.Stats? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [
@@ -21,7 +22,11 @@ enum ToneMeasure {
                   kCGImageSourceCreateThumbnailWithTransform: true,
                   kCGImageSourceThumbnailMaxPixelSize: photoSide,
               ] as CFDictionary) else { return nil }
-        let image = CIImage(cgImage: small)
+        var image = CIImage(cgImage: small)
+        switch small.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: break
+        default: image = FilterEngine.flattenedOnWhite(image)
+        }
         return ToneMatch.stats(of: correction?(image) ?? image, context: context)
     }
 
@@ -32,16 +37,30 @@ enum ToneMeasure {
         return (0..<n).map { duration * (Double($0) + 0.5) / Double(n) }
     }
 
-    /// A movie from up to `movieFrames` poster frames spread over it, after the colour reference's correction and the Log
+    /// The same for a video track that starts at `start` on the movie's timeline (a movie whose picture begins after its sound).
+    static func frameTimes(start: Double, duration: Double, count: Int = movieFrames) -> [Double] {
+        let first = start.isFinite ? max(start, 0) : 0
+        return frameTimes(duration: duration, count: count).map { first + $0 }
+    }
+
+    /// A movie from up to `movieFrames` poster frames spread over its picture, after the colour reference's correction and the Log
     /// conversion, averaged into one set of stats. Measured once per movie: the movie then gets one fixed adjustment.
     /// A Log conversion expects the frame's stored values read as Rec.709, so that is how the frames are read then.
     static func movie(url: URL, correction: FilterEngine.PreCorrection?, conversion: DLogConversion?) async -> ToneMatch.Stats? {
         let asset = AVURLAsset(url: url)
-        guard let length = try? await asset.load(.duration).seconds else { return nil }
+        // The frames are spread over the video track, not over the whole movie: the sound may start earlier or run longer.
+        var start = 0.0
+        var length = (try? await asset.load(.duration))?.seconds ?? .nan
+        if let track = try? await asset.loadTracks(withMediaType: .video).first,
+           let range = try? await track.load(.timeRange), range.duration.seconds.isFinite, range.duration.seconds > 0 {
+            start = range.start.seconds
+            length = range.duration.seconds
+        }
+        guard length.isFinite else { return nil }
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: photoSide, height: photoSide)
-        let times = frameTimes(duration: length).map { CMTime(seconds: $0, preferredTimescale: 600) }
+        let times = frameTimes(start: start, duration: length).map { CMTime(seconds: $0, preferredTimescale: 600) }
         var found: [ToneMatch.Stats] = []
         for time in times {
             if Task.isCancelled { return nil }
@@ -54,7 +73,7 @@ enum ToneMeasure {
             if let stats = ToneMatch.stats(of: image, context: context) { found.append(stats) }
         }
         guard !found.isEmpty else { return nil }
-        return ToneMatch.average(found) ?? ToneMatch.Stats(logLuminance: 0, neutral: SIMD3(1, 1, 1), reliable: false)
+        return ToneMatch.average(found, framesOfOneItem: true) ?? ToneMatch.Stats(logLuminance: 0, neutral: SIMD3(1, 1, 1), reliable: false)
     }
 }
 

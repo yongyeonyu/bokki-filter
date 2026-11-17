@@ -30,6 +30,38 @@ enum UserLooks {
         let name: String
     }
 
+    /// What the six sliders of the tuning sheet can set. A stored recipe is brought back inside these.
+    enum Tuning {
+        static let saturation = 0.0...2.0
+        static let contrast = -0.4...0.4
+        static let warmth = -0.04...0.04
+        static let tint = -0.04...0.04
+        static let shadows = -0.1...0.1
+        static let highlights = -0.1...0.1
+    }
+
+    /// The recipe as the sliders could have made it: the six values inside their ranges (anything that is not a number, or
+    /// not there, back to untouched), every other field of the recipe at its default. What a device stores is not trusted
+    /// to be what the sliders wrote: a hand-edited or damaged value must not reach the renderer.
+    static func sanitized(_ recipe: CameraLUTRecipe) -> CameraLUTRecipe {
+        func fit(_ value: Double, _ range: ClosedRange<Double>, _ neutral: Double) -> Double {
+            value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : neutral
+        }
+        var clean = CameraLUTRecipe()
+        clean.baseChroma = fit(recipe.baseChroma, Tuning.saturation, 1)
+        clean.contrast = fit(recipe.contrast, Tuning.contrast, 0)
+        clean.warmth = fit(recipe.warmth, Tuning.warmth, 0)
+        clean.tint = fit(recipe.tint, Tuning.tint, 0)
+        clean.shadows = fit(recipe.shadows, Tuning.shadows, 0)
+        clean.highlights = fit(recipe.highlights, Tuning.highlights, 0)
+        return clean
+    }
+
+    /// An id this app made ("user-" and a UUID). A stored list is not trusted to name only files inside the folder.
+    private static func isOurID(_ id: String) -> Bool {
+        id.hasPrefix("user-") && id.count <= 64 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+    }
+
     private static let entriesKey = "bokki.filter.imported.v1"
     private static let recipesKey = "bokki.filter.recipes.v1"
 
@@ -62,7 +94,7 @@ enum UserLooks {
     static func loadImported() -> [FilterLook] {
         guard let folder else { return [] }
         return entries.compactMap { entry in
-            guard let data = try? Data(contentsOf: folder.appendingPathComponent(entry.id).appendingPathExtension("cube")),
+            guard isOurID(entry.id), let data = try? Data(contentsOf: folder.appendingPathComponent(entry.id).appendingPathExtension("cube")),
                   let cube = try? parse(data, id: entry.id, name: entry.name) else { return nil }
             return FilterLook(id: entry.id, name: entry.name, group: groupName, cube: cube)
         }
@@ -87,7 +119,7 @@ enum UserLooks {
     }
 
     static func remove(_ id: String) {
-        if let folder { try? FileManager.default.removeItem(at: folder.appendingPathComponent(id).appendingPathExtension("cube")) }
+        if let folder, isOurID(id) { try? FileManager.default.removeItem(at: folder.appendingPathComponent(id).appendingPathExtension("cube")) }
         entries.removeAll { $0.id == id }
         saveRecipe(nil, forIdentifier: id)
     }
@@ -123,7 +155,7 @@ enum UserLooks {
         guard cube.descriptor.dimension == .threeD else { throw ImportError.oneDimensional }
         guard cube.descriptor.size <= largestCube else { throw ImportError.tooLarge }
         guard cube.domainMinimum == (try? LUTRGB(red: 0, green: 0, blue: 0)), cube.domainMaximum == (try? LUTRGB(red: 1, green: 1, blue: 1)),
-              cube.values.allSatisfy({ valueLimits.contains($0.red) && valueLimits.contains($0.green) && valueLimits.contains($0.blue) }) else {
+              cube.values.allSatisfy({ valueLimits.contains(Double($0.red)) && valueLimits.contains(Double($0.green)) && valueLimits.contains(Double($0.blue)) }) else {
             throw ImportError.unsupportedRange
         }
         return cube
@@ -142,13 +174,14 @@ enum UserLooks {
 
     /// At launch, before anything is rendered.
     static func installSavedRecipes() {
-        for (id, recipe) in recipes { CameraLUTRecipe.setUserRecipe(recipe, forIdentifier: id) }
+        for (id, recipe) in recipes { CameraLUTRecipe.setUserRecipe(sanitized(recipe), forIdentifier: id) }
     }
 
     /// The look follows at once; `nil` returns it to untouched. Only the Custom look and imported looks can be changed.
     static func saveRecipe(_ recipe: CameraLUTRecipe?, forIdentifier id: String, persisting: Bool = true) {
         guard CameraLUTRecipe.isUserEditable(id) else { return }
-        CameraLUTRecipe.setUserRecipe(recipe, forIdentifier: id)
-        if persisting { recipes[id] = recipe }
+        let clean = recipe.map(sanitized)
+        CameraLUTRecipe.setUserRecipe(clean, forIdentifier: id)
+        if persisting { recipes[id] = clean }
     }
 }

@@ -33,9 +33,16 @@ enum LogDetection {
     /// The first video track's Log flavour, or nil.
     static func kind(of asset: AVAsset) async -> LogKind? {
         guard let track = try? await asset.loadTracks(withMediaType: .video).first,
-              let descriptions = try? await track.load(.formatDescriptions),
-              let first = descriptions.first else { return nil }
-        return kind(of: first)
+              let descriptions = try? await track.load(.formatDescriptions) else { return nil }
+        return kind(ofFormatDescriptions: descriptions)
+    }
+
+    /// A track may list more than one format (a clip that changed its encoding): the first one that names a Log curve decides.
+    static func kind(ofFormatDescriptions descriptions: [CMFormatDescription]) -> LogKind? {
+        for description in descriptions {
+            if let found = kind(of: description) { return found }
+        }
+        return nil
     }
 
     static func conversion(for kind: LogKind) -> DLogConversion? {

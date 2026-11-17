@@ -64,6 +64,8 @@ actor FilterEngine {
         let colorReference: CameraColorReference?
 
         var hasGainMap: Bool { gainMap != nil }
+        /// The file has an alpha channel (PNG, some HEIC and TIFF). Such a picture is laid on white, here and in a saved file.
+        var hasAlpha: Bool { properties[kCGImagePropertyHasAlpha as String] as? Bool == true }
         var isDeep: Bool { bitDepth > 8 || format == .raw || format == .dng }
     }
 
@@ -129,15 +131,54 @@ actor FilterEngine {
 
     func load(_ data: Data) -> Photo? {
         guard let source = CIImage(data: data, options: [.applyOrientationProperty: true]) else { return nil }
-        func scaled(_ side: CGFloat) -> CIImage {
-            let k = min(1, side / max(source.extent.width, source.extent.height))
-            return source.transformed(by: CGAffineTransform(scaleX: k, y: k))
+        let info = Self.sourceInfo(data: data, image: source)
+        // What is shown is what is saved: a picture with transparency is laid on white (see `exportWithFacts`), not left to
+        // show whatever is behind the screen.
+        var shown = info.hasAlpha ? Self.flattenedOnWhite(source) : source
+        var thumbnailSource = shown
+        // A big photo is decoded once, at the size it is shown, and kept as pixels. Left lazy, every preview, thumbnail and graph
+        // decoded the whole file again (48 MP: 0.4 s per preview, 20 s for the row of thumbnails). RAW and HDR keep the lazy path:
+        // their development and range are not ImageIO's to decide.
+        let long = max(source.extent.width, source.extent.height)
+        if long > Self.previewSide * 1.5, !info.isHDR, info.format != .raw, info.format != .dng,
+           let small = Self.downsampled(data, side: Int(Self.previewSide)) {
+            shown = info.hasAlpha ? Self.flattenedOnWhite(small) : small
+            thumbnailSource = Self.pixels(of: shown, scaledTo: Self.thumbnailSide, context: readback) ?? shown
         }
-        let preview = scaled(1800)
+        func scaled(_ image: CIImage, _ side: CGFloat) -> CIImage {
+            let k = min(1, side / max(image.extent.width, image.extent.height))
+            return image.transformed(by: CGAffineTransform(scaleX: k, y: k))
+        }
+        let preview = scaled(shown, Self.previewSide)
         let faces = CameraFaceRegionDetector.detect(in: preview)
-        return Photo(source: source, preview: preview, thumbnail: scaled(240), faces: faces,
-                     previewColors: CameraFaceRegionDetector.colors(in: preview, faces: faces),
-                     info: Self.sourceInfo(data: data, image: source))
+        return Photo(source: source, preview: preview, thumbnail: scaled(thumbnailSource, Self.thumbnailSide), faces: faces,
+                     previewColors: CameraFaceRegionDetector.colors(in: preview, faces: faces), info: info)
+    }
+
+    static let previewSide: CGFloat = 1800
+    static let thumbnailSide: CGFloat = 240
+
+    /// The photo decoded by ImageIO at `side` pixels on the long edge, upright, in its own colour space.
+    static func downsampled(_ data: Data, side: Int) -> CIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceShouldCacheImmediately: true,
+                  kCGImageSourceThumbnailMaxPixelSize: side,
+              ] as CFDictionary) else { return nil }
+        return CIImage(cgImage: cg)
+    }
+
+    /// `image` reduced to `side` (Lanczos) and rendered to pixels once, so that drawing it again costs nothing upstream.
+    static func pixels(of image: CIImage, scaledTo side: CGFloat, context: CIContext) -> CIImage? {
+        let extent = image.extent
+        guard !extent.isInfinite, extent.width > 0, extent.height > 0 else { return nil }
+        let k = min(1, side / max(extent.width, extent.height))
+        let small = image.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: k, kCIInputAspectRatioKey: 1])
+        let bounds = small.extent.integral
+        guard let cg = context.createCGImage(small, from: bounds, format: .RGBA8, colorSpace: image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)) else { return nil }
+        return CIImage(cgImage: cg)
     }
 
     static func sourceInfo(data: Data, image: CIImage) -> SourceInfo {
@@ -191,9 +232,23 @@ actor FilterEngine {
             preparedCube = try renderer.prepare(cube)
             prepared[look.id] = preparedCube
         }
+        let colors = Self.faceColors(for: photo, lookID: look.id, usesFaces: usesFaces, preCorrection: preCorrection, match: match)
         return try renderer.filteredImage(image, lut: cube, intensity: intensity, preparedCube: preparedCube, canvas: image.extent,
-                                          faces: usesFaces ? photo.faces : [], faceColors: usesFaces ? photo.previewColors : nil,
+                                          faces: usesFaces ? photo.faces : [], faceColors: colors,
                                           includesFinish: includesFinish, includesCorrection: false)
+    }
+
+    /// The colours the look's skin protection judges: the face and its surroundings as the look will see them. They were
+    /// measured when the photo was opened, before any colour correction or match gain; once one of those changes the picture
+    /// (a gain of up to two stops), the measure is taken again on the small preview with the same steps, so that a face that
+    /// was brightened to match is not protected as the dark one it was. Only a look that has skin protection pays for it.
+    static func faceColors(for photo: Photo, lookID: String, usesFaces: Bool, preCorrection: PreCorrection?,
+                           match: ToneMatch.Adjustment?) -> CameraLUTFaceColors? {
+        guard usesFaces else { return nil }
+        let changes = preCorrection != nil || (match.map { !$0.isIdentity } ?? false)
+        guard changes, !photo.faces.isEmpty, CameraLUTFaceGuard.strength(forIdentifier: lookID) != nil else { return photo.previewColors }
+        let seen = beforeLook(photo.preview, preCorrection: preCorrection, match: match)
+        return CameraFaceRegionDetector.colors(in: seen, faces: photo.faces) ?? photo.previewColors
     }
 
     /// What the look is given: the colour reference's correction, then the batch's match. One place, for the picture, the
@@ -295,8 +350,7 @@ actor FilterEngine {
             guard !Self.isTooLarge(extent: photo.source.extent, deep: info.isDeep || info.isHDR) else { throw PhotoError.tooLarge }
             // A picture with transparency (PNG) is laid on white first: neither JPEG nor the 10-bit encoder keeps it, and
             // transparent pixels are black underneath.
-            let hasAlpha = info.properties[kCGImagePropertyHasAlpha as String] as? Bool == true
-            let base = hasAlpha ? Self.flattenedOnWhite(photo.source) : photo.source
+            let base = info.hasAlpha ? Self.flattenedOnWhite(photo.source) : photo.source
             let graded = try graded(base, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
                                     preCorrection: preCorrection, match: match)
             let finished = Self.resized(graded.cropped(to: photo.source.extent), maxLongEdge: maxLongEdge)

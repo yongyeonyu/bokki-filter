@@ -27,10 +27,15 @@ struct LookScopes: Sendable {
 
     /// Reads an image's pixels in sRGB.
     static func pixels(_ image: CIImage, context: CIContext) -> (bytes: [UInt8], width: Int, height: Int)? {
-        let width = Int(image.extent.width), height = Int(image.extent.height)
-        guard width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let extent = image.extent
+        // An image without bounds (a colour fill) cannot be read, and a fractional extent is read whole pixels outward, as the
+        // renderer does, so that the buffer is never smaller than what is written.
+        guard !extent.isInfinite, !extent.isNull, !extent.isEmpty else { return nil }
+        let bounds = extent.integral
+        let width = Int(bounds.width), height = Int(bounds.height)
+        guard width > 0, height > 0, width * height <= 16_000_000, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
-        context.render(image, toBitmap: &bytes, rowBytes: width * 4, bounds: image.extent, format: .RGBA8, colorSpace: space)
+        context.render(image, toBitmap: &bytes, rowBytes: width * 4, bounds: bounds, format: .RGBA8, colorSpace: space)
         return (bytes, width, height)
     }
 

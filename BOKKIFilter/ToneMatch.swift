@@ -7,12 +7,13 @@ import simd
 /// each item gets a small gain per channel (in linear light) so the batch ends up with the same exposure and white
 /// balance as a target: one chosen item, or the batch average.
 ///
-/// Measuring: a picture is shrunk to about 128 px, read as linear float pixels, and reduced to two numbers: the mean
-/// log2 luminance of the mid-tones (exposure) and an estimated neutral colour (white balance).
+/// Measuring: a picture is shrunk to about 128 px, read as linear float pixels, and reduced to a few numbers: the mean
+/// log2 luminance of the mid-tones (exposure), an estimated neutral colour (white balance) with how far it can be trusted,
+/// and where the picture's highlights sit (so that a brightening never pushes them past white).
 ///
 /// Scenes that are meant to differ (a sunset next to noon, a night shot next to a day shot) are protected only by the
 /// limits (`exposureLimit`, `channelLimit`): the matcher cannot tell an intended mood from a mistake, so it never moves
-/// an item further than the limits allow.
+/// an item further than the limits allow. It also never brightens an item whose highlights are already at white.
 enum ToneMatch {
     /// What is measured from one picture, in linear light.
     struct Stats: Equatable, Sendable, Codable {
@@ -22,6 +23,12 @@ enum ToneMatch {
         var neutral: SIMD3<Double>
         /// False when too few usable pixels are left (very dark, clipped, flat colour).
         var reliable: Bool
+        /// The 99th percentile of the brightest channel over all pixels, clipped ones included, in linear light. A brightening
+        /// is held back so that this still ends at 1 or below. 0 means unknown: no ceiling.
+        var highlight: Double = 0
+        /// 0...1: how much the neutral can be trusted. A picture whose least coloured pixels are clearly coloured (a cream
+        /// wall, wood, a face filling the frame) may not have a neutral at all, so its white balance is applied only that far.
+        var neutralConfidence: Double = 1
     }
 
     /// A per-item correction: one gain per channel in linear light.
@@ -75,12 +82,18 @@ enum ToneMatch {
     static let blackLevel: Float = 0.002
     /// Share of the pixels that must survive for the measurement to be trusted.
     static let minimumUsableShare = 0.05
+    /// More than this share of clipped pixels (snow, a blown sky, a lit screen): what is left is not the picture's exposure.
+    static let maxClippedShare = 0.4
     /// Mid-tones: between these luminance percentiles.
     static let midtoneRange = 0.10...0.90
     /// The neutral is taken from this share of the usable pixels with the lowest chroma.
     static let neutralShare = 0.30
     /// If even the least coloured pixels are this saturated ((max - min) / max), the picture is a flat colour.
     static let maxNeutralChroma = 0.5
+    /// The neutral is trusted fully up to this chroma of the least coloured pixels, and less and less up to `maxNeutralChroma`.
+    static let fullConfidenceChroma = 0.25
+    /// Which percentile of the brightest channel is `Stats.highlight`: the brightest 1 % may clip.
+    static let highlightPercentile = 0.99
 
     private static let lumaWeights = SIMD3<Double>(0.2126, 0.7152, 0.0722)
 
@@ -120,22 +133,29 @@ enum ToneMatch {
 
     /// The pure part: linear RGB pixels to `Stats`. Clipped and near-black pixels are dropped; the exposure is the mean
     /// log2 luminance between the 10th and 90th luminance percentiles; the neutral is the average of the least coloured
-    /// 30 % of the rest, scaled to luminance 1.
+    /// 30 % of the rest, scaled to luminance 1. A picture that is mostly clipped is not measured.
     static func stats(fromLinearRGB pixels: [SIMD3<Float>]) -> Stats {
         let unusable = Stats(logLuminance: 0, neutral: SIMD3(1, 1, 1), reliable: false)
         guard !pixels.isEmpty else { return unusable }
         struct Sample { let rgb: SIMD3<Double>; let y: Double; let chroma: Double }
         var samples = [Sample]()
         samples.reserveCapacity(pixels.count)
+        var peaks = [Float]()
+        peaks.reserveCapacity(pixels.count)
+        var clipped = 0
         for p in pixels {
             guard p.x.isFinite, p.y.isFinite, p.z.isFinite else { continue }
             let c = SIMD3<Float>(max(p.x, 0), max(p.y, 0), max(p.z, 0))
+            let top = c.max()
+            peaks.append(top)
+            if top >= clipLevel { clipped += 1; continue }
             let y = Float(luminance(SIMD3<Double>(c)))
-            guard c.max() < clipLevel, y > blackLevel else { continue }
-            let hi = Double(c.max()), lo = Double(c.min())
+            guard y > blackLevel else { continue }
+            let hi = Double(top), lo = Double(c.min())
             samples.append(Sample(rgb: SIMD3<Double>(c), y: Double(y), chroma: hi > 0 ? (hi - lo) / hi : 0))
         }
-        guard Double(samples.count) >= minimumUsableShare * Double(pixels.count), samples.count >= 4 else { return unusable }
+        guard Double(samples.count) >= minimumUsableShare * Double(pixels.count), samples.count >= 4,
+              Double(clipped) <= maxClippedShare * Double(peaks.count) else { return unusable }
 
         // Exposure: robust mean of log2 luminance.
         let byLuma = samples.sorted { $0.y < $1.y }
@@ -152,34 +172,55 @@ enum ToneMatch {
         let sum = grey.reduce(SIMD3<Double>.zero) { $0 + $1.rgb } / Double(grey.count)
         let sumY = luminance(sum)
         guard meanChroma <= maxNeutralChroma, sumY > 0, logMean.isFinite else { return unusable }
-        return Stats(logLuminance: logMean, neutral: sum / sumY, reliable: true)
+
+        peaks.sort()
+        let highlight = Double(peaks[min(peaks.count - 1, Int(Double(peaks.count - 1) * highlightPercentile))])
+        let confidence = min(max((maxNeutralChroma - meanChroma) / (maxNeutralChroma - fullConfidenceChroma), 0), 1)
+        return Stats(logLuminance: logMean, neutral: sum / sumY, reliable: true, highlight: highlight, neutralConfidence: confidence)
     }
 
-    /// The batch average of the reliable entries (log luminance and neutral each averaged, neutral renormalised).
-    /// Nil when none is reliable.
-    static func average(_ all: [Stats]) -> Stats? {
+    /// The middle value; the mean of the two middle ones for an even count.
+    private static func median(_ values: [Double]) -> Double {
+        let sorted = values.sorted()
+        let n = sorted.count
+        return n % 2 == 1 ? sorted[n / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2
+    }
+
+    /// The typical item among the reliable entries: the median of the log luminances and of each neutral channel (renormalised),
+    /// so that one outlier (a night shot among day shots, one odd frame of a clip) does not move the target of all the others.
+    /// For one or two entries this is their mean. Nil when none is reliable.
+    ///
+    /// The result of a batch is a target and has no highlight. The frames of one movie (`framesOfOneItem`) are measured
+    /// for an item that gets one gain over all of them: the brightest highlight and the least trust count.
+    static func average(_ all: [Stats], framesOfOneItem: Bool = false) -> Stats? {
         let good = all.filter(\.reliable)
         guard let first = good.first else { return nil }
         if good.count == 1 { return first }
-        let n = Double(good.count)
-        let log = good.reduce(0.0) { $0 + $1.logLuminance } / n
-        let neutral = good.reduce(SIMD3<Double>.zero) { $0 + $1.neutral } / n
+        let log = median(good.map(\.logLuminance))
+        let neutral = SIMD3(median(good.map(\.neutral.x)), median(good.map(\.neutral.y)), median(good.map(\.neutral.z)))
         let y = luminance(neutral)
-        return Stats(logLuminance: log, neutral: y > 0 ? neutral / y : SIMD3(1, 1, 1), reliable: true)
+        let highlights = good.map(\.highlight)
+        let highlight = framesOfOneItem ? (highlights.contains(0) ? 0 : (highlights.max() ?? 0)) : 0
+        let confidence = framesOfOneItem ? (good.map(\.neutralConfidence).min() ?? 1) : median(good.map(\.neutralConfidence))
+        return Stats(logLuminance: log, neutral: y > 0 ? neutral / y : SIMD3(1, 1, 1), reliable: true,
+                     highlight: highlight, neutralConfidence: confidence)
     }
 
     // MARK: Correcting
 
     /// The correction that moves `item` towards `target`. `strength` 0 does nothing, 1 goes all the way (inside the limits).
-    /// Exposure: 2^(clamped EV difference × strength). White balance: target neutral over item neutral, luminance kept,
-    /// each channel clamped to `channelLimit`, then blended with 1 by `strength`. Unreliable stats give `.identity`.
+    /// Exposure: 2^(clamped EV difference × strength), never brightening past the item's highlights. White balance: target
+    /// neutral over item neutral, luminance kept, each channel clamped to `channelLimit`, then blended with 1 by `strength`
+    /// and by how far both neutrals can be trusted. Unreliable or non-finite stats give `.identity`.
     static func adjustment(from item: Stats, to target: Stats, strength: Double = 1) -> Adjustment {
-        guard item.reliable, target.reliable, strength.isFinite, strength > 0 else { return .identity }
+        guard item.reliable, target.reliable, strength.isFinite, strength > 0,
+              item.logLuminance.isFinite, target.logLuminance.isFinite,
+              (0..<3).allSatisfy({ item.neutral[$0] > 0 && item.neutral[$0].isFinite && target.neutral[$0] > 0 && target.neutral[$0].isFinite })
+        else { return .identity }
         // The same measurement on both sides is exactly no change (no rounding from the renormalising below).
         if item == target { return .identity }
         let s = min(strength, 1)
-        let ev = min(max(target.logLuminance - item.logLuminance, -exposureLimit), exposureLimit)
-        let exposure = exp2(ev * s)
+        var ev = min(max(target.logLuminance - item.logLuminance, -exposureLimit), exposureLimit)
 
         var balance = target.neutral / item.neutral
         let y = luminance(balance)
@@ -188,7 +229,15 @@ enum ToneMatch {
         balance = SIMD3(min(max(balance.x, channelLimit.lowerBound), channelLimit.upperBound),
                         min(max(balance.y, channelLimit.lowerBound), channelLimit.upperBound),
                         min(max(balance.z, channelLimit.lowerBound), channelLimit.upperBound))
-        balance = SIMD3(repeating: 1) + (balance - SIMD3(repeating: 1)) * s
-        return Adjustment(gains: balance * exposure)
+        let confidence = min(max(min(item.neutralConfidence, target.neutralConfidence), 0), 1)
+        balance = SIMD3(repeating: 1) + (balance - SIMD3(repeating: 1)) * (s * confidence)
+
+        // The brightest 1 % of the picture may reach white and no further: a gain that would push the highlights past 1 is
+        // cut back (a snow scene next to a dark one is not brightened to match it).
+        if ev > 0, item.highlight > 0 {
+            let ceiling = -log2(item.highlight * max(1, balance.max()))
+            ev = min(ev, max(0, ceiling))
+        }
+        return Adjustment(gains: balance * exp2(ev * s))
     }
 }
