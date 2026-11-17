@@ -108,26 +108,42 @@ struct PhotoLibraryReader: PhotoLibraryReading {
         await Task.detached(priority: .userInitiated) { Self.loadGroups() }.value
     }
 
+    /// A list of 10,000 assets takes seconds to read: when the task is cancelled (another row was tapped, the sheet closed) the
+    /// walk over the library stops at once instead of finishing for nobody.
     func items(in group: LibraryGroup) async -> [LibraryItem] {
-        await Task.detached(priority: .userInitiated) { Self.loadItems(in: group) }.value
+        let stop = LockedBox(false)
+        return await withTaskCancellationHandler {
+            await Task.detached(priority: .userInitiated) { Self.loadItems(in: group, isCancelled: { stop.value }) }.value
+        } onCancel: {
+            stop.value = true
+        }
     }
 
+    /// The group's newest picture. A row that scrolls away cancels the task, and the image request with it.
     func thumbnail(for group: LibraryGroup, side: CGFloat) async -> UIImage? {
         let asset: PHAsset? = await Task.detached(priority: .userInitiated) {
             let options = Self.mediaOptions(ascending: false)
             options.fetchLimit = 1
             return Self.fetchAssets(in: group, options: options)?.firstObject
         }.value
-        guard let asset else { return nil }
+        guard let asset, !Task.isCancelled else { return nil }
         let pixels = CGSize(width: side * 3, height: side * 3)
         let options = PHImageRequestOptions()
         options.deliveryMode = .highQualityFormat
         options.resizeMode = .fast
         options.isNetworkAccessAllowed = true
-        return await withCheckedContinuation { continuation in
-            PHImageManager.default().requestImage(for: asset, targetSize: pixels, contentMode: .aspectFill, options: options) { image, _ in
-                continuation.resume(returning: image)
+        let request = ImageRequest()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<UIImage?, Never>) in
+                let id = PHImageManager.default().requestImage(for: asset, targetSize: pixels, contentMode: .aspectFill, options: options) { image, info in
+                    // A degraded picture is followed by the real one; a cancelled request ends with no picture.
+                    if (info?[PHImageResultIsDegradedKey] as? Bool) == true, image != nil { return }
+                    request.finish { continuation.resume(returning: image) }
+                }
+                request.set(id)
             }
+        } onCancel: {
+            request.cancel()
         }
     }
 
@@ -201,6 +217,39 @@ struct PhotoLibraryReader: PhotoLibraryReading {
         }
     }
 
+    /// An image request that can be cancelled from any thread, and whose result is delivered once.
+    private final class ImageRequest: @unchecked Sendable {
+        private let lock = NSLock()
+        private var id: PHImageRequestID?
+        private var cancelled = false
+        private var finished = false
+
+        func set(_ id: PHImageRequestID) {
+            lock.lock()
+            self.id = id
+            let stop = cancelled
+            lock.unlock()
+            if stop { PHImageManager.default().cancelImageRequest(id) }
+        }
+
+        func cancel() {
+            lock.lock()
+            cancelled = true
+            let current = id
+            lock.unlock()
+            if let current { PHImageManager.default().cancelImageRequest(current) }
+        }
+
+        /// Runs `deliver` the first time only.
+        func finish(_ deliver: () -> Void) {
+            lock.lock()
+            let first = !finished
+            finished = true
+            lock.unlock()
+            if first { deliver() }
+        }
+    }
+
     private final class LockedBox<T>: @unchecked Sendable {
         private let lock = NSLock()
         private var stored: T
@@ -249,12 +298,13 @@ struct PhotoLibraryReader: PhotoLibraryReading {
         let own = ownResultIdentifiers()
         let calendar = Calendar.current
 
+        // How many of our own results each collection holds, found from the results (a few) and not by walking the collections
+        // (Recents of a large library has 100,000 assets, and every album would be walked once more).
+        let ownInside = ownResultCounts(own)
+
         func count(_ collection: PHAssetCollection) -> Int {
             let result = PHAsset.fetchAssets(in: collection, options: mediaOptions(ascending: true))
-            guard !own.isEmpty else { return result.count }
-            var total = 0
-            result.enumerateObjects { asset, _, _ in if !own.contains(asset.localIdentifier) { total += 1 } }
-            return total
+            return max(0, result.count - (ownInside[collection.localIdentifier] ?? 0))
         }
         func group(_ collection: PHAssetCollection) -> LibraryGroup? {
             let title = collection.localizedTitle ?? "Untitled"
@@ -276,20 +326,17 @@ struct PhotoLibraryReader: PhotoLibraryReading {
             if let item = group(collection) { albums.append(item) }
         }
 
-        // Newest first; stop as soon as a 366th day shows up, so a huge library is not walked to its start.
-        var dates: [Date] = []
-        var seen = Set<Date>()
+        // Newest first; stop as soon as a 366th day shows up, so a huge library is not walked to its start. Only the count per
+        // day is kept, not a date per asset.
+        var perDay: [Date: Int] = [:]
         PHAsset.fetchAssets(with: mediaOptions(ascending: false)).enumerateObjects { asset, _, stop in
             guard let date = asset.creationDate, !own.contains(asset.localIdentifier) else { return }
             let day = calendar.startOfDay(for: date)
-            if !seen.contains(day) {
-                if seen.count >= LibraryRules.maxDays { stop.pointee = true; return }
-                seen.insert(day)
-            }
-            dates.append(date)
+            if perDay[day] == nil, perDay.count >= LibraryRules.maxDays { stop.pointee = true; return }
+            perDay[day, default: 0] += 1
         }
         let format = Date.FormatStyle(date: .long, time: .omitted)
-        let days = PhotoLibraryReader.dayGroups(dates: dates, calendar: calendar).prefix(LibraryRules.maxDays).map { entry in
+        let days = perDay.map { (day: $0.key, count: $0.value) }.sorted { $0.day > $1.day }.map { entry in
             let title = entry.day.formatted(format)
             return LibraryGroup(id: "day-\(Int(entry.day.timeIntervalSince1970))", kind: .day(entry.day), title: title,
                                 count: entry.count, resultAlbumTitle: PhotoLibraryReader.resultAlbumTitle(for: title))
@@ -297,10 +344,26 @@ struct PhotoLibraryReader: PhotoLibraryReading {
         return (albums, Array(days))
     }
 
-    private static func loadItems(in group: LibraryGroup) -> [LibraryItem] {
+    /// How many of the identifiers in `own` each album and smart album holds, by collection identifier.
+    private static func ownResultCounts(_ own: Set<String>) -> [String: Int] {
+        guard !own.isEmpty else { return [:] }
+        var counts: [String: Int] = [:]
+        let assets = PHAsset.fetchAssets(withLocalIdentifiers: Array(own), options: nil)
+        assets.enumerateObjects { asset, _, _ in
+            for type in [PHAssetCollectionType.album, .smartAlbum] {
+                PHAssetCollection.fetchAssetCollectionsContaining(asset, with: type, options: nil).enumerateObjects { collection, _, _ in
+                    counts[collection.localIdentifier, default: 0] += 1
+                }
+            }
+        }
+        return counts
+    }
+
+    private static func loadItems(in group: LibraryGroup, isCancelled: @escaping () -> Bool = { false }) -> [LibraryItem] {
         let own = ownResultIdentifiers()
         var items: [LibraryItem] = []
-        fetchAssets(in: group, options: mediaOptions(ascending: true))?.enumerateObjects { asset, _, _ in
+        fetchAssets(in: group, options: mediaOptions(ascending: true))?.enumerateObjects { asset, index, stop in
+            if index % 64 == 0, isCancelled() { stop.pointee = true; return }
             guard !own.contains(asset.localIdentifier) else { return }
             let resources = PHAssetResource.assetResources(for: asset)
             let name = (resources.first { $0.type == .photo || $0.type == .video } ?? resources.first)?.originalFilename ?? ""
@@ -360,6 +423,8 @@ final class FakePhotoLibraryReader: PhotoLibraryReading, @unchecked Sendable {
     private let delay: Double
     private let day: Date
     private let lock = NSLock()
+    /// A library with no files behind it: this many items and groups, made up on the spot. For measuring large libraries.
+    private let synthetic: (items: Int, albums: Int, days: Int)?
     private var fetched: [String] = []
     /// Filenames passed to `fetch`, in order.
     var fetchedNames: [String] { lock.withLock { fetched } }
@@ -374,6 +439,30 @@ final class FakePhotoLibraryReader: PhotoLibraryReading, @unchecked Sendable {
         self.access = access
         self.delay = delay
         self.day = Calendar.current.startOfDay(for: day)
+        self.synthetic = nil
+    }
+
+    /// A made-up library: `albums` albums and `days` days that each hold `items` items (every fetch writes a tiny picture).
+    init(items: Int, albums: Int = 1, days: Int = 1, access: LibraryAccess = .full, delay: Double = 0) {
+        self.files = []
+        self.access = access
+        self.delay = delay
+        self.day = Calendar.current.startOfDay(for: Date())
+        self.synthetic = (items, albums, days)
+    }
+
+    private static let syntheticPicture: Data = {
+        UIGraphicsImageRenderer(size: CGSize(width: 64, height: 48)).jpegData(withCompressionQuality: 0.8) { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 64, height: 48))
+        }
+    }()
+
+    private func syntheticItems(_ count: Int) -> [LibraryItem] {
+        (0..<count).map { number in
+            LibraryItem(id: "synthetic-\(number)", isMovie: number % 25 == 24, duration: number % 25 == 24 ? 12 : 0,
+                        pixelWidth: 4032, pixelHeight: 3024, originalFilename: String(format: "IMG_%05d.jpg", number))
+        }
     }
 
     private var visible: [LibraryItem] {
@@ -395,6 +484,19 @@ final class FakePhotoLibraryReader: PhotoLibraryReading, @unchecked Sendable {
 
     func groups() async -> (albums: [LibraryGroup], days: [LibraryGroup]) {
         if case .denied = access { return ([], []) }
+        if let synthetic {
+            let albums = (0..<synthetic.albums).map { number in
+                LibraryGroup(id: "synthetic-album-\(number)", kind: .album(localIdentifier: "synthetic-album-\(number)"), title: "Album \(number + 1)",
+                             count: synthetic.items, resultAlbumTitle: PhotoLibraryReader.resultAlbumTitle(for: "Album \(number + 1)"))
+            }
+            let days = (0..<synthetic.days).map { number -> LibraryGroup in
+                let start = Calendar.current.date(byAdding: .day, value: -number, to: day) ?? day
+                let title = start.formatted(Date.FormatStyle(date: .long, time: .omitted))
+                return LibraryGroup(id: "synthetic-day-\(number)", kind: .day(start), title: title, count: synthetic.items,
+                                    resultAlbumTitle: PhotoLibraryReader.resultAlbumTitle(for: title))
+            }
+            return (albums, days)
+        }
         let count = visible.count
         guard count > 0 else { return ([], []) }
         let album = LibraryGroup(id: "fake-album", kind: .album(localIdentifier: "fake-album"), title: "Holiday", count: count,
@@ -405,13 +507,24 @@ final class FakePhotoLibraryReader: PhotoLibraryReading, @unchecked Sendable {
         return ([album], [today])
     }
 
-    func items(in group: LibraryGroup) async -> [LibraryItem] { visible }
+    func items(in group: LibraryGroup) async -> [LibraryItem] {
+        if let synthetic { return syntheticItems(synthetic.items) }
+        return visible
+    }
 
     func fetch(_ item: LibraryItem, into folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         try Task.checkCancellation()
         progress(0)
         if delay > 0 { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
         try Task.checkCancellation()
+        if synthetic != nil {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let target = PhotoLibraryReader.uniqueURL(in: folder, name: PhotoLibraryReader.safeName(item.originalFilename))
+            try Self.syntheticPicture.write(to: target)
+            lock.withLock { fetched.append(item.originalFilename) }
+            progress(1)
+            return target
+        }
         guard FileManager.default.fileExists(atPath: item.id) else { throw LibraryFetchError.gone }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let target = PhotoLibraryReader.uniqueURL(in: folder, name: PhotoLibraryReader.safeName(item.originalFilename))
@@ -423,6 +536,7 @@ final class FakePhotoLibraryReader: PhotoLibraryReading, @unchecked Sendable {
     }
 
     func thumbnail(for group: LibraryGroup, side: CGFloat) async -> UIImage? {
+        if synthetic != nil { return nil }
         guard let url = files.first(where: { UIImage(contentsOfFile: $0.path) != nil }) else { return nil }
         return UIImage(contentsOfFile: url.path)
     }

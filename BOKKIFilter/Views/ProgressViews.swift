@@ -8,14 +8,14 @@ struct OpeningBadge: View {
         HStack(spacing: 10) {
             ProgressView().tint(Style.ink)
             Text("Opening")
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .font(.system(.subheadline, design: .rounded, weight: .semibold))
                 .foregroundStyle(Style.ink)
             if progress > 0 {
                 Text(verbatim: "\(Int(progress * 100))%").font(Style.mono(13)).foregroundStyle(Style.faded)
             }
         }
         .padding(.horizontal, 18)
-        .frame(height: 44)
+        .frame(minHeight: 44)
         .background(.white, in: Capsule())
         .shadow(color: Style.ink.opacity(0.1), radius: 14, y: 6)
         .allowsHitTesting(false)
@@ -30,9 +30,9 @@ struct ProgressTextBadge: View {
         HStack(spacing: 10) {
             ProgressView().tint(Style.ink)
             Text(text)
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .font(.system(.subheadline, design: .rounded, weight: .semibold))
                 .foregroundStyle(Style.ink)
-                .lineLimit(2)
+                .lineLimit(4)
                 .multilineTextAlignment(.leading)
         }
         .padding(.horizontal, 18)
@@ -53,9 +53,9 @@ struct StatusBadge: View {
         HStack(spacing: 10) {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(Style.ink)
             Text(text)
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .font(.system(.subheadline, design: .rounded, weight: .semibold))
                 .foregroundStyle(Style.ink)
-                .lineLimit(2)
+                .lineLimit(4)
                 .multilineTextAlignment(.leading)
         }
         .padding(.horizontal, 18)
@@ -95,6 +95,8 @@ struct ShareButton: View {
                     model.shareOrCancel(to: .photos)
                 }
                 .hoverEffect(.highlight)
+                // A picture still opening could be swapped under the save: it waits until the item is open.
+                .disabled(model.importProgress != nil)
                 .accessibilityLabel("Save")
                 .accessibilityIdentifier("bokki.filter.share")
             }

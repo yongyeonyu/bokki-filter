@@ -57,15 +57,33 @@ final class Store {
     private let floor: TimeFloor
     /// The App Store's signing date from a fetch made this run, used only to repair a floor pushed far ahead by a wrong clock.
     private var trustedAt: Date?
+    /// Asking for a signed time can bring up an Apple Account prompt, so it happens once per run, never at every refresh.
+    private var askedForTrustedTime = false
+    /// Counts the entitlement reads; a slower, older read that finishes after a newer one has started is dropped.
+    private var refreshSerial = 0
+    /// What the App Store says is owned; tests give their own.
+    private let readEntitlements: () async -> Entitlements
+    /// A time signed by the App Store, fetched fresh; nil when there is none (offline, no answer).
+    private let fetchTrustedTime: () async -> Date?
+
+    /// The verified, unrevoked purchases that matter here.
+    struct Entitlements: Sendable {
+        var trialStart: Date?
+        var unlocked: Bool
+    }
     @ObservationIgnored private let tasks = TaskHolder()
     #if DEBUG
     /// `-BokkiAccess notStarted|trial|expired|unlocked` fixes the state for screenshots and UI tests.
     private var forced: Access?
     #endif
 
-    init(clock: @escaping () -> Date = Date.init, floor: TimeFloor = .keychain) {
+    init(clock: @escaping () -> Date = Date.init, floor: TimeFloor = .keychain,
+         entitlements: @escaping () async -> Entitlements = Store.currentEntitlements,
+         trustedTime: @escaping () async -> Date? = Store.signedAppStoreTime) {
         self.clock = clock
         self.floor = floor
+        self.readEntitlements = entitlements
+        self.fetchTrustedTime = trustedTime
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
         if let index = arguments.firstIndex(of: "-BokkiAccess"), arguments.indices.contains(index + 1) {
@@ -107,6 +125,19 @@ final class Store {
 
     /// Reads every verified entitlement again. A refunded or revoked purchase is not among them, so access goes away.
     func refreshEntitlements() async {
+        refreshSerial += 1
+        let serial = refreshSerial
+        let found = await readEntitlements()
+        await repairFloorIfNeeded()
+        // A read that began later is the newer answer (a refund or a purchase may have come in between): this one is stale.
+        guard serial == refreshSerial else { return }
+        trialStartedAt = found.trialStart
+        unlocked = found.unlocked
+        recompute()
+    }
+
+    /// Every verified entitlement of the App Store, reduced to what access depends on.
+    nonisolated static func currentEntitlements() async -> Entitlements {
         var start: Date?
         var owned = false
         for await result in Transaction.currentEntitlements {
@@ -121,17 +152,21 @@ final class Store {
                 break
             }
         }
-        await repairFloorIfNeeded()
-        trialStartedAt = start
-        unlocked = owned
-        recompute()
+        return Entitlements(trialStart: start, unlocked: owned)
+    }
+
+    nonisolated static func signedAppStoreTime() async -> Date? {
+        if case .verified(let app)? = try? await AppTransaction.refresh() { return app.signedDate }
+        return nil
     }
 
     /// A floor far ahead of the clock is either a rolled-back clock or one that was once set too far forward. Only a time
-    /// freshly signed by the App Store can tell them apart, so ask for one (this is rare, and only then).
+    /// freshly signed by the App Store can tell them apart, so ask for one (this is rare, and only then, and once per run).
     private func repairFloorIfNeeded() async {
-        guard trustedAt == nil, let seen = floor.load(), seen > clock().addingTimeInterval(TimeFloor.tolerance) else { return }
-        if case .verified(let app)? = try? await AppTransaction.refresh() { trustedAt = app.signedDate }
+        guard trustedAt == nil, !askedForTrustedTime,
+              let seen = floor.load(), seen > clock().addingTimeInterval(TimeFloor.tolerance) else { return }
+        askedForTrustedTime = true
+        trustedAt = await fetchTrustedTime()
     }
 
     /// The state for the clock as it is now. Cheap; the export gate calls it so that a trial ends on time.

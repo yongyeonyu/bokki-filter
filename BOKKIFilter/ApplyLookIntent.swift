@@ -26,13 +26,18 @@ struct LookEntity: AppEntity {
 struct LookQuery: EntityQuery {
     func entities(for identifiers: [String]) async throws -> [LookEntity] {
         let wanted = Set(identifiers)
-        return Self.allLooks().filter { wanted.contains($0.id) }.map(LookEntity.init)
+        return Self.catalog.filter { wanted.contains($0.id) }
     }
 
     func suggestedEntities() async throws -> [LookEntity] {
-        Self.allLooks().map(LookEntity.init)
+        Self.catalog
     }
 
+    /// The names Shortcuts lists, read once per process: the cube files behind them are large, and the editor of an action asks
+    /// for the list every time it opens.
+    static let catalog: [LookEntity] = FilterEngine.loadLooks().map(LookEntity.init)
+
+    /// The looks with their cubes, for a run that applies one.
     static func allLooks() -> [FilterLook] { FilterEngine.loadLooks() }
 }
 

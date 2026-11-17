@@ -136,7 +136,7 @@ private struct KeyboardShortcuts: View {
         ZStack {
             shortcut("o", [.command], whileSaving: false) { model.showsPhotoPicker = true }
             shortcut("o", [.command, .shift], whileSaving: false) { model.importingFiles = true }
-            shortcut("s", [.command], whileSaving: false) { if model.showsEditor { model.shareOrCancel(to: .photos) } }
+            shortcut("s", [.command], whileSaving: false) { if model.showsEditor, model.importProgress == nil { model.shareOrCancel(to: .photos) } }
             shortcut(.leftArrow, []) { if model.showsEditor { model.step(-1) } }
             shortcut(.rightArrow, []) { if model.showsEditor { model.step(1) } }
         }

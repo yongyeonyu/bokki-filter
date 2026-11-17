@@ -5,8 +5,9 @@ import SwiftUI
 struct PictureSurface: View {
     let model: EditorModel
 
-    /// Where the line was when the current drag began.
+    /// Where the line was when the current drag began, and where that touch landed (a new touch has another start location).
     @State private var dragStart: Double?
+    @State private var dragOrigin: CGPoint?
 
     var body: some View {
         let showsSplit = model.splitOn && !model.comparing && (model.player != nil || model.original != nil)
@@ -97,13 +98,18 @@ struct PictureSurface: View {
                     .onChanged { value in
                         // The same touch also starts the hold that shows the original; moving the line is not a hold.
                         model.pressChanged(false)
+                        // A touch the system took away (a call, a swipe from the edge) never reports its end: a touch that
+                        // begins somewhere else is a new drag, whatever the last one left behind.
+                        if dragOrigin != value.startLocation || dragStart == nil {
+                            dragOrigin = value.startLocation
+                            dragStart = model.splitFraction
+                        }
                         let start = dragStart ?? model.splitFraction
-                        dragStart = start
                         // The line follows the finger from where it was grabbed, not from the touch point.
                         let startX = rect.width * start
                         model.setSplit(SplitCompare.fraction(forDragAt: startX + value.translation.width, width: rect.width))
                     }
-                    .onEnded { _ in dragStart = nil }
+                    .onEnded { _ in dragStart = nil; dragOrigin = nil }
             )
             .position(x: x, y: rect.midY)
             .accessibilityElement(children: .ignore)

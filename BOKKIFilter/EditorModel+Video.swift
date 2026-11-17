@@ -13,12 +13,19 @@ extension EditorModel {
         if group != nil, !looks.isEmpty, visibleLooks.isEmpty { group = nil }
         // Asked for before the player starts: left until it is playing, the request did not come back on the phone.
         let still = Task { try? await VideoFilter.poster(url) }
+        defer { still.cancel() }
+        /// Something newer was opened meanwhile. If it did not take this movie's place (it is still the open one, as when the
+        /// newer picture could not be read), the half-opened movie goes: it has no player and nothing to show.
+        func supersededOutcome() -> OpenOutcome {
+            if video == url { closeVideo() }
+            return .superseded
+        }
         let player = AVPlayer(playerItem: AVPlayerItem(url: url))
         player.isMuted = true
         player.actionAtItemEnd = .none
         firstFrame = await Self.firstFrameTime(url)
         await player.seek(to: firstFrame, toleranceBefore: .zero, toleranceAfter: .zero)
-        guard video == url, token == openingSerial else { return .superseded }
+        guard video == url, token == openingSerial else { return supersededOutcome() }
         self.player = player
         photo = nil
         graded = nil
@@ -30,10 +37,12 @@ extension EditorModel {
         // The reference in the movie's own metadata; without one, the batch's reference shot.
         setReference(own: await ColorReferences.read(videoAsset: AVURLAsset(url: url)))
         usesColorReference = true
-        guard video == url, token == openingSerial else { return .superseded }
+        // From here the movie is the open one: only another picture taking its place ends this (a newer open that could not be
+        // read leaves it where it is).
+        guard video == url else { return .superseded }
         // Apple Log is read from the file before the first picture is drawn, so it is never shown unconverted.
         let kind = await LogDetection.kind(of: AVURLAsset(url: url))
-        guard video == url, token == openingSerial else { return .superseded }
+        guard video == url else { return .superseded }
         detectedLog = kind
         await apply(lookID: plainLook.id)
         player.play()
@@ -43,15 +52,22 @@ extension EditorModel {
             FilterBench.importMark("playing")
         }
         #endif
-        guard let info = try? await VideoFilter.info(url), video == url else { return .superseded }
+        let measured = try? await VideoFilter.info(url)
+        guard video == url else { return .superseded }
+        guard let info = measured else {
+            // It plays but its size cannot be read: not a movie this app can work with.
+            closeVideo()
+            if reportsFailure { message = "This video could not be read." }
+            return .failed
+        }
         #if DEBUG
         FilterBench.importMark("info")
         #endif
         facts = "MOV \(Int(info.size.width))×\(Int(info.size.height))"
         videoSize = info.size
         importProgress = nil
-        guard let poster = await still.value, let loaded = await engine.load(poster), video == url, token == openingSerial else {
-            guard video == url, token == openingSerial else { return .superseded }
+        guard let poster = await still.value, let loaded = await engine.load(poster), video == url else {
+            guard video == url else { return .superseded }
             closeVideo()
             if reportsFailure { message = "This video could not be read." }
             return .failed
@@ -59,11 +75,11 @@ extension EditorModel {
         #if DEBUG
         FilterBench.importMark("engine_load")
         #endif
-        await show(loaded, token: token)
+        await show(loaded)
         #if DEBUG
         FilterBench.importMark("thumbnails")
         #endif
-        return .opened
+        return video == url ? .opened : .superseded
     }
 
     /// Where the picture starts. A movie's video can begin after 0:00, and before that a composition draws black.

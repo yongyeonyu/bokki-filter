@@ -8,6 +8,8 @@ struct AlbumPickerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
+    private static let confirmationID = "bokki.filter.album.confirmation"
+
     private enum Mode: String, CaseIterable, Identifiable {
         case albums = "Albums", days = "Days"
         var id: String { rawValue }
@@ -27,6 +29,8 @@ struct AlbumPickerView: View {
     @State private var chosen: LibraryGroup?
     @State private var items: [LibraryItem]?
     @State private var loadTask: Task<Void, Never>?
+    /// Rows come and go as the list scrolls; their pictures are kept here so a row that comes back does not ask again.
+    @State private var thumbnails = GroupThumbnails()
 
     var body: some View {
         NavigationStack {
@@ -101,17 +105,24 @@ struct AlbumPickerView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityIdentifier("bokki.filter.album.empty")
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 10) {
-                        ForEach(list) { group in
-                            row(group)
-                            if chosen?.id == group.id { confirmation(group) }
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 10) {
+                            ForEach(list) { group in
+                                row(group)
+                                if chosen?.id == group.id { confirmation(group).id(Self.confirmationID) }
+                            }
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 24)
+                        .frame(maxWidth: 640)
+                        .frame(maxWidth: .infinity)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 24)
-                    .frame(maxWidth: 640)
-                    .frame(maxWidth: .infinity)
+                    // On a small screen or with large text the answer opens below the visible part: bring it in.
+                    .onChange(of: items?.count) { _, count in
+                        guard count != nil else { return }
+                        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Self.confirmationID, anchor: .center) }
+                    }
                 }
             }
         }
@@ -130,7 +141,7 @@ struct AlbumPickerView: View {
         let isChosen = chosen?.id == group.id
         return Button { select(isChosen ? nil : group) } label: {
             HStack(spacing: 12) {
-                GroupThumbnail(reader: reader, group: group)
+                GroupThumbnail(reader: reader, group: group, cache: thumbnails)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(group.title)
                         .font(.system(.body, design: .rounded, weight: .semibold))
@@ -234,9 +245,18 @@ struct AlbumPickerView: View {
 }
 
 /// A group's picture, loaded when its row appears.
+/// Pictures of the rows already loaded, by group.
+final class GroupThumbnails {
+    private let cache = NSCache<NSString, UIImage>()
+    init() { cache.countLimit = 300 }
+    func image(for id: String) -> UIImage? { cache.object(forKey: id as NSString) }
+    func store(_ image: UIImage, for id: String) { cache.setObject(image, forKey: id as NSString) }
+}
+
 private struct GroupThumbnail: View {
     let reader: any PhotoLibraryReading
     let group: LibraryGroup
+    let cache: GroupThumbnails
     @State private var image: UIImage?
 
     private var symbol: String {
@@ -257,6 +277,12 @@ private struct GroupThumbnail: View {
         .frame(width: 52, height: 52)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityHidden(true)
-        .task(id: group.id) { image = await reader.thumbnail(for: group, side: 52) }
+        // Started when the row appears and cancelled when it scrolls away (the request to the library goes with it).
+        .task(id: group.id) {
+            if let known = cache.image(for: group.id) { image = known; return }
+            guard let loaded = await reader.thumbnail(for: group, side: 52), !Task.isCancelled else { return }
+            cache.store(loaded, for: group.id)
+            image = loaded
+        }
     }
 }

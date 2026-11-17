@@ -106,6 +106,13 @@ final class EditorModel {
     }
     @ObservationIgnored var holding: Task<Void, Never>?
     @ObservationIgnored var importTask: Task<Void, Never>?
+    /// Counts the imports that reached `open(items:)`; an older one that wakes up after a newer began only cleans up after itself.
+    @ObservationIgnored var importGeneration = 0
+    /// How many `open(items:)` calls are running.
+    @ObservationIgnored var importsInFlight = 0
+    /// The batch state of the picture that is open, kept while an import is running (its state is swapped in before the
+    /// picture is); nil when no import runs. A failed or superseded import puts this back.
+    @ObservationIgnored var committedBatch: BatchState?
     var importProgress: Double?
     var opened = 0
     var shared: SharedFiles?
@@ -332,8 +339,12 @@ final class EditorModel {
 
     func start() async {
         Task { await store.load() }
-        Self.removeLeftoverVideos()
-        ExportFiles.removeAll()
+        // Folders of earlier runs go on a background thread (the first screen does not wait for the disk); nothing is opened
+        // before this is done, since `start()` waits for it.
+        await Task.detached(priority: .utility) {
+            Self.removeLeftoverVideos()
+            ExportFiles.removeAll()
+        }.value
         UserLooks.installSavedRecipes()
         #if DEBUG
         let early = ProcessInfo.processInfo.arguments.contains("-BokkiDemoEarly")
@@ -459,10 +470,10 @@ final class EditorModel {
         }
     }
 
-    static var pickedFolder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("picked", isDirectory: true) }
+    nonisolated static var pickedFolder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("picked", isDirectory: true) }
 
     /// Picked movies from an earlier run; `closeVideo` removes them during one.
-    static func removeLeftoverVideos() {
+    nonisolated static func removeLeftoverVideos() {
         try? FileManager.default.removeItem(at: pickedFolder)
         let folder = FileManager.default.temporaryDirectory
         for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix("source-") {
@@ -486,6 +497,9 @@ final class EditorModel {
         let first = await engine.preview(loaded, look: plainLook)
         guard token == openingSerial, !Task.isCancelled else { return }
         original = first
+        // The picture is on screen: "Opening" is over, and saving is possible, while the row of thumbnails is still being drawn
+        // (it used to stay up until the last one was done).
+        if !Task.isCancelled { importProgress = nil }
         startChartScan()
         await makeThumbnails(loaded)
     }
@@ -596,7 +610,13 @@ final class EditorModel {
     func refreshTunedThumbnail() {
         guard let photo, let look = selectedLook else { return }
         let correction = previewCorrection
-        Task { thumbnails[look.id] = await engine.thumbnail(photo, look: look, preCorrection: correction) }
+        let key = thumbnailKey
+        Task {
+            let image = await engine.thumbnail(photo, look: look, preCorrection: correction)
+            // Another picture (or another correction) may have come in meanwhile: this one is not for it.
+            guard self.photo?.source === photo.source, key == thumbnailKey else { return }
+            thumbnails[look.id] = image
+        }
     }
 }
 

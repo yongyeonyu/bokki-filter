@@ -56,51 +56,85 @@ extension EditorModel {
     }
 
     /// The first readable one of `items` is shown; with more than one, saving goes through them all. The batch is taken over
-    /// only once an item has opened: until then the open picture keeps its own batch and reference. Items that could not be
-    /// read are left out and named in a message.
+    /// only once an item has opened: until then the open picture keeps its own batch and reference (a library item is fetched
+    /// before anything is swapped, since that is the long wait). Items that could not be read are left out and named in a message.
+    ///
+    /// Imports can overlap (the person picks again while one is still fetching). The newest one owns the batch state; an older
+    /// one that wakes up later only removes its own files and never writes the state back.
     func open(items: [ImportedItem], group: LibraryGroup? = nil) async {
         guard !exporting else { items.forEach(removeCopy); return }
         guard !items.isEmpty else {
             if !Task.isCancelled { importProgress = nil; message = "Nothing could be read." }
             return
         }
-        let previous = BatchState(batch: batch, reference: batchReference, candidate: chartCandidate, albumTitle: batchAlbumTitle,
-                                  groupTitle: batchGroupTitle, kept: keptAsset)
+        importGeneration += 1
+        let generation = importGeneration
+        if importsInFlight == 0 { committedBatch = liveBatchState() }
+        importsInFlight += 1
+        defer {
+            importsInFlight -= 1
+            if importsInFlight == 0 { committedBatch = nil }
+        }
+        func isCurrent() -> Bool { generation == importGeneration }
+        /// A newer import took over, or a save began: nothing of this import is wanted.
+        func giveUp(fetched: URL? = nil, restoring: Bool) {
+            if let fetched { discardAsset(fetched) }
+            if restoring, isCurrent() { restore(committedBatch ?? liveBatchState()) }
+            items.forEach(removeCopy)
+        }
+
         for index in items.indices {
-            let rest = Array(items[index...])
-            let batched = rest.count > 1
-            batch = batched ? rest : []
-            batchReference = nil
-            chartCandidate = nil
-            // Anything but an album or a day clears the album; a group of one keeps it for its single save.
-            batchAlbumTitle = group?.resultAlbumTitle
-            batchGroupTitle = batched ? group?.title : nil
+            guard isCurrent() else { items.forEach(removeCopy); return }
+            let batched = items.count - index > 1
             if index > 0, importProgress == nil { importProgress = 0 }
             // Only the item that is opened is fetched from the library now; the rest come when the batch reaches them.
-            var shown = rest[0]
+            var shown = items[index]
             var fetched: URL?
             if case .asset(let libraryItem) = shown {
-                switch await fetchOpened(libraryItem) {
+                let result = await fetchOpened(libraryItem)
+                switch result {
                 case .success(let url):
+                    guard isCurrent(), !exporting else { giveUp(fetched: url, restoring: true); return }
                     fetched = url
                     shown = .file(url)
                 case .failure(let error):
-                    if Task.isCancelled || error is CancellationError {
-                        restore(previous)
-                        items.forEach(removeCopy)
+                    if Task.isCancelled || error is CancellationError || !isCurrent() {
+                        giveUp(restoring: true)
                         return
                     }
                     if items.count == 1 { message = Self.libraryText(error) }
                     continue
                 }
+            } else if exporting {
+                giveUp(restoring: true)
+                return
             }
+            let rest = Array(items[index...])
+            let mine = BatchState(batch: batched ? rest : [], reference: nil, candidate: nil,
+                                  // Anything but an album or a day clears the album; a group of one keeps it for its single save.
+                                  albumTitle: group?.resultAlbumTitle, groupTitle: batched ? group?.title : nil, kept: nil)
+            apply(mine)
             let outcome = await load(shown, keepsCopy: batched, reportsFailure: items.count == 1 && fetched == nil)
             let kept = batched ? fetched.map { (id: rest[0].id, url: $0) } : nil
             switch outcome {
             case .opened:
-                previous.batch.forEach(removeCopy)
-                if let old = previous.kept, old.url != kept?.url { discardAsset(old.url) }
-                keptAsset = kept
+                // What the old picture had goes now, whoever is current.
+                let old = committedBatch ?? liveBatchState()
+                old.batch.forEach(removeCopy)
+                if let oldKept = old.kept, oldKept.url != kept?.url { discardAsset(oldKept.url) }
+                var committed = mine
+                committed.kept = kept
+                committedBatch = committed
+                if isCurrent() {
+                    // A movie or a pick can take long: another import may have swapped the batch in the meantime.
+                    batch = mine.batch
+                    batchAlbumTitle = mine.albumTitle
+                    batchGroupTitle = mine.groupTitle
+                    keptAsset = kept
+                } else {
+                    // The picture on screen is this import's, even though a newer one has begun: its state goes with it.
+                    restore(committed)
+                }
                 items[..<index].forEach(removeCopy)
                 if index > 0 {
                     message = index == 1 ? "1 item could not be read and was skipped."
@@ -110,17 +144,16 @@ extension EditorModel {
                 return
             case .superseded:
                 // Something newer took over (or the import was cancelled): this batch is not wanted.
-                if let kept { discardAsset(kept.url) }
-                restore(previous)
-                items.forEach(removeCopy)
+                giveUp(fetched: kept?.url, restoring: true)
                 return
             case .failed:
                 if let kept { discardAsset(kept.url) }
-                removeCopy(rest[0])
+                removeCopy(items[index])
                 if fetched != nil, items.count == 1 { message = "This photo or video could not be read." }
             }
         }
-        restore(previous)
+        guard isCurrent() else { return }
+        restore(committedBatch ?? liveBatchState())
         importProgress = nil
         if items.count > 1 { message = "Nothing could be read." }
     }
@@ -135,12 +168,23 @@ extension EditorModel {
         var kept: (id: String, url: URL)?
     }
 
+    /// The batch state as it is on screen now.
+    func liveBatchState() -> BatchState {
+        BatchState(batch: batch, reference: batchReference, candidate: chartCandidate, albumTitle: batchAlbumTitle,
+                   groupTitle: batchGroupTitle, kept: keptAsset)
+    }
+
+    /// Swaps in a new batch's state, everything but the kept file (which changes only when its picture has opened).
+    private func apply(_ state: BatchState) {
+        batch = state.batch
+        batchReference = state.reference
+        chartCandidate = state.candidate
+        batchAlbumTitle = state.albumTitle
+        batchGroupTitle = state.groupTitle
+    }
+
     private func restore(_ previous: BatchState) {
-        batch = previous.batch
-        batchReference = previous.reference
-        chartCandidate = previous.candidate
-        batchAlbumTitle = previous.albumTitle
-        batchGroupTitle = previous.groupTitle
+        apply(previous)
         keptAsset = previous.kept
     }
 
