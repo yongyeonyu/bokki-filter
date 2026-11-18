@@ -5,7 +5,6 @@
 ## 1. 출시까지 (대표 결정·승인 필요)
 
 - [ ] **심사 제출**: 앱 버전 1.0과 인앱 상품 2개(`trial7`, `unlock`, 둘 다 Ready to Submit)를 함께. 심사 메모는 release.md.
-- [ ] 외장 볼륨의 `/Volumes/BOKKIFilterWork/DerivedData-release`(308MB) 삭제 — 세션에서는 안전 검사에 막혀 대표가 직접.
 
 ## 2. 실기기 확인 (시뮬레이터로 못 본 것)
 
