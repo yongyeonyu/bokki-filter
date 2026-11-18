@@ -21,7 +21,7 @@
 6. 너무 큰 사진(약 120MP, 10비트는 60MP 초과)은 메모리 보호를 위해 거절하고 이유를 보여 줍니다.
 7. 투명한 부분이 있는 사진(PNG 등)은 흰 바탕에 합친 뒤 필터를 입힙니다.
 
-알려진 한계(2026-11-16 측정, `HighlightSurvivalTests`): 엔진의 큐브 단계(`CIColorCubeWithColorSpace`)는 0~1 밖의 값을 늘리지 않습니다. 그래서 필터에 따라 HDR 하이라이트와 sRGB 밖의 색이 눌립니다. 예: Seoul은 PQ 사진의 SDR 흰색 2배 → 0.94, P3 초록이 sRGB 안으로 들어옴. Jeju는 하이라이트와 색역을 유지, Sapporo는 하이라이트는 유지하고 색역은 바뀜. Original(필터 없음)은 HDR과 넓은 색역을 그대로 지킵니다. 고치려면 BOKKI CAM 엔진에서 큐브 단계의 extrapolate/확장 범위 처리를 정해야 합니다.
+알려진 한계(2026-11-16 측정, 엔진의 HDR 수정 전 값이라 다시 재야 함 — [todo.md](todo.md); `HighlightSurvivalTests`): 엔진의 큐브 단계(`CIColorCubeWithColorSpace`)는 0~1 밖의 값을 늘리지 않습니다. 그래서 필터에 따라 HDR 하이라이트와 sRGB 밖의 색이 눌립니다. 예: Seoul은 PQ 사진의 SDR 흰색 2배 → 0.94, P3 초록이 sRGB 안으로 들어옴. Jeju는 하이라이트와 색역을 유지, Sapporo는 하이라이트는 유지하고 색역은 바뀜. Original(필터 없음)은 HDR과 넓은 색역을 그대로 지킵니다. 고치려면 BOKKI CAM 엔진에서 큐브 단계의 extrapolate/확장 범위 처리를 정해야 합니다.
 
 ## 영상 (`VideoFilter*`)
 
@@ -71,6 +71,7 @@
 - 긴 영상은 `BGContinuedProcessingTask`로 시스템 진행 표시와 함께 계속합니다. 백그라운드 GPU 권한(entitlement)은 쓰지 않으므로, 시스템이 작업을 끝내면 이유를 알려 줍니다.
 - 앱과 단축어(`ApplyLookIntent`)는 한 프로세스에서 `ExportGate.shared`로 한 번에 하나만 내보냅니다. 저장(`perform`)이 먼저 잡고 모든 출구에서 놓습니다. 단축어가 잡고 있으면 "BOKKI Filter is busy saving…"를 보이고 아무것도 하지 않습니다. 테스트의 모델은 `processGate`를 자기 것으로 바꿉니다.
 - 단축어의 룩 목록(`LookQuery.catalog`)은 프로세스에서 한 번만 읽어 둡니다.
+- 단축어는 파일마다 따로 처리해(`BatchExport.run`) 성공한 것만 돌려주고, 일부가 실패하면 결과 대화(`ProvidesDialog`)로 "N of M files could not be filtered and are left out. <첫 이유>"를 알립니다(`failureNote`). 전부 성공하면 빈 대화입니다. 전부 실패하면 오류로 끝납니다. 단축어 앱이 이 대화를 실제로 보여 주는지는 실기기 확인 대기([test.md](test.md)).
 
 ## 일괄 처리 (`BatchExport`, `BatchItem`, `ToneMeasure`)
 

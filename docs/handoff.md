@@ -1,12 +1,12 @@
 # 인수인계 프롬프트 (새 대화에 그대로 붙여 넣기)
 
-> 이 파일은 최신 인수인계 하나만 둡니다. 새로 쓸 때 덮어씁니다. 마지막 갱신: 2026-11-17.
+> 이 파일은 최신 인수인계 하나만 둡니다. 새로 쓸 때 덮어씁니다. 마지막 갱신: 2026-11-18.
 
 ---
 
-BOKKI Filter(`~/Documents/BOKKI Filter`, iOS 26 SwiftUI, XcodeGen) 출시 작업을 이어서 해 줘. 먼저 `AGENTS.md`, `README.md`, `docs/todo.md`, `docs/architecture.md`, `docs/release.md`를 읽어. 남은 일은 `docs/todo.md`에만 있고, 끝낸 항목은 거기서 지워.
+BOKKI Filter(`~/Documents/BOKKI Filter`, iOS 26 SwiftUI, XcodeGen) 출시 작업을 이어서 해 줘. 먼저 `AGENTS.md`, `README.md`, `docs/todo.md`, `docs/test.md`, `docs/architecture.md`를 읽어(출시 작업이면 `docs/release.md`도). 코드로 남은 일은 `docs/todo.md`, 실기기 확인과 테스트 현황은 `docs/test.md`에만 있고, 끝낸 항목은 거기서 지우거나 체크해.
 
-규칙 요약: 엔진(`../BOKKI Cam/Packages/CameraLUTKit`)은 여기서 고치지 않음, 앱 문구 영어만, 승인된 것 외 컨트롤 추가 금지, 커밋·푸시·배포는 요청 시에만, 빌드·임시·시뮬레이터 산출물은 외장 볼륨 `/Volumes/BOKKIFilterWork`(맥북 디스크 금지, 다 쓰면 지우고 `hdiutil compact`), 시뮬레이터는 BOKKI Filter 전용 3대만(`BOKKI-Filter-Test` DCAAAB62-…, 스토어 촬영용 `BOKKI-Filter-ProMax` CA56F921-…, `BOKKI-Filter-iPad13` 39843F96-…), 빌드는 `/tmp/bokki-filter-build.lock`으로 한 번에 하나, 공용 아이폰 11 Pro는 `/tmp/bokki-device-00008030-001628201AD2802E.lock`. 계획은 높은 모델, 하위 에이전트는 낮은 모델로. 대표에게 물을 것은 한국어 객관식(2~4개, 추천을 맨 앞에).
+규칙 요약: 엔진(`../BOKKI Cam/Packages/CameraLUTKit`)은 여기서 고치지 않음, 앱 문구 영어만, 승인된 것 외 컨트롤 추가 금지, 커밋·푸시·배포는 요청 시에만, 빌드·임시·시뮬레이터 산출물은 외장 볼륨 `/Volumes/BOKKIFilterWork`(맥북 디스크 금지, 다 쓰면 `Scripts/dev.sh clean`), 빌드·테스트는 `Scripts/dev.sh`(잠금·시뮬레이터 고정 포함), 시뮬레이터는 BOKKI Filter 전용만(`BOKKI-Filter-Test` DCAAAB62-…, 스토어 촬영용 `BOKKI-Filter-ProMax` CA56F921-…, `BOKKI-Filter-iPad13` 39843F96-…), 공용 아이폰 11 Pro는 `/tmp/bokki-device-00008030-001628201AD2802E.lock`. 계획은 높은 모델, 하위 에이전트는 낮은 모델로. 대표에게 물을 것은 한국어 객관식(2~4개, 추천을 맨 앞에).
 
 ## 지금 상태
 
@@ -18,8 +18,8 @@ BOKKI Filter(`~/Documents/BOKKI Filter`, iOS 26 SwiftUI, XcodeGen) 출시 작업
 
 ## 마지막 실행
 
-- 2026-11-17 `BOKKI-Filter-Test`, BOKKI Cam main: 단위 452개(52 스위트) 중 451 통과, 실패 1, 건너뜀 2(`BOKKI_PERF=1`일 때만 도는 계측). 실패한 `StoreKitTests.askToBuyIsPendingNotAFailure`는 맥 부하 평균 100 이상에서 전체 실행 때만 떨어졌고, 그 스위트만 3번 다시 돌려 모두 통과했다(todo.md 3). UI 22개 — 16 통과, 6 건너뜀(레이아웃 투어 4, 스토어 촬영 1, 아이패드 전용 1), 실패 0.
-- 보조 스크립트는 외장 볼륨 `/Volumes/BOKKIFilterWork/shots/`(build.sh, unit.sh, ui.sh, scene.sh, compose.py, cam-branch.sh). 볼륨을 비우면 사라지므로 필요하면 다시 만든다.
+- 2026-11-18 `BOKKI-Filter-Test`: 단위 453개(52 스위트) 모두 통과, 건너뜀 2(`BOKKI_PERF=1`일 때만 도는 계측). UI는 2026-11-17에 22개 중 16 통과, 6 건너뜀, 실패 0이고 그 뒤 다시 돌리지 않음. 간헐 실패하던 `StoreKitTests.askToBuyIsPendingNotAFailure`는 이번에 통과(맥 부하가 높을 때만 떨어짐, todo.md).
+- 외장 볼륨은 2026-11-18에 정리했다(DerivedData, tmp, shots). `shots/`의 보조 스크립트는 사라졌고 그 역할은 저장소의 `Scripts/dev.sh`가 한다. 스토어용 최종 소재는 저장소의 `store/final/`(git 제외)에 있다.
 - 시뮬레이터(iOS 27.0)의 재생기는 영상 합성을 그리지 않는다. 영상 룩은 `VideoPreviewTests`(프레임을 직접 읽음)나 실기기로 본다.
 
 ## TestFlight 기록

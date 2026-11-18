@@ -37,8 +37,8 @@ BOKKIFilter/            앱 코드 (SwiftUI, @Observable)
   Samples/              앱에 넣는 샘플 사진·영상
 BOKKIFilterTests/       단위 테스트 (Swift Testing)
 BOKKIFilterUITests/     UI 테스트 (XCTest)
-Scripts/                TestFlight 파이프라인 (BOKKI CAM 것을 옮김)
-docs/                   todo.md(남은 일), architecture.md, release.md, idea.md, handoff.md, dlog-action6.md
+Scripts/                dev.sh(빌드·테스트·정리), TestFlight 파이프라인(BOKKI CAM 것을 옮김)
+docs/                   todo.md(남은 일), test.md(실기기 확인·테스트 현황), architecture.md, release.md, idea.md, handoff.md, dlog-action6.md
 store/                  스토어 소재 (source/, qa-layout/은 git에 넣지 않음)
 tools/dlog_fit.py       D-Log 짝 영상 맞춤 스크립트
 ```
@@ -57,20 +57,22 @@ tools/dlog_fit.py       D-Log 짝 영상 맞춤 스크립트
 `.xcodeproj`는 `project.yml`에서 만들고 저장소에 넣지 않습니다. 빌드 산출물은 외장 볼륨에 둡니다(맥북 디스크에 만들지 않음, [AGENTS.md](AGENTS.md)).
 
 ```bash
-xcodegen generate
+Scripts/dev.sh generate
 ```
 
 ```bash
-xcodebuild build-for-testing -project BOKKIFilter.xcodeproj -scheme BOKKIFilter -destination "id=DCAAAB62-0561-446E-AF6D-1BD0F5D8DC22" -derivedDataPath /Volumes/BOKKIFilterWork/DerivedData CODE_SIGNING_ALLOWED=NO
+Scripts/dev.sh unit
 ```
 
 ```bash
-xcodebuild test-without-building -project BOKKIFilter.xcodeproj -scheme BOKKIFilter -destination "id=DCAAAB62-0561-446E-AF6D-1BD0F5D8DC22" -derivedDataPath /Volumes/BOKKIFilterWork/DerivedData -only-testing:BOKKIFilterTests -parallel-testing-enabled NO
+Scripts/dev.sh ui
 ```
 
-## 남은 일
+`Scripts/dev.sh`가 외장 볼륨 확인, 한 번에 하나 잠금, 시뮬레이터 고정(`BOKKI-Filter-Test`)을 처리하고 통과/실패/건너뜀을 요약합니다. 스위트 하나만: `Scripts/dev.sh unit -only-testing:BOKKIFilterTests/<스위트>`. 다 쓰면 `Scripts/dev.sh clean`. 결과와 실기기 확인 항목은 [docs/test.md](docs/test.md).
 
-[docs/todo.md](docs/todo.md) 한 곳에만 적습니다. 끝낸 항목은 지웁니다.
+## 남은 일과 시험
+
+코드·문서로 남은 일은 [docs/todo.md](docs/todo.md), 실기기 확인 항목과 테스트 현황은 [docs/test.md](docs/test.md). 끝낸 항목은 지웁니다.
 
 ## 출시
 
