@@ -48,6 +48,23 @@ final class ProToolsUITests: XCTestCase {
         wait(for: [expectation(for: enabled, evaluatedWith: clear)], timeout: 60)
         sleep(2)
         attach(app, "sam")
+        // The tap is one step back and forward.
+        let undo = app.buttons["bokki.filter.cutout.undo"], redo = app.buttons["bokki.filter.cutout.redo"]
+        XCTAssertTrue(undo.isEnabled)
+        XCTAssertFalse(redo.isEnabled)
+        undo.tap()
+        XCTAssertFalse(clear.isEnabled, "nothing chosen again")
+        XCTAssertTrue(redo.isEnabled)
+        redo.tap()
+        XCTAssertTrue(clear.isEnabled)
+        // Two fingers zoom in for fine work; the lasso and the brush are there.
+        canvas.pinch(withScale: 2.5, velocity: 2)
+        XCTAssertTrue((canvas.value as? String ?? "").hasPrefix("Zoomed"), "zoomed in: \(canvas.value ?? "")")
+        let tools = app.segmentedControls["bokki.filter.cutout.tool"]
+        XCTAssertTrue(tools.buttons["Lasso"].exists)
+        tools.buttons["Lasso"].tap()
+        sleep(1)
+        attach(app, "zoomed")
     }
 
     func testSavingAProjectAndOpeningItFromTheFirstScreen() {

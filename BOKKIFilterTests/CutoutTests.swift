@@ -230,3 +230,194 @@ struct MobileSAMTests {
         #expect(canvas.coverage >= skyCanvas.coverage, "adding keeps both")
     }
 }
+
+struct CutoutEditingTests {
+    private func mask(_ value: UInt8, side: Int = 8) throws -> CGImage {
+        let canvas = try #require(MaskCanvas(shape: CGSize(width: side, height: side), side: side))
+        if value > 0 { canvas.fillAll() }
+        return try #require(canvas.image)
+    }
+
+    @Test func historyGoesBackAndForwardAndANewChangeDropsTheForwardSteps() throws {
+        var history = MaskHistory()
+        let a = try mask(0), b = try mask(255), c = try mask(0)
+        #expect(!history.canUndo && !history.canRedo)
+        history.record(a)
+        #expect(history.undo(from: b) === a)
+        #expect(history.canRedo && !history.canUndo)
+        #expect(history.redo(from: a) === b)
+        history.record(b)
+        _ = history.undo(from: c)
+        history.record(c)
+        #expect(!history.canRedo, "a new change after undo forgets the redo")
+        #expect(history.drop() === c && history.back.count == 1)
+    }
+
+    @Test func historyKeepsOnlyTheLastSteps() throws {
+        var history = MaskHistory()
+        let image = try mask(0)
+        for _ in 0..<(MaskHistory.limit + 5) { history.record(image) }
+        #expect(history.back.count == MaskHistory.limit)
+    }
+
+    @Test func zoomKeepsThePointUnderTheFingersAndNeverLeavesAGap() {
+        let bounds = CGSize(width: 300, height: 400)
+        let fitted = CGRect(x: 0, y: 100, width: 300, height: 200)
+        var zoom = CanvasZoom()
+        #expect(zoom.shown(fitted, in: bounds) == fitted)
+        let anchor = CGPoint(x: 100, y: 200)
+        let before = CanvasZoom.normalized(anchor, in: zoom.shown(fitted, in: bounds))
+        zoom.pinch(by: 2, at: anchor, moved: .zero, fitted: fitted, bounds: bounds)
+        let after = CanvasZoom.normalized(anchor, in: zoom.shown(fitted, in: bounds))
+        #expect(zoom.scale == 2)
+        #expect(abs(before.x - after.x) < 0.001 && abs(before.y - after.y) < 0.001, "the point under the fingers stays")
+        // Pushed far to the side, the picture still covers the view across (it is wider than the view now).
+        zoom.pinch(by: 1, at: anchor, moved: CGSize(width: 5000, height: 0), fitted: fitted, bounds: bounds)
+        let shown = zoom.shown(fitted, in: bounds)
+        #expect(shown.minX <= 0.001 && shown.maxX >= bounds.width - 0.001)
+        #expect(abs(shown.midY - fitted.midY) < 0.001, "still shorter than the view up and down: stays in the middle")
+        zoom.pinch(by: 100, at: anchor, moved: .zero, fitted: fitted, bounds: bounds)
+        #expect(zoom.scale == CanvasZoom.range.upperBound)
+        zoom.pinch(by: 0.001, at: anchor, moved: .zero, fitted: fitted, bounds: bounds)
+        #expect(zoom == CanvasZoom(), "pinched all the way back: fitted again")
+    }
+
+    @Test func aLoopFillsItsInsideAndClipsAMask() throws {
+        let canvas = try #require(MaskCanvas(shape: CGSize(width: 100, height: 100), side: 100))
+        canvas.fill(loop: [CGPoint(x: 0.1, y: 0.1), CGPoint(x: 0.5, y: 0.1), CGPoint(x: 0.5, y: 0.5), CGPoint(x: 0.1, y: 0.5)], grow: 0)
+        #expect(abs(canvas.coverage - 0.16) < 0.02)
+        #expect(canvas.value(at: CGPoint(x: 0.3, y: 0.3)) > 0.9 && canvas.value(at: CGPoint(x: 0.7, y: 0.7)) < 0.1, "top left is top left")
+        let target = try #require(canvas.blank())
+        let region = try #require(canvas.image)
+        target.add(from: try mask(255, side: 100), within: region)
+        #expect(abs(target.coverage - canvas.coverage) < 0.02, "a full mask, kept inside the loop")
+        #expect(MaskCanvas(shape: CGSize(width: 10, height: 10))?.blank() != nil)
+    }
+
+    @Test func theLassoKeepsWhatTheModelFoundUnlessItIsASpeck() {
+        #expect(EditorModel.lassoChoice(found: 0.05, loop: 0.2) == .found)
+        #expect(EditorModel.lassoChoice(found: 0.01, loop: 0.2) == .loop)
+        #expect(EditorModel.lassoChoice(found: 0, loop: 0) == .loop)
+    }
+
+    @Test func promptsBecomeTokensAsSAMWantsThem() throws {
+        let url = try #require(Bundle.main.url(forResource: "mobile_sam_prompt_encoder_weights", withExtension: "json"))
+        let weights = try #require(MobileSAM.promptWeights(from: Data(contentsOf: url)))
+        #expect(weights.negative.count == 256 && weights.corners.count == 2 && weights.notAPoint.count == 256)
+        let tap = MobileSAM.tokens(for: .init(points: [(CGPoint(x: 0.5, y: 0.5), true)]), width: 1024, height: 768, weights: weights)
+        #expect(tap.count == 2 && tap[1] == weights.notAPoint, "a point and the filler")
+        let box = MobileSAM.tokens(for: .init(box: CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.4)), width: 1024, height: 768, weights: weights)
+        #expect(box.count == 2 && box.allSatisfy { $0.count == 256 && $0.allSatisfy(\.isFinite) }, "two corners, no filler")
+        let both = MobileSAM.tokens(for: .init(points: [(.zero, true), (CGPoint(x: 1, y: 1), false)], box: CGRect(x: 0, y: 0, width: 1, height: 1)),
+                                    width: 1024, height: 768, weights: weights)
+        #expect(both.count == 4)
+        let many = MobileSAM.tokens(for: .init(points: Array(repeating: (CGPoint.zero, true), count: 20)), width: 10, height: 10, weights: weights)
+        #expect(many.count <= 10, "the decoder takes at most ten")
+    }
+
+    @Test func theEdgeFollowsThePhoto() throws {
+        // The photo's edge is at 390 of 768; the model's mask (a quarter across) can only put its edge at 388 or 392. Made
+        // bigger plainly it stays where the model put it; refined, it moves onto the photo's edge.
+        let size = CGRect(x: 0, y: 0, width: 768, height: 384)
+        let photo = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 390, height: 384))
+            .composited(over: CIImage(color: CIColor(red: 0.2, green: 0.3, blue: 0.25)).cropped(to: size))
+        let coarse = try #require(MaskCanvas(shape: CGSize(width: 192, height: 96), side: 192))
+        coarse.fill(loop: [CGPoint(x: 0, y: 0), CGPoint(x: 96.0 / 192, y: 0), CGPoint(x: 96.0 / 192, y: 1), CGPoint(x: 0, y: 1)], grow: 0)
+        let coarseImage = try #require(coarse.image)
+        let refined = try #require(MaskEdges.refine(coarseImage, guide: photo, width: 768, height: 384))
+        #expect(refined.width == 768 && refined.height == 384)
+        func edge(_ image: CGImage) throws -> Int {
+            let check = try #require(MaskCanvas(shape: CGSize(width: 768, height: 384), side: 768))
+            check.set(from: image)
+            return (300..<500).first { check.value(at: CGPoint(x: (Double($0) + 0.5) / 768, y: 0.5)) < 0.5 } ?? -1
+        }
+        let plain = try edge(coarseImage), fitted = try edge(refined)
+        #expect(abs(fitted - 390) <= 1, "refined edge at \(fitted)")
+        #expect(abs(fitted - 390) < abs(plain - 390), "closer than plain stretching (\(plain))")
+    }
+
+    @Test func theBoxMeanIsTheMeanOfTheWindow() {
+        let x: [Float] = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        let mean = MaskEdges.box(x, 3, 3, 1)
+        #expect(mean[4] == 5, "the middle sees all nine")
+        #expect(mean[0] == 3, "the corner sees its four: 1 2 4 5")
+        #expect(MaskEdges.guided([0.5, 0.5], guide: [0.2, 0.9], width: 2, height: 1, radius: 1, epsilon: 0.01).allSatisfy { abs($0 - 0.5) < 1e-5 },
+                "a flat mask stays flat")
+    }
+}
+
+@MainActor @Suite(.serialized)
+struct CutoutUndoModelTests {
+    private func proModel() async throws -> EditorModel {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = Store(clock: { now }, floor: .memory(),
+                          entitlements: { Store.Entitlements(trialStart: nil, unlocked: true) }, trustedTime: { nil })
+        await store.refreshEntitlements()
+        let model = EditorModel(store: store, defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        await model.open(try PhotoFixture.make(PhotoFixture.Options()))
+        model.openCutout()
+        return model
+    }
+
+    @Test func strokesAndClearingCanBeUndoneAndRedone() async throws {
+        let model = try await proModel()
+        model.beginCutoutStroke()
+        model.paintCutout(from: CGPoint(x: 0.2, y: 0.5), to: CGPoint(x: 0.4, y: 0.5), radius: 0.1, erase: false)
+        let painted = try #require(model.cutoutCanvas?.coverage)
+        model.clearCutout()
+        #expect(!model.cutoutHasPixels)
+        model.undoCutout()
+        #expect(model.cutoutCanvas?.coverage == painted, "clearing is undone exactly")
+        model.undoCutout()
+        #expect(!model.cutoutHasPixels && !model.cutoutHistory.canUndo)
+        model.redoCutout()
+        #expect(model.cutoutCanvas?.coverage == painted)
+        // A stroke that turned into a pinch leaves nothing behind.
+        model.beginCutoutStroke()
+        model.paintCutout(from: CGPoint(x: 0.6, y: 0.5), to: CGPoint(x: 0.8, y: 0.5), radius: 0.1, erase: false)
+        model.cancelCutoutStroke()
+        #expect(model.cutoutCanvas?.coverage == painted)
+        #expect(model.cutoutHistory.canRedo == false && model.cutoutHistory.back.count == 1)
+        model.closeAll()
+        #expect(!model.cutoutHistory.canUndo, "a new picture starts with no steps")
+    }
+
+    @Test func aLoopRoundThePersonOfTheSamplePhotoChoosesThePersonOnly() async throws {
+        try #require(MobileSAM.isAvailable)
+        let url = try #require(Bundle.main.url(forResource: "sample-photo", withExtension: "heic"))
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = Store(clock: { now }, floor: .memory(),
+                          entitlements: { Store.Entitlements(trialStart: nil, unlocked: true) }, trustedTime: { nil })
+        await store.refreshEntitlements()
+        let model = EditorModel(store: store, defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        await model.open(try Data(contentsOf: url))
+        model.openCutout()
+        // Where the person is, from a tap.
+        await model.selectSubject(at: CGPoint(x: 0.45, y: 0.55))
+        let canvas = try #require(model.cutoutCanvas)
+        let tapped = try #require(canvas.image)
+        var box = (minX: 1.0, minY: 1.0, maxX: 0.0, maxY: 0.0)
+        for row in stride(from: 0.005, to: 1, by: 0.01) {
+            for col in stride(from: 0.005, to: 1, by: 0.01) where canvas.value(at: CGPoint(x: col, y: row)) > 0.5 {
+                box = (min(box.minX, col), min(box.minY, row), max(box.maxX, col), max(box.maxY, row))
+            }
+        }
+        #expect(box.maxX > box.minX && box.maxY > box.minY)
+        let personShare = canvas.coverage
+        model.clearCutout()
+        // A rough loop, a little bigger than the person.
+        let pad = 0.03
+        let loop = [CGPoint(x: box.minX - pad, y: box.minY - pad), CGPoint(x: box.maxX + pad, y: box.minY - pad),
+                    CGPoint(x: box.maxX + pad, y: box.maxY + pad), CGPoint(x: box.minX - pad, y: box.maxY + pad)]
+        await model.selectInLoop(loop)
+        let lassoed = canvas.coverage
+        let loopShare = (box.maxX - box.minX + 2 * pad) * (box.maxY - box.minY + 2 * pad)
+        #expect(lassoed < loopShare * 0.85, "not the whole loop: the person in it (\(lassoed) of \(loopShare))")
+        #expect(abs(lassoed - personShare) < personShare * 0.35, "about the same as the tap: \(lassoed) vs \(personShare)")
+        #expect(canvas.value(at: CGPoint(x: 0.45, y: 0.55)) > 0.9)
+        #expect(canvas.value(at: CGPoint(x: box.minX - pad / 2, y: box.minY - pad / 2)) < 0.1, "the loop's corner is not the person")
+        model.undoCutout()
+        #expect(!model.cutoutHasPixels, "the lasso is one step")
+        _ = tapped
+    }
+}

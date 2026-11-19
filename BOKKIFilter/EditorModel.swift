@@ -237,6 +237,8 @@ final class EditorModel {
     /// What MobileSAM made of the open photo, so each tap after the first is quick.
     @ObservationIgnored var samCache: (key: ObjectIdentifier, embedding: MobileSAM.Embedding)?
     var cutoutOverlay: UIImage?
+    /// Undo and redo in the cut-out.
+    var cutoutHistory = MaskHistory()
     var showsCutout = false
     /// Something is chosen in the cut-out. An empty one takes nothing: the whole picture takes the look again.
     var cutoutHasPixels = false

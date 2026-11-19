@@ -72,8 +72,42 @@ final class MaskCanvas {
     func set(from source: CGImage) {
         context.setFillColor(gray: 0, alpha: 1)
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        // A picture of the canvas's own size (an undo step) comes back exactly; others are smoothed on the way.
+        context.interpolationQuality = source.width == width && source.height == height ? .none : .high
+        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+    }
+
+    /// An empty canvas of the same size.
+    func blank() -> MaskCanvas? { MaskCanvas(shape: CGSize(width: width, height: height), side: max(width, height)) }
+
+    /// Fills the inside of a loop (0...1, top left first) and a band `grow` wide (a share of the short side) along its line.
+    func fill(loop: [CGPoint], grow: Double) {
+        guard loop.count >= 3 else { return }
+        let path = CGMutablePath()
+        path.addLines(between: loop.map { CGPoint(x: $0.x * CGFloat(width), y: (1 - $0.y) * CGFloat(height)) })
+        path.closeSubpath()
+        context.saveGState()
+        context.setFillColor(gray: 1, alpha: 1)
+        context.addPath(path)
+        context.fillPath()
+        if grow > 0 {
+            context.setStrokeColor(gray: 1, alpha: 1)
+            context.setLineWidth(CGFloat(grow) * 2 * CGFloat(min(width, height)))
+            context.setLineJoin(.round)
+            context.addPath(path)
+            context.strokePath()
+        }
+        context.restoreGState()
+    }
+
+    /// Adds a mask picture, but only where `region` (a mask of this canvas's size) is white.
+    func add(from source: CGImage, within region: CGImage) {
+        context.saveGState()
+        context.clip(to: CGRect(x: 0, y: 0, width: width, height: height), mask: region)
+        context.setBlendMode(.lighten)
         context.interpolationQuality = .high
         context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        context.restoreGState()
     }
 
     /// Adds a mask picture to what is chosen (the brighter of the two at every point).
@@ -128,6 +162,124 @@ final class MaskCanvas {
         var sum = 0
         for i in 0..<(width * height) { sum += Int(bytes[i]) }
         return Double(sum) / Double(255 * width * height)
+    }
+}
+
+/// The cut-out's steps back and forward: each entry is the whole mask before (or after) one change. Kept short, as every
+/// entry is a picture (a few hundred kilobytes).
+struct MaskHistory {
+    private(set) var back: [CGImage] = []
+    private(set) var forward: [CGImage] = []
+    static let limit = 30
+
+    var canUndo: Bool { !back.isEmpty }
+    var canRedo: Bool { !forward.isEmpty }
+
+    /// Before a change: remembers how it was, and the steps that were undone are gone.
+    mutating func record(_ mask: CGImage) {
+        back.append(mask)
+        if back.count > Self.limit { back.removeFirst(back.count - Self.limit) }
+        forward.removeAll()
+    }
+
+    /// The mask to go back to; `current` becomes the step forward.
+    mutating func undo(from current: CGImage) -> CGImage? {
+        guard let last = back.popLast() else { return nil }
+        forward.append(current)
+        return last
+    }
+
+    mutating func redo(from current: CGImage) -> CGImage? {
+        guard let next = forward.popLast() else { return nil }
+        back.append(current)
+        return next
+    }
+
+    /// A change that did not happen after all (a stroke the second finger turned into a zoom): forgets its step.
+    mutating func drop() -> CGImage? { back.popLast() }
+
+    mutating func clear() { back.removeAll(); forward.removeAll() }
+}
+
+/// Makes a mask's edge follow the photo: a guided filter (He et al.; the photo's brightness is the guide) moves the soft edge of a
+/// coarse mask onto the picture's own edges, then the edge is made firm again. On the device, in a few passes over the pixels.
+enum MaskEdges {
+    /// `mask` of any size; the answer is `width` × `height`. Nil if the pictures cannot be read (then use the mask as it is).
+    static func refine(_ mask: CGImage, guide: CIImage, width: Int, height: Int) -> CGImage? {
+        let extent = guide.extent
+        guard width > 0, height > 0, mask.width > 0, mask.height > 0, !extent.isInfinite, extent.width > 0, extent.height > 0 else { return nil }
+        let n = width * height
+        // The photo at the mask's size, as brightness 0...1.
+        var rgba = [UInt8](repeating: 0, count: n * 4)
+        let photo = guide.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
+            .transformed(by: CGAffineTransform(scaleX: CGFloat(width) / extent.width, y: CGFloat(height) / extent.height))
+        CIContext(options: [.cacheIntermediates: false]).render(photo, toBitmap: &rgba, rowBytes: width * 4,
+                                                                bounds: CGRect(x: 0, y: 0, width: width, height: height),
+                                                                format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        var luma = [Float](repeating: 0, count: n)
+        for i in 0..<n {
+            luma[i] = (0.299 * Float(rgba[i * 4]) + 0.587 * Float(rgba[i * 4 + 1]) + 0.114 * Float(rgba[i * 4 + 2])) / 255
+        }
+        // The mask stretched smoothly to the same size (both top row first).
+        var bytes = [UInt8](repeating: 0, count: n)
+        guard let context = CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(mask, in: CGRect(x: 0, y: 0, width: width, height: height))
+        // Softened across about one of the mask's own pixels first: the filter can only move an edge that has some width,
+        // and puts its middle where the photo's edge is.
+        let step = max(1, Int((Double(width) / Double(mask.width)).rounded()))
+        let coarse = box(box(bytes.map { Float($0) / 255 }, width, height, step), width, height, step)
+        let refined = guided(coarse, guide: luma, width: width, height: height, radius: 3 * step, epsilon: 0.002)
+        let out = refined.map { UInt8(max(0, min(255, (($0 - 0.5) * 2.5 + 0.5) * 255))) }   // firm again
+        guard let provider = CGDataProvider(data: Data(out) as CFData) else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
+                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0), provider: provider,
+                       decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+
+    /// The guided filter: inside each window the mask is fitted as a straight function of the guide, so where the guide has an
+    /// edge the mask gets one in the same place. `epsilon`: how strong a guide edge must be to count.
+    static func guided(_ p: [Float], guide i: [Float], width: Int, height: Int, radius r: Int, epsilon: Float) -> [Float] {
+        let n = width * height
+        guard p.count == n, i.count == n, n > 0 else { return p }
+        let meanI = box(i, width, height, r), meanP = box(p, width, height, r)
+        var ii = [Float](repeating: 0, count: n), ip = [Float](repeating: 0, count: n)
+        for k in 0..<n { ii[k] = i[k] * i[k]; ip[k] = i[k] * p[k] }
+        let corrI = box(ii, width, height, r), corrIP = box(ip, width, height, r)
+        var a = [Float](repeating: 0, count: n), b = [Float](repeating: 0, count: n)
+        for k in 0..<n {
+            let variance = corrI[k] - meanI[k] * meanI[k], covariance = corrIP[k] - meanI[k] * meanP[k]
+            a[k] = covariance / (variance + epsilon)
+            b[k] = meanP[k] - a[k] * meanI[k]
+        }
+        let meanA = box(a, width, height, r), meanB = box(b, width, height, r)
+        var q = [Float](repeating: 0, count: n)
+        for k in 0..<n { q[k] = meanA[k] * i[k] + meanB[k] }
+        return q
+    }
+
+    /// The mean over a (2r+1) square round each pixel, smaller at the edges, from a summed-area table.
+    static func box(_ x: [Float], _ width: Int, _ height: Int, _ r: Int) -> [Float] {
+        let w1 = width + 1
+        var table = [Double](repeating: 0, count: w1 * (height + 1))
+        for y in 0..<height {
+            var row = 0.0
+            for xx in 0..<width {
+                row += Double(x[y * width + xx])
+                table[(y + 1) * w1 + xx + 1] = table[y * w1 + xx + 1] + row
+            }
+        }
+        var out = [Float](repeating: 0, count: width * height)
+        for y in 0..<height {
+            let y0 = max(0, y - r), y1 = min(height, y + r + 1)
+            for xx in 0..<width {
+                let x0 = max(0, xx - r), x1 = min(width, xx + r + 1)
+                let sum = table[y1 * w1 + x1] - table[y0 * w1 + x1] - table[y1 * w1 + x0] + table[y0 * w1 + x0]
+                out[y * width + xx] = Float(sum / Double((y1 - y0) * (x1 - x0)))
+            }
+        }
+        return out
     }
 }
 

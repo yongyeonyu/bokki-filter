@@ -31,6 +31,17 @@ final class MobileSAM: @unchecked Sendable {
         let gaussian: [[Double]]
         let positive: [Double]
         let noMask: [Double]
+        /// A point that is not the thing, the two corners of a box, and the filler after points with no box.
+        var negative: [Double] = []
+        var corners: [[Double]] = []
+        var notAPoint: [Double] = []
+    }
+
+    /// What the person showed the model, 0...1 across the picture, top left first: points on (`true`) or off the thing, and
+    /// a box around it. At most 8 points.
+    struct Prompt: Sendable {
+        var points: [(CGPoint, Bool)] = []
+        var box: CGRect?
     }
 
     static var isAvailable: Bool { modelURL("mobile_sam_encoder") != nil && modelURL("mobile_sam_decoder") != nil }
@@ -56,7 +67,13 @@ final class MobileSAM: @unchecked Sendable {
               let gaussian = json["gaussian_matrix"] as? [[Double]], gaussian.count == 2, gaussian.allSatisfy({ $0.count == 128 }),
               let points = json["point_embeddings"] as? [[Double]], points.count >= 2, points[1].count == 256,
               let noMask = json["no_mask_embed"] as? [Double], noMask.count == 256 else { return nil }
-        return PromptWeights(gaussian: gaussian, positive: points[1], noMask: noMask)
+        var weights = PromptWeights(gaussian: gaussian, positive: points[1], noMask: noMask)
+        if points.count >= 4, points.allSatisfy({ $0.count == 256 }), let filler = json["not_a_point_embed"] as? [Double], filler.count == 256 {
+            weights.negative = points[0]
+            weights.corners = [points[2], points[3]]
+            weights.notAPoint = filler
+        }
+        return weights
     }
 
     // MARK: Encoder
@@ -96,15 +113,42 @@ final class MobileSAM: @unchecked Sendable {
     /// The prompt for one tap: the point's position as sines and cosines, plus the "foreground point" embedding. `x`, `y`: pixels
     /// in the 1024 square.
     static func pointToken(x: Double, y: Double, weights: PromptWeights) -> [Double] {
-        let nx = (x + 0.5) / Double(side) * 2 - 1, ny = (y + 0.5) / Double(side) * 2 - 1
+        token(x: x, y: y, kind: weights.positive, weights: weights, offset: 0.5)
+    }
+
+    /// One position as sines and cosines plus what kind of position it is. Points sit in the middle of their pixel, box corners
+    /// on it (as in SAM).
+    private static func token(x: Double, y: Double, kind: [Double], weights: PromptWeights, offset: Double) -> [Double] {
+        let nx = (x + offset) / Double(side) * 2 - 1, ny = (y + offset) / Double(side) * 2 - 1
         var token = [Double](repeating: 0, count: 256)
         for j in 0..<128 {
             let angle = 2 * Double.pi * (nx * weights.gaussian[0][j] + ny * weights.gaussian[1][j])
             token[j] = sin(angle)
             token[128 + j] = cos(angle)
         }
-        for j in 0..<256 { token[j] += weights.positive[j] }
+        for j in 0..<min(256, kind.count) { token[j] += kind[j] }
         return token
+    }
+
+    /// The whole prompt as the decoder's tokens. `width`, `height`: the picture in the 1024 square. Without a box SAM adds a
+    /// filler token after the points; a box is its two corners. Empty when the weights cannot say it (no negative or box kinds).
+    static func tokens(for prompt: Prompt, width: Int, height: Int, weights: PromptWeights) -> [[Double]] {
+        let w = Double(width), h = Double(height)
+        func at(_ p: CGPoint) -> (Double, Double) { (Double(min(1, max(0, p.x))) * w, Double(min(1, max(0, p.y))) * h) }
+        var tokens: [[Double]] = []
+        for (point, on) in prompt.points.prefix(8) {
+            if !on && weights.negative.isEmpty { continue }
+            let (x, y) = at(point)
+            tokens.append(token(x: x, y: y, kind: on ? weights.positive : weights.negative, weights: weights, offset: 0.5))
+        }
+        if let box = prompt.box?.standardized, weights.corners.count == 2 {
+            let (x0, y0) = at(box.origin), (x1, y1) = at(CGPoint(x: box.maxX, y: box.maxY))
+            tokens.append(token(x: x0, y: y0, kind: weights.corners[0], weights: weights, offset: 0.5))
+            tokens.append(token(x: x1, y: y1, kind: weights.corners[1], weights: weights, offset: 0.5))
+        } else if !tokens.isEmpty, !weights.notAPoint.isEmpty {
+            tokens.append(weights.notAPoint)
+        }
+        return tokens
     }
 
     /// Picks which of the model's three outlines to use: the biggest of those it trusts, else the one it trusts most. The three
@@ -118,11 +162,20 @@ final class MobileSAM: @unchecked Sendable {
     /// The outline of what is at `point` (0...1 across the picture, top left first) as a grey mask of the picture's own shape,
     /// white where the thing is.
     func mask(at point: CGPoint, in embedding: Embedding) throws -> CGImage {
+        try mask(for: Prompt(points: [(point, true)]), in: embedding)
+    }
+
+    /// The outline the prompt asks for. With a box the model's most trusted outline is taken (the box already says how big
+    /// the thing is); with points only, the biggest trusted one.
+    func mask(for prompt: Prompt, in embedding: Embedding) throws -> CGImage {
         let (_, decoder, weights) = try models()
-        let x = Double(min(1, max(0, point.x))) * Double(embedding.width), y = Double(min(1, max(0, point.y))) * Double(embedding.height)
-        let token = Self.pointToken(x: x, y: y, weights: weights)
-        let sparse = try MLMultiArray(shape: [1, 1, 256], dataType: .float32)
-        for j in 0..<256 { sparse[j] = NSNumber(value: token[j]) }
+        var tokens = Self.tokens(for: prompt, width: embedding.width, height: embedding.height, weights: weights)
+        if tokens.isEmpty, let first = prompt.points.first(where: { $0.1 })?.0 {
+            tokens = [Self.pointToken(x: Double(first.x) * Double(embedding.width), y: Double(first.y) * Double(embedding.height), weights: weights)]
+        }
+        guard !tokens.isEmpty, tokens.count <= 10 else { throw Failure.badImage }
+        let sparse = try MLMultiArray(shape: [1, NSNumber(value: tokens.count), 256], dataType: .float32)
+        for (i, token) in tokens.enumerated() { for j in 0..<256 { sparse[i * 256 + j] = NSNumber(value: token[j]) } }
         let dense = try MLMultiArray(shape: [1, 256, 64, 64], dataType: .float32)
         let dp = dense.dataPointer.bindMemory(to: Float32.self, capacity: 256 * 4096)
         for c in 0..<256 { for i in 0..<4096 { dp[c * 4096 + i] = Float(weights.noMask[c]) } }
@@ -139,7 +192,8 @@ final class MobileSAM: @unchecked Sendable {
             for yy in 0..<mh { for xx in 0..<mw where masks[m * 65536 + yy * 256 + xx].floatValue > 0 { on += 1 } }
             coverage[m] = Double(on) / Double(mw * mh)
         }
-        let chosen = Self.choose(scores: (0..<3).map { quality[$0].doubleValue }, coverage: coverage)
+        let scores = (0..<3).map { quality[$0].doubleValue }
+        let chosen = prompt.box == nil ? Self.choose(scores: scores, coverage: coverage) : (scores.indices.max { scores[$0] < scores[$1] } ?? 0)
         var bytes = [UInt8](repeating: 0, count: mw * mh)
         for yy in 0..<mh {
             for xx in 0..<mw {

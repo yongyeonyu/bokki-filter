@@ -16,19 +16,87 @@ extension EditorModel {
         cutoutCanvas = nil
         cutoutOverlay = nil
         samCache = nil
+        cutoutHistory.clear()
         cutoutHasPixels = false
         showsCutout = false
     }
 
     func clearCutout() {
+        guard cutoutHasPixels else { return }
+        recordCutoutStep()
         cutoutCanvas?.clear()
         commitCutout()
     }
 
-    /// The brush. `from` and `to` are 0...1 across the picture, top left first.
+    /// The brush. `from` and `to` are 0...1 across the picture, top left first. A stroke is one undo step: call
+    /// `beginCutoutStroke` when the finger goes down.
     func paintCutout(from: CGPoint, to: CGPoint, radius: Double, erase: Bool) {
         cutoutCanvas?.stroke(from: from, to: to, radius: radius, erase: erase)
         commitCutout()
+    }
+
+    func beginCutoutStroke() { recordCutoutStep() }
+
+    /// The stroke became a pinch (a second finger came down): it is taken back and leaves no undo step.
+    func cancelCutoutStroke() {
+        guard let before = cutoutHistory.drop() else { return }
+        cutoutCanvas?.set(from: before)
+        commitCutout()
+    }
+
+    func undoCutout() {
+        guard let canvas = cutoutCanvas, let now = canvas.image, let before = cutoutHistory.undo(from: now) else { return }
+        canvas.set(from: before)
+        commitCutout()
+    }
+
+    func redoCutout() {
+        guard let canvas = cutoutCanvas, let now = canvas.image, let after = cutoutHistory.redo(from: now) else { return }
+        canvas.set(from: after)
+        commitCutout()
+    }
+
+    private func recordCutoutStep() {
+        if let now = cutoutCanvas?.image { cutoutHistory.record(now) }
+    }
+
+    /// The lasso: a loop drawn round a thing (0...1, top left first). MobileSAM finds the thing in the loop's box and its outline
+    /// is kept inside the loop (with a little room, so an edge the line just touches stays whole). When the model is missing or
+    /// finds next to nothing in the loop, the loop itself is the choice. Either way the edge is then fitted to the photo.
+    func selectInLoop(_ loop: [CGPoint]) async {
+        guard let photo, let canvas = cutoutCanvas, loop.count >= 3 else { return }
+        let xs = loop.map(\.x), ys = loop.map(\.y)
+        let box = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+        guard box.width > 0.01 || box.height > 0.01 else { return }
+        let image = photo.preview
+        let key = ObjectIdentifier(photo.source)
+        let cached = samCache?.key == key ? samCache?.embedding : nil
+        let size = (canvas.width, canvas.height)
+        let attempt: (found: CGImage?, embedding: MobileSAM.Embedding?) = await Task.detached(priority: .userInitiated) {
+            guard MobileSAM.isAvailable, let embedding = try? cached ?? MobileSAM.shared.embed(image) else { return (nil, nil) }
+            guard let coarse = try? MobileSAM.shared.mask(for: MobileSAM.Prompt(box: box), in: embedding) else { return (nil, embedding) }
+            return (MaskEdges.refine(coarse, guide: image, width: size.0, height: size.1) ?? coarse, embedding)
+        }.value
+        if let embedding = attempt.embedding { samCache = (key, embedding) }
+        guard self.photo?.source === photo.source, canvas === cutoutCanvas,
+              let region = canvas.blank(), let inside = canvas.blank() else { return }
+        region.fill(loop: loop, grow: 0.015)
+        guard let regionMask = region.image else { return }
+        if let found = attempt.found { inside.add(from: found, within: regionMask) }
+        guard let tight = canvas.blank() else { return }
+        tight.fill(loop: loop, grow: 0)
+        let chosen = Self.lassoChoice(found: inside.coverage, loop: tight.coverage) == .found ? inside : tight
+        guard let result = chosen.image else { return }
+        recordCutoutStep()
+        canvas.add(from: result)
+        commitCutout()
+    }
+
+    enum LassoChoice: Equatable { case found, loop }
+
+    /// What the lasso keeps: the thing the model found, unless it is a small speck of the loop (under a tenth of it).
+    nonisolated static func lassoChoice(found: Double, loop: Double) -> LassoChoice {
+        loop > 0 && found >= loop * 0.1 ? .found : .loop
     }
 
     /// Everything that stands out, or the one thing under `tap`, joins the cut-out (with no tap the cut-out is replaced).
@@ -38,11 +106,14 @@ extension EditorModel {
         // A tap goes to MobileSAM (one thing, picked well); with no tap, or if it cannot run, Apple's subject finder answers.
         let key = ObjectIdentifier(photo.source)
         let cached = samCache?.key == key ? samCache?.embedding : nil
+        let size = (canvas.width, canvas.height)
         let attempt: (found: CGImage?, embedding: MobileSAM.Embedding?) = await Task.detached(priority: .userInitiated) {
             if let tap, MobileSAM.isAvailable {
                 do {
                     let embedding = try cached ?? MobileSAM.shared.embed(image)
-                    return (try MobileSAM.shared.mask(at: tap, in: embedding), embedding)
+                    let coarse = try MobileSAM.shared.mask(at: tap, in: embedding)
+                    // The model's outline is a quarter of its square: the photo's own edges place it exactly.
+                    return (MaskEdges.refine(coarse, guide: image, width: size.0, height: size.1) ?? coarse, embedding)
                 } catch {
                     return (try? VisionCutout.subject(in: image, tap: tap), nil)
                 }
@@ -56,6 +127,7 @@ extension EditorModel {
             message = "No subject was found. Paint the part you want with the brush."
             return
         }
+        recordCutoutStep()
         if tap == nil { canvas.set(from: found) } else { canvas.add(from: found) }
         commitCutout()
     }
