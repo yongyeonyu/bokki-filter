@@ -7,23 +7,26 @@ import Vision
 
 /// A part of a photo chosen to take the look; the rest stays as it was, joined by a soft edge (PRO, photos only).
 /// `mask` is grey: white is chosen, black is not. `feather` is how wide the join is, as a share of the picture's short side,
-/// spread to both sides of the mask's edge. `outside` is how much of the look the rest keeps: 0 none, 1 all.
+/// spread to both sides of the mask's edge. `inside` is how much of the look the chosen part takes (1 all), `outside` how much
+/// the rest keeps: 0 none, 1 all.
 struct Cutout: @unchecked Sendable {
     var mask: CGImage
     var feather: Double = 0.02
     var outside: Double = 0
+    var inside: Double = 1
     /// Counts the changes to `mask`, so the picture can tell that it has to be drawn again.
     var revision = 0
 
     static let featherRange = 0.0...0.1
 
-    var key: String { "c\(revision),\(feather),\(outside)" }
+    var key: String { "c\(revision),\(feather),\(outside),\(inside)" }
 
     /// `graded` where the mask says so, `original` elsewhere, the two mixed along the edge.
     func blend(graded: CIImage, original: CIImage) -> CIImage {
         let extent = original.extent
         guard !extent.isInfinite, extent.width > 0, extent.height > 0, mask.width > 0, mask.height > 0 else { return graded }
         let feather = Self.clamped(self.feather, Self.featherRange, 0), outside = Self.clamped(self.outside, 0...1, 0)
+        let inside = Self.clamped(self.inside, 0...1, 1)
         // The mask's numbers are the mask: no colour conversion on the way in.
         var alpha = CIImage(cgImage: mask, options: [.colorSpace: NSNull()])
             .transformed(by: CGAffineTransform(scaleX: extent.width / CGFloat(mask.width), y: extent.height / CGFloat(mask.height)))
@@ -34,7 +37,7 @@ struct Cutout: @unchecked Sendable {
         }
         let matte = alpha.cropped(to: extent).applyingFilter("CIColorMatrix", parameters: [
             "inputRVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 0),
-            "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputAVector": CIVector(x: CGFloat(1 - outside), y: 0, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputAVector": CIVector(x: CGFloat(inside - outside), y: 0, z: 0, w: 0),
             "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(outside)),
         ])
         return graded.applyingFilter("CIBlendWithAlphaMask", parameters: [

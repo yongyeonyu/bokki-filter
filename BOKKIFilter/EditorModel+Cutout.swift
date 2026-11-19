@@ -138,6 +138,12 @@ extension EditorModel {
         cutout = current
     }
 
+    func setInside(_ strength: Double) {
+        guard var current = cutout else { return }
+        current.inside = strength
+        cutout = current
+    }
+
     func setOutside(_ strength: Double) {
         guard var current = cutout else { return }
         current.outside = strength
@@ -154,6 +160,27 @@ extension EditorModel {
         cutoutHasPixels = canvas.coverage > 0.0005
         cutout = next
         cutoutOverlay = Self.overlay(of: image)
+    }
+
+    /// Only the edge of the chosen part, so the picture under it can be judged while the filter is adjusted.
+    func cutoutOutline() -> UIImage? {
+        guard let canvas = cutoutCanvas, let revision = cutout?.revision else { return nil }
+        if let cache = cutoutOutlineCache, cache.revision == revision { return cache.image }
+        let image = canvas.image.flatMap(Self.outline(of:))
+        cutoutOutlineCache = (revision, image)
+        return image
+    }
+
+    nonisolated static func outline(of mask: CGImage) -> UIImage? {
+        let input = CIImage(cgImage: mask, options: [.colorSpace: NSNull()])
+        let radius = max(1.5, Double(max(mask.width, mask.height)) / 300)
+        let edge = input.clampedToExtent().applyingFilter("CIMorphologyGradient", parameters: [kCIInputRadiusKey: radius]).cropped(to: input.extent)
+        let drawn = edge.applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputAVector": CIVector(x: 1.6, y: 0, z: 0, w: 0),
+            "inputBiasVector": CIVector(x: 1, y: 1, z: 1, w: 0),
+        ])
+        return CIContext().createCGImage(drawn, from: input.extent).map { UIImage(cgImage: $0) }
     }
 
     /// The mask as a red wash, for showing where it is.

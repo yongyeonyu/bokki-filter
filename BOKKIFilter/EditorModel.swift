@@ -237,6 +237,8 @@ final class EditorModel {
     /// What MobileSAM made of the open photo, so each tap after the first is quick.
     @ObservationIgnored var samCache: (key: ObjectIdentifier, embedding: MobileSAM.Embedding)?
     var cutoutOverlay: UIImage?
+    /// The chosen part's outline alone, for while the filter is being adjusted (made when asked for, once per change).
+    @ObservationIgnored var cutoutOutlineCache: (revision: Int, image: UIImage?)?
     /// Undo and redo in the cut-out.
     var cutoutHistory = MaskHistory()
     var showsCutout = false

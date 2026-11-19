@@ -57,6 +57,16 @@ final class ProToolsUITests: XCTestCase {
         XCTAssertTrue(redo.isEnabled)
         redo.tap()
         XCTAssertTrue(clear.isEnabled)
+        // The picture takes the look only where the person is: Done, and look at it.
+        app.buttons["bokki.filter.cutout.done"].tap()
+        sleep(3)
+        attach(app, "afterSelect")
+        app.buttons["bokki.filter.cutout"].tap()
+        XCTAssertTrue(canvas.waitForExistence(timeout: 10))
+        // While a filter slider is held, the chosen part is only an outline.
+        let selected = app.sliders["bokki.filter.cutout.inside"]
+        XCTAssertTrue(selected.exists)
+        selected.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).press(forDuration: 0.3, thenDragTo: selected.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)))
         // Two fingers zoom in for fine work; the lasso and the brush are there.
         canvas.pinch(withScale: 2.5, velocity: 2)
         XCTAssertTrue((canvas.value as? String ?? "").hasPrefix("Zoomed"), "zoomed in: \(canvas.value ?? "")")

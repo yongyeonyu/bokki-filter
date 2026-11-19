@@ -1,3 +1,4 @@
+import UIKit
 import CoreImage
 import Foundation
 import Testing
@@ -57,6 +58,16 @@ struct CutoutTests {
         #expect(render(result, at: 20)[0] > 250)
         let all = Cutout(mask: try halfPicture(), feather: 0, outside: 1).blend(graded: graded, original: original)
         #expect(render(all, at: 180)[0] > 250, "all the look outside is the plain look")
+    }
+
+    @Test func theChosenPartCanTakeLessThanAllOfTheLook() throws {
+        let half = Cutout(mask: try halfPicture(), feather: 0, outside: 0, inside: 0.5).blend(graded: graded, original: original)
+        let inside = render(half, at: 20)
+        #expect(abs(inside[0] - 0.5 * 255) < 8 && abs(inside[2] - 0.5 * 255) < 8, "half the look inside: \(inside)")
+        #expect(render(half, at: 180)[2] > 250, "the rest stays as it was")
+        let flipped = Cutout(mask: try halfPicture(), feather: 0, outside: 1, inside: 0).blend(graded: graded, original: original)
+        #expect(render(flipped, at: 20)[2] > 250 && render(flipped, at: 180)[0] > 250, "the look on the rest only")
+        #expect(Cutout(mask: try halfPicture(), feather: 0, outside: 0, inside: 0.5).key != Cutout(mask: try halfPicture()).key)
     }
 
     @Test func aMaskOfAnotherSizeIsStretchedOverThePicture() throws {
@@ -336,6 +347,24 @@ struct CutoutEditingTests {
         #expect(abs(fitted - 390) < abs(plain - 390), "closer than plain stretching (\(plain))")
     }
 
+    @Test func theOutlineIsOnlyTheEdgeOfTheChosenPart() throws {
+        let canvas = try #require(MaskCanvas(shape: CGSize(width: 200, height: 200), side: 200))
+        canvas.fill(loop: [CGPoint(x: 0.25, y: 0.25), CGPoint(x: 0.75, y: 0.25), CGPoint(x: 0.75, y: 0.75), CGPoint(x: 0.25, y: 0.75)], grow: 0)
+        let mask = try #require(canvas.image)
+        let outline = try #require(EditorModel.outline(of: mask)?.cgImage)
+        func alpha(_ x: Double, _ y: Double) -> Int {
+            var data = [UInt8](repeating: 0, count: 4)
+            let context = CGContext(data: &data, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            let px = Int(x * Double(outline.width)), py = Int(y * Double(outline.height))
+            context.draw(outline, in: CGRect(x: -px, y: -(outline.height - 1 - py), width: outline.width, height: outline.height))
+            return Int(data[3])
+        }
+        #expect(alpha(0.5, 0.5) < 10, "the inside is clear: the photo shows")
+        #expect(alpha(0.1, 0.1) < 10, "and so is the outside")
+        #expect((0..<8).map { alpha(0.25 + Double($0 - 4) * 0.002, 0.5) }.max()! > 150, "the edge is drawn")
+    }
+
     @Test func theBoxMeanIsTheMeanOfTheWindow() {
         let x: [Float] = [1, 2, 3, 4, 5, 6, 7, 8, 9]
         let mean = MaskEdges.box(x, 3, 3, 1)
@@ -419,5 +448,50 @@ struct CutoutUndoModelTests {
         model.undoCutout()
         #expect(!model.cutoutHasPixels, "the lasso is one step")
         _ = tapped
+    }
+}
+
+struct CutoutLookTests {
+    private func pixel(_ image: UIImage, _ x: Double, _ y: Double) throws -> [Int] {
+        let cg = try #require(image.cgImage)
+        var data = [UInt8](repeating: 0, count: 4)
+        let context = try #require(CGContext(data: &data, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.interpolationQuality = .none
+        let px = Int(x * Double(cg.width)), py = Int(y * Double(cg.height))
+        context.draw(cg, in: CGRect(x: -px, y: -(cg.height - 1 - py), width: cg.width, height: cg.height))
+        return data.prefix(3).map(Int.init)
+    }
+
+    @Test func aChosenPartTakesTheLookAndTheRestStaysAsItWas() async throws {
+        let engine = FilterEngine()
+        let url = try #require(Bundle.main.url(forResource: "sample-photo", withExtension: "heic"))
+        let photo = try #require(await engine.load(try Data(contentsOf: url)))
+        let look = try #require(FilterEngine.loadLooks().first { $0.id == "shotguide-kyoto_film" })
+        let canvas = try #require(MaskCanvas(shape: photo.preview.extent.size))
+        canvas.fill(loop: [CGPoint(x: 0.3, y: 0.3), CGPoint(x: 0.7, y: 0.3), CGPoint(x: 0.7, y: 0.9), CGPoint(x: 0.3, y: 0.9)], grow: 0)
+        let mask = try #require(canvas.image)
+        let whole = try #require(await engine.preview(photo, look: look, intensity: 1))
+        let original = try #require(await engine.preview(photo, look: plainLook, intensity: 1))
+        let part = try #require(await engine.preview(photo, look: look, intensity: 1, cutout: Cutout(mask: mask, feather: 0, outside: 0)))
+        func distance(_ a: [Int], _ b: [Int]) -> Int { zip(a, b).map { abs($0 - $1) }.reduce(0, +) }
+        // Over a grid of points: inside the loop the picture is the look's, outside it is as it was; and the look does change
+        // the picture in both places, so the test can tell them apart.
+        var insideChanged = 0, outsideChanged = 0
+        for row in stride(from: 0.05, to: 1, by: 0.1) {
+            for col in stride(from: 0.05, to: 1, by: 0.1) {
+                let (w, o, p) = (try pixel(whole, col, row), try pixel(original, col, row), try pixel(part, col, row))
+                let inLoop = col > 0.33 && col < 0.67 && row > 0.33 && row < 0.87, outLoop = col < 0.27 || col > 0.73 || row < 0.27 || row > 0.93
+                if inLoop {
+                    #expect(distance(p, w) <= 3, "inside the loop at \(col),\(row): \(p) vs the look \(w)")
+                    if distance(w, o) > 6 { insideChanged += 1 }
+                } else if outLoop {
+                    #expect(distance(p, o) <= 3, "outside the loop at \(col),\(row): \(p) vs the original \(o)")
+                    if distance(w, o) > 6 { outsideChanged += 1 }
+                }
+            }
+        }
+        #expect(outsideChanged > 5, "the look changes the picture outside the loop (\(outsideChanged) points)")
+        #expect(insideChanged > 0, "and inside it (\(insideChanged) points)")
     }
 }
