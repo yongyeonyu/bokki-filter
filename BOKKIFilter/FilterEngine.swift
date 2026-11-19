@@ -359,7 +359,7 @@ actor FilterEngine {
         let info = photo.info
         let long = max(photo.source.extent.width, photo.source.extent.height)
         let resizes = maxLongEdge.map { $0 > 0 && CGFloat($0) < long } ?? false
-        let isOriginal = look.cube == nil || intensity <= 0
+        let isOriginal = (look.cube == nil || intensity <= 0) && cutout == nil
         let url: URL
         let data: Data
         var facts: ExportFacts

@@ -590,7 +590,8 @@ final class EditorModel {
         }
         guard let photo else { return }
         // "Original" has nothing to draw, unless the colour correction changes the picture.
-        guard look.cube != nil || correction != nil || matchAdjustment != nil || !light.isEmpty else { graded = nil; return }
+        // A cut-out can give its parts looks of their own, so it has something to draw even when the whole picture is the original.
+        guard look.cube != nil || correction != nil || matchAdjustment != nil || !light.isEmpty || activeCutout != nil else { graded = nil; return }
         let image = await engine.preview(photo, look: look, intensity: intensity, usesFaces: usesFaces, preCorrection: previewCorrection, light: light, cutout: activeCutout)
         if !Task.isCancelled { graded = image }
     }

@@ -180,6 +180,22 @@ struct CutoutModelTests {
         #expect(try Data(contentsOf: whole) != Data(contentsOf: part))
     }
 
+    @Test func partsWithTheirOwnLooksAreDrawnEvenWhenTheWholePictureIsTheOriginal() async throws {
+        let engine = FilterEngine()
+        let photo = try #require(await engine.load(try PhotoFixture.make(PhotoFixture.Options())))
+        let look = try #require(FilterEngine.loadLooks().first { $0.cube != nil && $0.id != plainLook.id })
+        let canvas = try #require(MaskCanvas(shape: photo.preview.extent.size))
+        canvas.dab(at: CGPoint(x: 0.2, y: 0.5), radius: 0.15, erase: false)
+        var cutout = Cutout(mask: try #require(canvas.image), feather: 0.01, outside: 0)
+        cutout.insideLook = look
+        let plain = try await engine.export(photo, look: plainLook, intensity: 1)
+        let part = try await engine.export(photo, look: plainLook, intensity: 1, cutout: cutout)
+        defer { [plain, part].forEach { try? FileManager.default.removeItem(at: $0) } }
+        #expect(try Data(contentsOf: plain) != Data(contentsOf: part), "the chosen part takes its own look")
+        let preview = await engine.preview(photo, look: plainLook, intensity: 1, cutout: cutout)
+        #expect(preview != nil)
+    }
+
     @Test func visionFindsASubjectOrSaysThereIsNone() throws {
         // A plain gradient has no subject; on a simulator the request may not run at all. Either is an error, never a crash.
         let image = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5)).cropped(to: CGRect(x: 0, y: 0, width: 200, height: 200))
