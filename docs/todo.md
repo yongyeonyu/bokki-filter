@@ -71,7 +71,7 @@
 
 - [ ] **배포 마무리**: 서버는 2026-11-20 배포함([action-items.md](action-items.md) A5). 남은 것: `ASC_*` 비밀값 3개(대표가 App Store Connect에서 인앱 구입 키를 만들어 `npx wrangler secret put`), 개인정보 라벨·방침 갱신 뒤 `project.yml`의 `BOKKI_MARKET_URL`을 `https://market.bokkiyaw.com`으로, 대시보드의 호출 수 제한·Access.
 - [ ] `Scripts/community_pull.py`와 "User filters" 그룹(`Resources/UserFilters.json`, 모두에게 무료, 국기 표시). 관리 페이지의 Approved → 다음 업데이트 → Shipped 흐름의 앱 쪽.
-- [ ] 개인정보 처리방침 웹페이지(https://bokkiyaw.com/privacy/filter/)에 마켓 항목 추가(닉네임, 미리보기 사진 2장, 좋아요·내려받기·신고, 포인트, 계정 삭제). App Store 개인정보 라벨도 "수집하지 않음"에서 바꿔야 한다. 마켓을 켜는 빌드 전에.
+- [ ] 개인정보 방침 웹페이지는 사이트 저장소(`~/Documents/bokkiyaw-site/site/privacy/filter/index.html`)에서 고쳤고(영어·한국어) **아직 커밋·배포 전**이다. 대표가 읽어 보고 사이트를 배포(미리보기 → `--production`)한 뒤, App Store Connect의 개인정보 라벨을 release.md의 네 가지로 바꾸고 `BOKKI_MARKET_URL`을 넣는다. 순서: 방침 배포 → 라벨 → 마켓 주소 빌드.
 - [ ] 정보 화면(About)에 GeoNames(CC BY 4.0) 출처 표시. 지금은 도시 고르기 화면 아래에만 있다.
 - [ ] (선택) 엔진의 `CameraLUTFinish.setUserFinish(_:forIdentifier:)`가 열렸으니, 커스텀 룩의 마감을 엔진이 직접 그리게 하면 `FilterEngine.graded`·`VideoFilter.grader`의 `UserFinish.apply` 중복 호출을 뺄 수 있다. 다만 얼굴 빛(`faceGlow`)과 영상의 사진 전용 스타일 제외는 앱에서 계속 해야 하고, 로컬 톤·고성능 분기가 바뀌므로 실기기 화질·속도 확인 뒤에.
 - [ ] 엔진에는 있지만 앱에 나오지 않는 룩 5개(Athens, Edinburgh, London, Marseille, Seville: 큐브 파일이 없는 수식 룩, 고성능 전용). 앱에서 보일지, 마켓 기준 룩으로 둘지 대표 결정(`Shared/base-looks.json`에는 들어 있다).

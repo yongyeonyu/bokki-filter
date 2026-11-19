@@ -53,7 +53,14 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 - 계정 토큰: iCloud 키체인(동기화). 같은 Apple 계정의 다른 기기와만 공유되고 우리 서버·분석에는 보내지 않는다. 서버에는 해시만 있다.
 - Filter Market 서버: 2026-11-20 배포, 주소 `https://market.bokkiyaw.com`(Worker `bokki-filter-market`, D1 `bokki-market`, R2 `bokki-market-photos`). 코드 배포는 `cd server && npx wrangler deploy`, 스키마는 `npx wrangler d1 migrations apply bokki-market --remote`. 빌드 임시 파일은 `TMPDIR=/Volumes/BOKKIFilterWork/tmp/`.
 - Filter Market 서버를 열 때 Cloudflare 대시보드에서(코드 밖 설정): ① Rate limiting 규칙: `/v1/*`에 IP당 분당 120회 정도. ② Cloudflare Access: `/admin*`과 `/v1/admin/*`을 대표 이메일만. ③ 비밀값 `ADMIN_TOKEN`(32자 이상), `IP_SALT`, `ASC_*`.
-- App Privacy(스토어 설문): 지금 올라간 빌드까지는 "데이터를 수집하지 않음". 마켓 주소(`BOKKI_MARKET_URL`)를 넣은 빌드를 내기 전에 위 네 가지로 바꾸고, 방침 페이지도 고친다([todo.md](todo.md) 4).
+- App Privacy(스토어 설문) — **마켓 주소를 넣은 빌드부터** 아래처럼(2026-11-20 정리, `PrivacyInfo.xcprivacy`와 같은 네 가지): 모두 "사용자에게 연결됨", 목적 "앱 기능", 추적 "아니오".
+  - User ID: 마켓 계정 ID와 닉네임(핸들).
+  - Photos or Videos: 공유한 룩의 미리보기 사진 2장(메타데이터 없이 새로 만든 사본).
+  - Other User Content: 공유한 룩, 좋아요·내려받기·신고·차단, 포인트, 등록 요청.
+  - Purchase History: 구매 확인에 쓰는 거래 번호(서버가 Apple에 확인).
+  - 국가는 사용자가 고르는 프로필 항목이라 Location이 아니라고 본다. 심사에서 물으면 그대로 답하고, 필요하면 Coarse Location을 추가한다 **[결정]**.
+  - 그 전 빌드(마켓 주소 없음)는 "데이터를 수집하지 않음" 그대로.
+  - 웹 방침: https://bokkiyaw.com/privacy/filter/ 에 "Filter Market (optional)" 구역을 넣었다(영어·한국어, 시행일 2026-11-20, 사이트 저장소에서 수정). **사이트 배포가 마켓 연결보다 먼저여야 한다.**
 - 연령 등급: 해당 항목 없음(웹 접근 없음). 마켓을 켜는 빌드부터는 사용자 생성 콘텐츠가 있다: 신고·차단·3회 신고 숨김·관리자 검토가 있음을 설문과 심사 메모에 적는다(지침 1.2).
 
 ## 웹사이트 (bokkiyaw.com, 저장소 `~/Documents/bokkiyaw-site`)
