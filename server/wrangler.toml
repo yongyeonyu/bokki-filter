@@ -3,6 +3,9 @@ name = "bokki-filter-market"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
+# The one workers.dev address serves the app; no per-version preview addresses.
+workers_dev = true
+preview_urls = false
 
 [[rules]]
 type = "Text"
@@ -13,7 +16,7 @@ fallthrough = true
 binding = "DB"
 database_name = "bokki-market"
 # Filled in by `npx wrangler d1 create bokki-market` before the first deploy.
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "d4a1b8df-efec-4f49-bdd4-8dae650e8558"
 migrations_dir = "migrations"
 
 [[r2_buckets]]

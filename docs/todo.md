@@ -69,7 +69,7 @@
 
 - [ ] **검토 결과의 남은 항목은 [action-items.md](action-items.md)에 있다**(App Attest, 배포, 기기 내 민감 사진 검사, 링크 공유, 대시보드 설정). 마켓을 켜기 전에 A 항목을 끝낸다.
 
-- [ ] **배포**: 대표가 `wrangler login` → D1·R2 만들기 → `wrangler.toml`의 `database_id` 채우기 → 비밀값(`ADMIN_TOKEN`, `IP_SALT`, `ASC_ISSUER_ID`, `ASC_KEY_ID`, `ASC_PRIVATE_KEY`) → `wrangler deploy` → `project.yml`의 `BOKKI_MARKET_URL`. 대표 확인 후에만.
+- [ ] **배포 마무리**: 서버는 2026-11-20 배포함([action-items.md](action-items.md) A5). 남은 것: 자기 도메인 라우트 **[결정]**, `ASC_*` 비밀값 3개(대표가 App Store Connect에서 인앱 구입 키를 만들어 `npx wrangler secret put`), 개인정보 라벨·방침 갱신 뒤 `project.yml`의 `BOKKI_MARKET_URL`, 대시보드의 호출 수 제한·Access.
 - [ ] `Scripts/community_pull.py`와 "User filters" 그룹(`Resources/UserFilters.json`, 모두에게 무료, 국기 표시). 관리 페이지의 Approved → 다음 업데이트 → Shipped 흐름의 앱 쪽.
 - [ ] 개인정보 처리방침 웹페이지(https://bokkiyaw.com/privacy/filter/)에 마켓 항목 추가(닉네임, 미리보기 사진 2장, 좋아요·내려받기·신고, 포인트, 계정 삭제). App Store 개인정보 라벨도 "수집하지 않음"에서 바꿔야 한다. 마켓을 켜는 빌드 전에.
 - [ ] 정보 화면(About)에 GeoNames(CC BY 4.0) 출처 표시. 지금은 도시 고르기 화면 아래에만 있다.

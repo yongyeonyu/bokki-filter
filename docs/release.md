@@ -51,6 +51,7 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 - `Info.plist`: `ITSAppUsesNonExemptEncryption = NO`, `NSPhotoLibraryAddUsageDescription`, `NSPhotoLibraryUsageDescription`, `BGTaskSchedulerPermittedIdentifiers`(`com.bokki.filter.export.*`), `UIBackgroundModes: processing`, 다중 창 끔.
 - Filter Market 서버(`server/`, Cloudflare): 위 데이터만 저장한다. IP 주소는 저장하지 않고, 계정 만들기 횟수 제한에 날마다 바뀌는 소금을 친 해시만 하루 쓴다. 계정 삭제(앱의 마켓 계정 화면)는 계정·필터·사진·기록을 지운다. 토큰은 해시만 저장한다.
 - 계정 토큰: iCloud 키체인(동기화). 같은 Apple 계정의 다른 기기와만 공유되고 우리 서버·분석에는 보내지 않는다. 서버에는 해시만 있다.
+- Filter Market 서버: 2026-11-20 배포(Worker `bokki-filter-market`, D1 `bokki-market`, R2 `bokki-market-photos`). 코드 배포는 `cd server && npx wrangler deploy`, 스키마는 `npx wrangler d1 migrations apply bokki-market --remote`. 빌드 임시 파일은 `TMPDIR=/Volumes/BOKKIFilterWork/tmp/`.
 - Filter Market 서버를 열 때 Cloudflare 대시보드에서(코드 밖 설정): ① Rate limiting 규칙: `/v1/*`에 IP당 분당 120회 정도. ② Cloudflare Access: `/admin*`과 `/v1/admin/*`을 대표 이메일만. ③ 비밀값 `ADMIN_TOKEN`(32자 이상), `IP_SALT`, `ASC_*`.
 - App Privacy(스토어 설문): 지금 올라간 빌드까지는 "데이터를 수집하지 않음". 마켓 주소(`BOKKI_MARKET_URL`)를 넣은 빌드를 내기 전에 위 네 가지로 바꾸고, 방침 페이지도 고친다([todo.md](todo.md) 4).
 - 연령 등급: 해당 항목 없음(웹 접근 없음). 마켓을 켜는 빌드부터는 사용자 생성 콘텐츠가 있다: 신고·차단·3회 신고 숨김·관리자 검토가 있음을 설문과 심사 메모에 적는다(지침 1.2).

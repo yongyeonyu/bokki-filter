@@ -86,7 +86,11 @@
 - **고칠 것**: `env.DB.batch([...])`(D1의 트랜잭션)로 차감과 기록을 함께 쓴다. `unlock`은 "이미 차감 기록이 있으면 unlocks만 다시 쓴다"로 복구 경로를 둔다.
 - **완료 기준**: 두 번째 문장을 실패시킨 서버 테스트에서 잔액이 그대로다.
 
-### A5. Cloudflare 배포 (대표 확인 후에만)
+### A5. Cloudflare 배포 — 2026-11-20 서버 배포함(앱에는 아직 안 연결)
+
+**지금 상태**: Worker `bokki-filter-market`, D1 `bokki-market`(마이그레이션 0001·0002 적용), R2 `bokki-market-photos`가 대표 Cloudflare 계정에 있다. 주소 `https://bokki-filter-market.axony99.workers.dev`(주소에 계정 이름이 들어가므로 앱에 넣기 전에 `market.bokkiyaw.com` 같은 자기 도메인 라우트로 바꾸는 것을 권한다 **[결정]**). 비밀값 `ADMIN_TOKEN`·`IP_SALT`는 설정했다. 관리자 토큰은 `~/.bokki-filter-market-admin-token`(권한 600) 파일에 있고, 관리 페이지는 `<주소>/admin`. 배포된 서버에 계정·올리기·좋아요·내려받기·차단·관리 페이지·삭제를 실제로 호출해 확인했다(시험 데이터는 지움). **아직**: `ASC_ISSUER_ID`·`ASC_KEY_ID`·`ASC_PRIVATE_KEY`(없으면 구매 확인이 막혀 등록 요청은 못 한다, 이것이 안전한 기본값), `project.yml`의 `BOKKI_MARKET_URL`(개인정보 라벨·방침을 바꾼 뒤), 대시보드 설정(호출 수 제한, Access).
+
+원래 순서(참고):
 
 순서(각 단계는 대표가 "진행"이라고 한 뒤):
 1. `cd server && npx wrangler d1 create bokki-market` → 나온 id를 `wrangler.toml`의 `database_id`에.
