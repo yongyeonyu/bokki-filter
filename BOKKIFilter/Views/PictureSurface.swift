@@ -298,7 +298,7 @@ struct RecentProjects: View {
                     }
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .frame(width: 150, alignment: .leading)
-                    .background(.white.opacity(0.92), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .shadow(color: Style.ink.opacity(0.12), radius: 6, y: 3)
                     .contentShape(Rectangle())
                 }

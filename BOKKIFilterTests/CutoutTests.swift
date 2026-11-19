@@ -202,6 +202,9 @@ struct CutoutModelTests {
         await model.showPlaceholderThumbnails()
         #expect(model.photo == nil, "the sample is not opened")
         #expect(model.thumbnails.count > 10, "every look has a picture to show")
+        let plain = try #require(model.thumbnails[plainLook.id]?.pngData())
+        let differing = model.looks.filter { $0.cube != nil && model.thumbnails[$0.id]?.pngData() != plain }
+        #expect(differing.count > 10, "the looks are drawn on the sample, not copies of it")
         await model.open(try PhotoFixture.make(PhotoFixture.Options()))
         #expect(model.photo != nil)
         model.closeAll()
