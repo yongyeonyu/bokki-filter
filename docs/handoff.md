@@ -1,6 +1,6 @@
 # 인수인계 프롬프트 (새 대화에 그대로 붙여 넣기)
 
-> 이 파일은 최신 인수인계 하나만 둡니다. 새로 쓸 때 덮어씁니다. 마지막 갱신: 2026-11-18.
+> 이 파일은 최신 인수인계 하나만 둡니다. 새로 쓸 때 덮어씁니다. 마지막 갱신: 2026-11-20.
 
 ---
 
@@ -12,7 +12,7 @@ BOKKI Filter(`~/Documents/BOKKI Filter`, iOS 26 SwiftUI, XcodeGen) 출시 작업
 
 - 코드: 1.0 기능이 모두 main에 있다. 그 위에 리뷰·성능 수정이 올라가 있다(a0469f1 편집기·보관함, 50ca64a 영상·내보내기, 69b6f77 사진·색, 그 뒤 마무리 커밋: 구매 복원 조회, 취소 시 대기분 저장, 공유 중 폴더 보호).
 - 엔진: BOKKI Cam main의 `.cubebin` 번들, Float 큐브 값, HDR 할레이션·블룸 변경에 맞춰 빌드·테스트됨. Filter 쪽 수정은 `UserLooks.swift` 한 줄뿐이었다.
-- TestFlight: 1.0(9)이 내부 그룹에 있다(1.0(8) + 누끼 Clear·Undo·Redo 아래로, Selected filter 슬라이더, 조절 중 외곽선만, 커밋 7eb8c1e). 실기기 확인 항목은 test.md.
+- TestFlight: 1.0(10)이 내부 그룹에 있다. **처음으로 Filter Market 주소(`https://market.bokkiyaw.com`, Release 빌드만)가 들어간 빌드**: 첫 실행에 나라·닉네임 화면, 룩 그룹 줄의 Market 칩, 색 편집기의 Share·Finish·Style details. 서버·방침은 배포됨(docs/action-items.md 맨 위). 실기기 확인 항목은 test.md의 Filter Market 구역. 구매 확인 키(`ASC_*`)가 아직 없어 등록 요청은 막혀 있다.
 - App Store Connect: 문구·스크린샷 14장·미리보기 영상·인앱 상품 2개가 올라가 있고 심사 제출만 남았다.
 - 웹사이트: Filter 제품·지원·개인정보 페이지가 새 기능까지 반영돼 배포돼 있다.
 
@@ -31,6 +31,7 @@ BOKKI Filter(`~/Documents/BOKKI Filter`, iOS 26 SwiftUI, XcodeGen) 출시 작업
 - 1.0(7): 2026-11-19, Delivery b8c7aa28-d7d5-4ed4-8920-0277f3974407, VALID, 내부 그룹, 영수증 확인.
 - 1.0(8): 2026-11-19, Delivery 81dc36dc-2c03-4785-a3f5-f5f2f8a8b63f, VALID, 내부 그룹, 영수증 확인.
 - 1.0(9): 2026-11-19, Delivery 07cd8619-a92f-4343-b214-0c677c92dcd2, VALID, 내부 그룹(스크립트 확인 시점엔 목록에 늦게 떠서 다시 조회해 확인), 영수증 run.log.
+- 1.0(10): 2026-11-20, Delivery 43a106af-afcd-48c0-8f01-7b3244af4c69, VALID, 내부 그룹, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261119T183314Z/verification.json`. Filter Market 주소가 들어간 첫 빌드.
 
 ## 2026-11-19 TestFlight 그룹 수정
 
