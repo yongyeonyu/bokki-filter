@@ -7,9 +7,7 @@ final class PaywallUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "expired"]
         app.launch()
-        let sample = app.buttons["bokki.filter.sample"]
-        XCTAssertTrue(sample.waitForExistence(timeout: 15))
-        sample.tap()
+        XCTAssertTrue(app.trySample(), "the plus and its Sample")
         let share = app.buttons["bokki.filter.share"]
         XCTAssertTrue(share.waitForExistence(timeout: 60))
         share.tap()

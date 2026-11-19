@@ -264,7 +264,7 @@ struct MarketShareSheet: View {
                 } footer: {
                     Text("Your photo with the look and without it, made smaller, with nothing else from the file.")
                 }
-                Section("Shown as") {
+                Section {
                     TextField("Nickname", text: $nickname)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -272,6 +272,10 @@ struct MarketShareSheet: View {
                         .accessibilityIdentifier("bokki.filter.share.nickname")
                     if let problem { Text(problem.message).font(.footnote).foregroundStyle(Style.rose) }
                     CountryPicker(country: $country)
+                } header: {
+                    Text("Shown as")
+                } footer: {
+                    Text("Check your nickname: it is shown with the look. You can also change it in Profile, under the gear.")
                 }
                 Section {
                     Text("Looks and photos you share are public. No nudity, hate, harassment, or photos of people who didn't agree to be shared. Looks that break these rules are removed and the account can be blocked.")
@@ -288,7 +292,7 @@ struct MarketShareSheet: View {
                     Button("Share") {
                         Task {
                             let me = model.market.me
-                            let changed = nickname != me?.nickname ? nickname : nil
+                            let changed = !nickname.isEmpty && nickname != me?.nickname ? nickname : nil
                             if await model.share(look, nickname: changed, country: country != me?.country ? country : nil) {
                                 model.message = "\(look.name) is on the Filter Market."
                                 dismiss()
@@ -303,6 +307,9 @@ struct MarketShareSheet: View {
         .task {
             model.market.error = nil
             country = model.accountCountry
+            nickname = model.pendingNickname ?? ""
+            // The account is made here if there is none yet (a nickname from us, or the one chosen in Profile), to be checked.
+            try? await model.connectMarket()
             await model.refreshMarketAccount()
             if let me = model.market.me { nickname = me.nickname; country = me.country }
             if let photos = await model.marketPhotos(for: look) { preview = UIImage(data: photos.after) }

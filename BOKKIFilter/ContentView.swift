@@ -2,23 +2,16 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The root: owns the model, chooses between the start screen and the editor, and hosts the sheets and the alert.
+/// The root: owns the model, shows the editor (it is the first screen: a plus where the picture goes), and hosts the sheets and the alert.
 struct ContentView: View {
     @State private var model = EditorModel()
-    /// The first launch's country and nickname, asked once.
-    @State private var onboarding = false
 
     var body: some View {
         @Bindable var model = model
         ZStack {
-            if model.showsEditorScreen {
-                Color.white.ignoresSafeArea()
-                Style.paper.ignoresSafeArea()
-                EditorView(model: model)
-            } else {
-                Style.dawn.ignoresSafeArea()
-                StartView(model: model)
-            }
+            Color.white.ignoresSafeArea()
+            Style.paper.ignoresSafeArea()
+            EditorView(model: model)
             if let progress = model.importProgress { OpeningBadge(progress: progress) }
             if let text = model.progressText, model.status == nil {
                 VStack {
@@ -47,15 +40,8 @@ struct ContentView: View {
         .preferredColorScheme(.light)
         .modifier(EditorDrivers(model: model))
         .task {
-            onboarding = model.needsOnboarding
             Task { await model.checkMarketNews() }
             await model.start()
-        }
-        .fullScreenCover(isPresented: $onboarding) {
-            OnboardingView { country, nickname in
-                model.finishOnboarding(country: country, nickname: nickname)
-                onboarding = false
-            }
         }
         .sheet(isPresented: $model.market.shows) {
             MarketView(model: model)

@@ -22,28 +22,31 @@ struct MarketState {
 }
 
 extension EditorModel {
-    // MARK: First launch: country and nickname
+    // MARK: Profile: country and nickname (nothing is asked at the first launch)
 
-    nonisolated static let onboardedKey = "bokki.filter.market.onboarded"
     nonisolated static let pendingNicknameKey = "bokki.filter.market.pendingNickname"
     nonisolated static let blockedKey = "bokki.filter.market.blocked"
 
-    /// The first launch asks for a country and a nickname once.
-    var needsOnboarding: Bool {
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-BokkiOnboarding") { return true }
-        if ProcessInfo.processInfo.environment["BOKKI_SKIP_ONBOARDING"] == "1" { return false }
-        #endif
-        return !defaults.bool(forKey: Self.onboardedKey)
-    }
+    /// The nickname the person chose in Profile before there was an account (the account is made when the market is first used).
+    var pendingNickname: String? { defaults.string(forKey: Self.pendingNicknameKey) }
 
-    /// Keeps what was chosen (a blank nickname: the server gives one) and makes the account when the market is there.
-    func finishOnboarding(country: String, nickname: String?) {
+    /// What Profile shows: the account's nickname, else the one chosen for later, else nothing (the server gives one).
+    var profileNickname: String { market.me?.nickname ?? pendingNickname ?? "" }
+
+    /// Saves Profile. The country is kept here and, with the nickname, sent to the account when there is one; without an account
+    /// they wait for the first market use. A problem comes back as text.
+    func saveProfile(nickname: String, country: String) async -> String? {
+        let name = nickname.trimmingCharacters(in: .whitespaces)
+        if !name.isEmpty, let problem = NameRules.nicknameProblem(name) { return problem.message }
         defaults.set(country.uppercased(), forKey: Self.countryKey)
-        let name = nickname?.trimmingCharacters(in: .whitespaces)
-        defaults.set(name?.isEmpty == false ? name : nil, forKey: Self.pendingNicknameKey)
-        defaults.set(true, forKey: Self.onboardedKey)
-        Task { try? await connectMarket() }
+        guard await marketClient.hasAccount else {
+            defaults.set(name.isEmpty ? nil : name, forKey: Self.pendingNicknameKey)
+            return nil
+        }
+        market.error = nil
+        let current = market.me?.nickname
+        await updateMarketProfile(nickname: !name.isEmpty && name != current ? name : nil, country: country.uppercased())
+        return market.error
     }
 
     /// The account, made now if there is none. A nickname someone took in the meantime falls back to the server's default,

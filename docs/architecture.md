@@ -89,7 +89,7 @@
 
 ## 앨범·날짜 일괄 (`EditorModel+Album`, `PhotoLibrarySource`, `AlbumPickerView`)
 
-- 시작 화면과 편집 툴바의 "Choose" 메뉴에 "Album or day"(`bokki.filter.choose.album`)가 있고, 시트에서 고르면 `openLibraryGroup`이 다른 가져오기와 같은 길(`beginImport` → `open(items:group:)`)로 `ImportedItem.asset`을 엽니다. 저장 중에는 막힙니다.
+- 가운데 +와 편집 툴바의 "Choose" 메뉴에 "Album or day"(`bokki.filter.add.album`)가 있고, 시트에서 고르면 `openLibraryGroup`이 다른 가져오기와 같은 길(`beginImport` → `open(items:group:)`)로 `ImportedItem.asset`을 엽니다. 저장 중에는 막힙니다.
 - 열 때는 편집기에 띄울 첫 항목만 `libraryReader.fetch`로 가져옵니다. 나머지는 일괄 저장이 그 항목에 이를 때 가져옵니다(`BatchItem.fetch`). 처음 가져온 파일은 `keptAsset`으로 남겨 저장이 다시 받지 않게 하고, 일괄이 바뀌면 지웁니다.
 - 앨범·날짜가 아닌 가져오기(선택, 파일, 샘플)는 `batchAlbumTitle`과 `batchGroupTitle`을 비웁니다. 가져오기가 밀려나 이전 일괄로 돌아가면 이 값도 같이 돌아갑니다(`BatchState`).
 - 일괄 도중 보관함 권한이 회수되면(`PhotoLibraryReader.accessFailure`) 항목별 실패로 세지 않고 일괄을 멈춘 뒤 설정 안내를 보입니다. 이미 저장된 것은 남습니다.
@@ -108,7 +108,7 @@
 
 - **무엇이 PRO인가**: `ProLooks.isPro` — 수식(레시피)·마감 효과가 있는 번들 룩과 커스텀 룩. 일반 `.cube` 룩은 무료. 체험(7일)과 구매는 `Store.hasPro`. 체험이 끝난 뒤: 일반 LUT 한 장은 워터마크 저장, PRO 룩 저장·영상·여러 장·불빛·누끼·색 편집·프로젝트는 구매 화면(`EditorModel.requirePro`). 환불은 `Store.refreshEntitlements`가 알아채 `accessNotice`로 한 번 알린다.
 - **비교선**(`PictureSurface`): 항상 켜져 있고 0~1 전 범위(`SplitCompare`), 잡을 때 100%·평소 30%. 선을 잡은 손가락의 스와이프는 페이지/룩 이동이 아니다(`handleGrabbed`). 선이 0이면 영상 프레임 합성을 건너뛴다.
-- **닫기**(`EditorModel+Close`): 열린 항목·일괄·참조·누끼를 모두 정리하고 `closedToEmpty`로 편집 화면에 + 버튼만 남긴다.
+- **닫기**(`EditorModel+Close`): 열린 항목·일괄·참조·누끼를 모두 정리하고 편집 화면에 + 버튼만 남긴다(시작 화면은 없다: 앱은 항상 편집 화면으로 열린다).
 - **일괄 넘겨 보기**(`EditorModel+Preview`): `batchPosition`이 열린 항목이다. 저장은 항상 전체 `batch`를 돈다.
 - **불빛**(`LightEffects`, `LightSheet`): 엔진의 `CameraLightStreak`·`CameraStarlight`를 룩 뒤에 사진에만 건다(미리보기·저장 같은 경로). 영상은 안 건다.
 - **색 편집**(`CustomRecipe`, `ColorEditorParts`, `LookTuning`): 커스텀 슬롯과 이름 붙인 커스텀 룩(`user-custom-<UUID>`, 항등 큐브 + 레시피)은 레시피 전 항목을 `CustomRecipe.sanitized` 범위로 저장하고, 가져온 큐브는 여섯 슬라이더만(`UserLooks.sanitized(_:for:)`). 곡선 핸들은 `shadows`·`contrast`·`highlights`, 색 범위는 6개 밴드, Auto는 `CustomRecipe.automatic`(사진 톤 측정).
@@ -130,7 +130,7 @@
 - **포인트로 연 룩**(`MarketUnlocks`): 서버의 `unlocks`를 UserDefaults에 받아 두고 `ProLooks.isPro`가 false를 낸다. 번들 룩 id만 받는다.
 - **앱 통신**(`MarketClient` actor): 토큰은 키체인(`WhenUnlockedThisDeviceOnly`)에만, 요청 헤더로만 보낸다(주소에 넣지 않음). 401이면 토큰을 버린다. 오류는 서버의 영어 문장을 그대로 보인다.
 - **미리보기 사진**(`MarketPhoto`): 열린 사진으로 룩 적용·미적용 두 장, 긴 변 1080 이하, 600KB 이하. ImageIO가 속성 없이도 EXIF(APP1)·IPTC(APP13)를 쓰므로 바이트에서 APP0·APP2(ICC) 말고는 모두 빼고 보낸다(`stripped`). 서버(`photo.js`)도 같은 규칙으로 거절한다.
-- **첫 실행**(`OnboardingView`): 나라(기기 지역 기본)와 닉네임(비우면 서버 기본 닉네임). 계정은 마켓이 열려 있을 때 만든다(`connectMarket`, 이미 쓰는 닉네임이면 기본 닉네임으로 만들고 알린다). UI 테스트는 `BOKKI_SKIP_ONBOARDING=1`로 건너뛰고 `-BokkiOnboarding`으로 강제한다.
+- **프로필**(설정 시트의 Profile, `ProfileView`): 나라(기기 지역 기본)와 닉네임. 첫 실행에서는 아무것도 묻지 않는다. 계정은 마켓을 처음 쓸 때 만든다(`connectMarket`; 프로필에서 미리 정한 나라·닉네임을 쓰고, 이미 쓰는 닉네임이면 기본 닉네임으로 만들고 알린다). 계정이 있으면 프로필 저장이 서버에도 간다(`saveProfile`). 올리기(Share) 시트가 열릴 때 계정을 만들고 닉네임을 한 번 확인하게 한다.
 - **계정과 차단**: 토큰은 iCloud 키체인(동기화, `AfterFirstUnlock`; iCloud 키체인이 꺼져 있으면 이 기기에만)에 두어, 같은 Apple 계정의 새 기기가 닉네임·포인트·내 룩을 이어받는다(`MarketKeychain`). 차단은 제작자 **계정 id** 기준이고(`blocks` 표, `PUT/DELETE /v1/blocks/<id>`, `GET /v1/me`의 `blocked`) 서버가 목록에서 뺀다. 기기 안(`bokki.filter.market.blocked`)에도 id를 두어 즉시 숨긴다. 제작자의 모든 룩: `GET /v1/creators/<id>`(카드 메뉴 "See all by", `CreatorView`).
 - **포인트·구매 규칙(서버)**: 적립은 (만든 사람, 누른 사람) 쌍마다 좋아요·내려받기 1점씩(ref `만든사람:누른사람`), 약관 동의한 비정지 계정만, 하루 100은 조건부 INSERT 한 문장. 차감과 기록은 `DB.batch`로 함께. 포인트로 여는 룩은 `Shared/base-looks.json`의 `pro: true`뿐(앱의 `ProLooks.isPro`와 `BaseLooksFileTests`가 맞춘다). 신고는 모두 남기되 숨김 계산에는 24시간 이상 된 약관 동의 계정의 신고만 센다. 구매 하나는 계정 3개까지, 등록 요청마다 애플에 거래가 아직 유효한지 다시 묻는다(환불이면 `paid`를 끈다). 등록 요청은 승인할 때 본 레시피·기준 룩·도시·만든 사람 닉네임을 요청 행에 복사해(`registrations`, 마이그레이션 0002) 필터나 계정이 지워져도 승인·출시된 요청은 남는다. 인기순은 누적 + 최근 7일 3배.
 - **알고리즘 룩의 마켓 표시**: 서버가 `advanced`(색 단계·접기·로컬 톤)를 내려 주고, 고성능이 꺼진 기기의 카드는 "This iPhone shows it without some effects."를 보인다. 불빛 효과(빛줄기·별빛)는 레시피의 `light` 키로 함께 올라가고 내려받으면 그 룩에 저장된다.
@@ -140,3 +140,9 @@
 - **마켓의 레시피**: 레시피 JSON 안의 `finish` 키에 마감을 담는다(`EditorModel.marketRecipe`/`marketLook`, 서버 `cleanFinish`; 범위·스타일 이름은 `Shared/recipe-ranges.json`의 `finish`·`styles`, 스타일 값 범위는 `stylize`; 스타일은 이름 또는 값 객체로 오고 서버 `cleanStyle`이 같은 범위로 자른다). 마감만 바꾼 룩도 올릴 수 있다. 미리보기는 사용자 사진만: 앱 샘플("Try a sample", `sampleItemIDs`)이 열려 있으면 공유를 막는다.
 - **아직 없는 것**: 승인된 룩을 앱에 넣는 `Scripts/community_pull.py`와 "User filters" 그룹.
 
+## 첫 화면과 부분별 룩 (2026-11-20)
+
+- **첫 화면**: 별도 시작 화면은 없다. 앱은 항상 `EditorView`로 열리고, 사진이 없으면 미리보기 자리에 가운데 +(`AddPictureButton`: Photos·Files·Album or day·Projects·Sample)가 있고, 왼쪽 위에 최근 프로젝트 3개가 카드처럼 쌓인다(`RecentProjects`, 누르면 열기, 길게 눌러 삭제; 나머지는 + 메뉴의 Projects).
+- **사진이 없을 때의 썸네일**: 번들 샘플 사진으로 룩 썸네일 줄을 그린다(`showPlaceholderThumbnails`, `placeholderPhoto`). 샘플은 "열린" 사진이 아니라서 저장·공유·미리보기는 없다. 사진을 열면 그 사진으로, 닫으면 다시 샘플로 돌아온다.
+- **누끼의 두 룩**: Selected 부분의 룩이 사진의 메인 룩이다(`setCutoutLook(.inside)`가 `selected`를 바꾸고, 배경은 바뀌기 전의 룩을 그대로 가진다). 두 룩이 다르면(`hasTwoCutoutLooks`) 메인 화면의 이름 줄을 옆으로 쓸어 Selected와 Background의 룩 이름을 번갈아 본다.
+- **프로젝트와 누끼**: 프로젝트(`ProjectFile.cutout`)에 마스크 그림(`cutout.png`), 이음 너비, 두 부분의 강도, 두 부분의 룩 이름을 담는다(사진 한 장일 때만). 열면 `restoreCutout`이 되살린다. 프로젝트의 룩 = Selected의 룩.

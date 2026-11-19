@@ -1,5 +1,6 @@
 import CameraLUTRender
 import Foundation
+import ImageIO
 
 /// A project: what the person has worked on, kept in the app's own folder (PRO). Photos and videos from Files are copied in; a
 /// video from the Photos library is only named (its library identifier), so a project does not hold a second copy of it.
@@ -29,6 +30,31 @@ struct ProjectFile: Codable, Equatable, Sendable {
     var light: LightEffects
     /// The recipe of the open look when the person can change it (the custom slot or a named custom look).
     var recipe: CameraLUTRecipe?
+    /// The part of the photo that was chosen (Cut out): where it is and how much look each part takes. Photos only.
+    var cutout: ProjectCutout?
+}
+
+/// A project's cut-out: the mask is a picture kept in the project's folder, the rest is numbers and look names.
+struct ProjectCutout: Codable, Equatable, Sendable {
+    /// The one name the mask is kept under.
+    static let maskFile = "cutout.png"
+
+    var feather: Double
+    var inside: Double
+    var outside: Double
+    /// The looks of the two parts when they differ from the project's look (the Selected part's look is the project's look).
+    var insideLookID: String?
+    var outsideLookID: String?
+
+    /// Every number inside the ranges the sheet allows, a look name no longer than a look id.
+    var sanitized: ProjectCutout {
+        func unit(_ v: Double, _ neutral: Double) -> Double { v.isFinite ? min(max(v, 0), 1) : neutral }
+        func name(_ id: String?) -> String? { id.flatMap { $0.isEmpty || $0.count > 80 ? nil : $0 } }
+        let range = Cutout.featherRange
+        return ProjectCutout(feather: feather.isFinite ? min(max(feather, range.lowerBound), range.upperBound) : 0.02,
+                             inside: unit(inside, 1), outside: unit(outside, 0),
+                             insideLookID: name(insideLookID), outsideLookID: name(outsideLookID))
+    }
 }
 
 enum Projects {
@@ -80,6 +106,7 @@ enum Projects {
         clean.strength = file.strength.isFinite ? min(max(file.strength, 1), 10) : 10
         clean.light = file.light.sanitized
         clean.recipe = file.recipe.map(CustomRecipe.sanitized)
+        clean.cutout = file.cutout?.sanitized
         if clean.lookID.count > 80 { clean.lookID = plainLook.id }
         return clean
     }
@@ -106,6 +133,16 @@ enum Projects {
         return names.compactMap { id in
             read(id).map { Summary(id: id, name: $0.name, savedAt: $0.savedAt, count: $0.items.count) }
         }.sorted { $0.savedAt > $1.savedAt }
+    }
+
+    /// The mask of the project's cut-out, if it is there and is a picture.
+    static func maskImage(in id: String) -> CGImage? {
+        guard isProjectID(id) else { return nil }
+        let url = folder(id).appendingPathComponent(ProjectCutout.maskFile)
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(source) == 1,
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width > 0, image.height > 0,
+              image.width <= 4096, image.height <= 4096 else { return nil }
+        return image
     }
 
     static func delete(_ id: String) {

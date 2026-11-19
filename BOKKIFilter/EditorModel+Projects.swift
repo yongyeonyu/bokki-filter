@@ -10,6 +10,8 @@ extension EditorModel {
         let id = UUID().uuidString
         let state = currentProjectState()
         let sources = projectSources()
+        // The chosen part belongs to one photo: a batch or a movie keeps none.
+        let kept = (batch.count <= 1 && video == nil) ? activeCutout : nil
         importProgress = 0
         projectTask = Task { [weak self] in
             guard let self else { return }
@@ -22,9 +24,15 @@ extension EditorModel {
                     if let item = try await self.store(source, index: index, in: id) { items.append(item) }
                 }
                 guard !items.isEmpty else { throw CocoaError(.fileReadUnknown) }
+                var cutout: ProjectCutout?
+                if let kept, let png = UIImage(cgImage: kept.mask).pngData() {
+                    try png.write(to: Projects.folder(id).appendingPathComponent(ProjectCutout.maskFile), options: .atomic)
+                    cutout = ProjectCutout(feather: kept.feather, inside: kept.inside, outside: kept.outside,
+                                           insideLookID: kept.insideLook?.id, outsideLookID: kept.outsideLook?.id)
+                }
                 try Projects.write(ProjectFile(name: Projects.cleanName(name), savedAt: Date(), items: items, position: min(self.batchPosition, items.count - 1),
                                                lookID: state.lookID, strength: state.strength, usesFaces: state.usesFaces,
-                                               light: state.light, recipe: state.recipe), id: id)
+                                               light: state.light, recipe: state.recipe, cutout: cutout), id: id)
                 self.projects = Projects.list()
                 self.showStatus("Project saved")
             } catch {
@@ -136,11 +144,11 @@ extension EditorModel {
         Task { [weak self] in
             await task?.value
             guard let self, !Task.isCancelled, self.showsEditor else { return }
-            await self.applyProjectState(file)
+            await self.applyProjectState(file, id: id)
         }
     }
 
-    func applyProjectState(_ file: ProjectFile) async {
+    func applyProjectState(_ file: ProjectFile, id: String? = nil) async {
         if let recipe = file.recipe, CameraLUTRecipe.isUserEditable(file.lookID) {
             UserLooks.saveRecipe(recipe, forIdentifier: file.lookID)
             recipeRevision += 1
@@ -149,8 +157,11 @@ extension EditorModel {
         strength = file.strength
         usesFaces = file.usesFaces
         light = file.light
-        closedToEmpty = false
         if file.position > 0, batch.count > file.position { stepItem(file.position) }
+        // The chosen part comes back with its looks (a photo only).
+        if let saved = file.cutout, let id, batch.count <= 1, video == nil, let mask = Projects.maskImage(in: id) {
+            restoreCutout(saved, mask: mask)
+        }
     }
 }
 

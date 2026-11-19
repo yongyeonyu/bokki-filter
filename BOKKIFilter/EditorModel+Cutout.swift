@@ -21,6 +21,26 @@ extension EditorModel {
         showsCutout = false
     }
 
+    /// A saved project's chosen part: the mask and the looks of its two parts, as they were left.
+    func restoreCutout(_ saved: ProjectCutout, mask: CGImage) {
+        guard let size = photo?.preview.extent.size, let canvas = MaskCanvas(shape: size) else { return }
+        canvas.set(from: mask)
+        cutoutCanvas = canvas
+        cutoutHistory.clear()
+        var restored = Cutout(mask: mask)
+        restored.feather = saved.feather
+        restored.inside = saved.inside
+        restored.outside = saved.outside
+        func look(_ id: String?) -> FilterLook? {
+            guard let id, id != selected else { return nil }
+            return looks.first { $0.id == id } ?? (id == plainLook.id ? plainLook : nil)
+        }
+        restored.insideLook = look(saved.insideLookID)
+        restored.outsideLook = look(saved.outsideLookID)
+        cutout = restored
+        commitCutout()
+    }
+
     func clearCutout() {
         guard cutoutHasPixels else { return }
         recordCutoutStep()
@@ -151,20 +171,31 @@ extension EditorModel {
         (part == .inside ? cutout?.insideLook : cutout?.outsideLook) ?? selectedLook
     }
 
-    /// Gives a part its own look (the whole picture's look: it follows that one again). A part that took none of the look
-    /// is given all of it, so the choice shows.
+    /// Gives a part its own look. The Selected part is the main one: its look becomes the picture's look (the one the list, the
+    /// name and a saved project show), and the background keeps the look the picture had, so nothing else changes. A part that
+    /// took none of the look is given all of it, so the choice shows.
     func setCutoutLook(_ part: CutoutPart, to look: FilterLook) {
         guard var current = cutout else { return }
-        let own: FilterLook? = look.id == selected ? nil : look
         switch part {
         case .inside:
-            current.insideLook = own
+            if look.id != selected {
+                if current.outsideLook == nil, let previous = selectedLook { current.outsideLook = previous }
+                selected = look.id
+            }
+            current.insideLook = nil
+            if current.outsideLook?.id == selected { current.outsideLook = nil }
             if current.inside <= 0 { current.inside = 1 }
         case .outside:
-            current.outsideLook = own
+            current.outsideLook = look.id == selected ? nil : look
             if current.outside <= 0, look.id != plainLook.id { current.outside = 1 }
         }
         cutout = current
+    }
+
+    /// Two looks are at work: the Selected part's (the main look) and a different one on the background.
+    var hasTwoCutoutLooks: Bool {
+        guard let current = activeCutout, let outside = current.outsideLook else { return false }
+        return current.outside > 0 && outside.id != cutoutLook(.inside)?.id
     }
 
     func setOutside(_ strength: Double) {

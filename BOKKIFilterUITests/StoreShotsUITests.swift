@@ -54,7 +54,7 @@ final class StoreShotsUITests: XCTestCase {
         if mode == "start" {
             let app = XCUIApplication.bokki()
             app.launch()
-            XCTAssertTrue(app.buttons["bokki.filter.choose"].waitForExistence(timeout: 30))
+            XCTAssertTrue(app.buttons["bokki.filter.add"].waitForExistence(timeout: 30))
             shot(name)
             return
         }
@@ -92,9 +92,10 @@ final class StoreShotsUITests: XCTestCase {
             if average.exists { average.tap() }
             shot(name)
         case "album":
-            let menu = app.buttons["bokki.filter.choose.more"].exists ? app.buttons["bokki.filter.choose.more"] : app.buttons["bokki.filter.choose"]
+            let menu = app.buttons["bokki.filter.choose.more"].exists ? app.buttons["bokki.filter.choose.more"] : app.buttons["bokki.filter.add"]
+            let inToolbar = app.buttons["bokki.filter.choose.more"].exists
             menu.tap()
-            app.buttons["bokki.filter.choose.album"].tap()
+            app.buttons[inToolbar ? "bokki.filter.choose.album" : "bokki.filter.add.album"].tap()
             XCTAssertTrue(app.descendants(matching: .any)["bokki.filter.album.sheet"].waitForExistence(timeout: 15))
             let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'bokki.filter.album.row.'")).firstMatch
             if row.waitForExistence(timeout: 15) { row.tap() }

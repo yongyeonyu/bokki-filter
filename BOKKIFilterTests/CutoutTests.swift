@@ -196,6 +196,19 @@ struct CutoutModelTests {
         #expect(preview != nil)
     }
 
+    @Test func withNothingOpenTheRowOfLooksIsDrawnFromTheBundledSample() async throws {
+        let model = await proModel()
+        #expect(model.photo == nil && model.thumbnails.isEmpty)
+        await model.showPlaceholderThumbnails()
+        #expect(model.photo == nil, "the sample is not opened")
+        #expect(model.thumbnails.count > 10, "every look has a picture to show")
+        await model.open(try PhotoFixture.make(PhotoFixture.Options()))
+        #expect(model.photo != nil)
+        model.closeAll()
+        for _ in 0..<100 where model.thumbnails.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(model.photo == nil && !model.thumbnails.isEmpty, "back to the sample after closing")
+    }
+
     @Test func visionFindsASubjectOrSaysThereIsNone() throws {
         // A plain gradient has no subject; on a simulator the request may not run at all. Either is an error, never a crash.
         let image = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5)).cropped(to: CGRect(x: 0, y: 0, width: 200, height: 200))

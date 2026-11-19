@@ -25,9 +25,7 @@ final class CompareUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial"]
         app.launch()
-        let sample = app.buttons["bokki.filter.sample"]
-        XCTAssertTrue(sample.waitForExistence(timeout: 15))
-        sample.tap()
+        XCTAssertTrue(app.trySample(), "the plus and its Sample")
         let close = app.buttons["bokki.filter.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 90))
         XCTAssertTrue(app.staticTexts["3 items"].waitForExistence(timeout: 10))

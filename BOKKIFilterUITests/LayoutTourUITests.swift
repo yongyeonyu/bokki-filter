@@ -29,7 +29,7 @@ final class LayoutTourUITests: XCTestCase {
     func testStartScreen() {
         let app = XCUIApplication.bokki()
         app.launch()
-        XCTAssertTrue(app.buttons["bokki.filter.choose"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["bokki.filter.add"].waitForExistence(timeout: 30))
         for (name, orientation) in orientations {
             XCUIDevice.shared.orientation = orientation
             shot("start", name)

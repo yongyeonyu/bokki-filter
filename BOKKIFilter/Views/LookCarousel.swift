@@ -27,14 +27,14 @@ struct GroupChips: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
+                // Not a group of looks here: the Filter Market opens over the editor. It is first, before All.
+                word("Market", isOn: false, symbol: "storefront", badge: model.market.hasNews) { model.openMarket() }
+                    .accessibilityIdentifier("bokki.filter.market")
                 word("All", isOn: model.group == nil) { model.group = nil }
                 word(Favorites.groupName, isOn: model.group == Favorites.groupName, symbol: "heart.fill") { model.group = Favorites.groupName }
                 ForEach(CameraLUTPresets.groupNames + [UserLooks.groupName], id: \.self) { name in
                     word(name, isOn: model.group == name) { model.group = name }
                 }
-                // Not a group of looks here: the Filter Market opens over the editor.
-                word("Market", isOn: false, symbol: "storefront", badge: model.market.hasNews) { model.openMarket() }
-                    .accessibilityIdentifier("bokki.filter.market")
             }
             .padding(.horizontal, 20)
         }

@@ -8,23 +8,21 @@ final class MarketUITests: XCTestCase {
         add(shot)
     }
 
-    func testTheFirstLaunchAsksForACountryAndANicknameAndChecksTheNickname() {
-        let app = XCUIApplication.bokki(onboarding: true)
-        app.launchArguments = ["-BokkiOnboarding"]
+    func testNothingIsAskedAtLaunchAndProfileIsInTheSettings() {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]
         app.launch()
-        XCTAssertTrue(app.descendants(matching: .any)["bokki.filter.onboarding"].waitForExistence(timeout: 15))
-        let field = app.textFields["bokki.filter.onboarding.nickname"]
-        field.tap()
-        field.typeText("1mia")
-        XCTAssertTrue(app.staticTexts["Start with a letter."].waitForExistence(timeout: 3))
-        XCTAssertFalse(app.buttons["bokki.filter.onboarding.continue"].isEnabled)
-        attach(app, "onboardingProblem")
-        field.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue)
-        field.typeText("Mia_ui")
-        XCTAssertTrue(app.buttons["bokki.filter.onboarding.continue"].isEnabled)
-        attach(app, "onboarding")
-        app.buttons["bokki.filter.onboarding.continue"].tap()
-        XCTAssertTrue(app.buttons["bokki.filter.choose"].waitForExistence(timeout: 10), "on to the first screen")
+        XCTAssertTrue(app.buttons["bokki.filter.options"].waitForExistence(timeout: 60), "straight to the editor, no sign-up screen")
+        app.buttons["bokki.filter.options"].tap()
+        let row = app.buttons["bokki.filter.options.profile"]
+        XCTAssertTrue(app.buttons["bokki.filter.options.done"].waitForExistence(timeout: 10))
+        // Profile is the last row of the settings: scroll down to it.
+        for _ in 0..<8 where !row.isHittable { app.swipeUp() }
+        XCTAssertTrue(row.isHittable)
+        row.tap()
+        XCTAssertTrue(app.textFields["bokki.filter.profile.nickname"].waitForExistence(timeout: 10), "the nickname can be set here")
+        XCTAssertTrue(app.buttons["bokki.filter.profile.save"].exists)
+        attach(app, "profile")
     }
 
     func testTheMarketOpensFromTheGroupsAndSaysWhenItIsNotThereYet() {
@@ -33,9 +31,8 @@ final class MarketUITests: XCTestCase {
         app.launch()
         let market = app.buttons["bokki.filter.market"]
         XCTAssertTrue(market.waitForExistence(timeout: 60))
-        // The chip sits at the end of the group words.
-        let width = app.windows.firstMatch.frame.maxX
-        for _ in 0..<6 where market.frame.maxX > width || market.frame.minX < 0 { app.buttons["All"].firstMatch.swipeLeft() }
+        // The chip is the first of the group words, before All.
+        XCTAssertLessThan(market.frame.minX, app.buttons["All"].firstMatch.frame.minX)
         market.tap()
         XCTAssertTrue(app.buttons["bokki.filter.market.done"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["bokki.filter.market.error"].waitForExistence(timeout: 10), "a test build has no server")

@@ -10,9 +10,7 @@ final class OptionsUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial"]
         app.launch()
-        let sample = app.buttons["bokki.filter.sample"]
-        XCTAssertTrue(sample.waitForExistence(timeout: 15))
-        sample.tap()
+        XCTAssertTrue(app.trySample(), "the plus and its Sample")
         XCTAssertTrue(app.staticTexts["3 items"].waitForExistence(timeout: 90), "the samples are a batch")
         let options = app.buttons["bokki.filter.options"]
         XCTAssertTrue(options.waitForExistence(timeout: 10))

@@ -106,6 +106,39 @@ struct ProjectsTests {
         #expect(Projects.list().isEmpty)
     }
 
+    @Test func theChosenPartAndItsLooksComeBackWithTheProject() async throws {
+        let undo = sandbox()
+        defer { undo() }
+        let model = await proModel()
+        await model.open(try PhotoFixture.make(PhotoFixture.Options()))
+        let look = try #require(model.looks.first { $0.cube != nil && $0.id != plainLook.id })
+        model.openCutout()
+        model.paintCutout(from: CGPoint(x: 0.2, y: 0.5), to: CGPoint(x: 0.4, y: 0.5), radius: 0.1, erase: false)
+        model.setCutoutLook(.inside, to: look)
+        #expect(model.selected == look.id, "the Selected part's look is the main look")
+        #expect(model.cutout?.insideLook == nil && model.cutout?.outsideLook?.id == plainLook.id, "the background keeps the look the picture had")
+        let other = try #require(model.looks.first { $0.cube != nil && $0.id != plainLook.id && $0.id != look.id })
+        model.setCutoutLook(.outside, to: other)
+        model.setOutside(0.5)
+        model.setBlend(0.05)
+        #expect(model.hasTwoCutoutLooks)
+        model.saveProject(named: "Cut")
+        await model.projectTask?.value
+        let saved = try #require(Projects.list().first)
+        let file = try #require(Projects.read(saved.id))
+        #expect(file.lookID == look.id, "the project is left with the Selected look as its look")
+        #expect(file.cutout?.outsideLookID == other.id && file.cutout?.outside == 0.5)
+        #expect(Projects.maskImage(in: saved.id) != nil)
+
+        let reopened = await proModel()
+        await reopened.open(try PhotoFixture.make(PhotoFixture.Options()))
+        await reopened.applyProjectState(file, id: saved.id)
+        #expect(reopened.selected == look.id)
+        #expect(reopened.activeCutout != nil && reopened.cutoutHasPixels, "the chosen part is alive again")
+        #expect(reopened.cutout?.outsideLook?.id == other.id && reopened.cutout?.outside == 0.5 && reopened.cutout?.feather == 0.05)
+        #expect(reopened.hasTwoCutoutLooks)
+    }
+
     @Test func aMissingFileLeavesTheOtherItemsOpenable() async throws {
         let undo = sandbox()
         defer { undo() }

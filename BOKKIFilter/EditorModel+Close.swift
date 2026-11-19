@@ -40,6 +40,6 @@ extension EditorModel {
         splitFraction = 0
         split.fraction = 0
         opened += 1
-        closedToEmpty = true
+        Task { await showPlaceholderThumbnails() }
     }
 }

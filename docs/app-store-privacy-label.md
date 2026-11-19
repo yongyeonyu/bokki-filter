@@ -36,7 +36,7 @@
 
 ```text
 Filter Market (new in this build)
-BOKKI Filter now has an optional Filter Market where people share looks they tuned and use looks others shared. Nothing is required to use the rest of the app, and there is no sign-in: the app creates an anonymous account (random ID, optional nickname, country) the first time it opens. No demo account is needed.
+BOKKI Filter now has an optional Filter Market where people share looks they tuned and use looks others shared. Nothing is required to use the rest of the app, and there is no sign-in: the app creates an anonymous account (random ID, optional nickname, country) the first time the Filter Market is used (like, get or share); nothing is asked when the app opens, and the nickname and country can be set in Profile in the settings. No demo account is needed.
 
 User-generated content (Guideline 1.2):
 - Shared looks come with two small preview photos made from the sharer's own photo. The photos are re-created from pixels (no EXIF or location). Before anyone can share, they accept the market rules, which forbid nudity, hate, harassment and photos of people who have not agreed.

@@ -77,9 +77,10 @@ struct LookTuning: View {
                         .padding(.leading, 12)
                         .disabled((recipe.isIdentity && finish.isEmpty) || cities.isEmpty)
                         .accessibilityIdentifier("bokki.filter.color.save")
-                    if canShare?(editing) == true, shareSheet != nil {
+                    if shareSheet != nil, !UserLooks.isDownloaded(editing.id) {
                         Button { save(persisting: true); sharing = true } label: { Text("Share").contentShape(MinimumHitShape()) }
                             .padding(.leading, 12)
+                            .disabled(canShare?(editing) != true)
                             .accessibilityIdentifier("bokki.filter.color.share")
                     }
                 }
@@ -88,8 +89,8 @@ struct LookTuning: View {
             }
             .font(.system(.subheadline, design: .rounded))
             .frame(minHeight: 44)
-            if full, canShare != nil, canShare?(editing) == false, UserLooks.isNamedCustom(editing.id), !UserLooks.isDownloaded(editing.id) {
-                Text(CustomAllowance.cannotShareMessage)
+            if full, canShare != nil, canShare?(editing) == false, !UserLooks.isDownloaded(editing.id) {
+                Text(UserLooks.isNamedCustom(editing.id) ? CustomAllowance.cannotShareMessage : CustomAllowance.saveBeforeShareMessage)
                     .font(.system(.caption, design: .rounded))
                     .foregroundStyle(ink.opacity(0.7))
                     .frame(maxWidth: .infinity, alignment: .leading)

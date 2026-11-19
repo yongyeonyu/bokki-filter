@@ -11,13 +11,13 @@ final class AlbumUITests: XCTestCase {
 
     func testPickingAnAlbumOpensTheEditorWithItsNameAndCount() {
         let app = launch()
-        let choose = app.buttons["bokki.filter.choose"]
+        let choose = app.buttons["bokki.filter.add"]
         XCTAssertTrue(choose.waitForExistence(timeout: 30))
         choose.tap()
-        let entry = app.buttons["bokki.filter.choose.album"]
+        let entry = app.buttons["bokki.filter.add.album"]
         XCTAssertTrue(entry.waitForExistence(timeout: 5), "the menu offers Album or day")
         XCTAssertEqual(entry.label, "Album or day")
-        XCTAssertTrue(app.buttons["bokki.filter.choose.photos"].exists && app.buttons["bokki.filter.choose.files"].exists)
+        XCTAssertTrue(app.buttons["bokki.filter.add.photos"].exists && app.buttons["bokki.filter.add.files"].exists)
         entry.tap()
         XCTAssertTrue(app.descendants(matching: .any)["bokki.filter.album.sheet"].waitForExistence(timeout: 10), "the sheet is up")
         let row = app.buttons["bokki.filter.album.row.fake-album"]

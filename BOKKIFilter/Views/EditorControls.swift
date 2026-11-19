@@ -15,6 +15,7 @@ struct ScopesPanel: View {
 /// The station sign: where you are, and the picture's facts.
 struct LookSign: View {
     @Bindable var model: EditorModel
+    @State private var part = EditorModel.CutoutPart.inside
     @ScaledMetric(relativeTo: .title) private var nameSize = 30.0
     @ScaledMetric(relativeTo: .caption) private var factsSize = 12.0
     @ScaledMetric(relativeTo: .caption) private var chipSize = 12.0
@@ -76,6 +77,14 @@ struct LookSign: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // Two looks from a cut-out: a swipe along the name shows the other part's look.
+        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { value in
+            guard model.hasTwoCutoutLooks, abs(value.translation.width) > abs(value.translation.height) else { return }
+            part = part == .inside ? .outside : .inside
+        })
+        .accessibilityAction(named: "Show the other part's look") {
+            if model.hasTwoCutoutLooks { part = part == .inside ? .outside : .inside }
+        }
     }
 
     private var facts: some View {
@@ -85,8 +94,18 @@ struct LookSign: View {
             .lineLimit(1)
     }
 
-    private func nameRow(_ selectedLook: FilterLook?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+    /// Which look the name shows when a cut-out gives the Selected part and the background a look each: swipe the name to see the other.
+    private var shownPart: EditorModel.CutoutPart { model.hasTwoCutoutLooks ? part : .inside }
+
+    private func nameRow(_ mainLook: FilterLook?) -> some View {
+        let selectedLook = shownPart == .outside ? model.cutoutLook(.outside) : mainLook
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if model.hasTwoCutoutLooks, !model.comparing {
+                Text(shownPart == .inside ? "Selected" : "Background")
+                    .font(.system(size: chipSize, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Style.rose)
+                    .accessibilityIdentifier("bokki.filter.part")
+            }
             Text(model.comparing ? "As it came" : (selectedLook?.name ?? ""))
                 .font(.system(size: nameSize, weight: .bold, design: .rounded))
                 .foregroundStyle(Style.ink)

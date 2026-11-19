@@ -85,8 +85,6 @@ final class EditorModel {
     // MARK: - Split compare
     /// Where the line is, 0...1 across the picture; the views read this. It is always there; at 0 it sits on the left edge.
     var splitFraction = 0.0
-    /// The picture was closed with the close button: the editor stays, with a plus where the picture was.
-    var closedToEmpty = false
     /// The same position for the video frame handler, which runs off the main actor.
     @ObservationIgnored let split = SplitPosition()
 
@@ -267,6 +265,8 @@ final class EditorModel {
     @ObservationIgnored var scopeViews = 0
     @ObservationIgnored var scopeTask: Task<Void, Never>?
     @ObservationIgnored var thumbnailTask: Task<Void, Never>?
+    /// The bundled sample the looks are drawn from while nothing is open.
+    @ObservationIgnored var placeholderPhoto: FilterEngine.Photo?
     /// Counts what has been opened, so a slower, older load can tell that something newer came in and drop its result.
     @ObservationIgnored var openingSerial = 0
 
@@ -379,7 +379,6 @@ final class EditorModel {
 
     var showsEditor: Bool { photo != nil || player != nil }
     /// The editor's screen: with something open, or after closing it.
-    var showsEditorScreen: Bool { showsEditor || closedToEmpty }
 
     // MARK: Launch
 
@@ -412,8 +411,8 @@ final class EditorModel {
         await FilterBench.runIfAsked(looks: looks, engine: engine)
         #endif
         await engine.warmUp()
-        // A picture opened before the looks were ready has no thumbnails yet.
-        if let photo { await makeThumbnails(photo) }
+        // A picture opened before the looks were ready has no thumbnails yet; with none open, the sample's.
+        if let photo { await makeThumbnails(photo) } else { await showPlaceholderThumbnails() }
         #if DEBUG
         if !early { await openDebugPhoto() }
         await openDebugAlbum()
@@ -556,19 +555,24 @@ final class EditorModel {
     /// Thumbnails of the looks that have none yet. One task at a time: a new call stops the one before it. They are
     /// written a few at a time, because every write redraws the stations.
     func makeThumbnails(_ loaded: FilterEngine.Photo) async {
+        // The picture the row is drawn from: the open one, or (nothing open) the bundled sample.
+        let isCurrent: @MainActor () -> Bool = { [weak self] in
+            guard let self else { return false }
+            return self.photo.map { $0.source === loaded.source } ?? (self.placeholderPhoto?.source === loaded.source)
+        }
         thumbnailTask?.cancel()
         let key = thumbnailKey, correction = previewCorrection, list = looks
         let task = Task { @MainActor [weak self] in
             var pending: [String: UIImage] = [:]
             @MainActor func flush() {
-                guard let self, !pending.isEmpty, self.photo?.source === loaded.source, key == self.thumbnailKey else { pending = [:]; return }
+                guard let self, !pending.isEmpty, isCurrent(), key == self.thumbnailKey else { pending = [:]; return }
                 self.thumbnails.merge(pending) { _, new in new }
                 pending = [:]
             }
             for look in list {
                 guard let self, !Task.isCancelled, self.thumbnails[look.id] == nil else { continue }
                 let image = await self.engine.thumbnail(loaded, look: look, preCorrection: correction)
-                guard self.photo?.source === loaded.source, key == self.thumbnailKey else { return }
+                guard isCurrent(), key == self.thumbnailKey else { return }
                 pending[look.id] = image
                 if pending.count >= Self.thumbnailBatch { flush() }
             }
@@ -579,6 +583,21 @@ final class EditorModel {
     }
 
     nonisolated static let thumbnailBatch = 4
+
+    /// With nothing open the row of looks is drawn from the bundled sample photo, so each look can be seen before a photo is chosen.
+    /// The sample is never "opened": it has no picture, no save and no share.
+    func showPlaceholderThumbnails() async {
+        guard photo == nil, video == nil else { return }
+        if placeholderPhoto == nil, let url = Self.sampleURLs().first(where: { $0.lastPathComponent.hasPrefix("sample-photo") }) {
+            let engine = engine
+            placeholderPhoto = await Task.detached(priority: .utility) { () -> FilterEngine.Photo? in
+                guard let data = try? Data(contentsOf: url) else { return nil }
+                return await engine.load(data)
+            }.value
+        }
+        guard photo == nil, video == nil, let placeholder = placeholderPhoto, !looks.isEmpty else { return }
+        await makeThumbnails(placeholder)
+    }
 
     func renderSelected() async {
         guard let look = selectedLook else { return }

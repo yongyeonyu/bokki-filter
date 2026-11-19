@@ -97,18 +97,15 @@ final class LayoutUITests: XCTestCase {
         XCTAssertTrue(options.waitForExistence(timeout: 10))
     }
 
-    func testTheStartScreenIsCentredInBothOrientations() {
+    func testThePlusOnTheFirstScreenIsReachableInBothOrientations() {
         let app = XCUIApplication.bokki()
         app.launch()
-        let choose = app.buttons["bokki.filter.choose"]
+        let choose = app.buttons["bokki.filter.add"]
         XCTAssertTrue(choose.waitForExistence(timeout: 15))
         XCTAssertTrue(choose.isHittable)
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(choose.waitForExistence(timeout: 10))
         XCTAssertTrue(choose.isHittable)
-        XCTAssertTrue(app.buttons["bokki.filter.sample"].isHittable)
-        // A readable width, not stretched across an iPad.
-        XCTAssertLessThanOrEqual(choose.frame.width, 460)
     }
 
     func testIPadHasTheTwoColumnsInLandscapeOnly() throws {

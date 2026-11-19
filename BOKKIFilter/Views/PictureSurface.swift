@@ -30,7 +30,7 @@ struct PictureSurface: View {
                         .resizable()
                         .scaledToFit()
                         .accessibilityIdentifier("bokki.filter.picture")
-                } else if model.closedToEmpty, model.photo == nil {
+                } else if model.photo == nil, model.importProgress == nil {
                     AddPictureButton(model: model)
                 }
                 if showsSplit {
@@ -51,7 +51,9 @@ struct PictureSurface: View {
             .frame(width: proxy.size.width, height: proxy.size.height)
             .coordinateSpace(name: "bokki.split")
             .overlay(alignment: .topLeading) {
-                if model.showsEditor {
+                if !model.showsEditor, model.importProgress == nil, !model.projects.isEmpty {
+                    RecentProjects(model: model)
+                } else if model.showsEditor {
                     Button { model.projectName = ""; model.namingProject = true } label: {
                         Image(systemName: "folder.badge.plus")
                             .font(.system(size: 14, weight: .bold))
@@ -240,7 +242,8 @@ struct VideoSurface: UIViewRepresentable {
     }
 }
 
-/// Where the picture was after the close button: a plus that brings in photos and movies again.
+/// Where the picture goes while nothing is open (the first screen, and after the close button): a plus that brings in photos, movies,
+/// a saved project or the bundled sample.
 struct AddPictureButton: View {
     let model: EditorModel
 
@@ -252,6 +255,17 @@ struct AddPictureButton: View {
                 .accessibilityIdentifier("bokki.filter.add.files")
             Button { model.showsAlbumPicker = true } label: { Label("Album or day", systemImage: "rectangle.stack") }
                 .accessibilityIdentifier("bokki.filter.add.album")
+            if !model.projects.isEmpty {
+                Menu {
+                    ForEach(model.projects) { project in
+                        Button(project.name) { model.openProject(project.id) }
+                            .accessibilityIdentifier("bokki.filter.project.\(project.id)")
+                    }
+                } label: { Label("Projects", systemImage: "folder") }
+                    .accessibilityIdentifier("bokki.filter.add.projects")
+            }
+            Button { model.trySample() } label: { Label("Sample", systemImage: "sparkles") }
+                .accessibilityIdentifier("bokki.filter.sample")
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 44, weight: .light))
@@ -264,5 +278,39 @@ struct AddPictureButton: View {
         .disabled(model.exporting)
         .accessibilityLabel("Add photos or videos")
         .accessibilityIdentifier("bokki.filter.add")
+    }
+}
+
+/// The latest projects, stacked like cards at the top left while nothing is open: tap the top card to open it, the others peek out
+/// behind it and open with a tap too; hold a card to delete it. The rest of them are under the plus ("Projects").
+struct RecentProjects: View {
+    let model: EditorModel
+
+    var body: some View {
+        let recent = Array(model.projects.prefix(3))
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(recent.enumerated().reversed()), id: \.element.id) { index, project in
+                Button { model.openProject(project.id) } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(project.name).font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(Style.ink).lineLimit(1)
+                        Text("\(project.count) \(project.count == 1 ? "item" : "items") · \(project.savedAt.formatted(date: .abbreviated, time: .omitted))")
+                            .font(.system(size: 10, design: .rounded)).foregroundStyle(Style.faded).lineLimit(1)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .frame(width: 150, alignment: .leading)
+                    .background(.white.opacity(0.92), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .shadow(color: Style.ink.opacity(0.12), radius: 6, y: 3)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .offset(x: CGFloat(index) * 7, y: CGFloat(index) * 9)
+                .contextMenu {
+                    Button(role: .destructive) { model.deleteProject(project.id) } label: { Label("Delete", systemImage: "trash") }
+                }
+                .accessibilityLabel("Project \(project.name)")
+                .accessibilityIdentifier("bokki.filter.project.\(project.id)")
+            }
+        }
+        .padding(.leading, 12).padding(.top, 8)
     }
 }

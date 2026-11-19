@@ -259,3 +259,21 @@ struct MarketLooksTests {
         UserLooks.remove(made.id)
     }
 }
+
+@MainActor @Suite(.serialized)
+struct ProfileTests {
+    @Test func theProfileChecksTheNicknameAndWaitsForTheAccount() async throws {
+        let defaults = try #require(UserDefaults(suiteName: "test-\(UUID().uuidString)"))
+        let model = EditorModel(defaults: defaults)
+        #expect(model.profileNickname.isEmpty, "nothing is asked or set at the start")
+        let problem = await model.saveProfile(nickname: "1mia", country: "KR")
+        #expect(problem == "Start with a letter.", "a bad nickname comes back as text and nothing is kept")
+        #expect(model.pendingNickname == nil)
+        let none = await model.saveProfile(nickname: " Mia_ui ", country: "kr")
+        #expect(none == nil)
+        #expect(model.pendingNickname == "Mia_ui" && model.profileNickname == "Mia_ui", "kept for the first use of the market")
+        #expect(model.accountCountry == "KR")
+        _ = await model.saveProfile(nickname: "", country: "KR")
+        #expect(model.pendingNickname == nil, "blank: one from us")
+    }
+}

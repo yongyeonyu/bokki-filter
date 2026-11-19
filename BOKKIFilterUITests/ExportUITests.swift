@@ -47,20 +47,18 @@ final class ExportUITests: XCTestCase {
     func testTheChooseMenuOffersPhotosAndFiles() {
         let app = XCUIApplication.bokki()
         app.launch()
-        let choose = app.buttons["bokki.filter.choose"]
+        let choose = app.buttons["bokki.filter.add"]
         XCTAssertTrue(choose.waitForExistence(timeout: 15))
         choose.tap()
-        XCTAssertTrue(app.buttons["bokki.filter.choose.photos"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["bokki.filter.choose.files"].exists)
+        XCTAssertTrue(app.buttons["bokki.filter.add.photos"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["bokki.filter.add.files"].exists)
     }
 
     func testTryASampleOpensTheEditor() {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial"]
         app.launch()
-        let sample = app.buttons["bokki.filter.sample"]
-        XCTAssertTrue(sample.waitForExistence(timeout: 15))
-        sample.tap()
+        XCTAssertTrue(app.trySample(), "the plus and its Sample")
         XCTAssertTrue(app.buttons["bokki.filter.share"].waitForExistence(timeout: 90), "the editor is open")
         XCTAssertTrue(app.staticTexts["3 items"].waitForExistence(timeout: 10), "the three samples are a batch")
     }

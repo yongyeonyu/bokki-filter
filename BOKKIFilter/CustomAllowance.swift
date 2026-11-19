@@ -18,5 +18,7 @@ enum CustomAllowance {
 
     static let cannotShareMessage = "This look can't go to the Filter Market: it needs a bundled look as its base and a city name that is free in that look's country."
 
+    static let saveBeforeShareMessage = "To share this look, tap Save as… and pick a city name for it. Then open it from Yours and tap Share."
+
     static let marketLookMessage = "Filters from the Filter Market are used as they are."
 }

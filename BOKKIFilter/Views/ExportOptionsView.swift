@@ -117,6 +117,16 @@ struct ExportOptionsView: View {
                 } footer: {
                     Text("The long edge. A photo is never enlarged.")
                 }
+                Section {
+                    NavigationLink { ProfileView(model: model) } label: {
+                        HStack {
+                            Text("Profile")
+                            Spacer()
+                            Text(model.profileNickname).foregroundStyle(Style.faded)
+                        }
+                    }
+                    .accessibilityIdentifier("bokki.filter.options.profile")
+                }
             }
             .navigationTitle("Export options")
             .navigationBarTitleDisplayMode(.inline)

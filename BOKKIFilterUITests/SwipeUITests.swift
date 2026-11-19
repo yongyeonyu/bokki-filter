@@ -6,9 +6,7 @@ final class SwipeUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial"]
         app.launch()
-        let sample = app.buttons["bokki.filter.sample"]
-        XCTAssertTrue(sample.waitForExistence(timeout: 15))
-        sample.tap()
+        XCTAssertTrue(app.trySample(), "the plus and its Sample")
         let counter = app.descendants(matching: .any)["bokki.filter.itemCounter"]
         XCTAssertTrue(counter.waitForExistence(timeout: 90), "a batch shows where it is")
         Thread.sleep(forTimeInterval: 3)
