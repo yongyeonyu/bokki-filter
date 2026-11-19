@@ -32,6 +32,24 @@ final class ProToolsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["bokki.filter.cutout"].waitForExistence(timeout: 5))
     }
 
+    func testTappingAThingInTheCutOutChoosesItWithMobileSAM() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]
+        app.launch()
+        let cutout = app.buttons["bokki.filter.cutout"]
+        XCTAssertTrue(cutout.waitForExistence(timeout: 60))
+        cutout.tap()
+        let canvas = app.descendants(matching: .any)["bokki.filter.cutout.canvas"]
+        XCTAssertTrue(canvas.waitForExistence(timeout: 10))
+        // Pick is the first tool: a tap on the person.
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)).tap()
+        let clear = app.buttons["bokki.filter.cutout.clear"]
+        let enabled = NSPredicate(format: "isEnabled == true")
+        wait(for: [expectation(for: enabled, evaluatedWith: clear)], timeout: 60)
+        sleep(2)
+        attach(app, "sam")
+    }
+
     func testSavingAProjectAndOpeningItFromTheFirstScreen() {
         let app = XCUIApplication()
         app.launchArguments = ["-BokkiAccess", "trial"]

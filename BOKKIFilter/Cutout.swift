@@ -114,6 +114,13 @@ final class MaskCanvas {
         }
     }
 
+    /// How chosen the picture is at `point` (0...1, top left first), 0...1.
+    func value(at point: CGPoint) -> Double {
+        guard let data = context.data else { return 0 }
+        let x = min(width - 1, max(0, Int(point.x * CGFloat(width)))), y = min(height - 1, max(0, Int(point.y * CGFloat(height))))   // memory is top row first
+        return Double(data.bindMemory(to: UInt8.self, capacity: width * height)[y * width + x]) / 255
+    }
+
     /// The share of the picture that is chosen, 0...1.
     var coverage: Double {
         guard let data = context.data else { return 0 }

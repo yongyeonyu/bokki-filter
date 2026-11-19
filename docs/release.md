@@ -94,3 +94,8 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 ## 남은 일
 
 코드·문서로 남은 일은 [todo.md](todo.md), 실기기 확인은 [test.md](test.md)에만 적습니다.
+
+
+## 제3자 모델
+
+- MobileSAM(Core ML 변환, Apache-2.0)이 앱 번들에 들어 있다. 저작자 표시는 `BOKKIFilter/Models/MobileSAM/NOTICE.md`. 사진은 기기 밖으로 나가지 않는다(개인정보 방침 변경 없음). 앱 용량이 약 24MB 늘었다.

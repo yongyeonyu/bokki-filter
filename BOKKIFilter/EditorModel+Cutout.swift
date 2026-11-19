@@ -15,6 +15,7 @@ extension EditorModel {
         cutout = nil
         cutoutCanvas = nil
         cutoutOverlay = nil
+        samCache = nil
         cutoutHasPixels = false
         showsCutout = false
     }
@@ -34,7 +35,22 @@ extension EditorModel {
     func selectSubject(at tap: CGPoint? = nil) async {
         guard let photo, let canvas = cutoutCanvas else { return }
         let image = photo.preview
-        let found = await Task.detached(priority: .userInitiated) { try? VisionCutout.subject(in: image, tap: tap) }.value
+        // A tap goes to MobileSAM (one thing, picked well); with no tap, or if it cannot run, Apple's subject finder answers.
+        let key = ObjectIdentifier(photo.source)
+        let cached = samCache?.key == key ? samCache?.embedding : nil
+        let attempt: (found: CGImage?, embedding: MobileSAM.Embedding?) = await Task.detached(priority: .userInitiated) {
+            if let tap, MobileSAM.isAvailable {
+                do {
+                    let embedding = try cached ?? MobileSAM.shared.embed(image)
+                    return (try MobileSAM.shared.mask(at: tap, in: embedding), embedding)
+                } catch {
+                    return (try? VisionCutout.subject(in: image, tap: tap), nil)
+                }
+            }
+            return (try? VisionCutout.subject(in: image, tap: tap), nil)
+        }.value
+        if let embedding = attempt.embedding { samCache = (key, embedding) }
+        let found = attempt.found
         guard self.photo?.source === photo.source, canvas === cutoutCanvas else { return }
         guard let found else {
             message = "No subject was found. Paint the part you want with the brush."

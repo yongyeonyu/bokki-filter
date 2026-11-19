@@ -173,3 +173,60 @@ struct CutoutModelTests {
         #expect(model.cutout == nil && !model.cutoutHasPixels && model.cutoutOverlay == nil)
     }
 }
+
+struct MobileSAMTests {
+    @Test func theChoiceIsTheBiggestOutlineItTrustsElseTheMostTrusted() {
+        #expect(MobileSAM.choose(scores: [0.77, 1.0, 0.99], coverage: [0.03, 0.15, 0.21]) == 2, "the person, not just the coat")
+        #expect(MobileSAM.choose(scores: [0.96, 0.95, 0.95], coverage: [0.01, 0.02, 0.06]) == 2)
+        #expect(MobileSAM.choose(scores: [0.5, 0.7, 0.6], coverage: [0.5, 0.1, 0.9]) == 1, "none trusted: the most trusted")
+        #expect(MobileSAM.choose(scores: [], coverage: []) == 0)
+    }
+
+    @Test func theTapBecomesAPromptOfTheRightShape() throws {
+        let gaussian = (0..<2).map { r in (0..<128).map { Double($0 + r) / 64 } }
+        let weights = MobileSAM.PromptWeights(gaussian: gaussian, positive: [Double](repeating: 0.5, count: 256), noMask: [Double](repeating: 0, count: 256))
+        let token = MobileSAM.pointToken(x: 300, y: 700, weights: weights)
+        #expect(token.count == 256)
+        #expect(token.allSatisfy { $0.isFinite && abs($0) <= 1.5 + 1e-9 }, "sine or cosine plus the 0.5 of the embedding")
+        #expect(MobileSAM.pointToken(x: 301, y: 700, weights: weights) != token)
+    }
+
+    @Test func badPromptWeightsAreRefused() {
+        #expect(MobileSAM.promptWeights(from: Data("{}".utf8)) == nil)
+        #expect(MobileSAM.promptWeights(from: Data("not json".utf8)) == nil)
+        let short = #"{"gaussian_matrix":[[1],[2]],"point_embeddings":[[0],[0]],"no_mask_embed":[0]}"#
+        #expect(MobileSAM.promptWeights(from: Data(short.utf8)) == nil)
+        let bundled = Bundle.main.url(forResource: "mobile_sam_prompt_encoder_weights", withExtension: "json")
+        #expect(bundled.flatMap { try? Data(contentsOf: $0) }.flatMap(MobileSAM.promptWeights) != nil, "the bundled weights read")
+    }
+
+    @Test func aTapOnThePersonOfTheSamplePhotoOutlinesThePerson() async throws {
+        try #require(MobileSAM.isAvailable, "the models are in the app")
+        let url = try #require(Bundle.main.url(forResource: "sample-photo", withExtension: "heic"))
+        let engine = FilterEngine()
+        let photo = try #require(await engine.load(try Data(contentsOf: url)))
+        let embedding = try MobileSAM.shared.embed(photo.preview)
+        let mask = try MobileSAM.shared.mask(at: CGPoint(x: 0.45, y: 0.55), in: embedding)
+        // The mask is the picture's own shape.
+        let shape = photo.preview.extent
+        #expect(abs(Double(mask.width) / Double(mask.height) - Double(shape.width / shape.height)) < 0.03)
+        let canvas = try #require(MaskCanvas(shape: shape.size, side: 256))
+        canvas.set(from: mask)
+        #expect(canvas.coverage > 0.1 && canvas.coverage < 0.4, "the person is about a fifth of the picture: \(canvas.coverage)")
+        // And it is in the right place: on the person, not on the sky or the pavement, so the picture went in the right way up.
+        #expect(canvas.value(at: CGPoint(x: 0.45, y: 0.55)) > 0.9, "the tapped point is inside")
+        var grid = ""
+        for row in stride(from: 0.05, through: 0.95, by: 0.1) {
+            for col in stride(from: 0.05, through: 0.95, by: 0.1) { grid += canvas.value(at: CGPoint(x: col, y: row)) > 0.5 ? "#" : "." }
+            grid += "\n"
+        }
+        #expect(canvas.value(at: CGPoint(x: 0.5, y: 0.2)) < 0.1, "the street above her head is not\n\(grid)")
+        #expect(canvas.value(at: CGPoint(x: 0.9, y: 0.9)) < 0.1, "nor the road at the lower right")
+        // A tap on the empty sky chooses something else.
+        let sky = try MobileSAM.shared.mask(at: CGPoint(x: 0.55, y: 0.05), in: embedding)
+        let skyCanvas = try #require(MaskCanvas(shape: shape.size, side: 256))
+        skyCanvas.set(from: sky)
+        canvas.add(from: sky)
+        #expect(canvas.coverage >= skyCanvas.coverage, "adding keeps both")
+    }
+}

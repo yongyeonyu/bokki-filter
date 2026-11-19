@@ -234,6 +234,8 @@ final class EditorModel {
     /// The part of the open photo that takes the look (PRO); nil: the whole picture.
     var cutout: Cutout?
     @ObservationIgnored var cutoutCanvas: MaskCanvas?
+    /// What MobileSAM made of the open photo, so each tap after the first is quick.
+    @ObservationIgnored var samCache: (key: ObjectIdentifier, embedding: MobileSAM.Embedding)?
     var cutoutOverlay: UIImage?
     var showsCutout = false
     /// Something is chosen in the cut-out. An empty one takes nothing: the whole picture takes the look again.

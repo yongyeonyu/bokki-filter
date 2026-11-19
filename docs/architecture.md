@@ -114,4 +114,5 @@
 - **색 편집**(`CustomRecipe`, `ColorEditorParts`, `LookTuning`): 커스텀 슬롯과 이름 붙인 커스텀 룩(`user-custom-<UUID>`, 항등 큐브 + 레시피)은 레시피 전 항목을 `CustomRecipe.sanitized` 범위로 저장하고, 가져온 큐브는 여섯 슬라이더만(`UserLooks.sanitized(_:for:)`). 곡선 핸들은 `shadows`·`contrast`·`highlights`, 색 범위는 6개 밴드, Auto는 `CustomRecipe.automatic`(사진 톤 측정).
 - **프로젝트**(`Projects`, `EditorModel+Projects`): `Documents/Projects/<UUID>/project.json` + `item-N.*`. 사진·Files 영상은 복사, 사진 앱 영상은 식별자만. 읽을 때 `Projects.sanitized`가 버전·경로·범위를 검사한다.
 - **누끼**(`Cutout`, `MaskCanvas`, `VisionCutout`): 회색 마스크를 가장자리에서 양쪽으로 가우시안 블러(너비 = 짧은 변 비율)하고 `CIBlendWithAlphaMask`로 "룩 적용"과 "룩 앞 그림"을 섞는다. `outside`는 바깥이 가질 룩의 몫. 룩 → 누끼 → 불빛 순서. 마스크가 비면 누끼는 없는 것으로 본다(`activeCutout`).
+- **MobileSAM**(`MobileSAM.swift`, `Models/MobileSAM/`): 탭한 곳의 윤곽. 인코더(1024 정사각, 한 사진에 1번, `samCache`)와 작은 디코더(탭마다). 점 하나를 사인·코사인 + "앞쪽 점" 임베딩으로 프롬프트를 만들고(`pointToken`), 모델이 내놓는 세 윤곽(부분·물체·전체) 중 모델이 0.9 이상 믿는 것 가운데 가장 큰 것을 고른다(`choose`: 코트를 누르면 사람 전체). `MLComputeUnits.all`(변환이 검증된 설정). 출처·라이선스(Apache-2.0)는 `Models/MobileSAM/NOTICE.md`. 네트워크 없음, 약 24MB가 앱에 들어간다. 탭 없는 "Subject"와 MobileSAM 실패 시에는 `VisionCutout`.
 
