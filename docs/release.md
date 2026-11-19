@@ -53,7 +53,7 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 - 계정 토큰: iCloud 키체인(동기화). 같은 Apple 계정의 다른 기기와만 공유되고 우리 서버·분석에는 보내지 않는다. 서버에는 해시만 있다.
 - Filter Market 서버: 2026-11-20 배포, 주소 `https://market.bokkiyaw.com`(Worker `bokki-filter-market`, D1 `bokki-market`, R2 `bokki-market-photos`). 코드 배포는 `cd server && npx wrangler deploy`, 스키마는 `npx wrangler d1 migrations apply bokki-market --remote`. 빌드 임시 파일은 `TMPDIR=/Volumes/BOKKIFilterWork/tmp/`.
 - Filter Market 서버를 열 때 Cloudflare 대시보드에서(코드 밖 설정): ① Rate limiting 규칙: `/v1/*`에 IP당 분당 120회 정도. ② Cloudflare Access: `/admin*`과 `/v1/admin/*`을 대표 이메일만. ③ 비밀값 `ADMIN_TOKEN`(32자 이상), `IP_SALT`, `ASC_*`.
-- App Privacy(스토어 설문) — **마켓 주소를 넣은 빌드부터** 아래처럼(2026-11-20 정리, `PrivacyInfo.xcprivacy`와 같은 네 가지): 모두 "사용자에게 연결됨", 목적 "앱 기능", 추적 "아니오".
+- App Privacy(스토어 설문) — 입력 값·연령 등급·심사 메모 글은 [app-store-privacy-label.md](app-store-privacy-label.md). **마켓 주소를 넣은 빌드부터** 아래처럼(2026-11-20 정리, `PrivacyInfo.xcprivacy`와 같은 네 가지): 모두 "사용자에게 연결됨", 목적 "앱 기능", 추적 "아니오".
   - User ID: 마켓 계정 ID와 닉네임(핸들).
   - Photos or Videos: 공유한 룩의 미리보기 사진 2장(메타데이터 없이 새로 만든 사본).
   - Other User Content: 공유한 룩, 좋아요·내려받기·신고·차단, 포인트, 등록 요청.
