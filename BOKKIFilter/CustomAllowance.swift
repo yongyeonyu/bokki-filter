@@ -16,5 +16,7 @@ enum CustomAllowance {
         "This look is made on \(base), a PRO look. Unlock PRO, or open \(base) with points, to use it."
     }
 
+    static let cannotShareMessage = "This look can't go to the Filter Market: it needs a bundled look as its base and a city name that is free in that look's country."
+
     static let marketLookMessage = "Filters from the Filter Market are used as they are."
 }

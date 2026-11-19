@@ -33,14 +33,14 @@ struct GroupChips: View {
                     word(name, isOn: model.group == name) { model.group = name }
                 }
                 // Not a group of looks here: the Filter Market opens over the editor.
-                word("Market", isOn: false, symbol: "storefront") { model.openMarket() }
+                word("Market", isOn: false, symbol: "storefront", badge: model.market.hasNews) { model.openMarket() }
                     .accessibilityIdentifier("bokki.filter.market")
             }
             .padding(.horizontal, 20)
         }
     }
 
-    private func word(_ title: String, isOn: Bool, symbol: String? = nil, action: @escaping () -> Void) -> some View {
+    private func word(_ title: String, isOn: Bool, symbol: String? = nil, badge: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
                 if let symbol { Image(systemName: symbol).font(.system(size: size * 0.85)).foregroundStyle(Style.rose) }
@@ -51,6 +51,10 @@ struct GroupChips: View {
                 .padding(.horizontal, 12)
                 .frame(minHeight: 30)
                 .background { if isOn { Capsule().fill(Style.yellow) } }
+                // Points came in since the market was last open.
+                .overlay(alignment: .topTrailing) {
+                    if badge { Circle().fill(Style.rose).frame(width: 9, height: 9).offset(x: -4, y: 6).accessibilityHidden(true) }
+                }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }

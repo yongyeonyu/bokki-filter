@@ -88,6 +88,13 @@ struct LookTuning: View {
             }
             .font(.system(.subheadline, design: .rounded))
             .frame(minHeight: 44)
+            if full, canShare != nil, canShare?(editing) == false, UserLooks.isNamedCustom(editing.id), !UserLooks.isDownloaded(editing.id) {
+                Text(CustomAllowance.cannotShareMessage)
+                    .font(.system(.caption, design: .rounded))
+                    .foregroundStyle(ink.opacity(0.7))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("bokki.filter.color.cannotShare")
+            }
             if onFork != nil {
                 // Which look the changes are going to, so the new look in Yours is no surprise.
                 Text(forked.map { "Changes are kept in \($0.name), in Yours." } ?? "Editing \(look.name). Your changes become a new look.")

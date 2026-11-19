@@ -39,8 +39,29 @@ struct UserFinishTests {
     }
 
     @Test func everyEngineStyleHasAName() {
-        for style in UserFinish.Style.allCases { #expect(UserFinish.Style(style.stylize) == style) }
-        #expect(UserFinish.Style.allCases.filter(\.isPhotoOnly) == [.oldPrint])
+        #expect(UserFinish.styles.map(\.id) == CameraLUTStylize.named.map(\.id))
+        for entry in UserFinish.styles {
+            #expect(entry.title != entry.id || entry.id == "digicam", "\(entry.id) has a title")
+            #expect(UserFinish.styleID(of: entry.preset) == entry.id)
+            #expect(UserFinish.clean(entry.preset) == entry.preset, "the engine's own styles are inside the ranges, in whole steps")
+        }
+        #expect(UserFinish.styles.filter(\.preset.isPhotoOnly).map(\.id) == ["oldPrint"])
+    }
+
+    @Test func styleValuesAreKeptWholeAndAnOldNameStillReads() throws {
+        var tuned = CameraLUTStylize.comic
+        tuned.inkWidth = 0.004
+        tuned.lightnessSteps = 5.4
+        tuned.radius = .nan
+        tuned.inkLow = 0.4
+        tuned.inkHigh = 0.1
+        let clean = try #require(UserFinish(style: tuned).sanitized.style)
+        #expect(clean.inkWidth == 0.004 && clean.lightnessSteps == 5 && clean.radius == 0 && clean.inkHigh >= clean.inkLow + 0.0099)
+        let back = try JSONDecoder().decode(UserFinish.self, from: JSONEncoder().encode(UserFinish(vignette: 0.2, style: .sketch)))
+        #expect(back == UserFinish(vignette: 0.2, style: .sketch))
+        let old = try JSONDecoder().decode(UserFinish.self, from: Data(#"{"bloom":0.3,"style":"watercolor"}"#.utf8))
+        #expect(old.style == .watercolor && old.bloom == 0.3, "a name an older version saved")
+        #expect(UserFinish.styleID(of: tuned) == nil && UserFinish.styleID(of: .oil) == "oil")
     }
 
     @Test func aFinishIsKeptWithACustomLookAndGoesWithIt() throws {
@@ -94,8 +115,8 @@ struct UserFinishTests {
         let finish = UserFinish(bloom: 0.3, paper: 0.2, style: .watercolor)
         let data = try EditorModel.marketRecipe(CameraLUTRecipe(contrast: 0.1), finish: finish)
         let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        #expect((object["finish"] as? [String: Any])?["style"] as? String == "watercolor")
-        let (recipe, back) = try EditorModel.marketLook(from: data)
+        #expect(((object["finish"] as? [String: Any])?["style"] as? [String: Any])?["granulation"] as? Double == CameraLUTStylize.watercolor.granulation)
+        let (recipe, back, _) = try EditorModel.marketLook(from: data)
         #expect(recipe.contrast == 0.1 && back == finish)
         let plain = try EditorModel.marketLook(from: EditorModel.marketRecipe(CameraLUTRecipe(contrast: 0.1), finish: UserFinish()))
         #expect(plain.1 == nil)
@@ -103,13 +124,51 @@ struct UserFinishTests {
         #expect(try EditorModel.marketLook(from: odd).1 == UserFinish(vignette: 1), "a value out of range or a style we don't know")
     }
 
+    @Test func lightEffectsTravelWithTheLookAndComeBackInsideTheirBounds() throws {
+        let light = LightEffects(streak: CameraLightStreak(angleDegrees: 90, length: 0.3, intensity: 0.5),
+                                 star: CameraStarlight(points: 6, angleDegrees: 20, length: 0.2, intensity: 0.4))
+        let data = try EditorModel.marketRecipe(CameraLUTRecipe(contrast: 0.1), finish: nil, light: light)
+        let (_, finish, back) = try EditorModel.marketLook(from: data)
+        #expect(finish == nil && back == light)
+        let none = try EditorModel.marketLook(from: EditorModel.marketRecipe(CameraLUTRecipe(contrast: 0.1), finish: nil, light: .off))
+        #expect(none.2 == nil)
+        let wild = Data(#"{"contrast":0.1,"light":{"streak":{"angleDegrees":400,"length":9,"intensity":2}}}"#.utf8)
+        let streak = try #require(try EditorModel.marketLook(from: wild).2?.streak)
+        #expect(streak.length == CameraLightStreak.maximumLength && streak.intensity == 1 && streak.angleDegrees == 40)
+        // And the same bounds as the server's (Shared/recipe-ranges.json).
+        struct Ranges: Decodable { struct L: Decodable { let streak: [String: [Double]]; let star: [String: [Double]]; let starPoints: [Int] }; let light: L }
+        let url = try #require(Bundle(for: FinishToken.self).url(forResource: "recipe-ranges", withExtension: "json"))
+        let ranges = try JSONDecoder().decode(Ranges.self, from: Data(contentsOf: url)).light
+        #expect(ranges.streak["length"] == [0, CameraLightStreak.maximumLength, 0])
+        #expect(ranges.star["length"] == [0, CameraStarlight.maximumLength, 0])
+        #expect(ranges.starPoints == CameraStarlight.allowedPoints)
+    }
+
+    @Test func aLookBroughtFromTheMarketKeepsItsLightEffects() throws {
+        let restore = try sandbox()
+        defer { restore() }
+        let light = LightEffects(streak: CameraLightStreak(angleDegrees: 0, length: 0.3, intensity: 0.5), star: nil)
+        let look = try #require(UserLooks.createDownloaded(marketID: "m7", name: "Daegu", creator: "U_MO_C", recipe: CameraLUTRecipe(warmth: 0.02), light: light, base: nil))
+        #expect(UserLooks.light(forIdentifier: look.id) == light)
+        UserLooks.remove(look.id)
+    }
+
     @Test func theFinishRangesAreTheServers() throws {
-        struct Ranges: Decodable { let finish: [String: [Double]]; let styles: [String] }
+        struct Stylize: Decodable { let fields: [String: [Double]]; let wholeNumbers: [String]; let switches: [String] }
+        struct Ranges: Decodable { let finish: [String: [Double]]; let styles: [String]; let stylize: Stylize }
         let url = try #require(Bundle(for: FinishToken.self).url(forResource: "recipe-ranges", withExtension: "json"))
         let ranges = try JSONDecoder().decode(Ranges.self, from: Data(contentsOf: url))
         #expect(Set(ranges.finish.keys) == ["vignette", "bloom", "halation", "paper", "localTone", "faceGlow"])
         for range in ranges.finish.values { #expect(range == [UserFinish.range.lowerBound, UserFinish.range.upperBound, 0]) }
-        #expect(ranges.styles == UserFinish.Style.allCases.map(\.rawValue))
+        #expect(ranges.styles == UserFinish.styles.map(\.id))
+        let engine = CameraLUTStylize.ranges
+        #expect(Set(ranges.stylize.fields.keys) == Set(engine.keys), "every engine field, no other")
+        let defaults = CameraLUTStylize()
+        for (name, range) in engine {
+            #expect(ranges.stylize.fields[name]?.prefix(2) == [range.lowerBound, range.upperBound], "\(name)")
+            #expect(ranges.stylize.fields[name]?[2] == Mirror(reflecting: defaults).children.first { $0.label == name }?.value as? Double, "\(name) default")
+        }
+        #expect(ranges.stylize.wholeNumbers == ["lightnessSteps", "huePoints"] && ranges.stylize.switches == ["strokes"])
     }
 
     @Test func withNoLookChosenTheEditorStartsFromNothing() async throws {

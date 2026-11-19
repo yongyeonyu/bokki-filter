@@ -48,6 +48,7 @@ struct ContentView: View {
         .modifier(EditorDrivers(model: model))
         .task {
             onboarding = model.needsOnboarding
+            Task { await model.checkMarketNews() }
             await model.start()
         }
         .fullScreenCover(isPresented: $onboarding) {

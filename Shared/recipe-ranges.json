@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "What a Filter Market recipe may hold: [lowest, highest, neutral]. The app's CustomRecipe.sanitized keeps the same bounds (RecipeRangesTests); the server clamps to them (server/src/recipe.js). Integers are rounded. \"finish\" and \"styles\" are a custom look's finish (the app's UserFinish), kept under the recipe's \"finish\" key.",
+  "about": "What a Filter Market recipe may hold: [lowest, highest, neutral]. The app's CustomRecipe.sanitized keeps the same bounds (RecipeRangesTests); the server clamps to them (server/src/recipe.js). Integers are rounded. \"finish\" and \"styles\" are a custom look's finish (the app's UserFinish), kept under the recipe's \"finish\" key. \"stylize\" is the engine's CameraLUTStylize.ranges (field name: [lowest, highest, default]); a style may be sent as one of \"styles\" (an older app's) or as an object of these values, and inkHigh is kept 0.01 above inkLow.",
   "maxBands": 6,
   "fields": {
     "baseChroma": [
@@ -265,5 +265,221 @@
     "film",
     "digicam",
     "oldPrint"
-  ]
+  ],
+  "light": {
+    "streak": {
+      "angleDegrees": [
+        0,
+        360,
+        0
+      ],
+      "length": [
+        0,
+        1.5,
+        0
+      ],
+      "intensity": [
+        0,
+        1,
+        0
+      ]
+    },
+    "star": {
+      "points": [
+        4,
+        8,
+        4
+      ],
+      "angleDegrees": [
+        0,
+        360,
+        0
+      ],
+      "length": [
+        0,
+        0.6,
+        0
+      ],
+      "intensity": [
+        0,
+        1,
+        0
+      ]
+    },
+    "starPoints": [
+      4,
+      6,
+      8
+    ]
+  },
+  "stylize": {
+    "fields": {
+      "radius": [
+        0,
+        0.02,
+        0
+      ],
+      "sharpness": [
+        1,
+        60,
+        20
+      ],
+      "lightnessSteps": [
+        0,
+        12,
+        0
+      ],
+      "chromaStep": [
+        0,
+        0.2,
+        0
+      ],
+      "huePoints": [
+        0,
+        24,
+        0
+      ],
+      "softness": [
+        0,
+        0.5,
+        0.1
+      ],
+      "chroma": [
+        0,
+        2.5,
+        1
+      ],
+      "lift": [
+        0,
+        1,
+        0
+      ],
+      "ink": [
+        0,
+        1,
+        0
+      ],
+      "inkDarkness": [
+        0,
+        1,
+        0.92
+      ],
+      "inkWidth": [
+        0.0003,
+        0.005,
+        0.0012
+      ],
+      "inkLow": [
+        0,
+        0.5,
+        0.1
+      ],
+      "inkHigh": [
+        0.02,
+        1,
+        0.2
+      ],
+      "hatch": [
+        0,
+        1,
+        0
+      ],
+      "hatchPeriod": [
+        0.002,
+        0.02,
+        0.006
+      ],
+      "pooling": [
+        0,
+        1,
+        0
+      ],
+      "poolingWidth": [
+        0.001,
+        0.01,
+        0.003
+      ],
+      "rim": [
+        0,
+        1,
+        0
+      ],
+      "paperWhite": [
+        0,
+        1,
+        0
+      ],
+      "impasto": [
+        0,
+        2,
+        0
+      ],
+      "granulation": [
+        0,
+        0.3,
+        0
+      ],
+      "bleed": [
+        0,
+        0.01,
+        0
+      ],
+      "skinKeep": [
+        0,
+        1,
+        0
+      ],
+      "skyKeep": [
+        0,
+        1,
+        0
+      ],
+      "primaries": [
+        0,
+        1,
+        0
+      ],
+      "halftone": [
+        0,
+        1,
+        0
+      ],
+      "halftonePeriod": [
+        0.002,
+        0.02,
+        0.008
+      ],
+      "grain": [
+        0,
+        1.5,
+        0
+      ],
+      "colourNoise": [
+        0,
+        0.05,
+        0
+      ],
+      "sharpen": [
+        0,
+        3,
+        0
+      ],
+      "print": [
+        0,
+        1,
+        0
+      ]
+    },
+    "wholeNumbers": [
+      "lightnessSteps",
+      "huePoints"
+    ],
+    "switches": [
+      "strokes"
+    ],
+    "inkHighAtLeast": {
+      "above": "inkLow",
+      "by": 0.01
+    }
+  }
 }

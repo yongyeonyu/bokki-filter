@@ -3,7 +3,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,8 +24,10 @@ before(async () => {
   await mf.listen();
   env = await mf.getWorker().getEnv();
   db = env.DB;
-  const sql = readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8").replace(/--[^\n]*/g, "");
-  for (const statement of sql.split(";").map((s) => s.trim()).filter(Boolean)) await db.prepare(statement).run();
+  for (const file of readdirSync(new URL("../migrations/", import.meta.url)).filter((f) => f.endsWith(".sql")).sort()) {
+    const sql = readFileSync(new URL(`../migrations/${file}`, import.meta.url), "utf8").replace(/--[^\n]*/g, "");
+    for (const statement of sql.split(";").map((x) => x.trim()).filter(Boolean)) await db.prepare(statement).run();
+  }
 });
 
 after(async () => {
@@ -149,11 +151,11 @@ test("likes and downloads pay the maker once each, held a day for a new account,
   await call("POST", `/v1/filters/${f.id}/use`, { token: fan.token });
   await call("POST", `/v1/filters/${f.id}/use`, { token: fan.token });
   await call("PUT", `/v1/filters/${f.id}/like`, { token: fresh.token });
-  await call("PUT", `/v1/filters/${f.id}/like`, { token: maker.token });
+  assert.equal((await call("PUT", `/v1/filters/${f.id}/like`, { token: maker.token })).status, 403, "not their own");
   const me = (await call("GET", "/v1/me", { token: maker.token })).data;
   assert.deepEqual(me.points, { available: 2, pending: 1 }, "fan: like + download; the new account's like waits");
   const listed = (await call("GET", "/v1/filters?sort=popular", { token: fan.token })).data.filters.find((x) => x.id === f.id);
-  assert.equal(listed.likes, 3);
+  assert.equal(listed.likes, 2);
   assert.equal(listed.uses, 1);
   assert.equal(listed.liked, true);
 });
@@ -230,11 +232,12 @@ test("a maker earns at most 100 points a day", async () => {
 test("three reports from different people hide a filter until the admin looks", async () => {
   const maker = await newAccount();
   const f = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: 1835235 }) })).data;
-  const reporter = await newAccount();
+  const grown = async () => { const a = await newAccount(); await age(a.id, 2); return a; };
+  const reporter = await grown();
   await call("POST", `/v1/filters/${f.id}/report`, { token: reporter.token, body: { reason: "offensive" } });
   await call("POST", `/v1/filters/${f.id}/report`, { token: reporter.token, body: { reason: "offensive" } });
   assert.equal((await call("GET", `/v1/filters/${f.id}`)).status, 200, "one person reporting twice is one report");
-  for (let i = 0; i < 2; i++) await call("POST", `/v1/filters/${f.id}/report`, { token: (await newAccount()).token, body: { reason: "spam" } });
+  for (let i = 0; i < 2; i++) await call("POST", `/v1/filters/${f.id}/report`, { token: (await grown()).token, body: { reason: "spam" } });
   assert.equal((await call("GET", `/v1/filters/${f.id}`)).status, 404);
   assert.equal((await call("GET", `/v1/filters/${f.id}/photo/after`)).status, 404, "nor its photo");
   const reported = (await call("GET", "/v1/admin/filters", { token: ADMIN })).data.filters.find((x) => x.id === f.id);
@@ -310,4 +313,130 @@ test("the admin page needs its token and is not framed or cached", async () => {
   assert.match(await page.text(), /Filter Market Admin/);
   assert.equal((await call("GET", "/v1/admin/points")).status, 401);
   assert.equal((await call("GET", "/v1/admin/points", { token: ADMIN })).status, 200);
+});
+
+test("reports from brand-new accounts are kept but do not hide a filter", async () => {
+  const maker = await newAccount();
+  const f = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: 1835329 + 0, baseId: SEOUL_LOOK, recipe: { warmth: 0.05 } }) })).data;
+  for (let i = 0; i < 4; i++) await call("POST", `/v1/filters/${f.id}/report`, { token: (await newAccount()).token, body: { reason: "spam" } });
+  assert.equal((await call("GET", `/v1/filters/${f.id}`)).status, 200, "four reports from new accounts");
+  const row = await db.prepare("SELECT reports FROM filters WHERE id = ?").bind(f.id).first();
+  assert.equal(row.reports, 4, "all of them are on record for the admin");
+});
+
+test("only a PRO look can be opened with points", async () => {
+  const a = await newAccount();
+  await give(a.id, 200);
+  const free = JSON.parse(readFileSync(new URL("../../Shared/base-looks.json", import.meta.url), "utf8")).looks.find((l) => !l.pro);
+  assert.ok(free, "the file knows which looks are free");
+  const refused = await call("POST", "/v1/unlocks", { token: a.token, body: { lookId: free.id } });
+  assert.equal(refused.status, 400);
+  assert.equal(refused.data.error, "free");
+  assert.equal((await call("GET", "/v1/me", { token: a.token })).data.points.available, 200, "nothing was taken");
+});
+
+test("one purchase opens a few accounts, and a registration checks it still stands", async () => {
+  const claim = (id) => `h.${btoa(JSON.stringify({ productId: "com.bokki.filter.unlock", bundleId: "com.bokki.filter", transactionId: id }))}.s`;
+  const owners = [];
+  for (let i = 0; i < 4; i++) {
+    const a = await newAccount();
+    owners.push(a);
+    const r = await call("POST", "/v1/me/paid", { token: a.token, body: { signedTransaction: claim("2000000777") } });
+    assert.equal(r.status, i < 4 - 1 ? 200 : 409, `account ${i + 1}: ${JSON.stringify(r.data)}`);
+  }
+  assert.equal((await call("GET", "/v1/me", { token: owners[0].token })).data.paid, true);
+  assert.equal((await call("GET", "/v1/me", { token: owners[3].token })).data.paid, false, "the fourth was turned away");
+});
+
+test("a refunded purchase is found when Apple is asked again", async () => {
+  const { checkTransaction } = await import("../src/apple.js");
+  const key = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
+  const pem = `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey("pkcs8", key.privateKey))))}\n-----END PRIVATE KEY-----`;
+  const config = { ASC_PRIVATE_KEY: pem, ASC_KEY_ID: "K", ASC_ISSUER_ID: "I", BUNDLE_ID: "com.bokki.filter", UNLOCK_PRODUCT_ID: "com.bokki.filter.unlock" };
+  const info = (extra) => `h.${btoa(JSON.stringify({ productId: "com.bokki.filter.unlock", bundleId: "com.bokki.filter", ...extra }))}.s`;
+  const apple = (extra) => async () => new Response(JSON.stringify({ signedTransactionInfo: info(extra) }), { status: 200 });
+  assert.deepEqual(await checkTransaction(config, "42", apple({})), { ok: true, transactionId: "42" });
+  assert.deepEqual(await checkTransaction(config, "42", apple({ revocationDate: 1 })), { ok: false, reason: "refunded" });
+  assert.equal((await checkTransaction(config, "42", async () => new Response("", { status: 404 }))).reason, "unknown transaction");
+  assert.equal((await checkTransaction(config, "42", async () => new Response("", { status: 500 }))).reason, "apple 500");
+});
+
+test("the likes, uses and reports of a deleted account leave the counts of other filters", async () => {
+  const maker = await newAccount();
+  const f = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: 1835329, recipe: { warmth: 0.04 } }) })).data;
+  const fan = await newAccount();
+  await age(fan.id, 2);
+  await call("PUT", `/v1/filters/${f.id}/like`, { token: fan.token });
+  await call("POST", `/v1/filters/${f.id}/use`, { token: fan.token });
+  await call("POST", `/v1/filters/${f.id}/report`, { token: fan.token, body: { reason: "spam" } });
+  assert.deepEqual(await db.prepare("SELECT likes, uses, reports FROM filters WHERE id = ?").bind(f.id).first(), { likes: 1, uses: 1, reports: 1 });
+  await call("DELETE", "/v1/me", { token: fan.token });
+  assert.deepEqual(await db.prepare("SELECT likes, uses, reports FROM filters WHERE id = ?").bind(f.id).first(), { likes: 0, uses: 0, reports: 0 });
+});
+
+test("a block holds by account, not by nickname, and hides the maker from the lists", async () => {
+  const maker = await newAccount({ nickname: "Maker_One" });
+  const f = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: 1835329, recipe: { warmth: 0.06 } }) })).data;
+  const viewer = await newAccount();
+  assert.equal(f.creator.id, maker.id);
+  const ids = async (sort) => (await call("GET", `/v1/filters?sort=${sort}`, { token: viewer.token })).data.filters.map((x) => x.id);
+  assert.ok((await ids("new")).includes(f.id));
+  assert.equal((await call("PUT", `/v1/blocks/${maker.id}`, { token: viewer.token })).status, 200);
+  assert.ok(!(await ids("new")).includes(f.id) && !(await ids("popular")).includes(f.id));
+  assert.deepEqual((await call("GET", "/v1/me", { token: viewer.token })).data.blocked, [maker.id]);
+  await db.prepare("UPDATE accounts SET nickname_is_default = 1, nickname_changed_at = NULL WHERE id = ?").bind(maker.id).run();
+  await call("PUT", "/v1/me", { token: maker.token, body: { nickname: "Maker_Two" } });
+  assert.ok(!(await ids("new")).includes(f.id), "still blocked after a new nickname");
+  assert.ok((await call("GET", "/v1/filters?sort=new")).data.filters.some((x) => x.id === f.id), "everyone else still sees it");
+  assert.equal((await call("PUT", `/v1/blocks/${viewer.id}`, { token: viewer.token })).status, 400, "not yourself");
+  await call("DELETE", `/v1/blocks/${maker.id}`, { token: viewer.token });
+  assert.ok((await ids("new")).includes(f.id));
+  const page = (await call("GET", `/v1/creators/${maker.id}`)).data;
+  assert.equal(page.creator.nickname, "Maker_Two");
+  assert.ok(page.filters.some((x) => x.id === f.id));
+});
+
+test("you cannot like your own look, and a new look can climb past an old one", async () => {
+  const maker = await newAccount();
+  const old = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: 1835329, recipe: { warmth: 0.07 } }) })).data;
+  const fresh = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: 1835553, recipe: { warmth: 0.07 } }) })).data;
+  assert.equal((await call("PUT", `/v1/filters/${old.id}/like`, { token: maker.token })).status, 403);
+  // The old one has more in all, but long ago; the fresh one has fewer, all this week.
+  await db.prepare("UPDATE filters SET likes = 6 WHERE id = ?").bind(old.id).run();
+  const longAgo = Math.floor(Date.now() / 1000) - 30 * 86400;
+  for (let i = 0; i < 6; i++) await db.prepare("INSERT INTO likes (filter_id, account_id, created_at) VALUES (?, ?, ?)").bind(old.id, `old${i}`, longAgo).run().catch(() => {});
+  const fans = [];
+  for (let i = 0; i < 3; i++) { const a = await newAccount(); fans.push(a); await call("PUT", `/v1/filters/${fresh.id}/like`, { token: a.token }); }
+  const order = (await call("GET", "/v1/filters?sort=popular")).data.filters.map((x) => x.id);
+  assert.ok(order.indexOf(fresh.id) < order.indexOf(old.id), "3 this week beat 6 long ago");
+});
+
+test("an approved request outlives the filter and the account; a filter's detail says what needs a fast phone", async () => {
+  const a = await newAccount({ nickname: "Gone_Soon" });
+  await db.prepare("UPDATE accounts SET paid = 1, paid_transaction = '2000000999' WHERE id = ?").bind(a.id).run();
+  const f = (await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ cityId: 1835553, recipe: { warmth: 0.03, hueSteps: 4, hueStepMask: 5 } }) })).data;
+  assert.equal(f.advanced, true, "colour steps");
+  assert.equal((await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ cityId: 1833747, recipe: { warmth: 0.03 } }) })).data.advanced, false);
+  await give(a.id, 200);
+  const r = (await call("POST", "/v1/registrations", { token: a.token, body: { filterId: f.id, name: "Seoul", country: "KR" } })).data;
+  const listed = (await call("GET", "/v1/admin/registrations", { token: ADMIN })).data.registrations.find((x) => x.id === r.id);
+  assert.match(listed.duplicate, /already has a look/, "a name the app has");
+  assert.equal(listed.recipe.hueSteps, 4);
+  await call("POST", `/v1/admin/registrations/${r.id}`, { token: ADMIN, body: { action: "approve" } });
+  await call("DELETE", `/v1/filters/${f.id}`, { token: a.token });
+  let approved = (await call("GET", "/v1/admin/approved", { token: ADMIN })).data.filters.find((x) => x.registrationId === r.id);
+  assert.ok(approved, "the filter is gone, the approved request is not");
+  assert.equal(approved.recipe.hueSteps, 4);
+  assert.equal(approved.creator, "Gone_Soon");
+  await call("DELETE", "/v1/me", { token: a.token });
+  approved = (await call("GET", "/v1/admin/approved", { token: ADMIN })).data.filters.find((x) => x.registrationId === r.id);
+  assert.ok(approved && approved.creator === null, "kept after the account is deleted, without the nickname");
+});
+
+test("light effects travel with a look, inside their bounds", async () => {
+  const a = await newAccount();
+  const made = await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ cityId: 1835329, recipe: { light: { streak: { angleDegrees: 400, length: 9, intensity: 0.5 }, star: { points: 7, angleDegrees: 10, length: 0.3, intensity: 0 } } } }) });
+  assert.equal(made.status, 201, JSON.stringify(made.data));
+  const detail = (await call("GET", `/v1/filters/${made.data.id}`)).data;
+  assert.deepEqual(detail.recipe.light, { streak: { angleDegrees: 360, length: 1.5, intensity: 0.5 } }, "clamped; a star with no brightness is not kept");
 });

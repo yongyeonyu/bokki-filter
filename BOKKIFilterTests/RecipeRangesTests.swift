@@ -76,3 +76,39 @@ struct StepMaskTests {
         #expect(AdvancedColor.rangeName(hue: 260) == "Blue")
     }
 }
+
+/// Shared/base-looks.json is what the server checks a share and a points unlock against: which bundled looks there are, and
+/// which of them are PRO (the only ones 200 points open). It is made from the engine's list and the app's PRO rule; this test
+/// fails when either has moved, and with `TEST_RUNNER_BOKKI_BASE_PRO_OUT=<file>` it writes the PRO ids for
+/// `Scripts/make_base_looks.py --pro <file>`.
+struct BaseLooksFileTests {
+    private struct File: Decodable {
+        struct Look: Decodable { let id: String; let pro: Bool? }
+        let looks: [Look]
+    }
+
+    private func file() throws -> File {
+        let url = try #require(Bundle(for: BaseLooksToken.self).url(forResource: "base-looks", withExtension: "json"))
+        return try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
+    }
+
+    @Test func theProFlagsAreTheAppsOwnRule() throws {
+        let proIDs = try file().looks.map(\.id).filter { ProLooks.isPro(identifier: $0) }
+        if let out = ProcessInfo.processInfo.environment["BOKKI_BASE_PRO_OUT"] {
+            try JSONEncoder().encode(proIDs).write(to: URL(fileURLWithPath: out))
+        }
+        for look in try file().looks {
+            #expect(look.pro == proIDs.contains(look.id), "\(look.id): run Scripts/make_base_looks.py --pro again")
+        }
+    }
+
+    /// Every look the app shows is in the file. The file also lists the engine's formula-only looks (no cube file, high
+    /// performance), which this app does not load: a share can't be made on them from here, and nothing else reads them.
+    @Test func everyLookTheAppShowsIsInTheFile() throws {
+        let ids = Set(try file().looks.map(\.id))
+        let bundled = Set(FilterEngine.loadLooks().map(\.id).filter { $0.hasPrefix("shotguide-") })
+        #expect(bundled.isSubset(of: ids), "missing from the file: \(bundled.subtracting(ids).sorted())")
+    }
+}
+
+private final class BaseLooksToken {}

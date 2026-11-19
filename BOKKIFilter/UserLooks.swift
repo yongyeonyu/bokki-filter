@@ -204,7 +204,7 @@ enum UserLooks {
     /// A look brought from the Filter Market, named "U_MO_C · Daegu" (the watermark carries that name too). Nil when it is
     /// here already.
     static func createDownloaded(marketID: String, name: String, creator: String, recipe: CameraLUTRecipe, finish: UserFinish? = nil,
-                                 base: FilterLook?) -> FilterLook? {
+                                 light: LightEffects? = nil, base: FilterLook?) -> FilterLook? {
         guard !entries.contains(where: { $0.market == marketID }) else { return nil }
         let id = customPrefix + UUID().uuidString
         let shown = String("\(creator) · \(name)".prefix(40))
@@ -214,6 +214,7 @@ enum UserLooks {
         entries.append(Entry(id: id, name: shown, custom: true, base: root?.id, creator: creator, market: marketID))
         saveRecipe(clean, forIdentifier: id)
         saveFinish(finish, forIdentifier: id)
+        saveLight(light.flatMap { $0.isEmpty ? nil : $0 }, forIdentifier: id)
         return customFilterLook(id: id, name: shown, base: root)
     }
 

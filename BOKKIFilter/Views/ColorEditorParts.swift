@@ -320,11 +320,10 @@ struct FinishControls: View {
                 row("Face glow", \.faceGlow, id: "faceGlow")
                 HStack(spacing: 10) {
                     Text("Style").font(.system(.footnote, design: .rounded)).frame(width: 96, alignment: .leading)
-                    Picker("Style", selection: $finish.style) {
-                        Text("None").tag(UserFinish.Style?.none)
-                        ForEach(UserFinish.Style.allCases, id: \.self) { style in
-                            Text(style.title).tag(UserFinish.Style?.some(style))
-                        }
+                    Picker("Style", selection: styleChoice) {
+                        Text("None").tag("none")
+                        if UserFinish.styleID(of: finish.style) == nil, finish.style != nil { Text("Custom").tag("custom") }
+                        ForEach(UserFinish.styles, id: \.id) { Text($0.title).tag($0.id) }
                     }
                     .pickerStyle(.menu)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -337,9 +336,22 @@ struct FinishControls: View {
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                if finish.style != nil { StyleDetails(style: styleValues) }
             }
         }
         .font(.system(.subheadline, design: .rounded))
+    }
+
+    private var styleChoice: Binding<String> {
+        Binding(get: { finish.style == nil ? "none" : UserFinish.styleID(of: finish.style) ?? "custom" },
+                set: { id in
+                    if id == "none" { finish.style = nil }
+                    else if let preset = UserFinish.styles.first(where: { $0.id == id })?.preset { finish.style = preset }
+                })
+    }
+
+    private var styleValues: Binding<CameraLUTStylize> {
+        Binding(get: { finish.style ?? CameraLUTStylize() }, set: { finish.style = UserFinish.clean($0) })
     }
 
     private func row(_ title: String, _ path: WritableKeyPath<UserFinish, Double>, id: String) -> some View {
@@ -350,6 +362,82 @@ struct FinishControls: View {
                 .accessibilityIdentifier("bokki.filter.finish.\(id)")
             Text(verbatim: String(format: "%.0f", finish[keyPath: path] * 100))
                 .font(.system(.caption, design: .monospaced)).frame(width: 36, alignment: .trailing)
+        }
+        .frame(minHeight: 36)
+    }
+}
+
+/// The values of the chosen drawing style, in groups, from the style's own start. Each slider covers the engine's range
+/// (`CameraLUTStylize.ranges`, the market's too) and shows its place in it, 0…100; steps and points move in whole numbers.
+struct StyleDetails: View {
+    @Binding var style: CameraLUTStylize
+
+    private struct Item: Identifiable {
+        let id: String
+        let title: String
+        let path: WritableKeyPath<CameraLUTStylize, Double>
+        var whole = false
+    }
+
+    private static let groups: [(title: String, items: [Item])] = [
+        ("Smooth", [Item(id: "radius", title: "Reach", path: \.radius), Item(id: "sharpness", title: "Edge keeping", path: \.sharpness)]),
+        ("Fill", [Item(id: "lightnessSteps", title: "Light steps", path: \.lightnessSteps, whole: true),
+                  Item(id: "chromaStep", title: "Colour step", path: \.chromaStep),
+                  Item(id: "huePoints", title: "Hue points", path: \.huePoints, whole: true),
+                  Item(id: "softness", title: "Step softness", path: \.softness),
+                  Item(id: "chroma", title: "Colour", path: \.chroma), Item(id: "lift", title: "Lift darks", path: \.lift)]),
+        ("Lines", [Item(id: "ink", title: "Ink", path: \.ink), Item(id: "inkDarkness", title: "Ink darkness", path: \.inkDarkness),
+                   Item(id: "inkWidth", title: "Ink width", path: \.inkWidth), Item(id: "inkLow", title: "Ink from", path: \.inkLow),
+                   Item(id: "inkHigh", title: "Ink to", path: \.inkHigh), Item(id: "hatch", title: "Hatching", path: \.hatch),
+                   Item(id: "hatchPeriod", title: "Hatch spacing", path: \.hatchPeriod),
+                   Item(id: "pooling", title: "Edge shade", path: \.pooling), Item(id: "poolingWidth", title: "Shade width", path: \.poolingWidth),
+                   Item(id: "rim", title: "Edge light", path: \.rim)]),
+        ("Paper", [Item(id: "paperWhite", title: "Bare paper", path: \.paperWhite), Item(id: "impasto", title: "Relief", path: \.impasto),
+                   Item(id: "granulation", title: "Pigment", path: \.granulation), Item(id: "bleed", title: "Bleed", path: \.bleed),
+                   Item(id: "halftone", title: "Dots", path: \.halftone), Item(id: "halftonePeriod", title: "Dot spacing", path: \.halftonePeriod),
+                   Item(id: "print", title: "Worn frame", path: \.print)]),
+        ("Keep", [Item(id: "skinKeep", title: "Skin", path: \.skinKeep), Item(id: "skyKeep", title: "Sky", path: \.skyKeep),
+                  Item(id: "primaries", title: "Primaries", path: \.primaries)]),
+        ("Develop", [Item(id: "grain", title: "Grain", path: \.grain), Item(id: "colourNoise", title: "Colour noise", path: \.colourNoise),
+                     Item(id: "sharpen", title: "Sharpen", path: \.sharpen)]),
+    ]
+
+    var body: some View {
+        DisclosureGroup("Style details") {
+            VStack(spacing: 2) {
+                ForEach(Self.groups, id: \.title) { group in
+                    Text(group.title).font(.system(.caption, design: .rounded).weight(.semibold)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+                    if group.title == "Smooth" {
+                        Toggle("Brush strokes", isOn: $style.strokes)
+                            .font(.system(.footnote, design: .rounded)).frame(minHeight: 44)
+                            .accessibilityIdentifier("bokki.filter.finish.style.strokes")
+                    }
+                    ForEach(group.items) { row($0) }
+                }
+            }
+        }
+        .font(.system(.subheadline, design: .rounded))
+        .accessibilityIdentifier("bokki.filter.finish.styleDetails")
+    }
+
+    private func row(_ item: Item) -> some View {
+        let range = CameraLUTStylize.ranges[item.id] ?? 0...1
+        let value = Binding(get: { style[keyPath: item.path] }, set: { style[keyPath: item.path] = item.whole ? $0.rounded() : $0 })
+        let place = (style[keyPath: item.path] - range.lowerBound) / (range.upperBound - range.lowerBound)
+        return HStack(spacing: 10) {
+            Text(item.title).font(.system(.footnote, design: .rounded)).frame(width: 96, alignment: .leading)
+            if item.whole {
+                Slider(value: value, in: range, step: 1).accessibilityLabel(item.title)
+                    .accessibilityIdentifier("bokki.filter.finish.style.\(item.id)")
+                Text(verbatim: String(format: "%.0f", style[keyPath: item.path]))
+                    .font(.system(.caption, design: .monospaced)).frame(width: 36, alignment: .trailing)
+            } else {
+                Slider(value: value, in: range).accessibilityLabel(item.title)
+                    .accessibilityIdentifier("bokki.filter.finish.style.\(item.id)")
+                Text(verbatim: String(format: "%.0f", place * 100))
+                    .font(.system(.caption, design: .monospaced)).frame(width: 36, alignment: .trailing)
+            }
         }
         .frame(minHeight: 36)
     }

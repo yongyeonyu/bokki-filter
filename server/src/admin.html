@@ -36,6 +36,7 @@
   <button data-tab="pending" class="on">Requests</button>
   <button data-tab="needs_rename">Waiting for a name</button>
   <button data-tab="approved">Approved</button>
+  <button data-tab="new">New</button>
   <button data-tab="reported">Reported</button>
   <button data-tab="points">Points</button>
   <button id="out">Sign out</button>
@@ -95,6 +96,7 @@ async function requests(status) {
       : status === "needs_rename" ? [el("button", { class: "bad", onclick: () => act("reject") }, "Turn down (points back)")] : [];
     return el("div", { class: "card" },
       el("div", { class: "name" }, r.name),
+      r.duplicate ? el("div", { class: "meta", style: "color: var(--rose)" }, `Careful: ${r.duplicate}`) : null,
       el("div", { class: "meta" }, `${r.country} · by ${r.nickname} · market name ${r.city} · base ${r.baseId || "Original"} · ${r.likes} likes · ${r.uses} downloads · ${new Date(r.createdAt * 1000).toLocaleString()}`),
       el("div", { class: "meta" }, `Filter id ${r.filterId}: open it in the app's Filter Market to try it on your own photos.`),
       el("div", { class: "photos" }, await photo(r.filterId, "after"), await photo(r.filterId, "before")),
@@ -104,14 +106,14 @@ async function requests(status) {
   }));
 }
 
-async function reported() {
-  const { filters } = await api("/v1/admin/filters");
-  if (!filters.length) return [el("p", { class: "meta" }, "No reports.")];
+async function reported(recent = false) {
+  const { filters } = await api(recent ? "/v1/admin/filters?recent=1" : "/v1/admin/filters");
+  if (!filters.length) return [el("p", { class: "meta" }, recent ? "Nothing new." : "No reports.")];
   return Promise.all(filters.map(async (f) => {
     const act = async (path, action) => { await api(path, { method: "POST", body: JSON.stringify({ action }) }); render(); };
     return el("div", { class: "card" },
       el("div", { class: "name" }, f.displayName),
-      el("div", { class: "meta" }, `${f.reports} reports (${f.reasons || ""}) · ${f.hidden ? "hidden" : "shown"} · ${f.likes} likes · ${f.uses} downloads${f.banned ? " · account banned" : ""}`),
+      el("div", { class: "meta" }, `${new Date(f.createdAt * 1000).toLocaleString()} · ${f.reports} reports (${f.reasons || ""}) · ${f.hidden ? "hidden" : "shown"} · ${f.likes} likes · ${f.uses} downloads${f.banned ? " · account banned" : ""}`),
       el("div", { class: "photos" }, await photo(f.id, "after"), await photo(f.id, "before")),
       el("div", { class: "row" },
         f.hidden ? el("button", { class: "good", onclick: () => act(`/v1/admin/filters/${f.id}`, "show") }, "Show again") : el("button", { class: "bad", onclick: () => act(`/v1/admin/filters/${f.id}`, "hide") }, "Hide"),
@@ -131,7 +133,7 @@ async function render() {
   if (!token) return login();
   main.replaceChildren(el("p", { class: "meta" }, "Loading…"));
   try {
-    const content = tab === "reported" ? await reported() : tab === "points" ? await points() : await requests(tab);
+    const content = tab === "reported" ? await reported() : tab === "new" ? await reported(true) : tab === "points" ? await points() : await requests(tab);
     main.replaceChildren(...content);
   } catch (e) {
     if (token) main.replaceChildren(el("p", { class: "meta" }, `Could not load: ${e.message}`));

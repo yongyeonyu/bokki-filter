@@ -7,6 +7,7 @@ struct MarketView: View {
     @Bindable var model: EditorModel
     @Environment(\.dismiss) private var dismiss
     @State private var reporting: MarketClient.Filter?
+    @State private var creatorShown: MarketClient.Creator?
 
     var body: some View {
         NavigationStack {
@@ -29,7 +30,8 @@ struct MarketView: View {
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12)], spacing: 12) {
                         ForEach(model.market.filters) { filter in
-                            MarketCard(model: model, filter: filter, report: { reporting = filter })
+                            MarketCard(model: model, filter: filter, report: { reporting = filter },
+                                       openCreator: { creatorShown = filter.creator }, block: { model.block(filter.creator) })
                                 .onAppear {
                                     if filter.id == model.market.filters.last?.id, model.market.next != nil { Task { await model.loadMoreMarket() } }
                                 }
@@ -40,6 +42,12 @@ struct MarketView: View {
                         ContentUnavailableView("No looks yet", systemImage: "camera.filters",
                                                description: Text("Make a look in the colour editor and share it here."))
                     }
+                    Text("Something wrong with a look or a person? Report or block them from the \u{2026} menu on a look, or write to support@bokkiyaw.com.")
+                        .font(.system(.caption, design: .rounded))
+                        .foregroundStyle(Style.faded)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 8)
+                        .accessibilityIdentifier("bokki.filter.market.contact")
                 }
                 .padding(16)
             }
@@ -65,13 +73,8 @@ struct MarketView: View {
                 }
             }
             .navigationDestination(isPresented: $model.market.showsAccount) { MarketAccountView(model: model) }
-            .confirmationDialog("Report this look", isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } }),
-                                titleVisibility: .visible, presenting: reporting) { filter in
-                ForEach([("offensive", "Hateful or offensive"), ("sexual", "Sexual"), ("personal", "Shows someone without their consent"),
-                         ("spam", "Spam"), ("other", "Something else")], id: \.0) { reason in
-                    Button(reason.1, role: .destructive) { Task { await model.reportMarketFilter(filter, reason: reason.0) } }
-                }
-            }
+            .modifier(ReportDialog(model: model, reporting: $reporting))
+            .sheet(item: $creatorShown) { CreatorView(model: model, creator: $0) }
         }
         .onChange(of: model.market.sort) { Task { await model.reloadMarket() } }
         .tint(Style.ink)
@@ -83,11 +86,76 @@ func marketTitle(_ filter: MarketClient.Filter) -> String {
     "\(CityNames.flag(for: filter.creator.country)) \(filter.displayName)"
 }
 
+/// The reasons a look can be reported for, asked in the same way wherever a card is.
+private struct ReportDialog: ViewModifier {
+    let model: EditorModel
+    @Binding var reporting: MarketClient.Filter?
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Report this look", isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } }),
+                                   titleVisibility: .visible, presenting: reporting) { filter in
+            ForEach([("offensive", "Hateful or offensive"), ("sexual", "Sexual"), ("personal", "Shows someone without their consent"),
+                     ("spam", "Spam"), ("other", "Something else")], id: \.0) { reason in
+                Button(reason.1, role: .destructive) { Task { await model.reportMarketFilter(filter, reason: reason.0) } }
+            }
+        }
+    }
+}
+
+/// Everything one person shared (the page behind "See all by" on a card).
+struct CreatorView: View {
+    @Bindable var model: EditorModel
+    let creator: MarketClient.Creator
+    @Environment(\.dismiss) private var dismiss
+    @State private var filters: [MarketClient.Filter] = []
+    @State private var loading = true
+    @State private var error: String?
+    @State private var reporting: MarketClient.Filter?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    if let error { Text(error).font(.system(.footnote, design: .rounded)).frame(maxWidth: .infinity, alignment: .leading) }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12)], spacing: 12) {
+                        ForEach(filters) { filter in
+                            MarketCard(model: model, filter: filter, report: { reporting = filter }, openCreator: nil,
+                                       block: { model.block(creator); dismiss() })
+                        }
+                    }
+                    if loading { ProgressView().padding() }
+                    if !loading, filters.isEmpty, error == nil { Text("Nothing shared yet.").foregroundStyle(Style.faded) }
+                }
+                .padding(16)
+            }
+            .background(Style.paper.ignoresSafeArea())
+            .navigationTitle("\(CityNames.flag(for: creator.country)) \(creator.nickname)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.accessibilityIdentifier("bokki.filter.creator.done") } }
+            .modifier(ReportDialog(model: model, reporting: $reporting))
+        }
+        .accessibilityIdentifier("bokki.filter.creator")
+        .task {
+            guard let id = creator.id else { loading = false; return }
+            do { filters = try await model.marketClient.creator(id).filters } catch { self.error = error.localizedDescription }
+            loading = false
+        }
+        .tint(Style.ink)
+    }
+}
+
+extension MarketClient.Creator: Identifiable {}
+
 private struct MarketCard: View {
     @Bindable var model: EditorModel
     let filter: MarketClient.Filter
     let report: () -> Void
+    /// Opens the maker's page; nil on that page itself.
+    let openCreator: (() -> Void)?
+    let block: () -> Void
     @State private var showsBefore = false
+
+    private var isOwn: Bool { filter.creator.id != nil && filter.creator.id == model.market.me?.id }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -113,11 +181,17 @@ private struct MarketCard: View {
                 }
                 .accessibilityLabel(filter.liked == true ? "Liked, \(filter.likes)" : "Like, \(filter.likes)")
                 .accessibilityAddTraits(filter.liked == true ? .isSelected : [])
+                .disabled(isOwn)
                 .accessibilityIdentifier("bokki.filter.market.like.\(filter.id)")
                 Spacer(minLength: 0)
                 Menu {
-                    Button(role: .destructive, action: report) { Label("Report", systemImage: "flag") }
-                    Button(role: .destructive) { model.block(filter.creator) } label: { Label("Block \(filter.creator.nickname)", systemImage: "hand.raised") }
+                    if let openCreator, filter.creator.id != nil {
+                        Button(action: openCreator) { Label("See all by \(filter.creator.nickname)", systemImage: "person.crop.square") }
+                    }
+                    if !isOwn {
+                        Button(role: .destructive, action: report) { Label("Report", systemImage: "flag") }
+                        Button(role: .destructive, action: block) { Label("Block \(filter.creator.nickname)", systemImage: "hand.raised") }
+                    }
                 } label: {
                     Image(systemName: "ellipsis").frame(width: 44, height: 44)
                 }
@@ -133,6 +207,11 @@ private struct MarketCard: View {
                 .accessibilityIdentifier("bokki.filter.market.get.\(filter.id)")
             }
             .foregroundStyle(Style.ink)
+            if filter.advanced == true, !CameraLUTHighPerformance.isEnabled {
+                Text("This iPhone shows it without some effects.")
+                    .font(.system(.caption2, design: .rounded))
+                    .foregroundStyle(Style.faded)
+            }
         }
         .padding(10)
         .background(.white.opacity(0.85), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -263,7 +342,7 @@ struct MarketAccountView: View {
                     LabeledContent("Points", value: "\(me.points.available)")
                     if me.points.pending > 0 { LabeledContent("On the way", value: "\(me.points.pending)") }
                 } footer: {
-                    Text("You get a point each time someone likes or gets a look of yours (up to 100 a day). Points are only for use in BOKKI Filter.")
+                    Text("You get 1 point when a new person likes a look of yours and 1 when a new person gets one, up to 100 a day. Points from a brand-new account arrive after a day (On the way). Points can't be bought, sold or turned into money; they only work inside BOKKI Filter. Free: \(cost) points open one PRO look for good. With the unlock: \(cost) points register a look of yours under a name you choose, and they come back if it is turned down.")
                 }
                 if !model.store.hasPro { unlocks(me) }
                 Section("Your looks on the market") {
@@ -299,7 +378,7 @@ struct MarketAccountView: View {
                 Section {
                     Button("Delete my account", role: .destructive) { confirmingDelete = true }
                 } footer: {
-                    Text("Removes your nickname, your shared looks and photos, your likes and your points.")
+                    Text("Removes your nickname, your shared looks and photos, your likes and your points. City names: GeoNames, CC BY 4.0.")
                 }
             } else if model.market.busy || model.market.loading {
                 ProgressView()

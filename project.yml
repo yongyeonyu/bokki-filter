@@ -95,6 +95,7 @@ targets:
       - path: Shared/tests/name-cases.json
         buildPhase: resources
       - path: Shared/recipe-ranges.json
+      - path: Shared/base-looks.json
         buildPhase: resources
     dependencies:
       - target: BOKKIFilter

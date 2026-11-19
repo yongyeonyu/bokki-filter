@@ -15,6 +15,8 @@ actor MarketClient {
     }
 
     struct Creator: Codable, Sendable, Hashable {
+        /// The maker's account id: blocks and the maker's page go by it, since a nickname can change.
+        let id: String?
         let nickname: String
         let country: String
     }
@@ -29,6 +31,8 @@ actor MarketClient {
         let official: Bool
         let creator: Creator
         let baseId: String?
+        /// Colour steps, folds or local tone: drawn only by iPhones with high performance on.
+        let advanced: Bool?
         var likes: Int
         let uses: Int
         var liked: Bool?
@@ -86,6 +90,13 @@ actor MarketClient {
         let unlocks: [String]
         let filters: [Filter]
         let registrations: [Registration]
+        /// The accounts this person blocked, kept on the server so a block holds on a new phone.
+        let blocked: [String]?
+    }
+
+    struct CreatorPage: Decodable, Sendable {
+        let creator: Creator
+        let filters: [Filter]
     }
 
     private struct Created: Decodable { let id: String; let token: String; let nickname: String; let country: String }
@@ -156,6 +167,15 @@ actor MarketClient {
         var path = "/v1/filters?sort=\(sort == "new" ? "new" : "popular")"
         if let cursor, cursor.allSatisfy(\.isNumber) { path += "&cursor=\(cursor)" }
         return try await send("GET", path, optionalSign: true)
+    }
+
+    func creator(_ id: String) async throws -> CreatorPage {
+        try await send("GET", "/v1/creators/\(safe(id))", optionalSign: true)
+    }
+
+    func block(_ id: String, _ on: Bool) async throws {
+        struct Done: Decodable { let blocked: Bool }
+        let _: Done = try await send(on ? "PUT" : "DELETE", "/v1/blocks/\(safe(id))")
     }
 
     func photo(_ path: String) async throws -> Data {
@@ -290,25 +310,36 @@ enum JSONValue: Codable, Sendable {
     }
 }
 
-/// The account's token in the keychain, readable only on this device while it is unlocked.
+/// The account's token in the keychain, in iCloud Keychain when the person has it on: a new phone on the same Apple Account
+/// picks the same account up again (nickname, points, looks), with no sign-in screen. Never in defaults or a URL.
 struct MarketKeychain: Sendable {
     var service = "com.bokki.filter.market"
 
+    private var match: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "token",
+         kSecAttrSynchronizable as String: kSecAttrSynchronizableAny]
+    }
+
     func token() -> String? {
-        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                    kSecAttrAccount as String: "token", kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
+        var query = match
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
         return String(data: data, encoding: .utf8)
     }
 
     func save(_ token: String?) {
-        let match: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "token"]
         SecItemDelete(match as CFDictionary)
         guard let token else { return }
-        var add = match
-        add[kSecValueData as String] = Data(token.utf8)
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        SecItemAdd(add as CFDictionary, nil)
+        var add: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                  kSecAttrAccount as String: "token", kSecValueData as String: Data(token.utf8),
+                                  kSecAttrSynchronizable as String: true,
+                                  kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock]
+        if SecItemAdd(add as CFDictionary, nil) != errSecSuccess {
+            // Without iCloud Keychain the item stays on this phone.
+            add[kSecAttrSynchronizable as String] = false
+            SecItemAdd(add as CFDictionary, nil)
+        }
     }
 }

@@ -42,7 +42,13 @@ export async function confirmUnlock(env, jws, fetcher = fetch) {
   if (!claimed || claimed.productId !== env.UNLOCK_PRODUCT_ID || claimed.bundleId !== env.BUNDLE_ID) return { ok: false, reason: "not the unlock" };
   const id = String(claimed.transactionId ?? "");
   if (!/^\d{1,32}$/.test(id)) return { ok: false, reason: "not the unlock" };
+  return checkTransaction(env, id, fetcher);
+}
+
+/** Asks Apple about a transaction id again (a request to register a filter checks that the purchase still stands). */
+export async function checkTransaction(env, id, fetcher = fetch) {
   if (env.ALLOW_UNVERIFIED_UNLOCK === "1") return { ok: true, transactionId: id };
+  if (!/^\d{1,32}$/.test(String(id ?? ""))) return { ok: false, reason: "not the unlock" };
   if (!env.ASC_PRIVATE_KEY || !env.ASC_KEY_ID || !env.ASC_ISSUER_ID) return { ok: false, reason: "not configured" };
   const token = await appleToken(env);
   for (const host of [PRODUCTION, SANDBOX]) {

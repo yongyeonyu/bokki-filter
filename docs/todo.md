@@ -67,14 +67,14 @@
 
 ## 4. Filter Market에서 남은 것 (설계: community.md, 2026-11-20 구현)
 
-- [ ] **검토 결과의 수정 항목은 [action-items.md](action-items.md)에 있다**(포인트 반복 적립, 가짜 계정, PRO 우회, 차감 원자성, 배포 순서, 심사 대비 등). 마켓을 켜기 전에 A 항목을 끝낸다.
+- [ ] **검토 결과의 남은 항목은 [action-items.md](action-items.md)에 있다**(App Attest, 배포, 기기 내 민감 사진 검사, 링크 공유, 대시보드 설정). 마켓을 켜기 전에 A 항목을 끝낸다.
 
 - [ ] **배포**: 대표가 `wrangler login` → D1·R2 만들기 → `wrangler.toml`의 `database_id` 채우기 → 비밀값(`ADMIN_TOKEN`, `IP_SALT`, `ASC_ISSUER_ID`, `ASC_KEY_ID`, `ASC_PRIVATE_KEY`) → `wrangler deploy` → `project.yml`의 `BOKKI_MARKET_URL`. 대표 확인 후에만.
 - [ ] `Scripts/community_pull.py`와 "User filters" 그룹(`Resources/UserFilters.json`, 모두에게 무료, 국기 표시). 관리 페이지의 Approved → 다음 업데이트 → Shipped 흐름의 앱 쪽.
 - [ ] 개인정보 처리방침 웹페이지(https://bokkiyaw.com/privacy/filter/)에 마켓 항목 추가(닉네임, 미리보기 사진 2장, 좋아요·내려받기·신고, 포인트, 계정 삭제). App Store 개인정보 라벨도 "수집하지 않음"에서 바꿔야 한다. 마켓을 켜는 빌드 전에.
 - [ ] 정보 화면(About)에 GeoNames(CC BY 4.0) 출처 표시. 지금은 도시 고르기 화면 아래에만 있다.
-- [ ] 스타일(Comic·Sketch 등)의 세부 값(잉크 굵기, 붓질, 입자, 단계 수 등 약 30개)은 엔진의 `CameraLUTStylize` 필드가 `internal`이라 앱에서 고칠 수 없다. BOKKI CAM에서 필드·init을 public으로 열어 주면 색 편집기 Finish에 "Style details"를 붙인다. 요청서: [engine-request-stylize.md](engine-request-stylize.md).
-- [ ] 마켓에 불빛 효과(빛줄기·별빛)는 아직 안 올라간다(레시피 + 마감만).
+- [ ] (선택) 엔진의 `CameraLUTFinish.setUserFinish(_:forIdentifier:)`가 열렸으니, 커스텀 룩의 마감을 엔진이 직접 그리게 하면 `FilterEngine.graded`·`VideoFilter.grader`의 `UserFinish.apply` 중복 호출을 뺄 수 있다. 다만 얼굴 빛(`faceGlow`)과 영상의 사진 전용 스타일 제외는 앱에서 계속 해야 하고, 로컬 톤·고성능 분기가 바뀌므로 실기기 화질·속도 확인 뒤에.
+- [ ] 엔진에는 있지만 앱에 나오지 않는 룩 5개(Athens, Edinburgh, London, Marseille, Seville: 큐브 파일이 없는 수식 룩, 고성능 전용). 앱에서 보일지, 마켓 기준 룩으로 둘지 대표 결정(`Shared/base-looks.json`에는 들어 있다).
 - [ ] 공유 미리보기는 열린 사진(사용자 사진)으로 만든다. 샘플은 막지만, 샘플을 프로젝트로 저장했다 열면 사용자 사진으로 본다. 공유 시트에서 사진을 따로 고르게 할지는 대표 확인.
 - [ ] 등록 요청은 구매(`unlock`) 사용자만 된다. 체험 중에는 안 되는 것을 마켓 화면이 문구로 알리는지 실제 서버로 확인.
 - [ ] 계정은 기기 키체인에만 있다. 앱을 지웠다 깔면 새 계정(포인트·내 필터와 연결이 끊김). 복구 방법(구매 영수증으로 묶기 등)은 대표 결정 필요.

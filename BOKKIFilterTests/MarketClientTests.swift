@@ -38,7 +38,7 @@ final class MarketStub: URLProtocol, @unchecked Sendable {
 struct MarketClientTests {
     private static let filterJSON = #"""
     {"id":"0123456789abcdef01234567","name":"Daegu","displayName":"U_MO_C · Daegu","city":"Daegu","cityId":1835329,"cityCountry":"KR",
-     "official":false,"creator":{"nickname":"U_MO_C","country":"KR"},"baseId":"shotguide-summer_platform","likes":3,"uses":1,
+     "official":false,"creator":{"id":"aaaaaaaaaaaaaaaaaaaaaaaa","nickname":"U_MO_C","country":"KR"},"baseId":"shotguide-summer_platform","advanced":false,"likes":3,"uses":1,
      "hidden":false,"createdAt":1795100000,"liked":true,
      "photos":{"after":"/v1/filters/0123456789abcdef01234567/photo/after","before":"/v1/filters/0123456789abcdef01234567/photo/before"}}
     """#
@@ -107,6 +107,33 @@ struct MarketClientTests {
         let text = String(decoding: body, as: UTF8.self)
         #expect(text.contains(#"name="meta""#) && text.contains(#""cityId":1835329"#) && text.contains("shotguide-summer_platform"))
         #expect(text.contains(#"name="after"; filename="after.jpg""#) && text.contains(#"name="before"; filename="before.jpg""#))
+    }
+
+    @Test func aBlockGoesToTheServerByAccountAndTheMakersPageLoads() async throws {
+        let (client, keychain) = client()
+        defer { keychain.save(nil) }
+        keychain.save(String(repeating: "34", count: 32))
+        let id = "aaaaaaaaaaaaaaaaaaaaaaaa"
+        MarketStub.routes = ["PUT /v1/blocks/\(id)": (200, #"{"blocked":true}"#),
+                             "GET /v1/creators/\(id)": (200, #"{"creator":{"id":"\#(id)","nickname":"U_MO_C","country":"KR"},"filters":[\#(Self.filterJSON)]}"#)]
+        try await client.block(id, true)
+        #expect(MarketStub.sent.last?.httpMethod == "PUT" && MarketStub.sent.last?.url?.path == "/v1/blocks/\(id)")
+        let page = try await client.creator(id)
+        #expect(page.creator.nickname == "U_MO_C" && page.filters.first?.creator.id == id)
+        // An id with anything but hex digits never becomes part of a path.
+        try? await client.block("../me", true)
+        #expect(MarketStub.sent.last?.url?.path != "/v1/me")
+    }
+
+    @Test func theTokenIsKeptForTheNextLaunchAndGoneAfterSavingNil() {
+        let keychain = MarketKeychain(service: "com.bokki.filter.market.tests.\(UUID().uuidString)")
+        let token = String(repeating: "56", count: 32)
+        keychain.save(token)
+        #expect(keychain.token() == token)
+        keychain.save(String(repeating: "78", count: 32))
+        #expect(keychain.token() == String(repeating: "78", count: 32), "replaced, not doubled")
+        keychain.save(nil)
+        #expect(keychain.token() == nil)
     }
 
     @Test func aPhotoWithExifIsOneTheServerWouldRefuse() {

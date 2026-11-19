@@ -17,6 +17,8 @@ struct MarketState {
     /// A look being shared: the sheet that asks for the terms and shows the photos.
     var sharing: FilterLook?
     var busy = false
+    /// Points arrived since the market was last open: a dot on the Market chip.
+    var hasNews = false
 }
 
 extension EditorModel {
@@ -82,7 +84,7 @@ extension EditorModel {
             let page = try await marketClient.filters(sort: sort.rawValue, cursor: market.next)
             guard market.sort == sort else { return }
             let blocked = blockedCreators
-            market.filters += page.filters.filter { !blocked.contains($0.creator.nickname.lowercased()) }
+            market.filters += page.filters.filter { $0.creator.id.map { !blocked.contains($0) } ?? true }
             market.next = page.next
         } catch {
             market.error = error.localizedDescription
@@ -101,9 +103,27 @@ extension EditorModel {
                 me = try await marketClient.me()
             }
             market.me = me
+            markMarketSeen()
         } catch {
             market.error = error.localizedDescription
         }
+    }
+
+    nonisolated static let seenPointsKey = "bokki.filter.market.seenPoints"
+
+    /// At launch: whether points came in while the market was closed. Quiet when there is no account or no network.
+    func checkMarketNews() async {
+        guard await marketClient.isOpen, await marketClient.hasAccount, let me = try? await marketClient.me() else { return }
+        MarketUnlocks.set(me.unlocks)
+        market.me = me
+        market.hasNews = me.points.available + me.points.pending > defaults.integer(forKey: Self.seenPointsKey)
+    }
+
+    /// The person has seen their points as they are now.
+    func markMarketSeen() {
+        guard let points = market.me?.points else { return }
+        defaults.set(points.available + points.pending, forKey: Self.seenPointsKey)
+        market.hasNews = false
     }
 
     /// Runs a market action with the account made first, showing what went wrong in the server's words.
@@ -144,10 +164,10 @@ extension EditorModel {
         guard hasCustomRoom else { market.error = CustomAllowance.fullMessage; return }
         await marketAction {
             let download = try await marketClient.use(filter.id)
-            let (recipe, finish) = try Self.marketLook(from: download.recipe.data)
+            let (recipe, finish, light) = try Self.marketLook(from: download.recipe.data)
             let base = download.baseId.flatMap { id in looks.first { $0.id == id && isBundled($0) } }
             guard let made = UserLooks.createDownloaded(marketID: download.id, name: download.name, creator: download.creator.nickname,
-                                                        recipe: recipe, finish: finish, base: base) else { return }
+                                                        recipe: recipe, finish: finish, light: light, base: base) else { return }
             UserLooks.installSavedRecipes()
             looks.append(made)
             choose(made)
@@ -167,13 +187,24 @@ extension EditorModel {
 
     // MARK: Blocking (kept on this device)
 
-    var blockedCreators: Set<String> { Set(defaults.stringArray(forKey: Self.blockedKey) ?? []) }
+    /// Account ids, from this phone and from the server (`me.blocked`). A block follows the account, not the nickname.
+    var blockedCreators: Set<String> {
+        Set(defaults.stringArray(forKey: Self.blockedKey) ?? []).union(market.me?.blocked ?? [])
+    }
 
+    func isBlocked(_ creator: MarketClient.Creator) -> Bool {
+        guard let id = creator.id else { return false }
+        return blockedCreators.contains(id)
+    }
+
+    /// Hides the maker from every list at once, then tells the server so the block holds on other phones too.
     func block(_ creator: MarketClient.Creator) {
-        var blocked = blockedCreators
-        blocked.insert(creator.nickname.lowercased())
+        guard let id = creator.id else { return }
+        var blocked = Set(defaults.stringArray(forKey: Self.blockedKey) ?? [])
+        blocked.insert(id)
         defaults.set(Array(blocked), forKey: Self.blockedKey)
-        market.filters.removeAll { $0.creator.nickname.lowercased() == creator.nickname.lowercased() }
+        market.filters.removeAll { $0.creator.id == id }
+        Task { await marketAction { try await marketClient.block(id, true) } }
     }
 
     // MARK: Sharing a look
@@ -191,20 +222,26 @@ extension EditorModel {
     }
 
     /// The market's recipe: the recipe's own fields, and the finish under "finish" (server/src/recipe.js keeps both).
-    nonisolated static func marketRecipe(_ recipe: CameraLUTRecipe, finish: UserFinish?) throws -> Data {
+    nonisolated static func marketRecipe(_ recipe: CameraLUTRecipe, finish: UserFinish?, light: LightEffects? = nil) throws -> Data {
         var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(CustomRecipe.sanitized(recipe))) as? [String: Any] ?? [:]
         if let finish = finish?.sanitized, !finish.isEmpty,
            let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(finish)) as? [String: Any] {
             object["finish"] = encoded
         }
+        if let light = light?.sanitized, !light.isEmpty,
+           let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(light)) as? [String: Any] {
+            object["light"] = encoded
+        }
         return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     }
 
-    nonisolated static func marketLook(from data: Data) throws -> (CameraLUTRecipe, UserFinish?) {
-        struct Wrapped: Decodable { let finish: UserFinish? }
+    nonisolated static func marketLook(from data: Data) throws -> (CameraLUTRecipe, UserFinish?, LightEffects?) {
+        struct Wrapped: Decodable { let finish: UserFinish?; let light: LightEffects? }
         let recipe = try JSONDecoder().decode(CameraLUTRecipe.self, from: data)
-        let finish = (try? JSONDecoder().decode(Wrapped.self, from: data))?.finish?.sanitized
-        return (recipe, finish?.isEmpty == false ? finish : nil)
+        let wrapped = try? JSONDecoder().decode(Wrapped.self, from: data)
+        let finish = wrapped?.finish?.sanitized
+        let light = wrapped?.light?.sanitized
+        return (recipe, finish?.isEmpty == false ? finish : nil, light?.isEmpty == false ? light : nil)
     }
 
     /// The open picture is one of the bundled samples: a look is shown on the market with the person's own photo.
@@ -228,14 +265,15 @@ extension EditorModel {
         guard let city = shareCity(for: look) else { market.error = "Only looks named after a city can be shared."; return false }
         let recipe = CameraLUTRecipe.recipe(forIdentifier: look.id) ?? CameraLUTRecipe()
         let finish = UserLooks.finish(forIdentifier: look.id)
-        guard !recipe.isIdentity || finish != nil else { market.error = "Change the look a little before sharing it."; return false }
+        let light = UserLooks.light(forIdentifier: look.id)
+        guard !recipe.isIdentity || finish != nil || light != nil else { market.error = "Change the look a little before sharing it."; return false }
         guard !isSampleOpen else { market.error = Self.sampleShareMessage; return false }
         var done = false
         await marketAction {
             guard let photos = await marketPhotos(for: look) else { throw MarketClient.Failure(code: "photo", message: "Open one of your own photos to share the look with it.") }
             let me = try await marketClient.update(nickname: nickname, country: country, acceptTerms: true)
             market.me = me
-            let data = try Self.marketRecipe(recipe, finish: finish)
+            let data = try Self.marketRecipe(recipe, finish: finish, light: light)
             _ = try await marketClient.upload(cityId: city.id, baseId: baseLook(of: look)?.id, recipe: data, after: photos.after, before: photos.before)
             await refreshMarketAccount()
             done = true

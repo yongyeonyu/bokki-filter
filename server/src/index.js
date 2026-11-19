@@ -4,9 +4,9 @@ import cityFile from "../../Shared/cities.json" with { type: "json" };
 import baseFile from "../../Shared/base-looks.json" with { type: "json" };
 import adminPage from "./admin.html";
 import { MESSAGES, nicknameKey, nicknameProblem, registrationProblem, tidied } from "./names.js";
-import { cleanRecipe, isIdentity } from "./recipe.js";
+import { cleanRecipe, isIdentity, needsHighPerformance } from "./recipe.js";
 import { photoProblem } from "./photo.js";
-import { confirmUnlock } from "./apple.js";
+import { checkTransaction, confirmUnlock } from "./apple.js";
 
 export const RULES = {
   pointsToSpend: 200,
@@ -15,6 +15,10 @@ export const RULES = {
   hideAfterReports: 3,
   nicknameEvery: 30 * 24 * 60 * 60,
   accountsPerIPPerDay: 5,
+  accountsPerPurchase: 3,
+  reportMinAge: 24 * 60 * 60,
+  recentWindow: 7 * 24 * 60 * 60,
+  recentWeight: 3,
   uploadsPerDay: 10,
   reportsPerDay: 20,
   pageSize: 20,
@@ -161,11 +165,12 @@ async function balance(env, accountId) {
 
 async function me(request, env) {
   const a = await account(request, env);
-  const [points, unlocks, filters, registrations] = await Promise.all([
+  const [points, unlocks, filters, registrations, blocks] = await Promise.all([
     balance(env, a.id),
     env.DB.prepare("SELECT look_id FROM unlocks WHERE account_id = ?").bind(a.id).all(),
     env.DB.prepare("SELECT * FROM filters WHERE account_id = ? ORDER BY created_at DESC").bind(a.id).all(),
     env.DB.prepare("SELECT * FROM registrations WHERE account_id = ? ORDER BY created_at DESC").bind(a.id).all(),
+    env.DB.prepare("SELECT blocked_id FROM blocks WHERE account_id = ?").bind(a.id).all(),
   ]);
   return json({
     id: a.id,
@@ -180,6 +185,7 @@ async function me(request, env) {
     unlocks: unlocks.results.map((r) => r.look_id),
     filters: filters.results.map((f) => summary(f, a)),
     registrations: registrations.results.map(registrationOut),
+    blocked: blocks.results.map((b) => b.blocked_id),
   });
 }
 
@@ -214,9 +220,16 @@ async function deleteMe(request, env) {
   const a = await account(request, env);
   const filters = await env.DB.prepare("SELECT id FROM filters WHERE account_id = ?").bind(a.id).all();
   for (const f of filters.results) await deletePhotos(env, f.id);
+  // Other people's filters this account liked, used or reported lose those counts.
+  const touched = await env.DB.prepare(
+    `SELECT filter_id FROM likes WHERE account_id = ?1 UNION SELECT filter_id FROM uses WHERE account_id = ?1 UNION SELECT filter_id FROM reports WHERE account_id = ?1`,
+  ).bind(a.id).all();
   await env.DB.batch([
     ...["likes", "uses", "reports"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE account_id = ?1 OR filter_id IN (SELECT id FROM filters WHERE account_id = ?1)`).bind(a.id)),
-    env.DB.prepare("DELETE FROM registrations WHERE account_id = ?").bind(a.id),
+    ...touched.results.map((t) => recount(env, t.filter_id)),
+    // A request still open ends with the account; one the admin approved or shipped stays, without the nickname.
+    env.DB.prepare("DELETE FROM registrations WHERE account_id = ? AND status NOT IN ('approved', 'shipped')").bind(a.id),
+    env.DB.prepare("UPDATE registrations SET account_id = NULL, creator = NULL WHERE account_id = ?").bind(a.id),
     env.DB.prepare("DELETE FROM points WHERE account_id = ?").bind(a.id),
     env.DB.prepare("DELETE FROM unlocks WHERE account_id = ?").bind(a.id),
     env.DB.prepare("DELETE FROM filters WHERE account_id = ?").bind(a.id),
@@ -230,6 +243,9 @@ async function confirmPaid(request, env) {
   const input = await body(request);
   const result = await confirmUnlock(env, input.signedTransaction);
   if (!result.ok) fail(result.reason === "not configured" ? 503 : 403, "notPaid", "The unlock could not be confirmed with the App Store.");
+  // One purchase opens a few accounts (a reinstall, a new phone), not any number.
+  const others = await env.DB.prepare("SELECT COUNT(*) AS n FROM accounts WHERE paid_transaction = ? AND id != ?").bind(result.transactionId, a.id).first();
+  if (others.n >= RULES.accountsPerPurchase) fail(409, "purchaseUsed", "That purchase is already used on other accounts.");
   await env.DB.prepare("UPDATE accounts SET paid = 1, paid_transaction = ? WHERE id = ?").bind(result.transactionId, a.id).run();
   return json({ paid: true });
 }
@@ -240,8 +256,22 @@ function displayName(f, creator) {
   return `${creator.nickname} · ${f.official_name ?? f.city}`;
 }
 
+/** Counts of a filter, made again from the rows that hold them (after an account's likes, uses and reports are gone). */
+function recount(env, filterId) {
+  return env.DB.prepare(
+    `UPDATE filters SET likes = (SELECT COUNT(*) FROM likes WHERE filter_id = filters.id),
+                        uses = (SELECT COUNT(*) FROM uses WHERE filter_id = filters.id),
+                        reports = (SELECT COUNT(*) FROM reports WHERE filter_id = filters.id) WHERE id = ?`,
+  ).bind(filterId);
+}
+
+const creatorOf = (f) => ({ id: f.account_id, nickname: f.nickname, country: f.creator_country });
+
 function summary(f, creator) {
+  let advanced = false;
+  if (typeof f.recipe === "string") { try { advanced = needsHighPerformance(JSON.parse(f.recipe)); } catch {} }
   return {
+    advanced,
     id: f.id,
     name: f.official_name ?? f.city,
     displayName: displayName(f, creator),
@@ -249,7 +279,7 @@ function summary(f, creator) {
     cityId: f.city_id,
     cityCountry: f.country,
     official: f.official_name != null,
-    creator: { nickname: creator.nickname, country: creator.country },
+    creator: { id: creator.id, nickname: creator.nickname, country: creator.country },
     baseId: f.base_id,
     likes: f.likes,
     uses: f.uses,
@@ -262,26 +292,72 @@ function summary(f, creator) {
 async function listFilters(request, env, url) {
   const sort = url.searchParams.get("sort") === "new" ? "new" : "popular";
   const offset = Math.min(Math.max(parseInt(url.searchParams.get("cursor") ?? "0", 10) || 0, 0), 2000);
-  const order = sort === "new" ? "f.created_at DESC, f.id" : "(f.likes + f.uses) DESC, f.created_at DESC, f.id";
+  const t = now();
+  const token = bearer(request);
+  const viewer = /^[0-9a-f]{64}$/.test(token)
+    ? await env.DB.prepare("SELECT id FROM accounts WHERE token_hash = ?").bind(await sha256(token)).first()
+    : null;
+  // Popular: everything so far, and the last week three times over, so a new look can climb past an old one.
+  const recent = t - RULES.recentWindow;
+  const order = sort === "new"
+    ? "f.created_at DESC, f.id"
+    : `(f.likes + f.uses + ? * ((SELECT COUNT(*) FROM likes l WHERE l.filter_id = f.id AND l.created_at >= ?)
+         + (SELECT COUNT(*) FROM uses u WHERE u.filter_id = f.id AND u.created_at >= ?))) DESC, f.created_at DESC, f.id`;
+  const binds = sort === "new" ? [] : [RULES.recentWeight, recent, recent];
+  // A person's blocks hold on every list, whatever nickname the blocked account takes.
+  const blocked = viewer ? "AND f.account_id NOT IN (SELECT blocked_id FROM blocks WHERE account_id = ?)" : "";
   const rows = await env.DB.prepare(
     `SELECT f.*, a.nickname, a.country AS creator_country FROM filters f JOIN accounts a ON a.id = f.account_id
-     WHERE f.hidden = 0 AND a.banned = 0 ORDER BY ${order} LIMIT ? OFFSET ?`,
-  ).bind(RULES.pageSize + 1, offset).all();
+     WHERE f.hidden = 0 AND a.banned = 0 ${blocked} ORDER BY ${order} LIMIT ? OFFSET ?`,
+  ).bind(...(viewer ? [viewer.id] : []), ...binds, RULES.pageSize + 1, offset).all();
   const page = rows.results.slice(0, RULES.pageSize);
   let liked = new Set();
-  const token = bearer(request);
-  if (page.length && /^[0-9a-f]{64}$/.test(token)) {
-    const viewer = await env.DB.prepare("SELECT id FROM accounts WHERE token_hash = ?").bind(await sha256(token)).first();
-    if (viewer) {
-      const marks = await env.DB.prepare(`SELECT filter_id FROM likes WHERE account_id = ? AND filter_id IN (${page.map(() => "?").join(",")})`)
-        .bind(viewer.id, ...page.map((f) => f.id)).all();
-      liked = new Set(marks.results.map((m) => m.filter_id));
-    }
+  if (page.length && viewer) {
+    const marks = await env.DB.prepare(`SELECT filter_id FROM likes WHERE account_id = ? AND filter_id IN (${page.map(() => "?").join(",")})`)
+      .bind(viewer.id, ...page.map((f) => f.id)).all();
+    liked = new Set(marks.results.map((m) => m.filter_id));
   }
   return json({
-    filters: page.map((f) => ({ ...summary(f, { nickname: f.nickname, country: f.creator_country }), liked: liked.has(f.id) })),
+    filters: page.map((f) => ({ ...summary(f, creatorOf(f)), liked: liked.has(f.id) })),
     next: rows.results.length > RULES.pageSize ? String(offset + RULES.pageSize) : null,
   });
+}
+
+/** One maker's shown filters (the page behind a nickname on a card). */
+async function creatorPage(request, env, id) {
+  if (!/^[0-9a-f]{24}$/.test(id)) fail(404, "notFound", "That person is gone.");
+  const maker = await env.DB.prepare("SELECT id, nickname, country, banned FROM accounts WHERE id = ?").bind(id).first();
+  if (!maker || maker.banned) fail(404, "notFound", "That person is gone.");
+  const rows = await env.DB.prepare(
+    `SELECT f.*, a.nickname, a.country AS creator_country FROM filters f JOIN accounts a ON a.id = f.account_id
+     WHERE f.account_id = ? AND f.hidden = 0 ORDER BY f.created_at DESC LIMIT 60`,
+  ).bind(id).all();
+  const token = bearer(request);
+  const viewer = /^[0-9a-f]{64}$/.test(token)
+    ? await env.DB.prepare("SELECT id FROM accounts WHERE token_hash = ?").bind(await sha256(token)).first() : null;
+  let liked = new Set();
+  if (rows.results.length && viewer) {
+    const marks = await env.DB.prepare(`SELECT filter_id FROM likes WHERE account_id = ? AND filter_id IN (${rows.results.map(() => "?").join(",")})`)
+      .bind(viewer.id, ...rows.results.map((f) => f.id)).all();
+    liked = new Set(marks.results.map((m) => m.filter_id));
+  }
+  return json({
+    creator: { id: maker.id, nickname: maker.nickname, country: maker.country },
+    filters: rows.results.map((f) => ({ ...summary(f, creatorOf(f)), liked: liked.has(f.id) })),
+  });
+}
+
+async function setBlock(request, env, id, on) {
+  const a = await account(request, env);
+  if (!/^[0-9a-f]{24}$/.test(id)) fail(404, "notFound", "That person is gone.");
+  if (id === a.id) fail(400, "self", "You can't block yourself.");
+  if (on) {
+    if (!(await env.DB.prepare("SELECT 1 FROM accounts WHERE id = ?").bind(id).first())) fail(404, "notFound", "That person is gone.");
+    await env.DB.prepare("INSERT OR IGNORE INTO blocks (account_id, blocked_id, created_at) VALUES (?, ?, ?)").bind(a.id, id, now()).run();
+  } else {
+    await env.DB.prepare("DELETE FROM blocks WHERE account_id = ? AND blocked_id = ?").bind(a.id, id).run();
+  }
+  return json({ blocked: on });
 }
 
 async function shownFilter(env, id) {
@@ -295,7 +371,7 @@ async function shownFilter(env, id) {
 
 async function getFilter(env, id) {
   const f = await shownFilter(env, id);
-  return json({ ...summary(f, { nickname: f.nickname, country: f.creator_country }), recipe: JSON.parse(f.recipe) });
+  return json({ ...summary(f, creatorOf(f)), recipe: JSON.parse(f.recipe) });
 }
 
 async function photo(env, id, which, { admin = false } = {}) {
@@ -353,8 +429,15 @@ async function upload(request, env) {
     if (String(e).includes("UNIQUE")) fail(409, "cityTaken", `You already shared a look named ${city.name}.`);
     throw e;
   }
-  await Promise.all(Object.entries(photos).map(([which, bytes]) =>
-    env.PHOTOS.put(`photos/${id}/${which}.jpg`, bytes, { httpMetadata: { contentType: "image/jpeg" } })));
+  try {
+    await Promise.all(Object.entries(photos).map(([which, bytes]) =>
+      env.PHOTOS.put(`photos/${id}/${which}.jpg`, bytes, { httpMetadata: { contentType: "image/jpeg" } })));
+  } catch (e) {
+    // No filter without its photos: take the row (and any photo that did land) back out.
+    await deletePhotos(env, id).catch(() => {});
+    await env.DB.prepare("DELETE FROM filters WHERE id = ?").bind(id).run();
+    throw e;
+  }
   const row = await env.DB.prepare("SELECT * FROM filters WHERE id = ?").bind(id).first();
   return json(summary(row, a), 201);
 }
@@ -368,7 +451,9 @@ async function deleteFilter(request, env, id) {
   await deletePhotos(env, id);
   await env.DB.batch([
     ...open.results.map((r) => refund(env, a.id, r.id)),
-    ...["likes", "uses", "reports", "registrations"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE filter_id = ?`).bind(id)),
+    ...["likes", "uses", "reports"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE filter_id = ?`).bind(id)),
+    // An approved or shipped request keeps its copy of the recipe, so what the admin approved is still there to ship.
+    env.DB.prepare("DELETE FROM registrations WHERE filter_id = ? AND status NOT IN ('approved', 'shipped')").bind(id),
     env.DB.prepare("DELETE FROM filters WHERE id = ?").bind(id),
   ]);
   return json({ deleted: true });
@@ -384,12 +469,13 @@ async function earn(env, f, actor, kind) {
   if (f.account_id === actor.id || !actor.terms_at || actor.banned) return;
   const t = now();
   const dayStart = Math.floor(t / 86400) * 86400;
-  const today = await env.DB.prepare("SELECT COALESCE(SUM(delta), 0) AS n FROM points WHERE account_id = ? AND kind IN ('like', 'use') AND created_at >= ?")
-    .bind(f.account_id, dayStart).first();
-  if (today.n >= RULES.dailyEarnCap) return;
   const availableAt = Math.max(t, actor.created_at + RULES.newAccountHold);
-  await env.DB.prepare("INSERT OR IGNORE INTO points (account_id, delta, kind, ref, available_at, created_at) VALUES (?, 1, ?, ?, ?, ?)")
-    .bind(f.account_id, kind, `${f.account_id}:${actor.id}`, availableAt, t).run();
+  // One statement: the day's 100 is checked and the point written together, so two at once cannot both pass.
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO points (account_id, delta, kind, ref, available_at, created_at)
+     SELECT ?1, 1, ?2, ?3, ?4, ?5
+     WHERE (SELECT COALESCE(SUM(delta), 0) FROM points WHERE account_id = ?1 AND kind IN ('like', 'use') AND created_at >= ?6) < ?7`,
+  ).bind(f.account_id, kind, `${f.account_id}:${actor.id}`, availableAt, t, dayStart, RULES.dailyEarnCap).run();
 }
 
 async function writer(request, env) {
@@ -401,6 +487,7 @@ async function writer(request, env) {
 async function like(request, env, id, on) {
   const a = await writer(request, env);
   const f = await shownFilter(env, id);
+  if (on && f.account_id === a.id) fail(403, "own", "You can't like your own look.");
   if (on) {
     const added = await env.DB.prepare("INSERT OR IGNORE INTO likes (filter_id, account_id, created_at) VALUES (?, ?, ?)").bind(id, a.id, now()).run();
     if (added.meta.changes) {
@@ -423,7 +510,7 @@ async function use(request, env, id) {
     await env.DB.prepare("UPDATE filters SET uses = uses + 1 WHERE id = ?").bind(id).run();
     await earn(env, f, a, "use");
   }
-  return json({ ...summary(f, { nickname: f.nickname, country: f.creator_country }), recipe: JSON.parse(f.recipe) });
+  return json({ ...summary(f, creatorOf(f)), recipe: JSON.parse(f.recipe) });
 }
 
 async function report(request, env, id) {
@@ -435,8 +522,15 @@ async function report(request, env, id) {
   const added = await env.DB.prepare("INSERT OR IGNORE INTO reports (filter_id, account_id, reason, created_at) VALUES (?, ?, ?, ?)")
     .bind(id, a.id, reason, now()).run();
   if (added.meta.changes) {
-    await env.DB.prepare("UPDATE filters SET reports = reports + 1, hidden = CASE WHEN hidden = 0 AND reports + 1 >= ? THEN 1 ELSE hidden END WHERE id = ?")
-      .bind(RULES.hideAfterReports, id).run();
+    // Every report is kept; only those from an account that is a day old and accepted the terms count toward hiding, so a
+    // handful of brand-new accounts cannot take a filter down.
+    await env.DB.prepare(
+      `UPDATE filters SET reports = reports + 1,
+         hidden = CASE WHEN hidden = 0 AND (SELECT COUNT(*) FROM reports r JOIN accounts a ON a.id = r.account_id
+                                            WHERE r.filter_id = filters.id AND a.terms_at IS NOT NULL AND a.created_at <= r.created_at - ?1) >= ?2
+                       THEN 1 ELSE hidden END
+       WHERE id = ?3`,
+    ).bind(RULES.reportMinAge, RULES.hideAfterReports, id).run();
   }
   return json({ reported: true });
 }
@@ -466,6 +560,7 @@ async function unlock(request, env) {
   const input = await body(request);
   const look = bases.get(input.lookId);
   if (!look) fail(400, "look", "That look can't be opened with points.");
+  if (!look.pro) fail(400, "free", "That look is free already.");
   const kept = () => env.DB.prepare("SELECT 1 FROM unlocks WHERE account_id = ? AND look_id = ?").bind(a.id, look.id).first();
   if (!(await kept())) {
     const ref = `${a.id}:${look.id}`;
@@ -499,6 +594,15 @@ async function register(request, env) {
   const country = checkCountry(input.country);
   const f = await env.DB.prepare("SELECT * FROM filters WHERE id = ? AND account_id = ?").bind(input.filterId ?? "", a.id).first();
   if (!f) fail(404, "notFound", "That filter is gone.");
+  // The purchase must still stand (a refund takes the market's paid side away).
+  const standing = await checkTransaction(env, a.paid_transaction);
+  if (!standing.ok) {
+    if (standing.reason === "refunded" || standing.reason === "unknown transaction" || standing.reason === "not the unlock") {
+      await env.DB.prepare("UPDATE accounts SET paid = 0 WHERE id = ?").bind(a.id).run();
+      fail(403, "notPaid", "Registering a filter is for people who bought BOKKI Filter.");
+    }
+    fail(503, "busy", "The App Store can't be reached right now. Try again in a moment.");
+  }
   const open = await env.DB.prepare("SELECT 1 FROM registrations WHERE filter_id = ? AND status IN ('pending', 'needs_rename', 'approved', 'shipped')").bind(f.id).first();
   if (open) fail(409, "alreadyRequested", "That filter has a request already.");
   const id = randomHex(12);
@@ -507,9 +611,9 @@ async function register(request, env) {
   await env.DB.batch([
     spend(env, a.id, "registration", id),
     env.DB.prepare(
-      `INSERT INTO registrations (id, account_id, filter_id, name, country, status, created_at, updated_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?6 WHERE EXISTS (SELECT 1 FROM points WHERE kind = 'registration' AND ref = ?1)`,
-    ).bind(id, a.id, f.id, name, country, t),
+      `INSERT INTO registrations (id, account_id, filter_id, name, country, status, created_at, updated_at, creator, city, base_id, recipe)
+       SELECT ?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?6, ?7, ?8, ?9, ?10 WHERE EXISTS (SELECT 1 FROM points WHERE kind = 'registration' AND ref = ?1)`,
+    ).bind(id, a.id, f.id, name, country, t, a.nickname, f.city, f.base_id, f.recipe),
   ]);
   if (!(await env.DB.prepare("SELECT 1 FROM registrations WHERE id = ?").bind(id).first())) fail(402, "points", `You need ${RULES.pointsToSpend} points.`);
   return json(registrationOut(await env.DB.prepare("SELECT * FROM registrations WHERE id = ?").bind(id).first()), 201);
@@ -541,11 +645,19 @@ async function adminRoute(request, env, url, parts) {
   if (what === "registrations" && method === "GET" && !id) {
     const status = url.searchParams.get("status") ?? "pending";
     const rows = await env.DB.prepare(
-      `SELECT r.*, f.city, f.base_id, f.recipe, f.likes, f.uses, a.nickname, a.country AS account_country
-       FROM registrations r JOIN filters f ON f.id = r.filter_id JOIN accounts a ON a.id = r.account_id
-       WHERE r.status = ? ORDER BY r.created_at LIMIT 200`,
+      `SELECT r.*, (SELECT likes FROM filters WHERE id = r.filter_id) AS likes, (SELECT uses FROM filters WHERE id = r.filter_id) AS uses
+       FROM registrations r WHERE r.status = ? ORDER BY r.created_at LIMIT 200`,
     ).bind(status).all();
-    return json({ registrations: rows.results.map((r) => ({ ...registrationOut(r), city: r.city, baseId: r.base_id, recipe: JSON.parse(r.recipe), likes: r.likes, uses: r.uses, nickname: r.nickname })) });
+    const out = [];
+    for (const r of rows.results) {
+      let duplicate = null;
+      if (bundledNames.has(r.name.toLowerCase())) duplicate = "the app already has a look with this name";
+      else if (await env.DB.prepare("SELECT 1 FROM registrations WHERE lower(name) = lower(?) AND id != ? AND status IN ('pending', 'approved', 'shipped')").bind(r.name, r.id).first()) {
+        duplicate = "another request or an approved filter has this name";
+      }
+      out.push({ ...registrationOut(r), city: r.city, baseId: r.base_id, recipe: JSON.parse(r.recipe), likes: r.likes ?? 0, uses: r.uses ?? 0, nickname: r.creator ?? "(account deleted)", duplicate });
+    }
+    return json({ registrations: out });
   }
   if (what === "registrations" && method === "POST" && id) {
     const input = await body(request);
@@ -558,7 +670,7 @@ async function adminRoute(request, env, url, parts) {
       await env.DB.batch([
         env.DB.prepare("UPDATE registrations SET status = 'approved', note = ?, updated_at = ? WHERE id = ?").bind(note, t, id),
         // The market copy takes the registered name: "U_MO_C · Daegu" becomes "U_MO_C · Hwarang".
-        env.DB.prepare("UPDATE filters SET official_name = ? WHERE id = ?").bind(r.name, r.filter_id),
+        env.DB.prepare("UPDATE filters SET official_name = ? WHERE id = ?").bind(r.name, r.filter_id ?? ""),
       ]);
     } else if (input.action === "rename") {
       if (r.status !== "pending") fail(409, "state", "Only a waiting request can be sent back.");
@@ -573,11 +685,8 @@ async function adminRoute(request, env, url, parts) {
     return json(registrationOut(await env.DB.prepare("SELECT * FROM registrations WHERE id = ?").bind(id).first()));
   }
   if (what === "approved" && method === "GET") {
-    const rows = await env.DB.prepare(
-      `SELECT r.*, f.base_id, f.recipe, f.city, a.nickname FROM registrations r JOIN filters f ON f.id = r.filter_id JOIN accounts a ON a.id = r.account_id
-       WHERE r.status = 'approved' ORDER BY r.updated_at`,
-    ).all();
-    return json({ filters: rows.results.map((r) => ({ registrationId: r.id, filterId: r.filter_id, name: r.name, country: r.country, creator: r.nickname, baseId: r.base_id, recipe: JSON.parse(r.recipe) })) });
+    const rows = await env.DB.prepare("SELECT * FROM registrations WHERE status = 'approved' ORDER BY updated_at").all();
+    return json({ filters: rows.results.map((r) => ({ registrationId: r.id, filterId: r.filter_id, name: r.name, country: r.country, creator: r.creator, baseId: r.base_id, recipe: JSON.parse(r.recipe) })) });
   }
   if (what === "shipped" && method === "POST") {
     const input = await body(request);
@@ -588,12 +697,15 @@ async function adminRoute(request, env, url, parts) {
     return json({ shipped: ids.length });
   }
   if (what === "filters" && method === "GET" && !id) {
+    // The newest 50 (every photo is looked at by someone), or the reported and hidden ones.
+    const where = url.searchParams.get("recent") ? "1 = 1" : "f.reports > 0 OR f.hidden != 0";
+    const order = url.searchParams.get("recent") ? "f.created_at DESC" : "f.reports DESC, f.created_at DESC";
     const rows = await env.DB.prepare(
       `SELECT f.*, a.nickname, a.country AS creator_country, a.id AS creator_id, a.banned,
               (SELECT GROUP_CONCAT(reason) FROM reports WHERE filter_id = f.id) AS reasons
-       FROM filters f JOIN accounts a ON a.id = f.account_id WHERE f.reports > 0 OR f.hidden != 0 ORDER BY f.reports DESC, f.created_at DESC LIMIT 200`,
+       FROM filters f JOIN accounts a ON a.id = f.account_id WHERE ${where} ORDER BY ${order} LIMIT ${url.searchParams.get("recent") ? 50 : 200}`,
     ).all();
-    return json({ filters: rows.results.map((f) => ({ ...summary(f, { nickname: f.nickname, country: f.creator_country }), reports: f.reports, reasons: f.reasons, creatorId: f.creator_id, banned: !!f.banned })) });
+    return json({ filters: rows.results.map((f) => ({ ...summary(f, creatorOf(f)), reports: f.reports, reasons: f.reasons, creatorId: f.creator_id, banned: !!f.banned })) });
   }
   if (what === "filters" && id && sub === "photo" && method === "GET") return photo(env, id, which, { admin: true });
   if (what === "filters" && id && method === "POST") {
@@ -660,6 +772,9 @@ async function route(request, env) {
     if (sub === "use" && method === "POST") return use(request, env, id);
     if (sub === "report" && method === "POST") return report(request, env, id);
   }
+  if (what === "creators" && id && !sub && method === "GET") return creatorPage(request, env, id);
+  if (what === "blocks" && id && method === "PUT") return setBlock(request, env, id, true);
+  if (what === "blocks" && id && method === "DELETE") return setBlock(request, env, id, false);
   if (what === "unlocks" && method === "POST") return unlock(request, env);
   if (what === "registrations" && !id && method === "POST") return register(request, env);
   if (what === "registrations" && id && method === "PUT") return rename(request, env, id);
