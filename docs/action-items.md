@@ -88,7 +88,7 @@
 
 ### A5. Cloudflare 배포 — 2026-11-20 서버 배포함(앱에는 아직 안 연결)
 
-**지금 상태**: Worker `bokki-filter-market`, D1 `bokki-market`(마이그레이션 0001·0002 적용), R2 `bokki-market-photos`가 대표 Cloudflare 계정에 있다. 주소 `https://bokki-filter-market.axony99.workers.dev`(주소에 계정 이름이 들어가므로 앱에 넣기 전에 `market.bokkiyaw.com` 같은 자기 도메인 라우트로 바꾸는 것을 권한다 **[결정]**). 비밀값 `ADMIN_TOKEN`·`IP_SALT`는 설정했다. 관리자 토큰은 `~/.bokki-filter-market-admin-token`(권한 600) 파일에 있고, 관리 페이지는 `<주소>/admin`. 배포된 서버에 계정·올리기·좋아요·내려받기·차단·관리 페이지·삭제를 실제로 호출해 확인했다(시험 데이터는 지움). **아직**: `ASC_ISSUER_ID`·`ASC_KEY_ID`·`ASC_PRIVATE_KEY`(없으면 구매 확인이 막혀 등록 요청은 못 한다, 이것이 안전한 기본값), `project.yml`의 `BOKKI_MARKET_URL`(개인정보 라벨·방침을 바꾼 뒤), 대시보드 설정(호출 수 제한, Access).
+**지금 상태**: Worker `bokki-filter-market`, D1 `bokki-market`(마이그레이션 0001·0002 적용), R2 `bokki-market-photos`가 대표 Cloudflare 계정에 있다. 앱이 쓸 주소는 **`https://market.bokkiyaw.com`**(2026-11-20 연결, `wrangler.toml`의 `routes` custom domain, 인증서·DNS는 Cloudflare가 자동). `*.workers.dev` 주소는 예비로 켜져 있으니 앱이 나간 뒤 `workers_dev = false`로 끈다. 사이트(Pages)와 같은 Cloudflare 계정·같은 도메인의 서브도메인이라 사이트에는 영향이 없다. 평문 http도 응답하므로 Cloudflare 대시보드(SSL/TLS > Edge Certificates)에서 "Always Use HTTPS"를 켠다(앱은 https만 쓴다). 비밀값 `ADMIN_TOKEN`·`IP_SALT`는 설정했다. 관리자 토큰은 `~/.bokki-filter-market-admin-token`(권한 600) 파일에 있고, 관리 페이지는 `<주소>/admin`. 배포된 서버에 계정·올리기·좋아요·내려받기·차단·관리 페이지·삭제를 실제로 호출해 확인했다(시험 데이터는 지움). **아직**: `ASC_ISSUER_ID`·`ASC_KEY_ID`·`ASC_PRIVATE_KEY`(없으면 구매 확인이 막혀 등록 요청은 못 한다, 이것이 안전한 기본값), `project.yml`의 `BOKKI_MARKET_URL`(개인정보 라벨·방침을 바꾼 뒤), 대시보드 설정(호출 수 제한, Access).
 
 원래 순서(참고):
 

@@ -6,6 +6,8 @@ compatibility_flags = ["nodejs_compat"]
 # The one workers.dev address serves the app; no per-version preview addresses.
 workers_dev = true
 preview_urls = false
+# The app talks to this address (a subdomain of bokkiyaw.com, which is on this Cloudflare account); workers.dev stays as a spare.
+routes = [{ pattern = "market.bokkiyaw.com", custom_domain = true }]
 
 [[rules]]
 type = "Text"
