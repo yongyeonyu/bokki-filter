@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Filter Market Admin</title>
+<style>
+  :root { --ink: #2b2230; --faded: #7a6f80; --rose: #e0567a; --paper: #fff7f2; --card: #ffffff; --line: #efe3dc; --ok: #2e8b57; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #f4ecef; --faded: #b5a9b9; --paper: #19151b; --card: #241f27; --line: #3a3240; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.45 -apple-system, system-ui, sans-serif; }
+  header { position: sticky; top: 0; background: var(--paper); border-bottom: 1px solid var(--line); padding: 12px 16px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  h1 { font-size: 17px; margin: 0 12px 0 0; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 8px 14px; min-height: 40px; cursor: pointer; }
+  button.on { background: var(--rose); color: #fff; border-color: var(--rose); }
+  button.good { border-color: var(--ok); color: var(--ok); }
+  button.bad { border-color: var(--rose); color: var(--rose); }
+  main { padding: 16px; max-width: 980px; margin: 0 auto; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 14px; display: grid; gap: 10px; }
+  .photos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .photos img { width: 100%; border-radius: 10px; background: var(--line); aspect-ratio: 1; object-fit: cover; }
+  .meta { color: var(--faded); font-size: 13px; }
+  .name { font-size: 20px; font-weight: 700; word-break: break-word; }
+  textarea, input { font: inherit; width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); }
+  details pre { white-space: pre-wrap; word-break: break-all; font-size: 12px; max-height: 240px; overflow: auto; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  #login { max-width: 420px; margin: 60px auto; display: grid; gap: 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Filter Market Admin</h1>
+  <button data-tab="pending" class="on">Requests</button>
+  <button data-tab="needs_rename">Waiting for a name</button>
+  <button data-tab="approved">Approved</button>
+  <button data-tab="reported">Reported</button>
+  <button data-tab="points">Points</button>
+  <button id="out">Sign out</button>
+</header>
+<main id="main"></main>
+<script>
+const main = document.getElementById("main");
+let token = sessionStorage.getItem("adminToken") || "";
+let tab = "pending";
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v); else if (v !== false && v != null) node.setAttribute(k, v);
+  }
+  for (const c of children.flat()) node.append(c instanceof Node ? c : document.createTextNode(String(c ?? "")));
+  return node;
+}
+
+async function api(path, options = {}) {
+  const response = await fetch(path, { ...options, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json", ...(options.headers || {}) } });
+  if (response.status === 401) { signOut(); throw new Error("Not allowed"); }
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.message || response.status);
+  return data;
+}
+
+async function photo(id, which) {
+  const img = el("img", { alt: which === "after" ? "With the filter" : "Original" });
+  try {
+    const response = await fetch(`/v1/admin/filters/${id}/photo/${which}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (response.ok) img.src = URL.createObjectURL(await response.blob());
+  } catch {}
+  return img;
+}
+
+function signOut() { sessionStorage.removeItem("adminToken"); token = ""; render(); }
+
+function login() {
+  const input = el("input", { type: "password", placeholder: "Admin token", autocomplete: "off" });
+  main.replaceChildren(el("form", { id: "login", onsubmit: (e) => { e.preventDefault(); token = input.value.trim(); sessionStorage.setItem("adminToken", token); render(); } },
+    el("h2", {}, "Sign in"), input, el("button", { type: "submit", class: "on" }, "Open")));
+}
+
+async function requests(status) {
+  const { registrations } = await api(`/v1/admin/registrations?status=${status}`);
+  if (!registrations.length) return [el("p", { class: "meta" }, "Nothing here.")];
+  return Promise.all(registrations.map(async (r) => {
+    const note = el("textarea", { rows: 2, placeholder: "Note for the maker (shown in the app)" }, r.note || "");
+    const act = async (action) => {
+      if (action !== "approve" && !note.value.trim()) { alert("Write a note so the maker knows why."); return; }
+      await api(`/v1/admin/registrations/${r.id}`, { method: "POST", body: JSON.stringify({ action, note: note.value.trim() || null }) });
+      render();
+    };
+    const buttons = status === "pending"
+      ? [el("button", { class: "good", onclick: () => act("approve") }, "Approve"), el("button", { onclick: () => act("rename") }, "Ask for a new name"), el("button", { class: "bad", onclick: () => act("reject") }, "Turn down (points back)")]
+      : status === "needs_rename" ? [el("button", { class: "bad", onclick: () => act("reject") }, "Turn down (points back)")] : [];
+    return el("div", { class: "card" },
+      el("div", { class: "name" }, r.name),
+      el("div", { class: "meta" }, `${r.country} · by ${r.nickname} · market name ${r.city} · base ${r.baseId || "Original"} · ${r.likes} likes · ${r.uses} downloads · ${new Date(r.createdAt * 1000).toLocaleString()}`),
+      el("div", { class: "meta" }, `Filter id ${r.filterId}: open it in the app's Filter Market to try it on your own photos.`),
+      el("div", { class: "photos" }, await photo(r.filterId, "after"), await photo(r.filterId, "before")),
+      el("details", {}, el("summary", {}, "Recipe"), el("pre", {}, JSON.stringify(r.recipe, null, 1))),
+      status === "approved" ? el("p", { class: "meta" }, "Goes into the next update: python3 Scripts/community_pull.py") : note,
+      el("div", { class: "row" }, buttons));
+  }));
+}
+
+async function reported() {
+  const { filters } = await api("/v1/admin/filters");
+  if (!filters.length) return [el("p", { class: "meta" }, "No reports.")];
+  return Promise.all(filters.map(async (f) => {
+    const act = async (path, action) => { await api(path, { method: "POST", body: JSON.stringify({ action }) }); render(); };
+    return el("div", { class: "card" },
+      el("div", { class: "name" }, f.displayName),
+      el("div", { class: "meta" }, `${f.reports} reports (${f.reasons || ""}) · ${f.hidden ? "hidden" : "shown"} · ${f.likes} likes · ${f.uses} downloads${f.banned ? " · account banned" : ""}`),
+      el("div", { class: "photos" }, await photo(f.id, "after"), await photo(f.id, "before")),
+      el("div", { class: "row" },
+        f.hidden ? el("button", { class: "good", onclick: () => act(`/v1/admin/filters/${f.id}`, "show") }, "Show again") : el("button", { class: "bad", onclick: () => act(`/v1/admin/filters/${f.id}`, "hide") }, "Hide"),
+        f.banned ? el("button", { onclick: () => act(`/v1/admin/accounts/${f.creatorId}`, "unban") }, "Unban the maker") : el("button", { class: "bad", onclick: () => confirm(`Ban ${f.creator.nickname}? Their filters leave the market.`) && act(`/v1/admin/accounts/${f.creatorId}`, "ban") }, "Ban the maker")));
+  }));
+}
+
+async function points() {
+  const { earners } = await api("/v1/admin/points");
+  return [el("div", { class: "card" }, el("p", { class: "meta" }, "Points earned in the last 7 days. A young account with many points is worth a look."),
+    el("table", {}, el("tr", {}, el("th", {}, "Nickname"), el("th", {}, "Earned"), el("th", {}, "Account age")),
+      earners.map((e) => el("tr", {}, el("td", {}, e.nickname), el("td", {}, e.earned), el("td", {}, `${Math.floor((Date.now() / 1000 - e.created_at) / 86400)} days`)))))];
+}
+
+async function render() {
+  document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  if (!token) return login();
+  main.replaceChildren(el("p", { class: "meta" }, "Loading…"));
+  try {
+    const content = tab === "reported" ? await reported() : tab === "points" ? await points() : await requests(tab);
+    main.replaceChildren(...content);
+  } catch (e) {
+    if (token) main.replaceChildren(el("p", { class: "meta" }, `Could not load: ${e.message}`));
+  }
+}
+
+document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.tab; render(); }));
+document.getElementById("out").addEventListener("click", signOut);
+render();
+</script>
+</body>
+</html>

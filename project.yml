@@ -26,6 +26,11 @@ targets:
       - path: BOKKIFilter
         excludes:
           - Products.storekit
+      # The rules and cities the server reads too (docs/community.md).
+      - path: Shared/name-rules.json
+        buildPhase: resources
+      - path: Shared/cities.json
+        buildPhase: resources
       # Shared with BOKKI CAM; read only here.
       - path: ../BOKKI Cam/ShotGuide/LUTs
         type: folder
@@ -35,6 +40,8 @@ targets:
       properties:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        # The Filter Market server (https only); empty until it is deployed, and the market then says it opens soon.
+        BokkiMarketURL: "$(BOKKI_MARKET_URL)"
         # Long exports go on in the background (BGContinuedProcessingTask), under these identifiers.
         BGTaskSchedulerPermittedIdentifiers:
           - com.bokki.filter.export.*
@@ -83,6 +90,11 @@ targets:
       - BOKKIFilterTests
       # For SKTestSession; the app itself does not ship it.
       - path: BOKKIFilter/Products.storekit
+        buildPhase: resources
+      # The same name cases the server's tests read.
+      - path: Shared/tests/name-cases.json
+        buildPhase: resources
+      - path: Shared/recipe-ranges.json
         buildPhase: resources
     dependencies:
       - target: BOKKIFilter

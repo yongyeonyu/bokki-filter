@@ -14,12 +14,24 @@ struct LookTuning: View {
     var full = false
     /// How the picture is like now, for the automatic first guess; nil when there is no picture.
     var measure: (() async -> CustomRecipe.Measure?)?
-    /// Keeps the recipe under a name as a look of its own.
-    var onSaveAs: ((String, CameraLUTRecipe) -> Void)?
+    /// Keeps the recipe as a look of its own, named after one of `cities`.
+    var onSaveAs: ((City, CameraLUTRecipe, UserFinish) -> Void)?
+    /// The cities a new look made here may be named after.
+    var cities: [City] = []
+    /// A bundled look: the first change makes a custom look of it (given back here), and that one takes every change after.
+    var onFork: ((CameraLUTRecipe) -> FilterLook?)?
+    /// Whether a look may go to the Filter Market, and the sheet that shares it.
+    var canShare: ((FilterLook) -> Bool)?
+    var shareSheet: ((FilterLook) -> AnyView)?
+    @State private var sharing = false
+    @State private var forked: FilterLook?
+    /// The look the changes go to: the fork once there is one.
+    private var editing: FilterLook { forked ?? look }
     @State private var naming = false
-    @State private var newName = ""
     @Environment(\.dismiss) private var dismiss
     @State private var recipe = CameraLUTRecipe()
+    /// The colour editor only: vignette, glows, paper, local tone and the drawing style.
+    @State private var finish = UserFinish()
     @State private var settle: Task<Void, Never>?
     @State private var confirmingRemoval = false
     /// The look was removed: closing the sheet must not write its recipe back.
@@ -32,7 +44,9 @@ struct LookTuning: View {
     private var detent: PresentationDetent { contentHeight > 0 ? .height(contentHeight + 24) : .medium }
 
     /// A cube brought in from a file: the six sliders only.
-    private var isImported: Bool { look.id != CameraLUTRecipe.customIdentifier && !UserLooks.isNamedCustom(look.id) }
+    private var isImported: Bool { onFork == nil && look.id != CameraLUTRecipe.customIdentifier && !UserLooks.isNamedCustom(look.id) }
+    /// Still the bundled look itself: nothing is written until the first change.
+    private var isUntouchedBundled: Bool { onFork != nil && forked == nil }
 
     var body: some View {
         ScrollView { content }
@@ -45,10 +59,10 @@ struct LookTuning: View {
     private var content: some View {
         VStack(spacing: 8) {
             HStack {
-                Button { update { $0 = CameraLUTRecipe(replacesCube: !isImported) } } label: {
+                Button { reset() } label: {
                     Text("Reset").contentShape(MinimumHitShape())
                 }
-                    .disabled(recipe.isIdentity)
+                    .disabled(recipe.isIdentity && finish.isEmpty)
                 if isImported {
                     Button(role: .destructive) { confirmingRemoval = true } label: {
                         Text("Remove").contentShape(MinimumHitShape())
@@ -59,16 +73,29 @@ struct LookTuning: View {
                     Button { Task { await auto() } } label: { Text("Auto").contentShape(MinimumHitShape()) }
                         .padding(.leading, 12)
                         .accessibilityIdentifier("bokki.filter.color.auto")
-                    Button { newName = ""; naming = true } label: { Text("Save as…").contentShape(MinimumHitShape()) }
+                    Button { naming = true } label: { Text("Save as…").contentShape(MinimumHitShape()) }
                         .padding(.leading, 12)
-                        .disabled(recipe.isIdentity)
+                        .disabled((recipe.isIdentity && finish.isEmpty) || cities.isEmpty)
                         .accessibilityIdentifier("bokki.filter.color.save")
+                    if canShare?(editing) == true, shareSheet != nil {
+                        Button { save(persisting: true); sharing = true } label: { Text("Share").contentShape(MinimumHitShape()) }
+                            .padding(.leading, 12)
+                            .accessibilityIdentifier("bokki.filter.color.share")
+                    }
                 }
                 Spacer()
                 Button { dismiss() } label: { Text("Done").contentShape(MinimumHitShape()) }.fontWeight(.semibold)
             }
             .font(.system(.subheadline, design: .rounded))
             .frame(minHeight: 44)
+            if onFork != nil {
+                // Which look the changes are going to, so the new look in Yours is no surprise.
+                Text(forked.map { "Changes are kept in \($0.name), in Yours." } ?? "Editing \(look.name). Your changes become a new look.")
+                    .font(.system(.caption, design: .rounded))
+                    .foregroundStyle(ink.opacity(0.7))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("bokki.filter.color.target")
+            }
             LookScopesView(scopes: scopes, ink: ink)
             if full {
                 CurveEditor(scopes: scopes, recipe: $recipe, ink: ink, tint: tint) { changed() }
@@ -82,7 +109,10 @@ struct LookTuning: View {
                 row("Shadows", \.shadows, UserLooks.Tuning.shadows, neutral: 0)
                 row("Highlights", \.highlights, UserLooks.Tuning.highlights, neutral: 0)
             }
-            if full { AdvancedColor(recipe: $recipe) { changed() } }
+            if full {
+                FinishControls(finish: Binding(get: { finish }, set: { value in update { _ in } finishing: { $0 = value } }))
+                AdvancedColor(recipe: $recipe) { changed() }
+            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 6)
@@ -91,15 +121,21 @@ struct LookTuning: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         .tint(tint)
         .foregroundStyle(ink)
-        .onAppear { recipe = UserLooks.sanitized(CameraLUTRecipe.recipe(forIdentifier: look.id) ?? CameraLUTRecipe(), for: look.id) }
+        .onAppear {
+            recipe = onFork != nil ? UserLooks.startingRecipe(for: look)
+                : UserLooks.sanitized(CameraLUTRecipe.recipe(forIdentifier: look.id) ?? CameraLUTRecipe(), for: look.id)
+            if full { finish = UserFinish.starting(for: look) }
+        }
         .onDisappear {
             settle?.cancel()
             if !removed { save(persisting: true) }
         }
-        .alert("Name this look", isPresented: $naming) {
-            TextField("Name", text: $newName)
-            Button("Save") { onSaveAs?(newName, recipe); dismiss() }
-            Button("Cancel", role: .cancel) {}
+        .sheet(isPresented: $sharing) { shareSheet?(editing) }
+        .sheet(isPresented: $naming) {
+            CityPicker(cities: cities) { city in
+                onSaveAs?(city, recipe, finish)
+                dismiss()
+            }
         }
         .confirmationDialog("Remove \(look.name)?", isPresented: $confirmingRemoval, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
@@ -119,12 +155,29 @@ struct LookTuning: View {
         update { $0 = CustomRecipe.automatic(for: measured, from: $0) }
     }
 
-    private func save(persisting: Bool) {
-        UserLooks.saveRecipe(recipe.isIdentity ? nil : recipe, forIdentifier: look.id, persisting: persisting)
+    /// Back to where editing began: the chosen look's own recipe and finish, or nothing.
+    private func reset() {
+        update { $0 = onFork != nil ? UserLooks.startingRecipe(for: look) : CameraLUTRecipe(replacesCube: !isImported) }
+            finishing: { $0 = onFork != nil ? UserFinish.starting(for: look) : UserFinish() }
     }
 
-    private func update(_ change: (inout CameraLUTRecipe) -> Void) {
+    private func save(persisting: Bool) {
+        guard !isUntouchedBundled else { return }
+        UserLooks.saveRecipe(recipe.isIdentity ? nil : recipe, forIdentifier: editing.id, persisting: persisting)
+        if full { UserLooks.saveFinish(finish, forIdentifier: editing.id, persisting: persisting) }
+    }
+
+    private func update(_ change: (inout CameraLUTRecipe) -> Void, finishing: (inout UserFinish) -> Void = { _ in }) {
+        let before = (recipe, finish)
         change(&recipe)
+        finishing(&finish)
+        if isUntouchedBundled {
+            guard recipe != before.0 || finish != before.1, let made = onFork?(recipe) else {
+                (recipe, finish) = before
+                return
+            }
+            forked = made
+        }
         // The look and graphs follow at once; writing to disk waits for the slider to pause.
         save(persisting: false)
         onChange()

@@ -27,7 +27,7 @@ final class LayoutTourUITests: XCTestCase {
     private let orientations: [(String, UIDeviceOrientation)] = [("portrait", .portrait), ("landscape", .landscapeLeft)]
 
     func testStartScreen() {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launch()
         XCTAssertTrue(app.buttons["bokki.filter.choose"].waitForExistence(timeout: 30))
         for (name, orientation) in orientations {
@@ -37,7 +37,7 @@ final class LayoutTourUITests: XCTestCase {
     }
 
     func testEditorAndOptions() {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto"]
         app.launch()
         XCTAssertTrue(app.buttons["bokki.filter.share"].waitForExistence(timeout: 90))
@@ -66,7 +66,7 @@ final class LayoutTourUITests: XCTestCase {
     }
 
     func testTuning() {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoCustom", "-BokkiDemoShowTuning"]
         app.launch()
         for (name, orientation) in orientations {
@@ -78,7 +78,7 @@ final class LayoutTourUITests: XCTestCase {
     }
 
     func testPaywall() {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "expired", "-BokkiDemoPhoto"]
         app.launch()
         XCTAssertTrue(app.buttons["bokki.filter.share"].waitForExistence(timeout: 90))

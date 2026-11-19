@@ -1,0 +1,234 @@
+import CameraLUTRender
+import Foundation
+import Testing
+import UIKit
+@testable import BOKKIFilter
+
+/// Answers like server/src/index.js, from a table of path → (status, JSON). Records what was sent.
+final class MarketStub: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var routes: [String: (Int, String)] = [:]
+    nonisolated(unsafe) static var sent: [URLRequest] = []
+    nonisolated(unsafe) static var bodies: [Data] = []
+
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "market.test" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.sent.append(request)
+        var body = request.httpBody ?? Data()
+        if body.isEmpty, let stream = request.httpBodyStream {
+            stream.open()
+            var buffer = [UInt8](repeating: 0, count: 65536)
+            while stream.hasBytesAvailable { let n = stream.read(&buffer, maxLength: buffer.count); if n <= 0 { break }; body.append(buffer, count: n) }
+            stream.close()
+        }
+        Self.bodies.append(body)
+        let key = "\(request.httpMethod ?? "GET") \(request.url?.path ?? "")"
+        let (status, json) = Self.routes[key] ?? (404, #"{"error":"notFound","message":"No such page."}"#)
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(json.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+@Suite(.serialized)
+struct MarketClientTests {
+    private static let filterJSON = #"""
+    {"id":"0123456789abcdef01234567","name":"Daegu","displayName":"U_MO_C · Daegu","city":"Daegu","cityId":1835329,"cityCountry":"KR",
+     "official":false,"creator":{"nickname":"U_MO_C","country":"KR"},"baseId":"shotguide-summer_platform","likes":3,"uses":1,
+     "hidden":false,"createdAt":1795100000,"liked":true,
+     "photos":{"after":"/v1/filters/0123456789abcdef01234567/photo/after","before":"/v1/filters/0123456789abcdef01234567/photo/before"}}
+    """#
+
+    private func client() -> (MarketClient, MarketKeychain) {
+        MarketStub.sent = []
+        MarketStub.bodies = []
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MarketStub.self]
+        let keychain = MarketKeychain(service: "com.bokki.filter.market.tests.\(UUID().uuidString)")
+        return (MarketClient(base: URL(string: "https://market.test")!, session: URLSession(configuration: configuration), keychain: keychain), keychain)
+    }
+
+    @Test func anAccountIsMadeOnceAndItsTokenGoesOnlyInTheHeader() async throws {
+        let (client, keychain) = client()
+        defer { keychain.save(nil) }
+        let token = String(repeating: "ab", count: 32)
+        MarketStub.routes = ["POST /v1/accounts": (201, #"{"id":"x","token":"\#(token)","nickname":"CalmOtter482","country":"KR"}"#),
+                             "GET /v1/filters": (200, #"{"filters":[\#(Self.filterJSON)],"next":"20"}"#)]
+        try await client.ensureAccount(country: "KR", nickname: nil)
+        try await client.ensureAccount(country: "KR", nickname: nil)
+        #expect(MarketStub.sent.count == 1, "once")
+        #expect(keychain.token() == token)
+        let page = try await client.filters(sort: "popular", cursor: nil)
+        #expect(page.filters.first?.displayName == "U_MO_C · Daegu" && page.next == "20")
+        let request = try #require(MarketStub.sent.last)
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer \(token)")
+        #expect(request.url?.absoluteString.contains(token) == false, "never in the address")
+    }
+
+    @Test func theServersSentenceIsWhatThePersonReads() async throws {
+        let (client, keychain) = client()
+        defer { keychain.save(nil) }
+        keychain.save(String(repeating: "cd", count: 32))
+        MarketStub.routes = ["PUT /v1/me": (429, #"{"error":"nicknameSoon","message":"You can change your nickname once every 30 days."}"#)]
+        await #expect(throws: MarketClient.Failure(code: "nicknameSoon", message: "You can change your nickname once every 30 days.")) {
+            _ = try await client.update(nickname: "Mia_two")
+        }
+    }
+
+    @Test func aTokenTheServerNoLongerKnowsIsDropped() async throws {
+        let (client, keychain) = client()
+        keychain.save(String(repeating: "ef", count: 32))
+        MarketStub.routes = ["GET /v1/me": (401, #"{"error":"signedOut","message":"Sign in again."}"#)]
+        _ = try? await client.me()
+        #expect(keychain.token() == nil)
+    }
+
+    @Test func anUploadSendsTheCityTheBaseTheRecipeAndTwoCleanPhotos() async throws {
+        let (client, keychain) = client()
+        defer { keychain.save(nil) }
+        keychain.save(String(repeating: "12", count: 32))
+        MarketStub.routes = ["POST /v1/filters": (201, Self.filterJSON)]
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 2400, height: 1600)).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 2400, height: 1600))
+        }
+        let jpeg = try #require(MarketPhoto.jpeg(from: picture))
+        #expect(MarketPhoto.problem(jpeg) == nil, "the server's rules")
+        let recipe = try JSONEncoder().encode(CameraLUTRecipe(warmth: 0.03))
+        let made = try await client.upload(cityId: 1835329, baseId: "shotguide-summer_platform", recipe: recipe, after: jpeg, before: jpeg)
+        #expect(made.city == "Daegu")
+        let request = try #require(MarketStub.sent.last)
+        #expect(request.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("multipart/form-data; boundary=") == true)
+        let body = try #require(MarketStub.bodies.last)
+        let text = String(decoding: body, as: UTF8.self)
+        #expect(text.contains(#"name="meta""#) && text.contains(#""cityId":1835329"#) && text.contains("shotguide-summer_platform"))
+        #expect(text.contains(#"name="after"; filename="after.jpg""#) && text.contains(#"name="before"; filename="before.jpg""#))
+    }
+
+    @Test func aPhotoWithExifIsOneTheServerWouldRefuse() {
+        var exif: [UInt8] = [0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x08, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00]
+        exif += [0xFF, 0xC0, 0x00, 0x11, 0x08, 0x01, 0x00, 0x01, 0x00, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xFF, 0xDA]
+        #expect(MarketPhoto.problem(Data(exif)) == "metadata")
+        #expect(MarketPhoto.problem(Data([0x89, 0x50, 0x4E, 0x47])) == "not a JPEG")
+        let clean = MarketPhoto.stripped(Data(exif))
+        #expect(clean.map { MarketPhoto.problem($0) } == .some(nil), "the EXIF block taken out")
+        #expect(clean?.count == exif.count - 10, "only the 10-byte APP1 segment")
+    }
+
+    @Test func aMarketWithNoServerSaysItOpensSoon() async {
+        let closed = MarketClient(base: nil)
+        await #expect(throws: MarketClient.Failure.closed) { _ = try await closed.filters(sort: "new", cursor: nil) }
+    }
+}
+
+@MainActor @Suite(.serialized)
+struct MarketLooksTests {
+    private func sandbox() throws -> () -> Void {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("market-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let suite = "bokki.filter.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let savedBase = UserLooks.baseDirectory, savedDefaults = UserLooks.defaults, savedUnlocks = MarketUnlocks.defaults
+        UserLooks.baseDirectory = root
+        UserLooks.defaults = defaults
+        MarketUnlocks.defaults = defaults
+        return {
+            UserLooks.baseDirectory = savedBase
+            UserLooks.defaults = savedDefaults
+            MarketUnlocks.defaults = savedUnlocks
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+    }
+
+    @Test func aLookFromTheMarketCarriesItsMakersNameIsUsedAsItIsAndFillsTheFreeOne() throws {
+        let restore = try sandbox()
+        defer { restore() }
+        let seoul = try #require(FilterEngine.loadLooks().first { $0.name == "Seoul" })
+        let look = try #require(UserLooks.createDownloaded(marketID: "m1", name: "Daegu", creator: "U_MO_C", recipe: CameraLUTRecipe(warmth: 0.03), base: seoul))
+        #expect(look.name == "U_MO_C · Daegu", "the watermark prints this name")
+        #expect(Watermark.Spec(lookName: look.name, camera: nil).title == "BOKKI Filter · U_MO_C · Daegu")
+        #expect(UserLooks.isDownloaded(look.id) && UserLooks.downloadedCount == 1 && UserLooks.madeCount == 0)
+        #expect(UserLooks.createDownloaded(marketID: "m1", name: "Daegu", creator: "U_MO_C", recipe: CameraLUTRecipe(), base: nil) == nil, "not twice")
+        #expect(!CustomAllowance.hasRoom(made: UserLooks.madeCount, downloaded: UserLooks.downloadedCount, hasPro: false))
+        let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        model.looks = FilterEngine.loadLooks() + [look]
+        model.selected = look.id
+        model.openColorEditor()
+        #expect(model.tuning == nil && model.message == CustomAllowance.marketLookMessage)
+        #expect(!model.canShare(look), "someone else's look is not shared again")
+        UserLooks.remove(look.id)
+        #expect(UserLooks.downloadedCount == 0, "removing it frees the one")
+    }
+
+    @Test func aLookOpenedWithPointsIsNoLongerPRO() throws {
+        let restore = try sandbox()
+        defer { restore() }
+        let paris = "shotguide-pirate_gold"
+        let wasPro = ProLooks.isPro(identifier: paris)
+        MarketUnlocks.set([paris, "user-custom-x"])
+        #expect(!ProLooks.isPro(identifier: paris))
+        #expect(!MarketUnlocks.contains("user-custom-x"), "only bundled looks")
+        MarketUnlocks.set([])
+        #expect(ProLooks.isPro(identifier: paris) == wasPro)
+    }
+
+    @Test func aCustomLookIsAsProAsTheLookItStandsOn() throws {
+        let restore = try sandbox()
+        defer { restore() }
+        let paris = try #require(FilterEngine.loadLooks().first { $0.id == "shotguide-pirate_gold" })
+        let seoul = try #require(FilterEngine.loadLooks().first { $0.name == "Seoul" })
+        #expect(ProLooks.isPro(paris))
+        let onPro = try #require(UserLooks.createCustom(name: "Daegu", recipe: CameraLUTRecipe(warmth: 0.01), base: paris))
+        let onFree = try #require(UserLooks.createCustom(name: "Suwon", recipe: CameraLUTRecipe(warmth: 0.01), base: seoul))
+        let fromOriginal = try #require(UserLooks.createCustom(name: "Ulsan", recipe: CameraLUTRecipe(warmth: 0.01)))
+        #expect(ProLooks.isPro(onPro), "editing a PRO look does not make it free")
+        #expect(ProLooks.isPro(onFree) == ProLooks.isPro(seoul))
+        #expect(!ProLooks.isPro(fromOriginal), "the one free custom look")
+        MarketUnlocks.set([paris.id])
+        #expect(!ProLooks.isPro(onPro), "opened with points: the look and the ones made on it are free")
+        MarketUnlocks.set([])
+        let brought = try #require(UserLooks.createDownloaded(marketID: "m9", name: "Hwarang", creator: "U_MO_C", recipe: CameraLUTRecipe(warmth: 0.02), base: paris))
+        #expect(ProLooks.isPro(brought))
+        for id in [onPro.id, onFree.id, fromOriginal.id, brought.id] { UserLooks.remove(id) }
+    }
+
+    @Test func aFreePersonCannotGetAMarketLookMadeOnAProLook() async throws {
+        let restore = try sandbox()
+        defer { restore() }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = Store(clock: { now }, floor: .memory(), entitlements: { Store.Entitlements(trialStart: nil, unlocked: false) }, trustedTime: { nil })
+        await store.refreshEntitlements()
+        let model = EditorModel(store: store, defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        model.looks = FilterEngine.loadLooks() + [UserLooks.customLook]
+        #expect(!store.hasPro)
+        let filter = try JSONDecoder().decode(MarketClient.Filter.self, from: Data("""
+        {"id":"0123456789abcdef01234567","name":"Daegu","displayName":"U_MO_C · Daegu","city":"Daegu","cityId":1835329,"cityCountry":"KR",
+         "official":false,"creator":{"nickname":"U_MO_C","country":"KR"},"baseId":"shotguide-pirate_gold","likes":0,"uses":0,"hidden":false,
+         "createdAt":1795100000,"photos":{"after":"/a","before":"/b"}}
+        """.utf8))
+        await model.getMarketFilter(filter)
+        #expect(model.market.error == CustomAllowance.proBaseMessage("Paris"))
+        #expect(UserLooks.downloadedCount == 0)
+    }
+
+    @Test func aCustomLookNamedAfterACityCanBeShared() async throws {
+        let restore = try sandbox()
+        defer { restore() }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = Store(clock: { now }, floor: .memory(), entitlements: { Store.Entitlements(trialStart: nil, unlocked: true) }, trustedTime: { nil })
+        await store.refreshEntitlements()
+        let model = EditorModel(store: store, defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        model.looks = FilterEngine.loadLooks() + [UserLooks.customLook]
+        let seoul = try #require(model.looks.first { $0.name == "Seoul" })
+        let made = try #require(model.forkLook(seoul, recipe: CameraLUTRecipe(warmth: 0.02)))
+        #expect(made.name == "Busan")
+        #expect(model.shareCity(for: made)?.id == 1838524)
+        #expect(model.canShare(made))
+        UserLooks.remove(made.id)
+    }
+}

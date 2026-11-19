@@ -1,0 +1,679 @@
+// Filter Market Worker (docs/community.md): the app's API under /v1, the admin page at /admin. D1 holds the records, R2 the
+// preview photos. Every input is checked here again, whatever the app did.
+import cityFile from "../../Shared/cities.json" with { type: "json" };
+import baseFile from "../../Shared/base-looks.json" with { type: "json" };
+import adminPage from "./admin.html";
+import { MESSAGES, nicknameKey, nicknameProblem, registrationProblem, tidied } from "./names.js";
+import { cleanRecipe, isIdentity } from "./recipe.js";
+import { photoProblem } from "./photo.js";
+import { confirmUnlock } from "./apple.js";
+
+export const RULES = {
+  pointsToSpend: 200,
+  dailyEarnCap: 100,
+  newAccountHold: 24 * 60 * 60,
+  hideAfterReports: 3,
+  nicknameEvery: 30 * 24 * 60 * 60,
+  accountsPerIPPerDay: 5,
+  uploadsPerDay: 10,
+  reportsPerDay: 20,
+  pageSize: 20,
+  maxJSON: 16 * 1024,
+};
+
+const REPORT_REASONS = new Set(["offensive", "sexual", "personal", "spam", "other"]);
+const cities = new Map(cityFile.cities.map(([id, name, country]) => [id, { id, name, country }]));
+const bases = new Map(baseFile.looks.map((l) => [l.id, l]));
+const bundledNames = new Set(baseFile.looks.map((l) => l.name.toLowerCase()));
+const countries = new Set(cityFile.cities.map((c) => c[2]));
+
+// MARK: Small helpers
+
+class Failure extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+const fail = (status, code, message) => { throw new Failure(status, code, message); };
+const json = (body, status = 200) => new Response(JSON.stringify(body), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+});
+const now = () => Math.floor(Date.now() / 1000);
+const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const sha256 = async (text) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+const randomHex = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
+
+async function body(request) {
+  const text = await request.text();
+  if (text.length > RULES.maxJSON) fail(413, "tooLarge", "That request is too large.");
+  if (!text) return {};
+  try {
+    const value = JSON.parse(text);
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error();
+    return value;
+  } catch {
+    fail(400, "badRequest", "That request could not be read.");
+  }
+}
+
+function constantTimeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+const bearer = (request) => (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+
+/** Counts one more of `key` today; false when that is over `limit`. */
+async function underLimit(env, key, limit) {
+  const t = now();
+  const day = Math.floor(t / 86400);
+  const full = `${key}:${day}`;
+  const row = await env.DB.prepare(
+    "INSERT INTO limits (key, count, expires_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = count + 1 RETURNING count",
+  ).bind(full, (day + 1) * 86400).first();
+  if (Math.random() < 0.02) await env.DB.prepare("DELETE FROM limits WHERE expires_at < ?").bind(t).run();
+  return row.count <= limit;
+}
+
+// MARK: Accounts
+
+async function account(request, env, { write = false } = {}) {
+  const token = bearer(request);
+  if (!/^[0-9a-f]{64}$/.test(token)) fail(401, "signedOut", "Sign in again.");
+  const row = await env.DB.prepare("SELECT * FROM accounts WHERE token_hash = ?").bind(await sha256(token)).first();
+  if (!row) fail(401, "signedOut", "Sign in again.");
+  if (write && row.banned) fail(403, "banned", "This account can't post or vote.");
+  return row;
+}
+
+const ADJECTIVES = ["Calm", "Bright", "Quiet", "Brave", "Gentle", "Sunny", "Misty", "Lucky", "Swift", "Golden", "Silver", "Rosy",
+  "Mellow", "Breezy", "Cozy", "Jolly", "Clever", "Witty", "Happy", "Kind", "Noble", "Merry", "Velvet", "Amber"];
+const ANIMALS = ["Otter", "Fox", "Panda", "Koala", "Robin", "Heron", "Lynx", "Seal", "Finch", "Owl", "Hare", "Deer", "Crane",
+  "Swan", "Wren", "Puffin", "Badger", "Gecko", "Tiger", "Whale", "Lark", "Bunny", "Kitten", "Corgi"];
+
+/** A default nickname no one has: an adjective, an animal and three digits ("CalmOtter482"). */
+async function defaultNickname(env) {
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const r = crypto.getRandomValues(new Uint16Array(3));
+    const name = `${ADJECTIVES[r[0] % ADJECTIVES.length]}${ANIMALS[r[1] % ANIMALS.length]}${100 + (r[2] % 900)}`;
+    if (nicknameProblem(name)) continue;
+    const taken = await env.DB.prepare("SELECT 1 FROM accounts WHERE nickname_key = ?").bind(nicknameKey(name)).first();
+    if (!taken) return name;
+  }
+  return `Lens${randomHex(4)}`;
+}
+
+function checkCountry(code) {
+  if (typeof code !== "string" || !countries.has(code.toUpperCase())) fail(400, "country", "Choose a country.");
+  return code.toUpperCase();
+}
+
+function checkNickname(text) {
+  const problem = nicknameProblem(text);
+  if (problem) fail(400, problem, MESSAGES[problem]);
+  return text;
+}
+
+async function createAccount(request, env) {
+  const input = await body(request);
+  const ip = request.headers.get("cf-connecting-ip") ?? "local";
+  const day = Math.floor(now() / 86400);
+  // The IP is kept only as a hash salted by the day, to count accounts; it can't be read back.
+  if (!(await underLimit(env, `account:${await sha256(`${env.IP_SALT ?? ""}:${day}:${ip}`)}`, RULES.accountsPerIPPerDay))) {
+    fail(429, "tooMany", "Too many new accounts today. Try again tomorrow.");
+  }
+  const country = checkCountry(input.country ?? "US");
+  let nickname, isDefault = 1;
+  if (input.nickname) {
+    nickname = checkNickname(input.nickname);
+    isDefault = 0;
+  } else {
+    nickname = await defaultNickname(env);
+  }
+  const token = randomHex(32);
+  const id = randomHex(12);
+  const t = now();
+  try {
+    await env.DB.prepare(
+      `INSERT INTO accounts (id, token_hash, nickname, nickname_key, nickname_is_default, nickname_changed_at, country, terms_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, await sha256(token), nickname, nicknameKey(nickname), isDefault, isDefault ? null : t, country,
+      input.acceptTerms === true ? t : null, t).run();
+  } catch (e) {
+    if (String(e).includes("UNIQUE")) fail(409, "taken", MESSAGES.taken);
+    throw e;
+  }
+  return json({ id, token, nickname, country }, 201);
+}
+
+async function balance(env, accountId) {
+  const row = await env.DB.prepare(
+    `SELECT COALESCE(SUM(CASE WHEN available_at <= ?1 THEN delta END), 0) AS available,
+            COALESCE(SUM(CASE WHEN available_at > ?1 THEN delta END), 0) AS pending
+     FROM points WHERE account_id = ?2`,
+  ).bind(now(), accountId).first();
+  return { available: row.available, pending: row.pending };
+}
+
+async function me(request, env) {
+  const a = await account(request, env);
+  const [points, unlocks, filters, registrations] = await Promise.all([
+    balance(env, a.id),
+    env.DB.prepare("SELECT look_id FROM unlocks WHERE account_id = ?").bind(a.id).all(),
+    env.DB.prepare("SELECT * FROM filters WHERE account_id = ? ORDER BY created_at DESC").bind(a.id).all(),
+    env.DB.prepare("SELECT * FROM registrations WHERE account_id = ? ORDER BY created_at DESC").bind(a.id).all(),
+  ]);
+  return json({
+    id: a.id,
+    nickname: a.nickname,
+    nicknameIsDefault: !!a.nickname_is_default,
+    nicknameChangeableAt: a.nickname_is_default || !a.nickname_changed_at ? 0 : a.nickname_changed_at + RULES.nicknameEvery,
+    country: a.country,
+    acceptedTerms: !!a.terms_at,
+    paid: !!a.paid,
+    banned: !!a.banned,
+    points,
+    unlocks: unlocks.results.map((r) => r.look_id),
+    filters: filters.results.map((f) => summary(f, a)),
+    registrations: registrations.results.map(registrationOut),
+  });
+}
+
+async function updateMe(request, env) {
+  const a = await account(request, env);
+  const input = await body(request);
+  const t = now();
+  if (input.acceptTerms === true && !a.terms_at) {
+    await env.DB.prepare("UPDATE accounts SET terms_at = ? WHERE id = ?").bind(t, a.id).run();
+  }
+  if (input.country !== undefined) {
+    await env.DB.prepare("UPDATE accounts SET country = ? WHERE id = ?").bind(checkCountry(input.country), a.id).run();
+  }
+  if (input.nickname !== undefined && input.nickname !== a.nickname) {
+    const nickname = checkNickname(input.nickname);
+    // From the default name the first change is free; after that, once every 30 days. A change of case alone is a change.
+    if (!a.nickname_is_default && a.nickname_changed_at && t < a.nickname_changed_at + RULES.nicknameEvery) {
+      fail(429, "nicknameSoon", "You can change your nickname once every 30 days.");
+    }
+    try {
+      await env.DB.prepare("UPDATE accounts SET nickname = ?, nickname_key = ?, nickname_is_default = 0, nickname_changed_at = ? WHERE id = ?")
+        .bind(nickname, nicknameKey(nickname), t, a.id).run();
+    } catch (e) {
+      if (String(e).includes("UNIQUE")) fail(409, "taken", MESSAGES.taken);
+      throw e;
+    }
+  }
+  return me(request, env);
+}
+
+async function deleteMe(request, env) {
+  const a = await account(request, env);
+  const filters = await env.DB.prepare("SELECT id FROM filters WHERE account_id = ?").bind(a.id).all();
+  for (const f of filters.results) await deletePhotos(env, f.id);
+  await env.DB.batch([
+    ...["likes", "uses", "reports"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE account_id = ?1 OR filter_id IN (SELECT id FROM filters WHERE account_id = ?1)`).bind(a.id)),
+    env.DB.prepare("DELETE FROM registrations WHERE account_id = ?").bind(a.id),
+    env.DB.prepare("DELETE FROM points WHERE account_id = ?").bind(a.id),
+    env.DB.prepare("DELETE FROM unlocks WHERE account_id = ?").bind(a.id),
+    env.DB.prepare("DELETE FROM filters WHERE account_id = ?").bind(a.id),
+    env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(a.id),
+  ]);
+  return json({ deleted: true });
+}
+
+async function confirmPaid(request, env) {
+  const a = await account(request, env);
+  const input = await body(request);
+  const result = await confirmUnlock(env, input.signedTransaction);
+  if (!result.ok) fail(result.reason === "not configured" ? 503 : 403, "notPaid", "The unlock could not be confirmed with the App Store.");
+  await env.DB.prepare("UPDATE accounts SET paid = 1, paid_transaction = ? WHERE id = ?").bind(result.transactionId, a.id).run();
+  return json({ paid: true });
+}
+
+// MARK: Filters
+
+function displayName(f, creator) {
+  return `${creator.nickname} · ${f.official_name ?? f.city}`;
+}
+
+function summary(f, creator) {
+  return {
+    id: f.id,
+    name: f.official_name ?? f.city,
+    displayName: displayName(f, creator),
+    city: f.city,
+    cityId: f.city_id,
+    cityCountry: f.country,
+    official: f.official_name != null,
+    creator: { nickname: creator.nickname, country: creator.country },
+    baseId: f.base_id,
+    likes: f.likes,
+    uses: f.uses,
+    hidden: f.hidden !== 0,
+    createdAt: f.created_at,
+    photos: { after: `/v1/filters/${f.id}/photo/after`, before: `/v1/filters/${f.id}/photo/before` },
+  };
+}
+
+async function listFilters(request, env, url) {
+  const sort = url.searchParams.get("sort") === "new" ? "new" : "popular";
+  const offset = Math.min(Math.max(parseInt(url.searchParams.get("cursor") ?? "0", 10) || 0, 0), 2000);
+  const order = sort === "new" ? "f.created_at DESC, f.id" : "(f.likes + f.uses) DESC, f.created_at DESC, f.id";
+  const rows = await env.DB.prepare(
+    `SELECT f.*, a.nickname, a.country AS creator_country FROM filters f JOIN accounts a ON a.id = f.account_id
+     WHERE f.hidden = 0 AND a.banned = 0 ORDER BY ${order} LIMIT ? OFFSET ?`,
+  ).bind(RULES.pageSize + 1, offset).all();
+  const page = rows.results.slice(0, RULES.pageSize);
+  let liked = new Set();
+  const token = bearer(request);
+  if (page.length && /^[0-9a-f]{64}$/.test(token)) {
+    const viewer = await env.DB.prepare("SELECT id FROM accounts WHERE token_hash = ?").bind(await sha256(token)).first();
+    if (viewer) {
+      const marks = await env.DB.prepare(`SELECT filter_id FROM likes WHERE account_id = ? AND filter_id IN (${page.map(() => "?").join(",")})`)
+        .bind(viewer.id, ...page.map((f) => f.id)).all();
+      liked = new Set(marks.results.map((m) => m.filter_id));
+    }
+  }
+  return json({
+    filters: page.map((f) => ({ ...summary(f, { nickname: f.nickname, country: f.creator_country }), liked: liked.has(f.id) })),
+    next: rows.results.length > RULES.pageSize ? String(offset + RULES.pageSize) : null,
+  });
+}
+
+async function shownFilter(env, id) {
+  if (!/^[0-9a-f]{24}$/.test(id)) fail(404, "notFound", "That filter is gone.");
+  const f = await env.DB.prepare(
+    `SELECT f.*, a.nickname, a.country AS creator_country, a.banned FROM filters f JOIN accounts a ON a.id = f.account_id WHERE f.id = ?`,
+  ).bind(id).first();
+  if (!f || f.hidden || f.banned) fail(404, "notFound", "That filter is gone.");
+  return f;
+}
+
+async function getFilter(env, id) {
+  const f = await shownFilter(env, id);
+  return json({ ...summary(f, { nickname: f.nickname, country: f.creator_country }), recipe: JSON.parse(f.recipe) });
+}
+
+async function photo(env, id, which, { admin = false } = {}) {
+  if (which !== "after" && which !== "before") fail(404, "notFound", "No such photo.");
+  if (!admin) await shownFilter(env, id);
+  const object = await env.PHOTOS.get(`photos/${id}/${which}.jpg`);
+  if (!object) fail(404, "notFound", "No such photo.");
+  return new Response(object.body, { headers: { "content-type": "image/jpeg", "cache-control": admin ? "no-store" : "public, max-age=3600" } });
+}
+
+async function deletePhotos(env, id) {
+  await env.PHOTOS.delete([`photos/${id}/after.jpg`, `photos/${id}/before.jpg`]);
+}
+
+/** The city a filter may be named after: a real one, of the base look's country (the person's own without a base), with no
+ *  bundled look of that name. */
+function checkCity(cityId, baseId, accountCountry) {
+  const city = cities.get(Number(cityId));
+  if (!city) fail(400, "city", "Choose a city from the list.");
+  const base = baseId == null ? null : bases.get(baseId);
+  if (baseId != null && !base) fail(400, "base", "That look can't be shared.");
+  const country = base ? base.country : accountCountry;
+  if (city.country !== country) fail(400, "city", "Choose a city in the same country as the look it was made from.");
+  if (bundledNames.has(city.name.toLowerCase())) fail(400, "city", "The app already has a look for that city.");
+  return city;
+}
+
+async function upload(request, env) {
+  const a = await account(request, env, { write: true });
+  if (!a.terms_at) fail(403, "terms", "Accept the Filter Market terms first.");
+  const form = await request.formData().catch(() => fail(400, "badRequest", "That upload could not be read."));
+  const metaText = form.get("meta");
+  if (typeof metaText !== "string" || metaText.length > RULES.maxJSON) fail(400, "badRequest", "That upload could not be read.");
+  let meta;
+  try { meta = JSON.parse(metaText); } catch { fail(400, "badRequest", "That upload could not be read."); }
+  const city = checkCity(meta.cityId, meta.baseId ?? null, a.country);
+  const recipe = cleanRecipe(meta.recipe);
+  if (!recipe || isIdentity(recipe)) fail(400, "recipe", "Change the look a little before sharing it.");
+  const photos = {};
+  for (const which of ["after", "before"]) {
+    const file = form.get(which);
+    const bytes = file && typeof file === "object" ? new Uint8Array(await file.arrayBuffer()) : null;
+    const problem = photoProblem(bytes);
+    if (problem) fail(400, "photo", `The preview photo can't be used (${problem}).`);
+    photos[which] = bytes;
+  }
+  if (!(await underLimit(env, `upload:${a.id}`, RULES.uploadsPerDay))) fail(429, "tooMany", "That's enough sharing for today. Try again tomorrow.");
+  const id = randomHex(12);
+  const t = now();
+  try {
+    await env.DB.prepare(
+      "INSERT INTO filters (id, account_id, city_id, city, country, base_id, recipe, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    ).bind(id, a.id, city.id, city.name, city.country, meta.baseId ?? null, JSON.stringify(recipe), t).run();
+  } catch (e) {
+    if (String(e).includes("UNIQUE")) fail(409, "cityTaken", `You already shared a look named ${city.name}.`);
+    throw e;
+  }
+  await Promise.all(Object.entries(photos).map(([which, bytes]) =>
+    env.PHOTOS.put(`photos/${id}/${which}.jpg`, bytes, { httpMetadata: { contentType: "image/jpeg" } })));
+  const row = await env.DB.prepare("SELECT * FROM filters WHERE id = ?").bind(id).first();
+  return json(summary(row, a), 201);
+}
+
+async function deleteFilter(request, env, id) {
+  const a = await account(request, env);
+  const f = await env.DB.prepare("SELECT * FROM filters WHERE id = ? AND account_id = ?").bind(id, a.id).first();
+  if (!f) fail(404, "notFound", "That filter is gone.");
+  // A request still waiting is given its points back.
+  const open = await env.DB.prepare("SELECT id FROM registrations WHERE filter_id = ? AND status IN ('pending', 'needs_rename')").bind(id).all();
+  await deletePhotos(env, id);
+  await env.DB.batch([
+    ...open.results.map((r) => refund(env, a.id, r.id)),
+    ...["likes", "uses", "reports", "registrations"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE filter_id = ?`).bind(id)),
+    env.DB.prepare("DELETE FROM filters WHERE id = ?").bind(id),
+  ]);
+  return json({ deleted: true });
+}
+
+// MARK: Likes, downloads, reports and the points they earn
+
+/** Pays the filter's maker one point for `kind` by `actor`: once ever for that pair of people, however many looks the maker
+ *  shares or shares again (the point is for a new person liking or using the maker's work, not for each look). Not for
+ *  their own filter, not past their 100 for today, not from an account that has not accepted the terms or is banned. A new
+ *  account's points wait a day. */
+async function earn(env, f, actor, kind) {
+  if (f.account_id === actor.id || !actor.terms_at || actor.banned) return;
+  const t = now();
+  const dayStart = Math.floor(t / 86400) * 86400;
+  const today = await env.DB.prepare("SELECT COALESCE(SUM(delta), 0) AS n FROM points WHERE account_id = ? AND kind IN ('like', 'use') AND created_at >= ?")
+    .bind(f.account_id, dayStart).first();
+  if (today.n >= RULES.dailyEarnCap) return;
+  const availableAt = Math.max(t, actor.created_at + RULES.newAccountHold);
+  await env.DB.prepare("INSERT OR IGNORE INTO points (account_id, delta, kind, ref, available_at, created_at) VALUES (?, 1, ?, ?, ?, ?)")
+    .bind(f.account_id, kind, `${f.account_id}:${actor.id}`, availableAt, t).run();
+}
+
+async function writer(request, env) {
+  const a = await account(request, env, { write: true });
+  if (!a.terms_at) fail(403, "terms", "Accept the Filter Market terms first.");
+  return a;
+}
+
+async function like(request, env, id, on) {
+  const a = await writer(request, env);
+  const f = await shownFilter(env, id);
+  if (on) {
+    const added = await env.DB.prepare("INSERT OR IGNORE INTO likes (filter_id, account_id, created_at) VALUES (?, ?, ?)").bind(id, a.id, now()).run();
+    if (added.meta.changes) {
+      await env.DB.prepare("UPDATE filters SET likes = likes + 1 WHERE id = ?").bind(id).run();
+      await earn(env, f, a, "like");
+    }
+  } else {
+    const removed = await env.DB.prepare("DELETE FROM likes WHERE filter_id = ? AND account_id = ?").bind(id, a.id).run();
+    if (removed.meta.changes) await env.DB.prepare("UPDATE filters SET likes = MAX(likes - 1, 0) WHERE id = ?").bind(id).run();
+  }
+  const row = await env.DB.prepare("SELECT likes FROM filters WHERE id = ?").bind(id).first();
+  return json({ liked: on, likes: row.likes });
+}
+
+async function use(request, env, id) {
+  const a = await account(request, env, { write: true });
+  const f = await shownFilter(env, id);
+  const added = await env.DB.prepare("INSERT OR IGNORE INTO uses (filter_id, account_id, created_at) VALUES (?, ?, ?)").bind(id, a.id, now()).run();
+  if (added.meta.changes) {
+    await env.DB.prepare("UPDATE filters SET uses = uses + 1 WHERE id = ?").bind(id).run();
+    await earn(env, f, a, "use");
+  }
+  return json({ ...summary(f, { nickname: f.nickname, country: f.creator_country }), recipe: JSON.parse(f.recipe) });
+}
+
+async function report(request, env, id) {
+  const a = await writer(request, env);
+  const input = await body(request);
+  const reason = REPORT_REASONS.has(input.reason) ? input.reason : "other";
+  await shownFilter(env, id);
+  if (!(await underLimit(env, `report:${a.id}`, RULES.reportsPerDay))) fail(429, "tooMany", "Too many reports today.");
+  const added = await env.DB.prepare("INSERT OR IGNORE INTO reports (filter_id, account_id, reason, created_at) VALUES (?, ?, ?, ?)")
+    .bind(id, a.id, reason, now()).run();
+  if (added.meta.changes) {
+    await env.DB.prepare("UPDATE filters SET reports = reports + 1, hidden = CASE WHEN hidden = 0 AND reports + 1 >= ? THEN 1 ELSE hidden END WHERE id = ?")
+      .bind(RULES.hideAfterReports, id).run();
+  }
+  return json({ reported: true });
+}
+
+// MARK: Spending points
+
+/** One statement: the points come off only when the balance covers them (D1 runs writes one at a time). Run in a batch with
+ *  the record they pay for, so either both are written or neither. A debit that is already there (an earlier try that was cut
+ *  short) is not taken twice. */
+function spend(env, accountId, kind, ref) {
+  const t = now();
+  return env.DB.prepare(
+    `INSERT OR IGNORE INTO points (account_id, delta, kind, ref, available_at, created_at)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?5
+     WHERE (SELECT COALESCE(SUM(delta), 0) FROM points WHERE account_id = ?1 AND available_at <= ?5) >= ?6`,
+  ).bind(accountId, -RULES.pointsToSpend, kind, ref, t, RULES.pointsToSpend);
+}
+
+function refund(env, accountId, registrationId) {
+  const t = now();
+  return env.DB.prepare("INSERT OR IGNORE INTO points (account_id, delta, kind, ref, available_at, created_at) VALUES (?, ?, 'refund', ?, ?, ?)")
+    .bind(accountId, RULES.pointsToSpend, registrationId, t, t);
+}
+
+async function unlock(request, env) {
+  const a = await account(request, env, { write: true });
+  const input = await body(request);
+  const look = bases.get(input.lookId);
+  if (!look) fail(400, "look", "That look can't be opened with points.");
+  const kept = () => env.DB.prepare("SELECT 1 FROM unlocks WHERE account_id = ? AND look_id = ?").bind(a.id, look.id).first();
+  if (!(await kept())) {
+    const ref = `${a.id}:${look.id}`;
+    // The points and the opened look go in together; the look is written only where its debit is.
+    await env.DB.batch([
+      spend(env, a.id, "unlock", ref),
+      env.DB.prepare(
+        "INSERT OR IGNORE INTO unlocks (account_id, look_id, created_at) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM points WHERE kind = 'unlock' AND ref = ?4)",
+      ).bind(a.id, look.id, now(), ref),
+    ]);
+    if (!(await kept())) fail(402, "points", `You need ${RULES.pointsToSpend} points.`);
+  }
+  return me(request, env);
+}
+
+function registrationOut(r) {
+  return { id: r.id, filterId: r.filter_id, name: r.name, country: r.country, status: r.status, note: r.note, shippedVersion: r.shipped_version, createdAt: r.created_at };
+}
+
+function checkRegistrationName(text) {
+  const problem = registrationProblem(text);
+  if (problem) fail(400, problem, problem === "characters" ? "Use letters and spaces only, no emoji or symbols." : MESSAGES[problem]);
+  return tidied(text);
+}
+
+async function register(request, env) {
+  const a = await account(request, env, { write: true });
+  if (!a.paid) fail(403, "notPaid", "Registering a filter is for people who bought BOKKI Filter.");
+  const input = await body(request);
+  const name = checkRegistrationName(input.name);
+  const country = checkCountry(input.country);
+  const f = await env.DB.prepare("SELECT * FROM filters WHERE id = ? AND account_id = ?").bind(input.filterId ?? "", a.id).first();
+  if (!f) fail(404, "notFound", "That filter is gone.");
+  const open = await env.DB.prepare("SELECT 1 FROM registrations WHERE filter_id = ? AND status IN ('pending', 'needs_rename', 'approved', 'shipped')").bind(f.id).first();
+  if (open) fail(409, "alreadyRequested", "That filter has a request already.");
+  const id = randomHex(12);
+  const t = now();
+  // The points and the request go in together; the request is written only where its debit is.
+  await env.DB.batch([
+    spend(env, a.id, "registration", id),
+    env.DB.prepare(
+      `INSERT INTO registrations (id, account_id, filter_id, name, country, status, created_at, updated_at)
+       SELECT ?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?6 WHERE EXISTS (SELECT 1 FROM points WHERE kind = 'registration' AND ref = ?1)`,
+    ).bind(id, a.id, f.id, name, country, t),
+  ]);
+  if (!(await env.DB.prepare("SELECT 1 FROM registrations WHERE id = ?").bind(id).first())) fail(402, "points", `You need ${RULES.pointsToSpend} points.`);
+  return json(registrationOut(await env.DB.prepare("SELECT * FROM registrations WHERE id = ?").bind(id).first()), 201);
+}
+
+/** A new name after the admin asked for one: back to waiting, with no more points. */
+async function rename(request, env, id) {
+  const a = await account(request, env, { write: true });
+  const input = await body(request);
+  const r = await env.DB.prepare("SELECT * FROM registrations WHERE id = ? AND account_id = ?").bind(id, a.id).first();
+  if (!r) fail(404, "notFound", "That request is gone.");
+  if (r.status !== "needs_rename") fail(409, "notWaiting", "That request isn't waiting for a new name.");
+  const name = checkRegistrationName(input.name);
+  const country = input.country === undefined ? r.country : checkCountry(input.country);
+  await env.DB.prepare("UPDATE registrations SET name = ?, country = ?, status = 'pending', updated_at = ? WHERE id = ?").bind(name, country, now(), id).run();
+  return json(registrationOut(await env.DB.prepare("SELECT * FROM registrations WHERE id = ?").bind(id).first()));
+}
+
+// MARK: Admin
+
+function admin(request, env) {
+  if (!env.ADMIN_TOKEN || env.ADMIN_TOKEN.length < 32 || !constantTimeEqual(bearer(request), env.ADMIN_TOKEN)) fail(401, "admin", "Not allowed.");
+}
+
+async function adminRoute(request, env, url, parts) {
+  admin(request, env);
+  const [what, id, sub, which] = parts;
+  const method = request.method;
+  if (what === "registrations" && method === "GET" && !id) {
+    const status = url.searchParams.get("status") ?? "pending";
+    const rows = await env.DB.prepare(
+      `SELECT r.*, f.city, f.base_id, f.recipe, f.likes, f.uses, a.nickname, a.country AS account_country
+       FROM registrations r JOIN filters f ON f.id = r.filter_id JOIN accounts a ON a.id = r.account_id
+       WHERE r.status = ? ORDER BY r.created_at LIMIT 200`,
+    ).bind(status).all();
+    return json({ registrations: rows.results.map((r) => ({ ...registrationOut(r), city: r.city, baseId: r.base_id, recipe: JSON.parse(r.recipe), likes: r.likes, uses: r.uses, nickname: r.nickname })) });
+  }
+  if (what === "registrations" && method === "POST" && id) {
+    const input = await body(request);
+    const r = await env.DB.prepare("SELECT * FROM registrations WHERE id = ?").bind(id).first();
+    if (!r) fail(404, "notFound", "No such request.");
+    const note = typeof input.note === "string" ? input.note.slice(0, 500) : null;
+    const t = now();
+    if (input.action === "approve") {
+      if (r.status !== "pending") fail(409, "state", "Only a waiting request can be approved.");
+      await env.DB.batch([
+        env.DB.prepare("UPDATE registrations SET status = 'approved', note = ?, updated_at = ? WHERE id = ?").bind(note, t, id),
+        // The market copy takes the registered name: "U_MO_C · Daegu" becomes "U_MO_C · Hwarang".
+        env.DB.prepare("UPDATE filters SET official_name = ? WHERE id = ?").bind(r.name, r.filter_id),
+      ]);
+    } else if (input.action === "rename") {
+      if (r.status !== "pending") fail(409, "state", "Only a waiting request can be sent back.");
+      await env.DB.prepare("UPDATE registrations SET status = 'needs_rename', note = ?, updated_at = ? WHERE id = ?").bind(note, t, id).run();
+    } else if (input.action === "reject") {
+      if (!["pending", "needs_rename"].includes(r.status)) fail(409, "state", "Only an open request can be turned down.");
+      await env.DB.batch([
+        env.DB.prepare("UPDATE registrations SET status = 'rejected', note = ?, updated_at = ? WHERE id = ?").bind(note, t, id),
+        refund(env, r.account_id, r.id),
+      ]);
+    } else fail(400, "action", "approve, rename or reject");
+    return json(registrationOut(await env.DB.prepare("SELECT * FROM registrations WHERE id = ?").bind(id).first()));
+  }
+  if (what === "approved" && method === "GET") {
+    const rows = await env.DB.prepare(
+      `SELECT r.*, f.base_id, f.recipe, f.city, a.nickname FROM registrations r JOIN filters f ON f.id = r.filter_id JOIN accounts a ON a.id = r.account_id
+       WHERE r.status = 'approved' ORDER BY r.updated_at`,
+    ).all();
+    return json({ filters: rows.results.map((r) => ({ registrationId: r.id, filterId: r.filter_id, name: r.name, country: r.country, creator: r.nickname, baseId: r.base_id, recipe: JSON.parse(r.recipe) })) });
+  }
+  if (what === "shipped" && method === "POST") {
+    const input = await body(request);
+    const ids = Array.isArray(input.ids) ? input.ids.filter((x) => typeof x === "string").slice(0, 200) : [];
+    const version = typeof input.version === "string" ? input.version.slice(0, 32) : "";
+    if (!ids.length || !version) fail(400, "badRequest", "ids and version");
+    await env.DB.batch(ids.map((rid) => env.DB.prepare("UPDATE registrations SET status = 'shipped', shipped_version = ?, updated_at = ? WHERE id = ? AND status = 'approved'").bind(version, now(), rid)));
+    return json({ shipped: ids.length });
+  }
+  if (what === "filters" && method === "GET" && !id) {
+    const rows = await env.DB.prepare(
+      `SELECT f.*, a.nickname, a.country AS creator_country, a.id AS creator_id, a.banned,
+              (SELECT GROUP_CONCAT(reason) FROM reports WHERE filter_id = f.id) AS reasons
+       FROM filters f JOIN accounts a ON a.id = f.account_id WHERE f.reports > 0 OR f.hidden != 0 ORDER BY f.reports DESC, f.created_at DESC LIMIT 200`,
+    ).all();
+    return json({ filters: rows.results.map((f) => ({ ...summary(f, { nickname: f.nickname, country: f.creator_country }), reports: f.reports, reasons: f.reasons, creatorId: f.creator_id, banned: !!f.banned })) });
+  }
+  if (what === "filters" && id && sub === "photo" && method === "GET") return photo(env, id, which, { admin: true });
+  if (what === "filters" && id && method === "POST") {
+    const input = await body(request);
+    if (!["hide", "show"].includes(input.action)) fail(400, "action", "hide or show");
+    await env.DB.prepare("UPDATE filters SET hidden = ? WHERE id = ?").bind(input.action === "hide" ? 2 : 0, id).run();
+    return json({ ok: true });
+  }
+  if (what === "accounts" && id && method === "POST") {
+    const input = await body(request);
+    if (!["ban", "unban"].includes(input.action)) fail(400, "action", "ban or unban");
+    await env.DB.prepare("UPDATE accounts SET banned = ? WHERE id = ?").bind(input.action === "ban" ? 1 : 0, id).run();
+    return json({ ok: true });
+  }
+  if (what === "points" && method === "GET") {
+    const since = now() - 7 * 86400;
+    const rows = await env.DB.prepare(
+      `SELECT a.id, a.nickname, a.created_at, SUM(p.delta) AS earned, COUNT(*) AS events
+       FROM points p JOIN accounts a ON a.id = p.account_id WHERE p.kind IN ('like', 'use') AND p.created_at >= ?
+       GROUP BY a.id ORDER BY earned DESC LIMIT 50`,
+    ).bind(since).all();
+    return json({ earners: rows.results });
+  }
+  fail(404, "notFound", "No such page.");
+}
+
+// MARK: Routing
+
+async function route(request, env) {
+  const url = new URL(request.url);
+  const parts = url.pathname.split("/").filter(Boolean);
+  const method = request.method;
+  if (parts[0] === "admin" && parts.length === 1 && method === "GET") {
+    return new Response(adminPage, {
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        "content-security-policy": "default-src 'self'; img-src 'self' blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+      },
+    });
+  }
+  if (parts[0] !== "v1") fail(404, "notFound", "No such page.");
+  const [, what, id, sub, which] = parts;
+  if (what === "admin") return adminRoute(request, env, url, parts.slice(2));
+  if (what === "accounts" && !id && method === "POST") return createAccount(request, env);
+  if (what === "me" && !id) {
+    if (method === "GET") return me(request, env);
+    if (method === "PUT") return updateMe(request, env);
+    if (method === "DELETE") return deleteMe(request, env);
+  }
+  if (what === "me" && id === "paid" && method === "POST") return confirmPaid(request, env);
+  if (what === "filters" && !id) {
+    if (method === "GET") return listFilters(request, env, url);
+    if (method === "POST") return upload(request, env);
+  }
+  if (what === "filters" && id) {
+    if (!sub && method === "GET") return getFilter(env, id);
+    if (!sub && method === "DELETE") return deleteFilter(request, env, id);
+    if (sub === "photo" && method === "GET") return photo(env, id, which);
+    if (sub === "like" && method === "PUT") return like(request, env, id, true);
+    if (sub === "like" && method === "DELETE") return like(request, env, id, false);
+    if (sub === "use" && method === "POST") return use(request, env, id);
+    if (sub === "report" && method === "POST") return report(request, env, id);
+  }
+  if (what === "unlocks" && method === "POST") return unlock(request, env);
+  if (what === "registrations" && !id && method === "POST") return register(request, env);
+  if (what === "registrations" && id && method === "PUT") return rename(request, env, id);
+  fail(404, "notFound", "No such page.");
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      return await route(request, env);
+    } catch (e) {
+      if (e instanceof Failure) return json({ error: e.code, message: e.message }, e.status);
+      console.error(e);
+      return json({ error: "server", message: "Something went wrong. Try again." }, 500);
+    }
+  },
+};

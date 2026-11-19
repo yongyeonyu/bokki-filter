@@ -2,17 +2,38 @@ import CameraLUTRender
 import SwiftUI
 
 /// Which looks are PRO: the ones a plain `.cube` file cannot make. A look that is only a table is free; one that is a formula,
-/// a finish (vignette, glow, paper, stylize) or the custom slot belongs to PRO.
+/// a finish (vignette, glow, paper, stylize) or the custom slot belongs to PRO. A custom look the person made (or brought from
+/// the Filter Market) stands on a bundled look and is as PRO as that look is: editing a PRO look does not make it free.
 enum ProLooks {
     static func isPro(_ look: FilterLook) -> Bool { isPro(identifier: look.id) }
 
     static func isPro(identifier id: String) -> Bool {
         if id == plainLook.id { return false }
+        // Opened for good with Filter Market points.
+        if MarketUnlocks.contains(id) { return false }
         if CameraLUTRecipe.baseIdentifier(id) == CameraLUTRecipe.customIdentifier { return true }
+        if UserLooks.isNamedCustom(id) {
+            // No base (made from Original): the one free custom look, as the allowance says.
+            guard let base = UserLooks.base(of: id) else { return false }
+            return isPro(identifier: base)
+        }
         guard id.hasPrefix("shotguide-") else { return false }
         if CameraLUTRecipe.recipe(forIdentifier: id) != nil { return true }
         if let finish = CameraLUTFinish.finish(forIdentifier: id), !finish.isEmpty { return true }
         return false
+    }
+}
+
+/// PRO looks opened for good with Filter Market points (200 each). The server's record is the one that counts; this copy is
+/// what it said last (`GET /v1/me`), so the looks stay open offline.
+enum MarketUnlocks {
+    static var defaults: UserDefaults = .standard
+    private static let key = "bokki.filter.market.unlocks"
+
+    static func contains(_ id: String) -> Bool { (defaults.stringArray(forKey: key) ?? []).contains(id) }
+
+    static func set(_ ids: [String]) {
+        defaults.set(ids.filter { $0.hasPrefix("shotguide-") && $0.count < 80 }, forKey: key)
     }
 }
 

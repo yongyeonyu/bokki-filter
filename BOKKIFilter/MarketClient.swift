@@ -1,0 +1,314 @@
+import Foundation
+import Security
+
+/// The Filter Market server (server/, docs/community.md). One anonymous account per install: the server's token is kept in
+/// the keychain, never in defaults or a URL. Every answer is checked before it is used; an error carries the server's English
+/// sentence, which the app shows as it is.
+actor MarketClient {
+    struct Failure: Error, LocalizedError, Equatable {
+        let code: String
+        let message: String
+        var errorDescription: String? { message }
+
+        static let offline = Failure(code: "offline", message: "The Filter Market can't be reached. Check the connection and try again.")
+        static let closed = Failure(code: "closed", message: "The Filter Market opens soon.")
+    }
+
+    struct Creator: Codable, Sendable, Hashable {
+        let nickname: String
+        let country: String
+    }
+
+    struct Filter: Codable, Sendable, Identifiable, Hashable {
+        let id: String
+        let name: String
+        let displayName: String
+        let city: String
+        let cityId: Int
+        let cityCountry: String
+        let official: Bool
+        let creator: Creator
+        let baseId: String?
+        var likes: Int
+        let uses: Int
+        var liked: Bool?
+        let createdAt: Int
+        let photos: Photos
+        struct Photos: Codable, Sendable, Hashable { let after: String; let before: String }
+    }
+
+    /// A filter with its recipe, as brought down to be used.
+    struct Download: Decodable, Sendable {
+        let id: String
+        let name: String
+        let displayName: String
+        let creator: Creator
+        let baseId: String?
+        let recipe: AnyRecipe
+    }
+
+    /// The recipe as JSON: decoded into the engine's type by the caller (and cleaned there).
+    struct AnyRecipe: Decodable, Sendable {
+        let data: Data
+        init(from decoder: Decoder) throws {
+            let value = try JSONValue(from: decoder)
+            data = try JSONEncoder().encode(value)
+        }
+    }
+
+    struct Page: Decodable, Sendable {
+        let filters: [Filter]
+        let next: String?
+    }
+
+    struct Points: Codable, Sendable, Equatable { let available: Int; let pending: Int }
+
+    struct Registration: Codable, Sendable, Identifiable, Hashable {
+        let id: String
+        let filterId: String
+        let name: String
+        let country: String
+        let status: String
+        let note: String?
+        let shippedVersion: String?
+    }
+
+    struct Me: Decodable, Sendable {
+        let id: String
+        let nickname: String
+        let nicknameIsDefault: Bool
+        let nicknameChangeableAt: Int
+        let country: String
+        let acceptedTerms: Bool
+        let paid: Bool
+        let banned: Bool
+        let points: Points
+        let unlocks: [String]
+        let filters: [Filter]
+        let registrations: [Registration]
+    }
+
+    private struct Created: Decodable { let id: String; let token: String; let nickname: String; let country: String }
+    private struct ErrorBody: Decodable { let error: String; let message: String }
+
+    let base: URL?
+    private let session: URLSession
+    private let keychain: MarketKeychain
+
+    init(base: URL? = MarketClient.configuredBase, session: URLSession = .shared, keychain: MarketKeychain = MarketKeychain()) {
+        self.base = base
+        self.session = session
+        self.keychain = keychain
+    }
+
+    /// From the app's Info.plist (`BokkiMarketURL`, empty until the server is deployed). A debug build can point elsewhere
+    /// with `-BokkiMarketURL http://localhost:8787`.
+    static var configuredBase: URL? {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-BokkiMarketURL"), i + 1 < args.count { return URL(string: args[i + 1]) }
+        #endif
+        guard let text = Bundle.main.object(forInfoDictionaryKey: "BokkiMarketURL") as? String, !text.isEmpty,
+              let url = URL(string: text), url.scheme == "https" else { return nil }
+        return url
+    }
+
+    var isOpen: Bool { base != nil }
+    var hasAccount: Bool { keychain.token() != nil }
+
+    // MARK: Account
+
+    /// The account, made now if there is none: with the country and nickname chosen on the first launch (nil: the server's
+    /// default name).
+    func ensureAccount(country: String, nickname: String?) async throws {
+        guard keychain.token() == nil else { return }
+        var body: [String: Any] = ["country": country]
+        if let nickname, !nickname.isEmpty { body["nickname"] = nickname }
+        let created: Created = try await send("POST", "/v1/accounts", json: body, signed: false)
+        guard created.token.count == 64, created.token.allSatisfy(\.isHexDigit) else { throw Failure(code: "server", message: "Something went wrong. Try again.") }
+        keychain.save(created.token)
+    }
+
+    func me() async throws -> Me { try await send("GET", "/v1/me") }
+
+    func update(nickname: String? = nil, country: String? = nil, acceptTerms: Bool = false) async throws -> Me {
+        var body: [String: Any] = [:]
+        if let nickname { body["nickname"] = nickname }
+        if let country { body["country"] = country }
+        if acceptTerms { body["acceptTerms"] = true }
+        return try await send("PUT", "/v1/me", json: body)
+    }
+
+    func deleteAccount() async throws {
+        struct Done: Decodable { let deleted: Bool }
+        let _: Done = try await send("DELETE", "/v1/me")
+        keychain.save(nil)
+    }
+
+    func confirmPaid(signedTransaction: String) async throws {
+        struct Done: Decodable { let paid: Bool }
+        let _: Done = try await send("POST", "/v1/me/paid", json: ["signedTransaction": signedTransaction])
+    }
+
+    // MARK: Filters
+
+    func filters(sort: String, cursor: String?) async throws -> Page {
+        var path = "/v1/filters?sort=\(sort == "new" ? "new" : "popular")"
+        if let cursor, cursor.allSatisfy(\.isNumber) { path += "&cursor=\(cursor)" }
+        return try await send("GET", path, optionalSign: true)
+    }
+
+    func photo(_ path: String) async throws -> Data {
+        guard let base, path.hasPrefix("/v1/filters/"), let url = URL(string: path, relativeTo: base) else { throw Failure.closed }
+        let (data, response) = try await load(URLRequest(url: url))
+        guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 2_000_000 else { throw Failure(code: "photo", message: "The photo can't be shown.") }
+        return data
+    }
+
+    func like(_ id: String, _ on: Bool) async throws -> Int {
+        struct Liked: Decodable { let likes: Int }
+        let liked: Liked = try await send(on ? "PUT" : "DELETE", "/v1/filters/\(safe(id))/like")
+        return liked.likes
+    }
+
+    /// Records the download (a point for the maker, once) and brings the recipe.
+    func use(_ id: String) async throws -> Download { try await send("POST", "/v1/filters/\(safe(id))/use") }
+
+    func report(_ id: String, reason: String) async throws {
+        struct Done: Decodable { let reported: Bool }
+        let _: Done = try await send("POST", "/v1/filters/\(safe(id))/report", json: ["reason": reason])
+    }
+
+    func delete(_ id: String) async throws {
+        struct Done: Decodable { let deleted: Bool }
+        let _: Done = try await send("DELETE", "/v1/filters/\(safe(id))")
+    }
+
+    /// Shares a look: the city it is named after, the bundled look it stands on, its recipe, and the two preview photos.
+    func upload(cityId: Int, baseId: String?, recipe: Data, after: Data, before: Data) async throws -> Filter {
+        var meta: [String: Any] = ["cityId": cityId, "recipe": try JSONSerialization.jsonObject(with: recipe)]
+        if let baseId { meta["baseId"] = baseId }
+        let boundary = "bokki-\(UUID().uuidString)"
+        var body = Data()
+        func part(_ name: String, filename: String? = nil, type: String, _ data: Data) {
+            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"".utf8))
+            if let filename { body.append(Data("; filename=\"\(filename)\"".utf8)) }
+            body.append(Data("\r\nContent-Type: \(type)\r\n\r\n".utf8))
+            body.append(data)
+            body.append(Data("\r\n".utf8))
+        }
+        part("meta", type: "application/json", try JSONSerialization.data(withJSONObject: meta))
+        part("after", filename: "after.jpg", type: "image/jpeg", after)
+        part("before", filename: "before.jpg", type: "image/jpeg", before)
+        body.append(Data("--\(boundary)--\r\n".utf8))
+        return try await send("POST", "/v1/filters", body: body, contentType: "multipart/form-data; boundary=\(boundary)")
+    }
+
+    // MARK: Points
+
+    func unlock(_ lookId: String) async throws -> Me { try await send("POST", "/v1/unlocks", json: ["lookId": lookId]) }
+
+    func register(filterId: String, name: String, country: String) async throws -> Registration {
+        try await send("POST", "/v1/registrations", json: ["filterId": filterId, "name": name, "country": country])
+    }
+
+    func rename(_ id: String, name: String, country: String) async throws -> Registration {
+        try await send("PUT", "/v1/registrations/\(safe(id))", json: ["name": name, "country": country])
+    }
+
+    // MARK: Plumbing
+
+    private func safe(_ id: String) -> String { id.filter { $0.isHexDigit } }
+
+    private func send<T: Decodable>(_ method: String, _ path: String, json: [String: Any]? = nil, body: Data? = nil,
+                                    contentType: String? = nil, signed: Bool = true, optionalSign: Bool = false) async throws -> T {
+        guard let base, let url = URL(string: path, relativeTo: base) else { throw Failure.closed }
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        request.httpMethod = method
+        if let json {
+            request.httpBody = try JSONSerialization.data(withJSONObject: json)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        } else if let body {
+            request.httpBody = body
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        }
+        if signed || optionalSign, let token = keychain.token() {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        } else if signed {
+            throw Failure(code: "signedOut", message: "Set up your nickname first.")
+        }
+        let (data, response) = try await load(request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            if let error = try? JSONDecoder().decode(ErrorBody.self, from: data) {
+                // A token the server no longer knows (the account was deleted elsewhere): start again on the next use.
+                if error.error == "signedOut" { keychain.save(nil) }
+                throw Failure(code: error.error, message: error.message)
+            }
+            throw Failure(code: "server", message: "Something went wrong. Try again.")
+        }
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw Failure(code: "server", message: "Something went wrong. Try again.")
+        }
+    }
+
+    private func load(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        do {
+            return try await session.data(for: request)
+        } catch {
+            throw Failure.offline
+        }
+    }
+}
+
+/// Any JSON value, to carry a recipe through without knowing its fields.
+enum JSONValue: Codable, Sendable {
+    case null, bool(Bool), number(Double), string(String), array([JSONValue]), object([String: JSONValue])
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let b = try? c.decode(Bool.self) { self = .bool(b) }
+        else if let n = try? c.decode(Double.self) { self = .number(n) }
+        else if let s = try? c.decode(String.self) { self = .string(s) }
+        else if let a = try? c.decode([JSONValue].self) { self = .array(a) }
+        else { self = .object(try c.decode([String: JSONValue].self)) }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .null: try c.encodeNil()
+        case .bool(let b): try c.encode(b)
+        case .number(let n): try c.encode(n)
+        case .string(let s): try c.encode(s)
+        case .array(let a): try c.encode(a)
+        case .object(let o): try c.encode(o)
+        }
+    }
+}
+
+/// The account's token in the keychain, readable only on this device while it is unlocked.
+struct MarketKeychain: Sendable {
+    var service = "com.bokki.filter.market"
+
+    func token() -> String? {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                    kSecAttrAccount as String: "token", kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    func save(_ token: String?) {
+        let match: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "token"]
+        SecItemDelete(match as CFDictionary)
+        guard let token else { return }
+        var add = match
+        add[kSecValueData as String] = Data(token.utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        SecItemAdd(add as CFDictionary, nil)
+    }
+}

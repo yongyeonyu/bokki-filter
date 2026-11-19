@@ -2,7 +2,7 @@ import XCTest
 
 final class ExportUITests: XCTestCase {
     private func launch(_ extra: [String] = []) -> XCUIApplication {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto"] + extra
         app.launch()
         return app
@@ -45,7 +45,7 @@ final class ExportUITests: XCTestCase {
     }
 
     func testTheChooseMenuOffersPhotosAndFiles() {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launch()
         let choose = app.buttons["bokki.filter.choose"]
         XCTAssertTrue(choose.waitForExistence(timeout: 15))
@@ -55,7 +55,7 @@ final class ExportUITests: XCTestCase {
     }
 
     func testTryASampleOpensTheEditor() {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial"]
         app.launch()
         let sample = app.buttons["bokki.filter.sample"]

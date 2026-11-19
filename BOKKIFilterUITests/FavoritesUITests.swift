@@ -2,7 +2,7 @@ import XCTest
 
 final class FavoritesUITests: XCTestCase {
     func testTheHeartKeepsALookAndTheTabShowsIt() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]
         app.launch()
         let heart = app.buttons["bokki.filter.favorite"]

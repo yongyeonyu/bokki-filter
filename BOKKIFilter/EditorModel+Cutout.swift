@@ -144,6 +144,29 @@ extension EditorModel {
         cutout = current
     }
 
+    enum CutoutPart: String, Identifiable { case inside, outside; var id: String { rawValue } }
+
+    /// The look a part has: its own, or the one chosen for the whole picture.
+    func cutoutLook(_ part: CutoutPart) -> FilterLook? {
+        (part == .inside ? cutout?.insideLook : cutout?.outsideLook) ?? selectedLook
+    }
+
+    /// Gives a part its own look (the whole picture's look: it follows that one again). A part that took none of the look
+    /// is given all of it, so the choice shows.
+    func setCutoutLook(_ part: CutoutPart, to look: FilterLook) {
+        guard var current = cutout else { return }
+        let own: FilterLook? = look.id == selected ? nil : look
+        switch part {
+        case .inside:
+            current.insideLook = own
+            if current.inside <= 0 { current.inside = 1 }
+        case .outside:
+            current.outsideLook = own
+            if current.outside <= 0, look.id != plainLook.id { current.outside = 1 }
+        }
+        cutout = current
+    }
+
     func setOutside(_ strength: Double) {
         guard var current = cutout else { return }
         current.outside = strength

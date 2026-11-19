@@ -170,6 +170,16 @@ final class Store {
         return Entitlements(trialStart: start, unlocked: owned)
     }
 
+    /// The unlock's signed transaction, for the Filter Market server to confirm with Apple (registering a look needs a paid
+    /// copy). Nil without the unlock.
+    nonisolated static func unlockTransactionJWS() async -> String? {
+        for await result in Transaction.currentEntitlements {
+            guard case .verified(let transaction) = result, transaction.revocationDate == nil, transaction.productID == unlockID else { continue }
+            return result.jwsRepresentation
+        }
+        return nil
+    }
+
     nonisolated static func signedAppStoreTime() async -> Date? {
         if case .verified(let app)? = try? await AppTransaction.refresh() { return app.signedDate }
         return nil

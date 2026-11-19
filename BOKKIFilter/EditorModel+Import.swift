@@ -258,7 +258,9 @@ extension EditorModel {
     func trySample() {
         beginImport {
             let copies = await Task.detached(priority: .userInitiated) { Self.copyIntoApp(Self.sampleURLs()) }.value
-            return copies.map(ImportedItem.file)
+            let items = copies.map(ImportedItem.file)
+            self.sampleItemIDs = Set(items.map(\.id))
+            return items
         }
     }
 }

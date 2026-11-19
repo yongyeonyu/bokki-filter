@@ -161,18 +161,194 @@ struct AdvancedColor: View {
                 row("Skin care", \.skinProtection, 0...1, 0)
                 row("Exposure", \.exposure, -1.5...1.5, 0)
             }
+            if !recipe.bands.isEmpty { ranges }
+            steps
         }
         .font(.system(.subheadline, design: .rounded))
         .accessibilityIdentifier("bokki.filter.advanced")
+    }
+
+    /// Each colour range the chart made, in full: how wide it reaches, which colours and tones it touches, how far it goes.
+    private var ranges: some View {
+        DisclosureGroup("Colour ranges") {
+            ForEach(recipe.bands.indices, id: \.self) { i in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Self.rangeName(hue: recipe.bands[i].hue))
+                        .font(.system(.footnote, design: .rounded).weight(.semibold))
+                        .padding(.top, 6)
+                    row("Centre", \.bands[i].hue, 0...360, 0)
+                    row("Full width", \.bands[i].full, 5...60, 25)
+                    row("Fade width", \.bands[i].fade, 5...120, 55)
+                    row("From colour", \.bands[i].chromaLow, 0...0.4, 0.02)
+                    row("To colour", \.bands[i].chromaHigh, 0...0.4, 0.05)
+                    row("From dark", \.bands[i].lightnessLow, -1...2, -1)
+                    row("To light", \.bands[i].lightnessHigh, -1...2, 2)
+                    row("Hue", \.bands[i].hueShift, -90...90, 0)
+                    row("Colour", \.bands[i].chroma, 0...3, 1)
+                    row("Light", \.bands[i].lightness, -0.3...0.3, 0)
+                    row("Colour cap", \.bands[i].chromaCeiling, 0.05...10, 10)
+                }
+            }
+        }
+        .accessibilityIdentifier("bokki.filter.advanced.ranges")
+    }
+
+    /// Colours a table cannot make: hues kept to a few steps, tones pushed to a few levels, a part of the spectrum turned over.
+    private var steps: some View {
+        DisclosureGroup("Steps and folds") {
+            VStack(alignment: .leading, spacing: 2) {
+                if !CameraLUTHighPerformance.isEnabled {
+                    Text("This iPhone shows the look without these. Newer iPhones show them.")
+                        .font(.system(.caption, design: .rounded))
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 4)
+                }
+                row("Hue steps", \.hueSteps, 0...24, 0, step: 1)
+                if recipe.hueSteps >= 1 {
+                    row("Steps at", \.hueStepOffset, 0...360, 0)
+                    row("Left out", \.droppedChroma, 0...1, 1)
+                    row("Sharpness", \.stepSharpness, 0...1, 0.7)
+                    stepMask
+                }
+                row("Tone steps", \.toneSteps, 0...8, 0, step: 1)
+                if recipe.toneSteps >= 2 {
+                    row("Lean", \.toneBias, -1...1, 0)
+                    row("Tone pull", \.toneStepStrength, 0...1, 0)
+                    toggle("Toward grey", \.toneTowardMiddle)
+                }
+                row("Fold width", \.foldWidth, 0...180, 0)
+                if recipe.foldWidth > 0 {
+                    row("Fold at", \.foldHue, 0...360, 0)
+                    toggle("Overlap", \.foldOverlaps)
+                }
+            }
+        }
+        .accessibilityIdentifier("bokki.filter.advanced.steps")
+    }
+
+    /// One chip per hue step: on keeps its colour, off takes it out (by "Left out").
+    private var stepMask: some View {
+        let count = Int(recipe.hueSteps)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Kept colours").font(.system(.footnote, design: .rounded))
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 6)], spacing: 6) {
+                ForEach(0..<count, id: \.self) { step in
+                    let kept = Self.keeps(step, mask: recipe.hueStepMask)
+                    let hue = (recipe.hueStepOffset + Double(step) * 360 / Double(max(count, 1))).truncatingRemainder(dividingBy: 360)
+                    Button {
+                        recipe.hueStepMask = Self.toggled(step, mask: recipe.hueStepMask, count: count)
+                        onChange()
+                    } label: {
+                        Circle()
+                            .fill(Color(hue: Self.screenHue(hue), saturation: kept ? 0.75 : 0.1, brightness: kept ? 0.9 : 0.75))
+                            .frame(width: 30, height: 30)
+                            .overlay(Circle().stroke(.primary.opacity(kept ? 0.5 : 0.15), lineWidth: kept ? 2 : 1))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Step \(step + 1)")
+                    .accessibilityAddTraits(kept ? .isSelected : [])
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    /// A mask of 0 keeps every step; otherwise a set bit keeps that step.
+    nonisolated static func keeps(_ step: Int, mask: Int) -> Bool { mask == 0 || mask & (1 << step) != 0 }
+
+    /// The mask with one step switched. Switching from "all kept" keeps all but that one; keeping every step again is 0.
+    nonisolated static func toggled(_ step: Int, mask: Int, count: Int) -> Int {
+        let all = (1 << count) - 1
+        let current = mask == 0 ? all : mask & all
+        let next = current ^ (1 << step)
+        return next == all ? 0 : next
+    }
+
+    /// OKLCh hue (degrees) to the colour wheel SwiftUI draws, near enough for a chip.
+    nonisolated static func screenHue(_ okHue: Double) -> Double {
+        ((okHue - 29 + 360).truncatingRemainder(dividingBy: 360)) / 360
+    }
+
+    /// The chart range nearest a hue: "Red", "Blue"…
+    nonisolated static func rangeName(hue: Double) -> String {
+        CustomRecipe.ranges.min { abs(angle($0.hue, hue)) < abs(angle($1.hue, hue)) }?.name ?? "Range"
+    }
+
+    private nonisolated static func angle(_ a: Double, _ b: Double) -> Double {
+        let d = (a - b).truncatingRemainder(dividingBy: 360)
+        return d > 180 ? d - 360 : (d < -180 ? d + 360 : d)
+    }
+
+    private func toggle(_ title: String, _ path: WritableKeyPath<CameraLUTRecipe, Bool>) -> some View {
+        Toggle(title, isOn: Binding(get: { recipe[keyPath: path] }, set: { recipe[keyPath: path] = $0; onChange() }))
+            .font(.system(.footnote, design: .rounded))
+            .frame(minHeight: 44)
     }
 
     private func row(_ title: String, _ path: WritableKeyPath<CameraLUTRecipe, Double>, _ range: ClosedRange<Double>, _ neutral: Double,
                      step: Double? = nil) -> some View {
         HStack(spacing: 10) {
             Text(title).font(.system(.footnote, design: .rounded)).frame(width: 96, alignment: .leading)
-            Slider(value: Binding(get: { recipe[keyPath: path] }, set: { value in recipe[keyPath: path] = value; onChange() }), in: range)
+            Slider(value: Binding(get: { recipe[keyPath: path] },
+                                  set: { value in recipe[keyPath: path] = step.map { (value / $0).rounded() * $0 } ?? value; onChange() }),
+                   in: range)
                 .accessibilityLabel(title)
-            Text(verbatim: String(format: "%+.0f", (recipe[keyPath: path] - neutral) / (range.upperBound - range.lowerBound) * 200))
+            Text(verbatim: step != nil ? String(format: "%.0f", recipe[keyPath: path])
+                 : String(format: "%+.0f", (recipe[keyPath: path] - neutral) / (range.upperBound - range.lowerBound) * 200))
+                .font(.system(.caption, design: .monospaced)).frame(width: 36, alignment: .trailing)
+        }
+        .frame(minHeight: 36)
+    }
+}
+
+/// What a cube cannot carry, for this look alone: darker corners, the two glows, paper, local tone, a glow on faces and a
+/// drawing style.
+/// A look made from a bundled one starts with that look's own (Miami's bloom, Brussels's comic style).
+struct FinishControls: View {
+    @Binding var finish: UserFinish
+
+    var body: some View {
+        DisclosureGroup("Finish") {
+            VStack(spacing: 2) {
+                row("Vignette", \.vignette, id: "vignette")
+                row("Bloom", \.bloom, id: "bloom")
+                row("Halation", \.halation, id: "halation")
+                row("Paper", \.paper, id: "paper")
+                row("Local tone", \.localTone, id: "localTone")
+                row("Face glow", \.faceGlow, id: "faceGlow")
+                HStack(spacing: 10) {
+                    Text("Style").font(.system(.footnote, design: .rounded)).frame(width: 96, alignment: .leading)
+                    Picker("Style", selection: $finish.style) {
+                        Text("None").tag(UserFinish.Style?.none)
+                        ForEach(UserFinish.Style.allCases, id: \.self) { style in
+                            Text(style.title).tag(UserFinish.Style?.some(style))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("bokki.filter.finish.style")
+                }
+                .frame(minHeight: 44)
+                if finish.style?.isPhotoOnly == true {
+                    Text("Old print is for photos. Videos get the look without it.")
+                        .font(.system(.caption, design: .rounded))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .font(.system(.subheadline, design: .rounded))
+    }
+
+    private func row(_ title: String, _ path: WritableKeyPath<UserFinish, Double>, id: String) -> some View {
+        HStack(spacing: 10) {
+            Text(title).font(.system(.footnote, design: .rounded)).frame(width: 96, alignment: .leading)
+            Slider(value: Binding(get: { finish[keyPath: path] }, set: { finish[keyPath: path] = $0 }), in: UserFinish.range)
+                .accessibilityLabel(title)
+                .accessibilityIdentifier("bokki.filter.finish.\(id)")
+            Text(verbatim: String(format: "%.0f", finish[keyPath: path] * 100))
                 .font(.system(.caption, design: .monospaced)).frame(width: 36, alignment: .trailing)
         }
         .frame(minHeight: 36)

@@ -252,8 +252,11 @@ enum VideoFilter {
         return { image, time in
             let faces = tracker?.faces(in: image, at: time) ?? []
             do {
-                return try renderer.filteredImage(image, lut: cube, intensity: intensity, preparedCube: prepared,
-                                                  canvas: image.extent, faces: faces)
+                let graded = try renderer.filteredImage(image, lut: cube, intensity: intensity, preparedCube: prepared,
+                                                        canvas: image.extent, faces: faces)
+                // A custom look's own finish, as the engine draws a bundled look's (no style that is for photos only).
+                return UserFinish.apply(to: graded, id: cube.descriptor.identifier, canvas: image.extent, intensity: intensity,
+                                        faces: faces, stills: false)
             } catch {
                 failures?.record()
                 return image

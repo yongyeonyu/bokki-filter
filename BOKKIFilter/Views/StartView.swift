@@ -80,7 +80,7 @@ struct StartView: View {
             }
             .hoverEffect(.lift)
             .accessibilityIdentifier("bokki.filter.choose")
-            if !model.projects.isEmpty { projectList }
+            // The sample stays with the main button, so a long project list never pushes it off a short screen.
             Button { model.trySample() } label: {
                 Text("Try a sample")
                     .font(.system(size: bodySize, weight: .regular, design: .rounded))
@@ -90,6 +90,7 @@ struct StartView: View {
             }
             .hoverEffect(.highlight)
             .accessibilityIdentifier("bokki.filter.sample")
+            if !model.projects.isEmpty { projectList }
         }
     }
 

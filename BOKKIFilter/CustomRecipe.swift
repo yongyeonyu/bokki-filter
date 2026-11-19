@@ -32,6 +32,19 @@ enum CustomRecipe {
         clean.lightnessFlip = fit(recipe.lightnessFlip, 0...1, 0)
         clean.skinProtection = fit(recipe.skinProtection, 0...1, 0)
         clean.exposure = fit(recipe.exposure, -1.5...1.5, 0)
+        // Steps and folds (high-performance phones draw them; others show the look without them).
+        clean.hueSteps = fit(recipe.hueSteps, 0...24, 0).rounded()
+        clean.hueStepOffset = fit(recipe.hueStepOffset, 0...360, 0)
+        clean.hueStepMask = min(max(recipe.hueStepMask, 0), 0xFF_FFFF)
+        clean.droppedChroma = fit(recipe.droppedChroma, 0...1, 1)
+        clean.stepSharpness = fit(recipe.stepSharpness, 0...1, 0.7)
+        clean.toneSteps = fit(recipe.toneSteps, 0...8, 0).rounded()
+        clean.toneBias = fit(recipe.toneBias, -1...1, 0)
+        clean.toneStepStrength = fit(recipe.toneStepStrength, 0...1, 0)
+        clean.toneTowardMiddle = recipe.toneTowardMiddle
+        clean.foldHue = fit(recipe.foldHue, 0...360, 0)
+        clean.foldWidth = fit(recipe.foldWidth, 0...180, 0)
+        clean.foldOverlaps = recipe.foldOverlaps
         clean.replacesCube = recipe.replacesCube
         clean.bands = recipe.bands.prefix(CameraLUTRecipe.maximumBands).map { band in
             var b = band

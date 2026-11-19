@@ -1,0 +1,269 @@
+{
+  "version": 1,
+  "about": "What a Filter Market recipe may hold: [lowest, highest, neutral]. The app's CustomRecipe.sanitized keeps the same bounds (RecipeRangesTests); the server clamps to them (server/src/recipe.js). Integers are rounded. \"finish\" and \"styles\" are a custom look's finish (the app's UserFinish), kept under the recipe's \"finish\" key.",
+  "maxBands": 6,
+  "fields": {
+    "baseChroma": [
+      0,
+      2.5,
+      1
+    ],
+    "tint": [
+      -0.08,
+      0.08,
+      0
+    ],
+    "warmth": [
+      -0.08,
+      0.08,
+      0
+    ],
+    "shadowWarmth": [
+      -0.08,
+      0.08,
+      0
+    ],
+    "highlightWarmth": [
+      -0.08,
+      0.08,
+      0
+    ],
+    "contrast": [
+      -0.5,
+      0.5,
+      0
+    ],
+    "shadows": [
+      -0.2,
+      0.2,
+      0
+    ],
+    "highlights": [
+      -0.2,
+      0.2,
+      0
+    ],
+    "shadowTint": [
+      -0.08,
+      0.08,
+      0
+    ],
+    "highlightTint": [
+      -0.08,
+      0.08,
+      0
+    ],
+    "lightnessTwist": [
+      -120,
+      120,
+      0
+    ],
+    "chromaTwist": [
+      -300,
+      300,
+      0
+    ],
+    "attractors": [
+      0,
+      12,
+      0
+    ],
+    "attractorHue": [
+      0,
+      360,
+      0
+    ],
+    "attractorStrength": [
+      0,
+      1,
+      0
+    ],
+    "chromaDensity": [
+      0,
+      1.5,
+      0
+    ],
+    "lightnessFlip": [
+      0,
+      1,
+      0
+    ],
+    "skinProtection": [
+      0,
+      1,
+      0
+    ],
+    "exposure": [
+      -1.5,
+      1.5,
+      0
+    ],
+    "hueSteps": [
+      0,
+      24,
+      0
+    ],
+    "hueStepOffset": [
+      0,
+      360,
+      0
+    ],
+    "hueStepMask": [
+      0,
+      16777215,
+      0
+    ],
+    "droppedChroma": [
+      0,
+      1,
+      1
+    ],
+    "stepSharpness": [
+      0,
+      1,
+      0.7
+    ],
+    "toneSteps": [
+      0,
+      8,
+      0
+    ],
+    "toneBias": [
+      -1,
+      1,
+      0
+    ],
+    "toneStepStrength": [
+      0,
+      1,
+      0
+    ],
+    "foldHue": [
+      0,
+      360,
+      0
+    ],
+    "foldWidth": [
+      0,
+      180,
+      0
+    ]
+  },
+  "integers": [
+    "attractors",
+    "hueSteps",
+    "hueStepMask",
+    "toneSteps"
+  ],
+  "flags": [
+    "toneTowardMiddle",
+    "foldOverlaps"
+  ],
+  "band": {
+    "hue": [
+      0,
+      360,
+      0
+    ],
+    "full": [
+      5,
+      60,
+      25
+    ],
+    "fade": [
+      5,
+      120,
+      55
+    ],
+    "chromaLow": [
+      0,
+      0.4,
+      0.02
+    ],
+    "chromaHigh": [
+      0,
+      0.4,
+      0.05
+    ],
+    "lightnessLow": [
+      -1,
+      2,
+      -1
+    ],
+    "lightnessHigh": [
+      -1,
+      2,
+      2
+    ],
+    "hueShift": [
+      -90,
+      90,
+      0
+    ],
+    "chroma": [
+      0,
+      3,
+      1
+    ],
+    "lightness": [
+      -0.3,
+      0.3,
+      0
+    ],
+    "chromaCeiling": [
+      0.05,
+      10,
+      10
+    ]
+  },
+  "bandAtLeast": {
+    "fade": "full",
+    "chromaHigh": "chromaLow",
+    "lightnessHigh": "lightnessLow"
+  },
+  "finish": {
+    "vignette": [
+      0,
+      1,
+      0
+    ],
+    "bloom": [
+      0,
+      1,
+      0
+    ],
+    "halation": [
+      0,
+      1,
+      0
+    ],
+    "paper": [
+      0,
+      1,
+      0
+    ],
+    "localTone": [
+      0,
+      1,
+      0
+    ],
+    "faceGlow": [
+      0,
+      1,
+      0
+    ]
+  },
+  "styles": [
+    "comic",
+    "animation",
+    "sketch",
+    "watercolor",
+    "oil",
+    "game",
+    "colourSteps",
+    "pop",
+    "film",
+    "digicam",
+    "oldPrint"
+  ]
+}

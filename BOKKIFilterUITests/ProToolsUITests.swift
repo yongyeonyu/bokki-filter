@@ -9,7 +9,7 @@ final class ProToolsUITests: XCTestCase {
     }
 
     func testTheEditorShowsTheProToolsAndTheCutOutPaintsAPart() {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]
         app.launch()
         let cutout = app.buttons["bokki.filter.cutout"]
@@ -32,8 +32,8 @@ final class ProToolsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["bokki.filter.cutout"].waitForExistence(timeout: 5))
     }
 
-    func testTappingAThingInTheCutOutChoosesItWithMobileSAM() {
-        let app = XCUIApplication()
+    func testTappingAThingInTheCutOutChoosesItWithMobileSAM() throws {
+        let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]
         app.launch()
         let cutout = app.buttons["bokki.filter.cutout"]
@@ -67,6 +67,22 @@ final class ProToolsUITests: XCTestCase {
         let selected = app.sliders["bokki.filter.cutout.inside"]
         XCTAssertTrue(selected.exists)
         selected.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).press(forDuration: 0.3, thenDragTo: selected.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)))
+        // The background gets a look of its own from the list that comes up under the picture.
+        let backgroundLook = app.buttons["bokki.filter.cutout.look.outside"]
+        XCTAssertTrue(backgroundLook.exists)
+        backgroundLook.tap()
+        let done = app.buttons["bokki.filter.cutout.looks.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let picks = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bokki.filter.cutout.pick.shotguide' AND identifier != 'bokki.filter.cutout.pick.shotguide-kyoto_film'"))
+        XCTAssertTrue(picks.firstMatch.waitForExistence(timeout: 5))
+        let onScreen = try XCTUnwrap(picks.allElementsBoundByIndex.first { $0.isHittable }, "a look on screen")
+        onScreen.tap()
+        sleep(3)
+        attach(app, "backgroundLook")
+        done.tap()
+        XCTAssertTrue(app.segmentedControls["bokki.filter.cutout.tool"].waitForExistence(timeout: 5))
+        sleep(1)
+        attach(app, "afterLook")
         // Two fingers zoom in for fine work; the lasso and the brush are there.
         canvas.pinch(withScale: 2.5, velocity: 2)
         XCTAssertTrue((canvas.value as? String ?? "").hasPrefix("Zoomed"), "zoomed in: \(canvas.value ?? "")")
@@ -78,7 +94,7 @@ final class ProToolsUITests: XCTestCase {
     }
 
     func testSavingAProjectAndOpeningItFromTheFirstScreen() {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial"]
         app.launch()
         let sample = app.buttons["bokki.filter.sample"]

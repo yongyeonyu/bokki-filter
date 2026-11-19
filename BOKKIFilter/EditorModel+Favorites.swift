@@ -66,16 +66,72 @@ extension EditorModel {
         look.id == CameraLUTRecipe.customIdentifier || UserLooks.isNamedCustom(look.id)
     }
 
-    /// The colour editor (PRO). On a look that is not a custom one it works on the custom slot, which becomes the open look.
+    /// The colour editor. A custom look of the person's own is edited as it is (free too: that is their one). A bundled one is
+    /// opened as it is, and the first change makes a custom look of it named after a city ("Busan" from Seoul), so the bundled
+    /// look stays as it was; that needs room for one more (CustomAllowance). The custom slot is PRO. A look from the Filter
+    /// Market is used as it is.
     func openColorEditor() {
-        guard requirePro() else { return }
-        if let look = selectedLook, isColorEditable(look) {
+        if let look = selectedLook, look.id != plainLook.id, look.id != CameraLUTRecipe.customIdentifier {
+            if UserLooks.isDownloaded(look.id) { message = CustomAllowance.marketLookMessage; return }
+            if UserLooks.isNamedCustom(look.id) { tuning = look; return }
+            guard hasCustomRoom else { message = CustomAllowance.fullMessage; return }
+            guard !cityChoices(for: look).isEmpty else { message = CustomAllowance.noCityMessage; return }
             tuning = look
             return
         }
+        guard requirePro() else { return }
         guard let slot = looks.first(where: { $0.id == CameraLUTRecipe.customIdentifier }) else { return }
+        // No look chosen (Original): editing starts from nothing, not from what the slot held last time.
+        if selected != slot.id {
+            UserLooks.saveRecipe(nil, forIdentifier: slot.id)
+            UserLooks.saveFinish(nil, forIdentifier: slot.id)
+        }
         selected = slot.id
         tuning = slot
+    }
+
+    /// Room for one more custom look: always with PRO, one in all without.
+    var hasCustomRoom: Bool {
+        CustomAllowance.hasRoom(made: UserLooks.madeCount, downloaded: UserLooks.downloadedCount, hasPro: store.hasPro)
+    }
+
+    /// The person's country (chosen on the first launch; the phone's region until then).
+    var accountCountry: String {
+        defaults.string(forKey: Self.countryKey) ?? CityNames.deviceCountry() ?? "US"
+    }
+
+    nonisolated static let countryKey = "bokki.filter.community.country"
+
+    /// The cities a custom look made from `source` may be named after: of the base look's country (the person's own when
+    /// there is no base), with no look in the app and none of the person's own custom looks under that name.
+    func cityChoices(for source: FilterLook?) -> [City] {
+        let base = source.flatMap(baseLook(of:))
+        let country = base.flatMap { CameraLUTPresets.flag(forIdentifier: $0.id) }.flatMap(CityNames.country(ofFlag:)) ?? accountCountry
+        let taken = Set(looks.filter { !UserLooks.isDownloaded($0.id) }.map(\.name))
+        return CityNames.choices(country: country, taken: taken)
+    }
+
+    /// A look that came with the app (a city look), not one of the person's own.
+    func isBundled(_ look: FilterLook) -> Bool {
+        look.id != plainLook.id && look.id != CameraLUTRecipe.customIdentifier && !look.id.hasPrefix("user-")
+    }
+
+    /// The bundled look a look stands on: itself, or a custom look's base.
+    func baseLook(of look: FilterLook) -> FilterLook? {
+        if isColorEditable(look) { return UserLooks.base(of: look.id).flatMap { id in looks.first { $0.id == id } } }
+        return look.id == plainLook.id ? nil : look
+    }
+
+    /// The first change to a bundled look in the colour editor: a custom look of its own, named after the first city it may
+    /// take, chosen, that takes the change.
+    func forkLook(_ look: FilterLook, recipe: CameraLUTRecipe) -> FilterLook? {
+        guard hasCustomRoom else { message = CustomAllowance.fullMessage; return nil }
+        guard let city = cityChoices(for: look).first else { message = CustomAllowance.noCityMessage; return nil }
+        guard let made = UserLooks.createCustom(name: city.name, recipe: recipe, light: light, base: look) else { return nil }
+        looks.append(made)
+        selected = made.id
+        if let photo { Task { await makeThumbnails(photo) } }
+        return made
     }
 
     func measureTones() async -> CustomRecipe.Measure? {
@@ -83,13 +139,12 @@ extension EditorModel {
         return await engine.tones(of: photo)
     }
 
-    /// "Save as…": the recipe (and the light effects now on) kept under the person's name as a look of its own, and chosen.
-    func saveCustom(name: String, recipe: CameraLUTRecipe) {
-        guard requirePro() else { return }
-        guard let look = UserLooks.createCustom(name: name, recipe: recipe, light: light) else {
-            message = "There is room for \(UserLooks.customLimit) custom looks. Remove one to save another."
-            return
-        }
+    /// "Save as…": the recipe (and the light effects now on) kept as a look of its own named after `city`, and chosen.
+    func saveCustom(city: City, recipe: CameraLUTRecipe, finish: UserFinish? = nil, from source: FilterLook? = nil) {
+        guard hasCustomRoom else { message = CustomAllowance.fullMessage; return }
+        guard cityChoices(for: source).contains(city) else { message = CustomAllowance.noCityMessage; return }
+        guard let look = UserLooks.createCustom(name: city.name, recipe: recipe, light: light, finish: finish,
+                                                base: source.flatMap(baseLook(of:))) else { return }
         looks.append(look)
         selected = look.id
         group = nil

@@ -3,7 +3,7 @@ import XCTest
 /// "Album or day" from the choose menus, with the debug library (`-BokkiDemoAlbum`: five generated pictures, album "Holiday").
 final class AlbumUITests: XCTestCase {
     private func launch(_ extra: [String] = []) -> XCUIApplication {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoAlbum", "ui-test-album"] + extra
         app.launch()
         return app

@@ -45,12 +45,13 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 
 ## 개인정보와 심사 필수 항목
 
-- `BOKKIFilter/PrivacyInfo.xcprivacy`: 추적 없음, 수집 데이터 없음. 필수 사유 API — UserDefaults(CA92.1), 디스크 용량(E174.1), 시스템 가동 시간(35F9.1, 엔진의 `systemUptime`), 파일 타임스탬프(C617.1). 엔진이나 앱이 새 API를 쓰면 같이 고칩니다.
+- `BOKKIFilter/PrivacyInfo.xcprivacy`: 추적 없음. 수집 데이터는 Filter Market용 네 가지(2026-11-20): User ID(무작위 계정 id·닉네임·나라), Photos(공유한 룩의 미리보기 두 장, 메타데이터 없이 다시 씀), Other User Content(올린 룩·좋아요·내려받기·신고·등록 요청·포인트), Purchase History(등록 요청 전 서명된 구매 거래를 애플에 확인). 모두 계정에 연결, 앱 기능용. 필수 사유 API — UserDefaults(CA92.1), 디스크 용량(E174.1), 시스템 가동 시간(35F9.1, 엔진의 `systemUptime`), 파일 타임스탬프(C617.1). 엔진이나 앱이 새 API를 쓰면 같이 고칩니다.
 - 사진 보관함: 저장은 추가 전용 권한(`.addOnly`)만. "Album or day"를 쓸 때만 읽기·쓰기 권한(`.readWrite`)을 요청해 고른 앨범·날짜의 항목을 읽고, 결과를 "<이름> · BOKKI" 앨범에 넣는다. 읽은 항목은 기기 안에서만 처리하고 밖으로 보내지 않는다. 권한이 거부되면 앨범 없이 저장한다.
 - 단축어 "Apply Look"(App Intents): 받은 파일을 기기 안에서 필터해 돌려준다. 새로 저장하거나 보내는 데이터 없음.
 - `Info.plist`: `ITSAppUsesNonExemptEncryption = NO`, `NSPhotoLibraryAddUsageDescription`, `NSPhotoLibraryUsageDescription`, `BGTaskSchedulerPermittedIdentifiers`(`com.bokki.filter.export.*`), `UIBackgroundModes: processing`, 다중 창 끔.
-- App Privacy(스토어 설문): "데이터를 수집하지 않음".
-- 연령 등급: 해당 항목 없음(사용자 생성 콘텐츠 공유 기능 없음, 웹 접근 없음).
+- Filter Market 서버(`server/`, Cloudflare): 위 데이터만 저장한다. IP 주소는 저장하지 않고, 계정 만들기 횟수 제한에 날마다 바뀌는 소금을 친 해시만 하루 쓴다. 계정 삭제(앱의 마켓 계정 화면)는 계정·필터·사진·기록을 지운다. 토큰은 해시만 저장한다.
+- App Privacy(스토어 설문): 지금 올라간 빌드까지는 "데이터를 수집하지 않음". 마켓 주소(`BOKKI_MARKET_URL`)를 넣은 빌드를 내기 전에 위 네 가지로 바꾸고, 방침 페이지도 고친다([todo.md](todo.md) 4).
+- 연령 등급: 해당 항목 없음(웹 접근 없음). 마켓을 켜는 빌드부터는 사용자 생성 콘텐츠가 있다: 신고·차단·3회 신고 숨김·관리자 검토가 있음을 설문과 심사 메모에 적는다(지침 1.2).
 
 ## 웹사이트 (bokkiyaw.com, 저장소 `~/Documents/bokkiyaw-site`)
 

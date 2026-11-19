@@ -7,7 +7,7 @@ final class OptionsUITests: XCTestCase {
     }
 
     func testABatchOffersMatchColorsAndMarksTheChoice() {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial"]
         app.launch()
         let sample = app.buttons["bokki.filter.sample"]
@@ -30,7 +30,7 @@ final class OptionsUITests: XCTestCase {
     }
 
     func testASingleItemHasNoMatchColors() {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto"]
         app.launch()
         let options = app.buttons["bokki.filter.options"]

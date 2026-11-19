@@ -2,7 +2,7 @@ import XCTest
 
 final class CompareUITests: XCTestCase {
     func testTheSplitLineIsAlwaysThereAndMoves() {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto"]
         app.launch()
         let handle = app.descendants(matching: .any)["bokki.filter.compare.handle"]
@@ -22,7 +22,7 @@ final class CompareUITests: XCTestCase {
     }
 
     func testClosingLeavesAPlusThatOpensThePickerAgain() {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial"]
         app.launch()
         let sample = app.buttons["bokki.filter.sample"]

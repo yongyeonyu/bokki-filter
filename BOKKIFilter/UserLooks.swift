@@ -30,6 +30,12 @@ enum UserLooks {
         let name: String
         /// A look made in the colour editor: no file, the recipe is the look.
         var custom: Bool?
+        /// The bundled look a custom look was made from: its cube runs under the recipe.
+        var base: String?
+        /// A look brought from the Filter Market: who made it. Such a look is used as it is.
+        var creator: String?
+        /// The Filter Market filter it came from, so it is not brought twice.
+        var market: String?
     }
 
     /// What the six sliders of the tuning sheet can set. A stored recipe is brought back inside these.
@@ -99,10 +105,12 @@ enum UserLooks {
     }
 
     /// The imported looks, in the order they came. A file that no longer reads is left out, not fatal.
-    static func loadImported() -> [FilterLook] {
+    static func loadImported(bases: [FilterLook] = []) -> [FilterLook] {
         guard let folder else { return [] }
         return entries.compactMap { entry in
-            if entry.custom == true, isOurID(entry.id) { return customFilterLook(id: entry.id, name: entry.name) }
+            if entry.custom == true, isOurID(entry.id) {
+                return customFilterLook(id: entry.id, name: entry.name, base: entry.base.flatMap { id in bases.first { $0.id == id } })
+            }
             guard isOurID(entry.id), let data = try? Data(contentsOf: folder.appendingPathComponent(entry.id).appendingPathExtension("cube")),
                   let cube = try? parse(data, id: entry.id, name: entry.name) else { return nil }
             return FilterLook(id: entry.id, name: entry.name, group: groupName, cube: cube)
@@ -132,18 +140,44 @@ enum UserLooks {
         entries.removeAll { $0.id == id }
         saveRecipe(nil, forIdentifier: id)
         saveLight(nil, forIdentifier: id)
+        saveFinish(nil, forIdentifier: id)
     }
 
     // MARK: Custom looks (colour editor, PRO)
 
     static let customPrefix = "user-custom-"
-    static let customLimit = 50
+
+    /// Custom looks the person made, and ones brought from the Filter Market (CustomAllowance counts both).
+    static var madeCount: Int { entries.filter { $0.custom == true && $0.creator == nil }.count }
+    static var downloadedCount: Int { entries.filter { $0.custom == true && $0.creator != nil }.count }
+
+    /// A look brought from the Filter Market.
+    static func isDownloaded(_ id: String) -> Bool { entries.contains { $0.id == id && $0.creator != nil } }
 
     static func isNamedCustom(_ id: String) -> Bool { id.hasPrefix(customPrefix) && isOurID(id) }
 
-    private static func customFilterLook(id: String, name: String) -> FilterLook {
-        let cube = LUTCatalog.identity3D(size: 2, identifier: id, name: name)
-        return FilterLook(id: id, name: name, group: groupName, cube: cube)
+    /// A custom look: the base look's cube under the custom look's own name (the engine finds the recipe by that name), or
+    /// no cube at all when there is no base or the base is a formula whose cube only names it.
+    static func customFilterLook(id: String, name: String, base: FilterLook? = nil) -> FilterLook {
+        let identity = LUTCatalog.identity3D(size: 2, identifier: id, name: name)
+        guard let base, let cube = base.cube, CameraLUTRecipe.recipe(forIdentifier: base.id)?.replacesCube != true,
+              let renamed = try? CubeLUT(descriptor: LUTDescriptor(identifier: id, name: name, source: cube.descriptor.source,
+                                                                   dimension: cube.descriptor.dimension, size: cube.descriptor.size),
+                                         title: cube.title, domainMinimum: cube.domainMinimum, domainMaximum: cube.domainMaximum,
+                                         values: cube.values) else {
+            return FilterLook(id: id, name: name, group: groupName, cube: identity)
+        }
+        return FilterLook(id: id, name: name, group: groupName, cube: renamed)
+    }
+
+    /// The bundled look a custom look was made from.
+    static func base(of id: String) -> String? { entries.first { $0.id == id }?.base }
+
+    /// Where editing a bundled look starts: its own recipe (or none), always run over its cube.
+    static func startingRecipe(for look: FilterLook) -> CameraLUTRecipe {
+        var recipe = CameraLUTRecipe.recipe(forIdentifier: look.id) ?? CameraLUTRecipe()
+        if recipe.replacesCube { recipe.replacesCube = false }
+        return CustomRecipe.sanitized(recipe)
     }
 
     /// The name the person typed: trimmed, at most 24 characters, never empty.
@@ -152,16 +186,39 @@ enum UserLooks {
         return trimmed.isEmpty ? "Custom" : String(trimmed.prefix(24))
     }
 
-    /// Keeps `recipe` (and the light effects) under a name as a look of its own. Nil when the list is full.
-    static func createCustom(name: String, recipe: CameraLUTRecipe, light: LightEffects = .off) -> FilterLook? {
-        guard entries.filter({ $0.custom == true }).count < customLimit else { return nil }
+    /// Keeps `recipe` (and the light effects) under a name as a look of its own. How many a person may keep is the model's
+    /// to say (CustomAllowance).
+    static func createCustom(name: String, recipe: CameraLUTRecipe, light: LightEffects = .off, finish: UserFinish? = nil,
+                             base: FilterLook? = nil) -> FilterLook? {
         let id = customPrefix + UUID().uuidString
         let name = customName(name)
-        entries.append(Entry(id: id, name: name, custom: true))
+        // The base is a bundled look (the caller gives a custom look's own base, not the custom look).
+        let root = base.flatMap { isNamedCustom($0.id) || $0.id == CameraLUTRecipe.customIdentifier ? nil : $0 }
+        entries.append(Entry(id: id, name: name, custom: true, base: root?.id))
         saveRecipe(recipe, forIdentifier: id)
         saveLight(light.isEmpty ? nil : light, forIdentifier: id)
-        return customFilterLook(id: id, name: name)
+        saveFinish(finish, forIdentifier: id)
+        return customFilterLook(id: id, name: name, base: root)
     }
+
+    /// A look brought from the Filter Market, named "U_MO_C · Daegu" (the watermark carries that name too). Nil when it is
+    /// here already.
+    static func createDownloaded(marketID: String, name: String, creator: String, recipe: CameraLUTRecipe, finish: UserFinish? = nil,
+                                 base: FilterLook?) -> FilterLook? {
+        guard !entries.contains(where: { $0.market == marketID }) else { return nil }
+        let id = customPrefix + UUID().uuidString
+        let shown = String("\(creator) · \(name)".prefix(40))
+        let root = base.flatMap { isNamedCustom($0.id) || $0.id == CameraLUTRecipe.customIdentifier ? nil : $0 }
+        var clean = CustomRecipe.sanitized(recipe)
+        clean.replacesCube = false
+        entries.append(Entry(id: id, name: shown, custom: true, base: root?.id, creator: creator, market: marketID))
+        saveRecipe(clean, forIdentifier: id)
+        saveFinish(finish, forIdentifier: id)
+        return customFilterLook(id: id, name: shown, base: root)
+    }
+
+    /// The look brought from this Filter Market filter, if it is here.
+    static func downloaded(marketID: String) -> String? { entries.first { $0.market == marketID }?.id }
 
     // MARK: Light effects kept with a custom look
 
@@ -179,6 +236,34 @@ enum UserLooks {
     static func saveLight(_ light: LightEffects?, forIdentifier id: String) {
         guard isNamedCustom(id) else { return }
         lights[id] = light?.sanitized
+    }
+
+    // MARK: Finish kept with a custom look (UserFinish)
+
+    private static let finishesKey = "bokki.filter.customFinishes.v1"
+
+    private static var finishes: [String: UserFinish] {
+        get { defaults.data(forKey: finishesKey).flatMap { try? JSONDecoder().decode([String: UserFinish].self, from: $0) } ?? [:] }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: finishesKey) }
+    }
+
+    /// The custom slot and named custom looks carry a finish of their own; other looks keep the engine's.
+    static func takesFinish(_ id: String) -> Bool { id == CameraLUTRecipe.customIdentifier || isNamedCustom(id) }
+
+    static func finish(forIdentifier id: String) -> UserFinish? {
+        takesFinish(id) ? UserFinishes.finish(for: id) : nil
+    }
+
+    /// The picture follows at once; `persisting` also writes it down. `nil` or an empty finish takes it away.
+    static func saveFinish(_ finish: UserFinish?, forIdentifier id: String, persisting: Bool = true) {
+        guard takesFinish(id) else { return }
+        let clean = finish.map(\.sanitized).flatMap { $0.isEmpty ? nil : $0 }
+        UserFinishes.set(clean, for: id)
+        if persisting { finishes[id] = clean }
+    }
+
+    private static func installSavedFinishes() {
+        for (id, finish) in finishes where takesFinish(id) { UserFinishes.set(finish, for: id) }
     }
 
     private static func displayName(_ text: String) -> String {
@@ -232,6 +317,7 @@ enum UserLooks {
     /// At launch, before anything is rendered.
     static func installSavedRecipes() {
         for (id, recipe) in recipes { CameraLUTRecipe.setUserRecipe(sanitized(recipe, for: id), forIdentifier: id) }
+        installSavedFinishes()
     }
 
     /// The look follows at once; `nil` returns it to untouched. Only the Custom look and imported looks can be changed.

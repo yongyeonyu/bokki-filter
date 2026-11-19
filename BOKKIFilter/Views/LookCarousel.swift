@@ -32,6 +32,9 @@ struct GroupChips: View {
                 ForEach(CameraLUTPresets.groupNames + [UserLooks.groupName], id: \.self) { name in
                     word(name, isOn: model.group == name) { model.group = name }
                 }
+                // Not a group of looks here: the Filter Market opens over the editor.
+                word("Market", isOn: false, symbol: "storefront") { model.openMarket() }
+                    .accessibilityIdentifier("bokki.filter.market")
             }
             .padding(.horizontal, 20)
         }

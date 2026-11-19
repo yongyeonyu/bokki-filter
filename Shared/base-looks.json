@@ -1,0 +1,270 @@
+{
+ "version": 1,
+ "looks": [
+  {
+   "id": "shotguide-summer_platform",
+   "name": "Seoul",
+   "country": "KR"
+  },
+  {
+   "id": "shotguide-jeju_camellia",
+   "name": "Jeju",
+   "country": "KR"
+  },
+  {
+   "id": "shotguide-sapporo_cream",
+   "name": "Sapporo",
+   "country": "JP"
+  },
+  {
+   "id": "shotguide-otaru_snow",
+   "name": "Otaru",
+   "country": "JP"
+  },
+  {
+   "id": "shotguide-santorini_airy",
+   "name": "Santorini",
+   "country": "GR"
+  },
+  {
+   "id": "shotguide-copenhagen_blossom",
+   "name": "Copenhagen",
+   "country": "DK"
+  },
+  {
+   "id": "shotguide-night_glow",
+   "name": "Bangkok",
+   "country": "TH"
+  },
+  {
+   "id": "shotguide-golden_years_film",
+   "name": "Rome",
+   "country": "IT"
+  },
+  {
+   "id": "shotguide-pirate_gold",
+   "name": "Paris",
+   "country": "FR"
+  },
+  {
+   "id": "shotguide-faded_memories",
+   "name": "Havana",
+   "country": "CU"
+  },
+  {
+   "id": "shotguide-marrakech_desert",
+   "name": "Marrakech",
+   "country": "MA"
+  },
+  {
+   "id": "shotguide-hero_cinema",
+   "name": "Los Angeles",
+   "country": "US"
+  },
+  {
+   "id": "shotguide-miami_neon",
+   "name": "Miami",
+   "country": "US"
+  },
+  {
+   "id": "shotguide-prague_dusk",
+   "name": "Prague",
+   "country": "CZ"
+  },
+  {
+   "id": "shotguide-hong_kong_street",
+   "name": "Tokyo",
+   "country": "JP"
+  },
+  {
+   "id": "shotguide-hong_kong_90s",
+   "name": "Hanoi",
+   "country": "VN"
+  },
+  {
+   "id": "shotguide-kyoto_film",
+   "name": "Kyoto",
+   "country": "JP"
+  },
+  {
+   "id": "shotguide-zurich_gold",
+   "name": "Zurich",
+   "country": "CH"
+  },
+  {
+   "id": "shotguide-barcelona_kodachrome",
+   "name": "Barcelona",
+   "country": "ES"
+  },
+  {
+   "id": "shotguide-budapest_bleach",
+   "name": "Budapest",
+   "country": "HU"
+  },
+  {
+   "id": "shotguide-bali_infrared",
+   "name": "Bali",
+   "country": "ID"
+  },
+  {
+   "id": "shotguide-sydney_print",
+   "name": "Sydney",
+   "country": "AU"
+  },
+  {
+   "id": "shotguide-maldives_vivid",
+   "name": "Maldives",
+   "country": "MV"
+  },
+  {
+   "id": "shotguide-nice_azure",
+   "name": "Nice",
+   "country": "FR"
+  },
+  {
+   "id": "shotguide-oslo_fjord",
+   "name": "Oslo",
+   "country": "NO"
+  },
+  {
+   "id": "shotguide-helsinki_blue",
+   "name": "Helsinki",
+   "country": "FI"
+  },
+  {
+   "id": "shotguide-stockholm_night",
+   "name": "Stockholm",
+   "country": "SE"
+  },
+  {
+   "id": "shotguide-tromso_night",
+   "name": "Tromso",
+   "country": "NO"
+  },
+  {
+   "id": "shotguide-berlin_gray",
+   "name": "Berlin",
+   "country": "DE"
+  },
+  {
+   "id": "shotguide-dublin_green",
+   "name": "Dublin",
+   "country": "IE"
+  },
+  {
+   "id": "shotguide-vienna_duotone",
+   "name": "Vienna",
+   "country": "AT"
+  },
+  {
+   "id": "shotguide-istanbul_sepia",
+   "name": "Istanbul",
+   "country": "TR"
+  },
+  {
+   "id": "shotguide-reykjavik_mono",
+   "name": "Reykjavik",
+   "country": "IS"
+  },
+  {
+   "id": "shotguide-athens_white",
+   "name": "Athens",
+   "country": "GR"
+  },
+  {
+   "id": "shotguide-edinburgh_black",
+   "name": "Edinburgh",
+   "country": "GB"
+  },
+  {
+   "id": "shotguide-london_grey",
+   "name": "London",
+   "country": "GB"
+  },
+  {
+   "id": "shotguide-singapore_neon",
+   "name": "Singapore",
+   "country": "SG"
+  },
+  {
+   "id": "shotguide-amsterdam_cross",
+   "name": "Amsterdam",
+   "country": "NL"
+  },
+  {
+   "id": "shotguide-dubai_cyber",
+   "name": "Dubai",
+   "country": "AE"
+  },
+  {
+   "id": "shotguide-las_vegas_flip",
+   "name": "Las Vegas",
+   "country": "US"
+  },
+  {
+   "id": "shotguide-seville_tiles",
+   "name": "Seville",
+   "country": "ES"
+  },
+  {
+   "id": "shotguide-marseille_fold",
+   "name": "Marseille",
+   "country": "FR"
+  },
+  {
+   "id": "shotguide-brussels_comic",
+   "name": "Brussels",
+   "country": "BE"
+  },
+  {
+   "id": "shotguide-rio_animation",
+   "name": "Rio",
+   "country": "BR"
+  },
+  {
+   "id": "shotguide-florence_sketch",
+   "name": "Florence",
+   "country": "IT"
+  },
+  {
+   "id": "shotguide-mumbai_watercolor",
+   "name": "Mumbai",
+   "country": "IN"
+  },
+  {
+   "id": "shotguide-mexico_city_oil",
+   "name": "Mexico City",
+   "country": "MX"
+  },
+  {
+   "id": "shotguide-montreal_game",
+   "name": "Montreal",
+   "country": "CA"
+  },
+  {
+   "id": "shotguide-porto_film",
+   "name": "Porto",
+   "country": "PT"
+  },
+  {
+   "id": "shotguide-manila_digicam",
+   "name": "Manila",
+   "country": "PH"
+  },
+  {
+   "id": "shotguide-naples_print",
+   "name": "Naples",
+   "country": "IT"
+  },
+  {
+   "id": "shotguide-cape_town_steps",
+   "name": "Cape Town",
+   "country": "ZA"
+  },
+  {
+   "id": "shotguide-new_york_pop",
+   "name": "New York",
+   "country": "US"
+  }
+ ]
+}

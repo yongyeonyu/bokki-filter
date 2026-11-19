@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 /// The root: owns the model, chooses between the start screen and the editor, and hosts the sheets and the alert.
 struct ContentView: View {
     @State private var model = EditorModel()
+    /// The first launch's country and nickname, asked once.
+    @State private var onboarding = false
 
     var body: some View {
         @Bindable var model = model
@@ -44,7 +46,20 @@ struct ContentView: View {
         }
         .preferredColorScheme(.light)
         .modifier(EditorDrivers(model: model))
-        .task { await model.start() }
+        .task {
+            onboarding = model.needsOnboarding
+            await model.start()
+        }
+        .fullScreenCover(isPresented: $onboarding) {
+            OnboardingView { country, nickname in
+                model.finishOnboarding(country: country, nickname: nickname)
+                onboarding = false
+            }
+        }
+        .sheet(isPresented: $model.market.shows) {
+            MarketView(model: model)
+                .presentationSizing(.form)
+        }
         .onChange(of: model.pickerItems) { _, items in model.picked(items) }
         .alert("Name this project", isPresented: $model.namingProject) {
             TextField("Name", text: $model.projectName)
@@ -80,10 +95,15 @@ struct ContentView: View {
                 .presentationSizing(.form)
         }
         .sheet(item: $model.tuning, onDismiss: model.refreshTunedThumbnail) { look in
+            let bundled = model.isBundled(look)
             LookTuning(look: look, scopes: model.scopes, ink: Style.ink, tint: Style.rose,
                        onChange: { model.recipeRevision += 1 }, onRemove: { model.remove(look) },
-                       full: model.isColorEditable(look), measure: { await model.measureTones() },
-                       onSaveAs: { name, recipe in model.saveCustom(name: name, recipe: recipe) })
+                       full: model.isColorEditable(look) || bundled, measure: { await model.measureTones() },
+                       onSaveAs: { city, recipe, finish in model.saveCustom(city: city, recipe: recipe, finish: finish, from: look) },
+                       cities: model.cityChoices(for: look),
+                       onFork: bundled ? { recipe in model.forkLook(look, recipe: recipe) } : nil,
+                       canShare: { model.canShare($0) },
+                       shareSheet: { AnyView(MarketShareSheet(model: model, look: $0)) })
                 .presentationSizing(.form)
         }
         .background { KeyboardShortcuts(model: model) }

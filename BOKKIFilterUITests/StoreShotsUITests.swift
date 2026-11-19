@@ -31,7 +31,7 @@ final class StoreShotsUITests: XCTestCase {
     }
 
     private func launch(access: String = "trial") -> XCUIApplication {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         var arguments = ["-BokkiAccess", access]
         // BOKKI_ALBUM names a folder in Documents that stands in for a library album; it is opened as if picked.
         if let album = environment["BOKKI_ALBUM"], !album.isEmpty {
@@ -52,7 +52,7 @@ final class StoreShotsUITests: XCTestCase {
         let mode = environment["BOKKI_MODE"] ?? "editor"
         let name = environment["BOKKI_SHOT"] ?? mode
         if mode == "start" {
-            let app = XCUIApplication()
+            let app = XCUIApplication.bokki()
             app.launch()
             XCTAssertTrue(app.buttons["bokki.filter.choose"].waitForExistence(timeout: 30))
             shot(name)

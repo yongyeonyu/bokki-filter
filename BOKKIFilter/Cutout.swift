@@ -14,28 +14,60 @@ struct Cutout: @unchecked Sendable {
     var feather: Double = 0.02
     var outside: Double = 0
     var inside: Double = 1
+    /// The look of each part when it is not the one chosen for the whole picture (nil: that one).
+    var insideLook: FilterLook?
+    var outsideLook: FilterLook?
     /// Counts the changes to `mask`, so the picture can tell that it has to be drawn again.
     var revision = 0
 
     static let featherRange = 0.0...0.1
 
-    var key: String { "c\(revision),\(feather),\(outside),\(inside)" }
+    var key: String { "c\(revision),\(feather),\(outside),\(inside),\(insideLook?.id ?? "-"),\(outsideLook?.id ?? "-")" }
 
     /// `graded` where the mask says so, `original` elsewhere, the two mixed along the edge.
     func blend(graded: CIImage, original: CIImage) -> CIImage {
+        blend(inside: graded, outside: graded, original: original)
+    }
+
+    /// Each part with its own look: `inside` (by the `inside` share) where the mask is, `outside` (by the `outside` share) elsewhere.
+    func blend(inside lookInside: CIImage, outside lookOutside: CIImage, original: CIImage) -> CIImage {
         let extent = original.extent
-        guard !extent.isInfinite, extent.width > 0, extent.height > 0, mask.width > 0, mask.height > 0 else { return graded }
-        let feather = Self.clamped(self.feather, Self.featherRange, 0), outside = Self.clamped(self.outside, 0...1, 0)
-        let inside = Self.clamped(self.inside, 0...1, 1)
-        // The mask's numbers are the mask: no colour conversion on the way in.
+        guard !extent.isInfinite, extent.width > 0, extent.height > 0, mask.width > 0, mask.height > 0 else { return lookInside }
+        if lookInside === lookOutside { return sameLook(lookInside, original: original) }
+        let feather = Self.clamped(self.feather, Self.featherRange, 0)
+        let inside = Self.clamped(self.inside, 0...1, 1), outside = Self.clamped(self.outside, 0...1, 0)
+        func mix(_ graded: CIImage, _ share: Double) -> CIImage {
+            if share >= 1 { return graded }
+            if share <= 0 { return original }
+            let constant = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: CGFloat(share))).cropped(to: extent)
+            return graded.applyingFilter("CIBlendWithAlphaMask", parameters: [kCIInputBackgroundImageKey: original, kCIInputMaskImageKey: constant])
+        }
+        let matte = alpha(extent: extent, feather: feather).applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputAVector": CIVector(x: 1, y: 0, z: 0, w: 0),
+            "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+        ])
+        return mix(lookInside, inside).applyingFilter("CIBlendWithAlphaMask", parameters: [
+            kCIInputBackgroundImageKey: mix(lookOutside, outside), kCIInputMaskImageKey: matte,
+        ]).cropped(to: extent)
+    }
+
+    /// The mask over the picture, softened by `feather`. The mask's numbers are the mask: no colour conversion on the way in.
+    private func alpha(extent: CGRect, feather: Double) -> CIImage {
         var alpha = CIImage(cgImage: mask, options: [.colorSpace: NSNull()])
             .transformed(by: CGAffineTransform(scaleX: extent.width / CGFloat(mask.width), y: extent.height / CGFloat(mask.height)))
             .transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY))
         let sigma = feather * Double(min(extent.width, extent.height))
-        if sigma > 0.5 {
-            alpha = alpha.clampedToExtent().applyingGaussianBlur(sigma: sigma).cropped(to: extent)
-        }
-        let matte = alpha.cropped(to: extent).applyingFilter("CIColorMatrix", parameters: [
+        if sigma > 0.5 { alpha = alpha.clampedToExtent().applyingGaussianBlur(sigma: sigma).cropped(to: extent) }
+        return alpha.cropped(to: extent)
+    }
+
+    private func sameLook(_ graded: CIImage, original: CIImage) -> CIImage {
+        let extent = original.extent
+        guard !extent.isInfinite, extent.width > 0, extent.height > 0, mask.width > 0, mask.height > 0 else { return graded }
+        let feather = Self.clamped(self.feather, Self.featherRange, 0), outside = Self.clamped(self.outside, 0...1, 0)
+        let inside = Self.clamped(self.inside, 0...1, 1)
+        let matte = alpha(extent: extent, feather: feather).applyingFilter("CIColorMatrix", parameters: [
             "inputRVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 0),
             "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputAVector": CIVector(x: CGFloat(inside - outside), y: 0, z: 0, w: 0),
             "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(outside)),

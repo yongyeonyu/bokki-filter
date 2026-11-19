@@ -1,0 +1,31 @@
+# Filter Market (docs/community.md). Deploy only after the 대표 has run `npx wrangler login` and said to.
+name = "bokki-filter-market"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bokki-market"
+# Filled in by `npx wrangler d1 create bokki-market` before the first deploy.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "bokki-market-photos"
+
+[vars]
+BUNDLE_ID = "com.bokki.filter"
+UNLOCK_PRODUCT_ID = "com.bokki.filter.unlock"
+
+# Secrets, never in this file (npx wrangler secret put NAME):
+#   ADMIN_TOKEN           the admin page's password, 32+ random characters
+#   IP_SALT               random; hashes IPs for the account-creation limit
+#   ASC_ISSUER_ID, ASC_KEY_ID, ASC_PRIVATE_KEY   App Store Server API key, to confirm the unlock with Apple
+# Local runs read them from server/.dev.vars (not committed).

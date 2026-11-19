@@ -15,7 +15,7 @@ final class LayoutUITests: XCTestCase {
     }
 
     private func launchEditor() -> XCUIApplication {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto"]
         app.launch()
         XCTAssertTrue(app.buttons["bokki.filter.share"].waitForExistence(timeout: 90), "the editor is open")
@@ -98,7 +98,7 @@ final class LayoutUITests: XCTestCase {
     }
 
     func testTheStartScreenIsCentredInBothOrientations() {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launch()
         let choose = app.buttons["bokki.filter.choose"]
         XCTAssertTrue(choose.waitForExistence(timeout: 15))

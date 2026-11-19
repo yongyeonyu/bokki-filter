@@ -9,3 +9,8 @@ store/source/
 store/qa-layout/
 __pycache__/
 store/final/
+
+# Cloudflare server: dependencies and local state live on the external volume (symlink)
+server/node_modules
+server/.wrangler/
+server/.dev.vars

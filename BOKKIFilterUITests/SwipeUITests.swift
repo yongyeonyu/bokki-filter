@@ -3,7 +3,7 @@ import XCTest
 final class SwipeUITests: XCTestCase {
     /// The three samples are two photos and a movie: swiping the picture turns through all of them.
     func testSwipingTurnsThroughAMixedBatch() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial"]
         app.launch()
         let sample = app.buttons["bokki.filter.sample"]

@@ -224,20 +224,31 @@ actor FilterEngine {
                         includesFinish: Bool = true, preCorrection: PreCorrection? = nil,
                         match: ToneMatch.Adjustment? = nil, light: LightEffects = .off, cutout: Cutout? = nil) throws -> CIImage {
         let image = Self.beforeLook(image, preCorrection: preCorrection, match: match)
-        guard let cube = look.cube else { return light.apply(to: image, canvas: image.extent) }
-        let preparedCube: CameraPreparedLUTCube
-        if let known = prepared[look.id] {
-            preparedCube = known
-        } else {
-            preparedCube = try renderer.prepare(cube)
-            prepared[look.id] = preparedCube
+        func apply(_ look: FilterLook) throws -> CIImage {
+            guard let cube = look.cube else { return image }
+            let preparedCube: CameraPreparedLUTCube
+            if let known = prepared[look.id] {
+                preparedCube = known
+            } else {
+                preparedCube = try renderer.prepare(cube)
+                prepared[look.id] = preparedCube
+            }
+            let colors = Self.faceColors(for: photo, lookID: look.id, usesFaces: usesFaces, preCorrection: preCorrection, match: match)
+            let graded = try renderer.filteredImage(image, lut: cube, intensity: intensity, preparedCube: preparedCube, canvas: image.extent,
+                                                    faces: usesFaces ? photo.faces : [], faceColors: colors,
+                                                    includesFinish: includesFinish, includesCorrection: false)
+            // A custom look's own finish, where the engine draws a bundled look's.
+            return includesFinish ? UserFinish.apply(to: graded, id: look.id, canvas: image.extent, intensity: intensity,
+                                                    faces: usesFaces ? photo.faces : []) : graded
         }
-        let colors = Self.faceColors(for: photo, lookID: look.id, usesFaces: usesFaces, preCorrection: preCorrection, match: match)
-        var out = try renderer.filteredImage(image, lut: cube, intensity: intensity, preparedCube: preparedCube, canvas: image.extent,
-                                             faces: usesFaces ? photo.faces : [], faceColors: colors,
-                                             includesFinish: includesFinish, includesCorrection: false)
-        // Only the chosen part takes the look; the rest is the picture as it came to the look, joined by a soft edge.
-        if let cutout { out = cutout.blend(graded: out, original: image) }
+        var out = try apply(look)
+        // Only the chosen part takes the look (or a look of its own); the rest is the picture as it came to the look, or the
+        // rest's own look, joined by a soft edge.
+        if let cutout {
+            let inside = try cutout.insideLook.flatMap { $0.id == look.id ? nil : try apply($0) } ?? out
+            let outside = try cutout.outsideLook.flatMap { $0.id == look.id ? nil : try apply($0) } ?? out
+            out = cutout.blend(inside: inside, outside: outside, original: image)
+        }
         return light.apply(to: out, canvas: image.extent)
     }
 

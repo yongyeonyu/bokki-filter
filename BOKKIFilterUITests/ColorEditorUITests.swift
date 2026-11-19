@@ -9,7 +9,7 @@ final class ColorEditorUITests: XCTestCase {
     }
 
     func testTheColourEditorEditsAutoAdjustsAndSavesANamedLook() {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]
         app.launch()
         let palette = app.buttons["bokki.filter.color"]
@@ -31,19 +31,42 @@ final class ColorEditorUITests: XCTestCase {
         sleep(2)
         attach(app, "editor")
         save.tap()
-        let field = app.textFields["Name"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.typeText("My glow")
-        app.alerts.buttons["Save"].tap()
+        // Named after a city of the look's country (Kyoto: Japan) that no look has yet, largest first. The first change
+        // already made a look of Kyoto under the first city, so this is the next one.
+        XCTAssertTrue(app.descendants(matching: .any)["bokki.filter.city.picker"].waitForExistence(timeout: 5))
+        let city = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bokki.filter.city.'")).firstMatch
+        XCTAssertTrue(city.waitForExistence(timeout: 5))
+        let name = String(city.label.split(separator: ",").last ?? "").trimmingCharacters(in: .whitespaces)
+        city.tap()
         let heart = app.buttons["bokki.filter.favorite"]
         XCTAssertTrue(heart.waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["My glow"].waitForExistence(timeout: 10), "the saved look is chosen under its name")
+        XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 10), "the saved look is chosen under its city")
         sleep(2)
         attach(app, "saved")
     }
 
+    func testTheFinishStartsFromTheChosenLook() {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-miami_neon"]
+        app.launch()
+        let palette = app.buttons["bokki.filter.color"]
+        XCTAssertTrue(palette.waitForExistence(timeout: 60))
+        palette.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["bokki.filter.curve"].waitForExistence(timeout: 15))
+        let finish = app.buttons["Finish"]
+        for _ in 0..<6 where !(finish.exists && finish.isHittable) { app.swipeUp() }
+        XCTAssertTrue(finish.isHittable)
+        finish.tap()
+        let bloom = app.sliders["bokki.filter.finish.bloom"]
+        XCTAssertTrue(bloom.waitForExistence(timeout: 5))
+        XCTAssertEqual(bloom.value as? String, "80%", "Miami's own bloom")
+        XCTAssertTrue(app.buttons["bokki.filter.finish.style"].exists)
+        sleep(1)
+        attach(app, "finish")
+    }
+
     func testTheLightSheetOpensAndTurnsTrailsOn() {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto"]
         app.launch()
         let light = app.buttons["bokki.filter.light"]
@@ -58,7 +81,7 @@ final class ColorEditorUITests: XCTestCase {
     }
 
     func testWithoutPROTheEditorOpensThePurchaseScreen() {
-        let app = XCUIApplication()
+        let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "expired", "-BokkiDemoPhoto"]
         app.launch()
         let palette = app.buttons["bokki.filter.color"]

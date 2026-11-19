@@ -71,6 +71,8 @@ final class EditorModel {
     var batch: [ImportedItem] = []
     /// Which item of `batch` is open: swiping the picture moves it. Saving still goes through the whole batch.
     var batchPosition = 0
+    /// The items `trySample` opened (the bundled samples), by `ImportedItem.id`: they are not shared to the Filter Market.
+    @ObservationIgnored var sampleItemIDs: Set<String> = []
     @ObservationIgnored var previewTask: Task<Void, Never>?
     @ObservationIgnored var projectTask: Task<Void, Never>?
     var photo: FilterEngine.Photo?
@@ -193,6 +195,9 @@ final class EditorModel {
     var projects: [Projects.Summary] = []
     var exporting = false
     var message: String?
+    /// The Filter Market sheet and what it shows (EditorModel+Market.swift).
+    var market = MarketState()
+    @ObservationIgnored let marketClient = MarketClient()
     var facts = ""
     // The open movie: the state lives in `VideoSession`, forwarded here.
     @ObservationIgnored let videoSession = VideoSession()
@@ -398,7 +403,8 @@ final class EditorModel {
         // About 30 cube files: off the main thread, or the first screen waits for them.
         looks = await Task.detached(priority: .userInitiated) { FilterEngine.loadLooks() + [UserLooks.customLook] }.value
         // After the cities, so a large imported cube does not hold up the list.
-        let imported = await Task.detached(priority: .userInitiated) { UserLooks.loadImported() }.value
+        let bundled = looks
+        let imported = await Task.detached(priority: .userInitiated) { UserLooks.loadImported(bases: bundled) }.value
         // A look imported while these were loading is already in the list.
         let known = Set(looks.map(\.id))
         looks += imported.filter { !known.contains($0.id) }

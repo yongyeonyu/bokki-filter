@@ -70,6 +70,23 @@ struct CutoutTests {
         #expect(Cutout(mask: try halfPicture(), feather: 0, outside: 0, inside: 0.5).key != Cutout(mask: try halfPicture()).key)
     }
 
+    @Test func eachPartCanHaveItsOwnLook() throws {
+        let green = CIImage(color: CIColor(red: 0, green: 1, blue: 0)).cropped(to: extent)
+        let cutout = Cutout(mask: try halfPicture(), feather: 0, outside: 1, inside: 1)
+        let result = cutout.blend(inside: graded, outside: green, original: original)
+        #expect(render(result, at: 20)[0] > 250, "the chosen part: its look (red)")
+        #expect(render(result, at: 180)[1] > 250 && render(result, at: 180)[0] < 5, "the rest: its own look (green)")
+        let half = Cutout(mask: try halfPicture(), feather: 0, outside: 0.5, inside: 1).blend(inside: graded, outside: green, original: original)
+        let rest = render(half, at: 180)
+        #expect(abs(rest[1] - 0.5 * 255) < 8 && abs(rest[2] - 0.5 * 255) < 8, "half the rest's look over the original: \(rest)")
+        // One look for both is the same as before.
+        let same = Cutout(mask: try halfPicture(), feather: 0, outside: 0.3, inside: 0.8)
+        #expect(render(same.blend(inside: graded, outside: graded, original: original), at: 180) == render(same.blend(graded: graded, original: original), at: 180))
+        var named = same
+        named.outsideLook = FilterLook(id: "x", name: "X", group: nil, cube: nil)
+        #expect(named.key != same.key)
+    }
+
     @Test func aMaskOfAnotherSizeIsStretchedOverThePicture() throws {
         let canvas = try #require(MaskCanvas(shape: CGSize(width: 20, height: 4), side: 20))
         canvas.set(from: try halfPicture())
@@ -388,6 +405,22 @@ struct CutoutUndoModelTests {
         return model
     }
 
+    @Test func aPartTakesALookOfItsOwnAndShowsIt() async throws {
+        let model = try await proModel()
+        model.looks = FilterEngine.loadLooks()
+        let main = try #require(model.looks.first { $0.cube != nil })
+        let other = try #require(model.looks.first { $0.cube != nil && $0.id != main.id })
+        model.selected = main.id
+        #expect(model.cutoutLook(.outside)?.id == main.id, "a part follows the picture's look")
+        model.setCutoutLook(.outside, to: other)
+        #expect(model.cutout?.outsideLook?.id == other.id && model.cutoutLook(.outside)?.id == other.id)
+        #expect(model.cutout?.outside == 1, "a background that took none of the look takes all of the new one")
+        model.setCutoutLook(.inside, to: main)
+        #expect(model.cutout?.insideLook == nil, "the picture's own look: follows it again")
+        model.setCutoutLook(.outside, to: plainLook)
+        #expect(model.cutoutLook(.outside)?.id == plainLook.id)
+    }
+
     @Test func strokesAndClearingCanBeUndoneAndRedone() async throws {
         let model = try await proModel()
         model.beginCutoutStroke()
@@ -493,5 +526,14 @@ struct CutoutLookTests {
         }
         #expect(outsideChanged > 5, "the look changes the picture outside the loop (\(outsideChanged) points)")
         #expect(insideChanged > 0, "and inside it (\(insideChanged) points)")
+        // The background with a look of its own: outside the loop it is that look, inside still the picture's.
+        let other = try #require(FilterEngine.loadLooks().first { $0.cube != nil && $0.id != look.id && $0.id.contains("hanoi") }
+                                 ?? FilterEngine.loadLooks().first { $0.cube != nil && $0.id != look.id })
+        var twoLooks = Cutout(mask: mask, feather: 0, outside: 1)
+        twoLooks.outsideLook = other
+        let mixed = try #require(await engine.preview(photo, look: look, intensity: 1, cutout: twoLooks))
+        let otherWhole = try #require(await engine.preview(photo, look: other, intensity: 1))
+        #expect(try distance(pixel(mixed, 0.1, 0.1), pixel(otherWhole, 0.1, 0.1)) <= 3, "outside: the background's look")
+        #expect(try distance(pixel(mixed, 0.5, 0.6), pixel(whole, 0.5, 0.6)) <= 3, "inside: the picture's look")
     }
 }

@@ -6,6 +6,8 @@
 	<array>
 		<string>com.bokki.filter.export.*</string>
 	</array>
+	<key>BokkiMarketURL</key>
+	<string>$(BOKKI_MARKET_URL)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleExecutable</key>

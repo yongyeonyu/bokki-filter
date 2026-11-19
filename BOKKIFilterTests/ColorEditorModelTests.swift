@@ -31,20 +31,70 @@ struct ColorEditorModelTests {
         }
     }
 
-    @Test func theEditorOnABundledLookWorksOnTheCustomSlot() async {
+    @Test func theEditorOnABundledLookStartsFromItAndTheFirstChangeMakesALookOfItsOwn() async throws {
+        let restore = try sandbox()
+        defer { restore() }
         let model = await proModel()
         model.selected = "shotguide-kyoto_film"
         model.openColorEditor()
-        #expect(model.selected == CameraLUTRecipe.customIdentifier)
-        #expect(model.tuning?.id == CameraLUTRecipe.customIdentifier)
+        #expect(model.selected == "shotguide-kyoto_film" && model.tuning?.id == "shotguide-kyoto_film", "the bundled look stays open")
         #expect(!model.showsPaywall)
+        let kyoto = try #require(model.selectedLook)
+        #expect(model.isBundled(kyoto) && !model.isBundled(UserLooks.customLook))
+        var recipe = UserLooks.startingRecipe(for: kyoto)
+        #expect(!recipe.replacesCube, "edits run over the look's own cube")
+        recipe.warmth = 0.03
+        let fork = try #require(model.forkLook(kyoto, recipe: recipe))
+        #expect(fork.name == "Yokohama" && model.selected == fork.id && UserLooks.isNamedCustom(fork.id),
+                "named after the largest Japanese city with no look in the app (Tokyo, Kyoto and Sapporo have one): \(fork.name)")
+        #expect(fork.cube?.descriptor.identifier == fork.id, "the base cube under the new look's own name")
+        #expect(fork.cube?.descriptor.size == kyoto.cube?.descriptor.size, "Kyoto's cube, not an empty one")
+        #expect(UserLooks.base(of: fork.id) == kyoto.id && model.baseLook(of: fork)?.id == kyoto.id)
+        #expect(CameraLUTRecipe.recipe(forIdentifier: fork.id)?.warmth == 0.03)
+        #expect(CameraLUTRecipe.recipe(forIdentifier: kyoto.id)?.warmth != 0.03, "the bundled look is untouched")
+        // A second edit of Kyoto is a second look, under the next city: one person, one look per city. A reload keeps the base.
+        #expect(model.forkLook(kyoto, recipe: recipe)?.name == "Osaka")
+        let reloaded = UserLooks.loadImported(bases: FilterEngine.loadLooks())
+        #expect(reloaded.first { $0.id == fork.id }?.cube?.descriptor.size == kyoto.cube?.descriptor.size)
     }
 
-    @Test func withoutPROTheEditorAsksForThePurchase() {
+    @Test func aSeoulEditIsOfferedTheKoreanCitiesWithNoLookAndOriginalThePersonsOwnCountry() async throws {
+        let restore = try sandbox()
+        defer { restore() }
+        let model = await proModel()
+        let seoul = try #require(model.looks.first { $0.name == "Seoul" })
+        #expect(model.cityChoices(for: seoul).prefix(3).map(\.name) == ["Busan", "Incheon", "Daegu"])
+        model.defaults.set("FR", forKey: EditorModel.countryKey)
+        #expect(model.cityChoices(for: nil).allSatisfy { $0.country == "FR" })
+        #expect(!model.cityChoices(for: nil).contains { $0.name == "Paris" }, "Paris has a look")
+    }
+
+    @Test func withoutPROTheCustomSlotAsksForThePurchase() {
         let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
         model.looks = FilterEngine.loadLooks() + [UserLooks.customLook]
         model.openColorEditor()
         #expect(model.showsPaywall && model.tuning == nil)
+    }
+
+    @Test func withoutPROOneCustomLookIsMadeAndEditedAndASecondIsTurnedAway() throws {
+        let restore = try sandbox()
+        defer { restore() }
+        let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        model.looks = FilterEngine.loadLooks() + [UserLooks.customLook]
+        model.selected = "shotguide-kyoto_film"
+        model.openColorEditor()
+        #expect(model.tuning?.id == "shotguide-kyoto_film" && !model.showsPaywall, "the free version may make one")
+        let kyoto = try #require(model.selectedLook)
+        let made = try #require(model.forkLook(kyoto, recipe: CameraLUTRecipe(warmth: 0.02)))
+        #expect(ProLooks.isPro(made) == ProLooks.isPro(kyoto), "as PRO as the look it stands on: a free base saves with the mark, a PRO base asks for the purchase")
+        model.tuning = nil
+        model.openColorEditor()
+        #expect(model.tuning?.id == made.id, "their one is edited as it is")
+        model.tuning = nil
+        model.selected = "shotguide-kyoto_film"
+        model.openColorEditor()
+        #expect(model.tuning == nil && model.message == CustomAllowance.fullMessage)
+        #expect(model.forkLook(kyoto, recipe: CameraLUTRecipe()) == nil)
     }
 
     @Test func savingNamesTheLookChoosesItAndBringsItsLightBack() async throws {
@@ -52,9 +102,9 @@ struct ColorEditorModelTests {
         defer { restore() }
         let model = await proModel()
         model.light = LightEffects(streak: CameraLightStreak(angleDegrees: 90, length: 0.3, intensity: 0.5), star: nil)
-        model.saveCustom(name: "Night walk", recipe: CameraLUTRecipe(baseChroma: 1.2, contrast: 0.2))
+        model.saveCustom(city: try #require(model.cityChoices(for: nil).first), recipe: CameraLUTRecipe(baseChroma: 1.2, contrast: 0.2))
         let saved = try #require(model.selectedLook)
-        #expect(saved.name == "Night walk" && UserLooks.isNamedCustom(saved.id))
+        #expect(CityNames.all.contains { $0.name == saved.name } && UserLooks.isNamedCustom(saved.id))
         #expect(model.looks.contains { $0.id == saved.id })
         #expect(model.isColorEditable(saved))
         // Another look without the effect, then back to the saved one.
@@ -68,7 +118,7 @@ struct ColorEditorModelTests {
         let restore = try sandbox()
         defer { restore() }
         let model = await proModel()
-        model.saveCustom(name: "Mine", recipe: CameraLUTRecipe(baseChroma: 1.3, shadowWarmth: 0.04))
+        model.saveCustom(city: try #require(model.cityChoices(for: nil).first), recipe: CameraLUTRecipe(baseChroma: 1.3, shadowWarmth: 0.04))
         model.toggleFavorite()
         let kept = try #require(model.selectedFavorite)
         #expect(kept.recipe?.shadowWarmth == 0.04, "a field beyond the six sliders is kept with the favorite")

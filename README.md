@@ -10,7 +10,7 @@
 
 | 영역 | 내용 |
 |---|---|
-| 필터 | 도시 필터 53개(BOKKI CAM과 같은 목록, 그룹: Clean·Warm·Cinematic·Cool 등), 강도 0~10, 얼굴 피부 보호, 사용자 조정 필터 1개, `.cube` 3D LUT 가져오기(최대 65³, 32MB) |
+| 필터 | 도시 필터 53개(BOKKI CAM과 같은 목록, 그룹: Clean·Warm·Cinematic·Cool 등), 강도 0~10, 얼굴 피부 보호, 직접 만든 룩(무료 1개, PRO 무제한, 이름은 도시), `.cube` 3D LUT 가져오기(최대 65³, 32MB) |
 | 영상 | 영상 트랙만 하드웨어 재인코딩(원본 설정 유지), 오디오·타임코드·메타데이터·자막 트랙은 무인코딩 복사, 픽셀이 안 바뀌면 원본 파일 그대로 |
 | 사진 | HEIC→HEIC, JPEG→JPEG(품질 1.0), 그 외→HEIC, 10비트·HDR 게인맵·EXIF/GPS/XMP 유지 |
 | 색 보정 | BOKKI CAM이 기록한 색 기준(XMP / QuickTime 메타데이터) 자동 사용, BOKKI Chart 화면을 찍은 "기준 컷" 지정 |
@@ -22,6 +22,7 @@
 | 샘플 | 앱에 포함된 사진 2장(거리 인물, 비 오는 밤)과 영상 1개 — "Try a sample" |
 | Apple Log | 자동 인식해 변환한 뒤 룩 적용 |
 | 단축어 | "Apply Look" 한 가지(App Intents) |
+| Filter Market | 직접 만든 룩(이름은 도시)을 올리고 남의 룩을 내려받기, 좋아요·포인트·등록 요청([docs/community.md](docs/community.md)). 서버는 아직 배포 전 |
 | D-Log | DJI Osmo Action 6 D-Log 변환(눈으로 맞춘 임시값, [docs/dlog-action6.md](docs/dlog-action6.md)) |
 
 ## 저장소 구조
@@ -37,8 +38,10 @@ BOKKIFilter/            앱 코드 (SwiftUI, @Observable)
   Samples/              앱에 넣는 샘플 사진·영상
 BOKKIFilterTests/       단위 테스트 (Swift Testing)
 BOKKIFilterUITests/     UI 테스트 (XCTest)
-Scripts/                dev.sh(빌드·테스트·정리), TestFlight 파이프라인(BOKKI CAM 것을 옮김)
-docs/                   todo.md(남은 일), test.md(실기기 확인·테스트 현황), architecture.md, release.md, idea.md, handoff.md, dlog-action6.md
+Scripts/                dev.sh(빌드·테스트·정리), TestFlight 파이프라인(BOKKI CAM 것을 옮김), make_*.py(Shared/ 데이터 만들기)
+Shared/                 앱과 서버가 같이 읽는 규칙 데이터(이름 규칙, 도시, 레시피 범위, 번들 룩)
+server/                 Filter Market 서버 (Cloudflare Workers + D1 + R2, `npm test`)
+docs/                   todo.md(남은 일), community.md(마켓 설계), test.md(실기기 확인·테스트 현황), architecture.md, release.md, idea.md, handoff.md, dlog-action6.md
 store/                  스토어 소재 (source/, qa-layout/은 git에 넣지 않음)
 tools/dlog_fit.py       D-Log 짝 영상 맞춤 스크립트
 ```

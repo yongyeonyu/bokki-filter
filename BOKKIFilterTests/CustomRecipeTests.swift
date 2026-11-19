@@ -20,7 +20,7 @@ struct CustomRecipeTests {
         #expect(clean.bands.count == CameraLUTRecipe.maximumBands)
         let band = clean.bands[0]
         #expect(band.hue == 360 && band.full == 5 && band.fade >= band.full && band.hueShift == 90 && band.chroma == 3 && band.lightness == 0.3)
-        #expect(!clean.isStepped, "step and fold terms are not kept")
+        #expect(clean.hueSteps == 5 && clean.toneSteps == 4 && clean.foldWidth == 30, "step and fold terms are kept (the editor sets them)")
     }
 
     @Test func aCleanRecipeIsNotChanged() {
@@ -136,11 +136,15 @@ struct CustomLooksStoreTests {
         #expect(UserLooks.customName(String(repeating: "x", count: 40)).count == 24)
     }
 
-    @Test func theListIsLimited() throws {
+    @Test func theFreeVersionKeepsOneCustomLookMadeOrBroughtAndPROAsManyAsItLikes() throws {
+        #expect(CustomAllowance.hasRoom(made: 0, downloaded: 0, hasPro: false))
+        #expect(!CustomAllowance.hasRoom(made: 1, downloaded: 0, hasPro: false))
+        #expect(!CustomAllowance.hasRoom(made: 0, downloaded: 1, hasPro: false), "a look from the Filter Market counts")
+        #expect(CustomAllowance.hasRoom(made: 400, downloaded: 400, hasPro: true))
         let box = try sandbox()
         defer { box.restore() }
-        for _ in 0..<UserLooks.customLimit { #expect(UserLooks.createCustom(name: "a", recipe: CameraLUTRecipe()) != nil) }
-        #expect(UserLooks.createCustom(name: "b", recipe: CameraLUTRecipe()) == nil)
+        _ = UserLooks.createCustom(name: "Daegu", recipe: CameraLUTRecipe())
+        #expect(UserLooks.madeCount == 1 && UserLooks.downloadedCount == 0)
     }
 
     @Test func anImportedCubeStillGetsOnlyTheSixSliders() throws {
