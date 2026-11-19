@@ -78,7 +78,7 @@ enum BatchExport {
     static func run(items: [BatchItem], look: FilterLook, intensity: Double, usesFaces: Bool, engine: FilterEngine,
                     settings: ExportSettings = ExportSettings(), usesReference: Bool = true,
                     fallbackReference: ActiveColorReference? = nil, conversion: DLogConversion? = nil,
-                    openItemStats: ToneMatch.Stats? = nil, statsCache: MatchStatsCache? = nil,
+                    openItemStats: ToneMatch.Stats? = nil, statsCache: MatchStatsCache? = nil, light: LightEffects = .off,
                     sink: (@Sendable (URL, ExportFacts) async throws -> Void)? = nil,
                     groupSink: (@Sendable ([URL]) async throws -> [Bool])? = nil,
                     itemFinished: (@Sendable (_ done: Int, _ total: Int) -> Void)? = nil,
@@ -91,6 +91,7 @@ enum BatchExport {
         defer { running.end(folder.lastPathComponent) }
         var options = ItemOptions(look: look, intensity: intensity, usesFaces: usesFaces, settings: settings,
                                   usesReference: usesReference, conversion: conversion)
+        options.light = light
         let total = max(items.reduce(0) { $0 + $1.weight }, 1)
         let movieSeconds = items.filter(\.isMovie).reduce(0) { $0 + $1.weight }
         let meter = Meter(progress)
@@ -342,6 +343,12 @@ enum BatchExport {
         let conversion: DLogConversion?
         /// What a batch's items are brought to (Match colors); nil: no matching.
         var matchTarget: ToneMatch.Stats?
+        /// A photo saved without an unlock carries the mark (movies and batches are not offered without one).
+        var watermarked = false
+        /// Light effects are put on photos; a movie is made without them.
+        var light = LightEffects.off
+        /// A cut-out belongs to the one open photo: a batch is made without it.
+        var cutout: Cutout?
 
         init(look: FilterLook, intensity: Double, usesFaces: Bool, settings: ExportSettings, usesReference: Bool,
              conversion: DLogConversion?, matchTarget: ToneMatch.Stats? = nil) {
@@ -392,7 +399,10 @@ enum BatchExport {
         let made = try await engine.exportWithFacts(photo, look: options.look, intensity: options.intensity, usesFaces: options.usesFaces,
                                           maxLongEdge: options.settings.photoLongEdge.pixels.map { Int($0) },
                                           preCorrection: active?.correction(enabled: options.usesReference), reference: active,
-                                          match: match)
+                                          match: match,
+                                          watermark: options.watermarked
+                                            ? Watermark.spec(lookName: options.look.name, properties: photo.info.properties) : nil,
+                                          light: options.light, cutout: options.cutout)
         if Task.isCancelled {
             ExportFiles.discard(made.url)
             throw CancellationError()

@@ -1,6 +1,24 @@
 import CameraLUTRender
 import SwiftUI
 
+/// The kind of a look is its group; the selected look shows that group's icon by its name.
+enum LookKind {
+    static func symbol(for look: FilterLook) -> (symbol: String, title: String)? {
+        let group = CameraLUTPresets.group(forIdentifier: look.id) ?? look.group
+        switch group {
+        case "Clean": return ("drop", "Clean")
+        case "Warm": return ("sun.max", "Warm")
+        case "Cinematic": return ("film", "Cinematic")
+        case "Cool": return ("snowflake", "Cool")
+        case "Mono": return ("circle.lefthalf.filled", "Mono")
+        case "Art": return ("paintpalette", "Art")
+        case "Styles": return ("wand.and.stars", "Styles")
+        case UserLooks.groupName: return ("person.crop.circle", "Yours")
+        default: return nil
+        }
+    }
+}
+
 /// The group words above the looks: All, the city groups, Yours.
 struct GroupChips: View {
     @Bindable var model: EditorModel
@@ -10,6 +28,7 @@ struct GroupChips: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 word("All", isOn: model.group == nil) { model.group = nil }
+                word(Favorites.groupName, isOn: model.group == Favorites.groupName, symbol: "heart.fill") { model.group = Favorites.groupName }
                 ForEach(CameraLUTPresets.groupNames + [UserLooks.groupName], id: \.self) { name in
                     word(name, isOn: model.group == name) { model.group = name }
                 }
@@ -18,9 +37,12 @@ struct GroupChips: View {
         }
     }
 
-    private func word(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+    private func word(_ title: String, isOn: Bool, symbol: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
+            HStack(spacing: 4) {
+                if let symbol { Image(systemName: symbol).font(.system(size: size * 0.85)).foregroundStyle(Style.rose) }
+                Text(title)
+            }
                 .font(.system(size: size, weight: isOn ? .bold : .medium))
                 .foregroundStyle(isOn ? Style.ink : Style.faded)
                 .padding(.horizontal, 12)
@@ -42,7 +64,8 @@ private struct EmptyLooks: View {
         if model.looks.isEmpty {
             ProgressView().tint(Style.ink)
         } else {
-            Text(model.video == nil ? "No looks in this group." : "No looks in this group for videos.")
+            Text(model.group == Favorites.groupName ? "No favorites yet. Tap the heart on a look."
+                 : model.video == nil ? "No looks in this group." : "No looks in this group for videos.")
                 .font(.system(.footnote, design: .rounded))
                 .foregroundStyle(Style.faded)
                 .multilineTextAlignment(.center)
@@ -87,12 +110,22 @@ private struct LookStation: View {
             }
             .frame(height: thumbnail * 78 / 62)
             HStack(spacing: 2) {
+                if let flag = CameraLUTPresets.flag(forIdentifier: look.id) {
+                    Text(flag).font(.system(size: labelSize * 0.9))
+                }
                 Text(look.name)
                     .font(.system(size: labelSize, weight: isOn ? .bold : .regular))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .foregroundStyle(isOn ? Style.ink : Style.faded)
+                if isOn, let kind = LookKind.symbol(for: look) {
+                    Image(systemName: kind.symbol)
+                        .font(.system(size: labelSize * 0.8))
+                        .foregroundStyle(Style.rose)
+                        .accessibilityLabel(kind.title)
+                }
                 LookIcons(look: look, size: labelSize * 0.75)
+                if ProLooks.isPro(look) { ProBadge(size: labelSize * 0.55) }
             }
         }
         .frame(width: metrics.stationWidth)
@@ -138,7 +171,7 @@ struct LookCarousel: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 0) {
                     ForEach(list) { look in
-                        Button { model.selected = look.id } label: {
+                        Button { model.choose(look) } label: {
                             LookStation(model: model, look: look, metrics: metrics,
                                         line: (look.id == list.first?.id, look.id == list.last?.id))
                         }
@@ -154,6 +187,8 @@ struct LookCarousel: View {
                 }
                 .padding(.horizontal, 12)
             }
+            // A new group is a new list: without this the scroll position of the old, longer one can leave a short list out of sight.
+            .id(model.group ?? "all")
             .frame(height: metrics.carouselHeight)
             .overlay { if list.isEmpty { EmptyLooks(model: model) } }
             .onAppear { reader.scrollTo(model.selected, anchor: .center) }
@@ -178,7 +213,7 @@ struct LookGrid: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: metrics.stationWidth, maximum: metrics.stationWidth + 24), spacing: 4)],
                       alignment: .center, spacing: 8) {
                 ForEach(list) { look in
-                    Button { model.selected = look.id } label: {
+                    Button { model.choose(look) } label: {
                         LookStation(model: model, look: look, metrics: metrics, line: nil)
                     }
                     .hoverEffect(.highlight)

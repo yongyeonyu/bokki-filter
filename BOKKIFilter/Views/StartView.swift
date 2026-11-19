@@ -80,6 +80,7 @@ struct StartView: View {
             }
             .hoverEffect(.lift)
             .accessibilityIdentifier("bokki.filter.choose")
+            if !model.projects.isEmpty { projectList }
             Button { model.trySample() } label: {
                 Text("Try a sample")
                     .font(.system(size: bodySize, weight: .regular, design: .rounded))
@@ -89,6 +90,37 @@ struct StartView: View {
             }
             .hoverEffect(.highlight)
             .accessibilityIdentifier("bokki.filter.sample")
+        }
+    }
+
+    /// The saved projects: tap to open, hold to delete.
+    private var projectList: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Projects")
+                .font(.system(size: bodySize * 0.85, weight: .semibold, design: .rounded))
+                .foregroundStyle(Style.faded)
+                .padding(.top, 18)
+            ForEach(model.projects.prefix(6)) { project in
+                Button { model.openProject(project.id) } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(project.name).font(.system(size: bodySize, weight: .semibold, design: .rounded)).foregroundStyle(Style.ink)
+                            Text("\(project.count) \(project.count == 1 ? "item" : "items") · \(project.savedAt.formatted(date: .abbreviated, time: .omitted))")
+                                .font(.system(size: bodySize * 0.8, design: .rounded)).foregroundStyle(Style.faded)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(Style.faded)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(.white.opacity(0.8), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .contextMenu {
+                    Button(role: .destructive) { model.deleteProject(project.id) } label: { Label("Delete", systemImage: "trash") }
+                }
+                .accessibilityIdentifier("bokki.filter.project.\(project.id)")
+            }
         }
     }
 }

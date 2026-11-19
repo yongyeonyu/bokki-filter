@@ -5,9 +5,10 @@ import Foundation
 final class SplitPosition: @unchecked Sendable {
     private let lock = NSLock()
     private var storedFraction: Double
-    private var storedOn = false
+    private var storedOn = true
 
-    init(fraction: Double = 0.5) {
+    /// The line starts at the left edge: the whole picture is graded until it is pulled across.
+    init(fraction: Double = 0) {
         storedFraction = SplitCompare.clamped(fraction)
     }
 
@@ -25,10 +26,10 @@ final class SplitPosition: @unchecked Sendable {
 
 /// The before/after split: pure geometry and the per-frame composite.
 enum SplitCompare {
-    /// Keeps the line reachable: it never sits on the very edge.
+    /// The line goes the whole way, edge to edge.
     static func clamped(_ fraction: Double) -> Double {
-        guard fraction.isFinite else { return 0.5 }
-        return min(0.98, max(0.02, fraction))
+        guard fraction.isFinite else { return 0 }
+        return min(1, max(0, fraction))
     }
 
     /// The part that shows the original: from the left edge to the line, whole pixels.
@@ -39,6 +40,9 @@ enum SplitCompare {
 
     /// Original on the left of the line, graded on the right; both images share `extent`. Used per video frame.
     static func composite(original: CIImage, graded: CIImage, fraction: Double, extent: CGRect) -> CIImage {
+        // At either edge one side is all there is.
+        if clamped(fraction) <= 0 { return graded.cropped(to: extent) }
+        if clamped(fraction) >= 1 { return original.cropped(to: extent) }
         let left = leftRect(fraction: fraction, in: extent)
         let right = CGRect(x: left.maxX, y: extent.minY, width: extent.width - left.width, height: extent.height)
         return graded.cropped(to: right)
@@ -48,7 +52,7 @@ enum SplitCompare {
 
     /// The line's position for a touch at `x` in a picture `width` wide.
     static func fraction(forDragAt x: CGFloat, width: CGFloat) -> Double {
-        guard width > 0 else { return 0.5 }
+        guard width > 0 else { return 0 }
         return clamped(Double(x / width))
     }
 

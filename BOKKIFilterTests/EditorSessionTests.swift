@@ -56,6 +56,50 @@ struct EditorSessionTests {
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
+    // MARK: Swiping a batch
+
+    @Test func stepStaysInsideTheBatch() {
+        #expect(EditorModel.canStep(position: 0, by: 1, count: 3))
+        #expect(!EditorModel.canStep(position: 0, by: -1, count: 3))
+        #expect(!EditorModel.canStep(position: 2, by: 1, count: 3))
+        #expect(!EditorModel.canStep(position: 0, by: 1, count: 1))
+    }
+
+    @Test func swipingOpensTheNextItemKeepsTheLookAndLeavesTheBatchAlone() async throws {
+        let model = model()
+        let files = [try photoFile(), try photoFile(), try photoFile()]
+        defer { files.forEach { try? FileManager.default.removeItem(at: $0) } }
+        await model.open(items: files.map(ImportedItem.file))
+        #expect(model.batch.count == 3 && model.batchPosition == 0)
+        model.selected = "shotguide-kyoto_film"
+        let firstOpened = model.opened
+        model.stepItem(1)
+        await model.previewTask?.value
+        #expect(model.batchPosition == 1)
+        #expect(model.opened > firstOpened)
+        #expect(model.selected == "shotguide-kyoto_film")
+        #expect(model.batch.count == 3)
+        #expect(model.importProgress == nil)
+        model.stepItem(-1)
+        await model.previewTask?.value
+        #expect(model.batchPosition == 0)
+        model.stepItem(-1)
+        #expect(model.previewTask == nil && model.batchPosition == 0)
+        files.forEach { #expect(FileManager.default.fileExists(atPath: $0.path), "swiping keeps every item for the save") }
+    }
+
+    @Test func anUnreadableItemWhileSwipingStaysOnTheOpenPicture() async throws {
+        let model = model()
+        let good = try photoFile(), broken = try brokenFile()
+        defer { [good, broken].forEach { try? FileManager.default.removeItem(at: $0) } }
+        await model.open(items: [good, broken].map(ImportedItem.file))
+        model.stepItem(1)
+        await model.previewTask?.value
+        #expect(model.batchPosition == 0)
+        #expect(model.photo != nil)
+        #expect(model.message == "This photo could not be read.")
+    }
+
     // MARK: Import
 
     @Test func anUnreadableFirstItemIsSkippedAndNamed() async throws {

@@ -1,0 +1,123 @@
+import CoreImage
+import ImageIO
+import UIKit
+
+/// What a photo saved without an unlock carries: the app's name, the look, and the camera that took it, in the bottom right,
+/// in the colours of the picture at that spot (light on dark, dark on light), 70 % opaque.
+enum Watermark {
+    struct Spec: Equatable, Sendable {
+        var lookName: String
+        /// "iPhone 15 Pro · 24mm · ƒ/1.8 · 1/120s · ISO 50", whatever the file says; nil when it says nothing.
+        var camera: String?
+
+        var title: String { lookName.isEmpty ? "BOKKI Filter" : "BOKKI Filter · \(lookName)" }
+    }
+
+    static let opacity = 0.7
+    /// Fractions of the picture's short side.
+    static let textSize = 0.024
+    static let margin = 0.035
+
+    static func spec(lookName: String, properties: [String: Any]) -> Spec {
+        Spec(lookName: lookName, camera: cameraLine(from: properties))
+    }
+
+    // MARK: Camera line
+
+    static func cameraLine(from properties: [String: Any]) -> String? {
+        let tiff = properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any] ?? [:]
+        let exif = properties[kCGImagePropertyExifDictionary as String] as? [String: Any] ?? [:]
+        var parts: [String] = []
+        let make = (tiff[kCGImagePropertyTIFFMake as String] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+        let model = (tiff[kCGImagePropertyTIFFModel as String] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+        if !model.isEmpty {
+            // "Apple iPhone 15 Pro" is just "iPhone 15 Pro".
+            let dropsMake = make.isEmpty || make.lowercased() == "apple" || model.lowercased().hasPrefix(make.lowercased())
+            parts.append(dropsMake ? model : "\(make) \(model)")
+        } else if !make.isEmpty {
+            parts.append(make)
+        }
+        if let focal = number(exif[kCGImagePropertyExifFocalLenIn35mmFilm as String]) ?? number(exif[kCGImagePropertyExifFocalLength as String]),
+           focal > 0 {
+            parts.append("\(Int(focal.rounded()))mm")
+        }
+        if let aperture = number(exif[kCGImagePropertyExifFNumber as String]), aperture > 0 {
+            parts.append("ƒ/" + String(format: aperture < 10 ? "%.1f" : "%.0f", aperture))
+        }
+        if let time = number(exif[kCGImagePropertyExifExposureTime as String]), time > 0 {
+            parts.append(time < 1 ? "1/\(Int((1 / time).rounded()))s" : String(format: "%.1fs", time))
+        }
+        let isoList = exif[kCGImagePropertyExifISOSpeedRatings as String] as? [Any]
+        if let iso = number(isoList?.first), iso > 0 { parts.append("ISO \(Int(iso.rounded()))") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private static func number(_ value: Any?) -> Double? {
+        if let number = value as? NSNumber { return number.doubleValue }
+        return nil
+    }
+
+    // MARK: Colour
+
+    /// The text colour for the average colour behind it (each 0...1): the same hue, pushed light on a dark spot and dark on a
+    /// light one, so it reads without looking like a sticker.
+    static func textColor(behind background: (r: Double, g: Double, b: Double)) -> (r: Double, g: Double, b: Double) {
+        func clamp(_ value: Double) -> Double { min(max(value.isFinite ? value : 0, 0), 1) }
+        let r = clamp(background.r), g = clamp(background.g), b = clamp(background.b)
+        let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        if luma > 0.5 { return (r * 0.2, g * 0.2, b * 0.2) }
+        return (r + (1 - r) * 0.8, g + (1 - g) * 0.8, b + (1 - b) * 0.8)
+    }
+
+    // MARK: Drawing
+
+    private static let context = CIContext(options: [.cacheIntermediates: false])
+
+    /// `image` with the mark laid on its bottom right corner. A picture too small to carry text comes back as it was.
+    static func apply(_ spec: Spec, to image: CIImage) -> CIImage {
+        let extent = image.extent
+        let short = min(extent.width, extent.height)
+        guard !extent.isInfinite, short >= 120 else { return image }
+        let size = max(10, short * textSize), edge = short * margin
+        let titleFont = UIFont.systemFont(ofSize: size, weight: .bold)
+        let lineFont = UIFont.systemFont(ofSize: size * 0.82, weight: .medium)
+        let lines: [(String, UIFont)] = [(spec.title, titleFont)] + (spec.camera.map { [($0, lineFont)] } ?? [])
+        let widest = lines.map { ($0.0 as NSString).size(withAttributes: [.font: $0.1]).width }.max() ?? 0
+        let maxWidth = extent.width - 2 * edge
+        let width = min(widest.rounded(.up) + 2, maxWidth)
+        let heights = lines.map { ceil($0.1.lineHeight) }
+        let height = heights.reduce(0, +)
+        let box = CGRect(x: extent.maxX - edge - width, y: extent.minY + edge, width: width, height: height)
+        let color = backgroundColor(of: image, in: box.insetBy(dx: -size, dy: -size).intersection(extent))
+        let tint = textColor(behind: color)
+        let ink = UIColor(red: tint.r, green: tint.g, blue: tint.b, alpha: opacity)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let drawn = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { _ in
+            var top: CGFloat = 0
+            let style = NSMutableParagraphStyle()
+            style.alignment = .right
+            style.lineBreakMode = .byTruncatingHead
+            for (index, line) in lines.enumerated() {
+                (line.0 as NSString).draw(in: CGRect(x: 0, y: top, width: width, height: heights[index]),
+                                          withAttributes: [.font: line.1, .foregroundColor: ink, .paragraphStyle: style])
+                top += heights[index]
+            }
+        }
+        guard let cg = drawn.cgImage else { return image }
+        let mark = CIImage(cgImage: cg).transformed(by: CGAffineTransform(translationX: box.minX, y: box.minY))
+        return mark.composited(over: image).cropped(to: extent)
+    }
+
+    /// The average colour of `region`, 0...1 in sRGB; mid grey when it cannot be read.
+    static func backgroundColor(of image: CIImage, in region: CGRect) -> (r: Double, g: Double, b: Double) {
+        guard !region.isEmpty else { return (0.5, 0.5, 0.5) }
+        let average = image.cropped(to: region).applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: region)])
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return (0.5, 0.5, 0.5) }
+        context.render(average, toBitmap: &pixel, rowBytes: 4, bounds: CGRect(x: average.extent.minX, y: average.extent.minY, width: 1, height: 1),
+                       format: .RGBA8, colorSpace: space)
+        return (Double(pixel[0]) / 255, Double(pixel[1]) / 255, Double(pixel[2]) / 255)
+    }
+}

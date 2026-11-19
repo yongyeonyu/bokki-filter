@@ -83,13 +83,12 @@ struct WiringTests {
         #expect(model.photosAccessMessage != nil)
         #expect(await !gate.isBusy)
         saver.denied = false
-        // Not allowed to save (the paywall comes up).
+        // Not unlocked: a single photo is still saved (with the watermark), so no paywall comes up.
         model.exportGate = { false }
         await model.save(to: .photos)
-        #expect(model.showsPaywall)
+        #expect(!model.showsPaywall)
         #expect(await !gate.isBusy)
-        model.showsPaywall = false
-        model.exportWaitsForPaywall = false
+        #expect(model.status?.contains("watermark") == true)
         // Nothing open.
         let empty = self.model(saver: saver, gate: gate)
         await empty.save(to: .photos)
@@ -156,18 +155,16 @@ struct WiringTests {
         model.selected = Self.look.id
         model.usesFaces = false
         await model.save(to: .photos)
-        model.toggleSplit()
         model.setSplit(0.3)
-        #expect(model.split.isOn && model.splitOn)
+        #expect(model.split.isOn)
         await model.save(to: .photos)
-        model.toggleSplit()
-        #expect(!model.split.isOn)
+        model.setSplit(0)
         await model.save(to: .photos)
         let files = saver.copies
         try #require(files.count == 3)
         let off = try Data(contentsOf: files[0])
         #expect(try Data(contentsOf: files[1]) == off, "split on")
-        #expect(try Data(contentsOf: files[2]) == off, "split off again")
+        #expect(try Data(contentsOf: files[2]) == off, "line back at the edge")
     }
 
     @Test func aMovieSavedWithTheSplitOnHasTheSameFrames() async throws {
@@ -185,7 +182,6 @@ struct WiringTests {
         model.selected = Self.look.id
         model.usesFaces = false
         await model.save(to: .photos)
-        model.toggleSplit()
         model.setSplit(0.4)
         await model.save(to: .photos)
         let files = saver.copies

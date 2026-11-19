@@ -52,6 +52,8 @@
 
 ## 체험과 구매 (`Store.swift`, `TimeFloor.swift`)
 
+- 구매 전(체험 전·후)에도 사진 한 장(`batch`가 비고 영상이 아님)은 `runSave`가 `watermarked`로 저장합니다. `Watermark.swift`가 크기를 정한 뒤 우하단에 "BOKKI Filter · 룩 이름"과 EXIF 카메라 줄을 사진 색(그 자리 평균색의 같은 색조, 밝으면 어둡게·어두우면 밝게)으로 70% 불투명하게 찍습니다. 영상·여러 장·단축어는 그대로 구매가 필요합니다.
+
 - StoreKit 2. 체험 시작 = 0원 비소모성 체험 상품 거래의 `originalPurchaseDate`(재설치·다른 기기에서도 같음). App Review 지침 3.1.1의 방식입니다.
 - 시계를 되돌려도 체험이 늘지 않도록 키체인에 "본 적 있는 가장 늦은 시각"(`TimeFloor`)을 두고, 판정 시각은 max(저장값, 시계)입니다. 저장값은 시계를 따라 자유롭게 올라갑니다.
 - 시계를 잠깐 미래(예: 2030년)로 돌렸던 정직한 사용자가 잠기지 않게: 저장값이 시계보다 2일 넘게 앞서 있을 때만 그 실행에서 한 번 `AppTransaction.refresh()`로 새로 서명된 App Store 시각 T를 받고, 저장값이 T보다 2일 넘게 뒤(미래)면 T로 내립니다. 캐시된 오래된 서명 시각은 쓰지 않습니다(되돌리기 구멍이 됨). 오프라인이면 다음 온라인 실행까지 그대로입니다.
@@ -96,3 +98,20 @@
 - 평균으로 맞추기(`.average`)는 첫 패스에서 모든 항목을 한 번씩 가져와 재므로, 앨범 일괄은 그 모드에서 항목을 두 번 받습니다(통계는 `matchStats`에 남음).
 - 미리보기의 Match colors: `.average`이고 일괄의 모든 항목 통계가 `matchStats`에 있을 때만 열린 항목에 평균 쪽 보정(`matchAdjustment`)을 보여 줍니다. 미리보기를 위해 새로 재지 않습니다. `.openItem`은 열린 항목에 변화가 없습니다.
 - 디버그: `-BokkiDemoAlbum <Documents 안 폴더>`(없으면 그라디언트 JPEG 5장)와 `-BokkiDemoOpenAlbum`.
+
+## 즐겨찾기 (`Favorites.swift`, `EditorModel+Favorites.swift`)
+
+- 하트가 룩을 룩 이름 기준으로 저장합니다(룩당 하나): 강도, 얼굴 효과, 직접 조정할 수 있는 룩은 조정값(`CameraLUTRecipe`, `UserLooks.sanitized` 범위). UserDefaults `bokki.filter.favorites.v1`, 읽을 때 `Favorites.sanitized`가 범위·중복·개수(200)를 정리합니다.
+- 즐겨찾기인 룩이 열려 있는 동안 강도·얼굴·조정값을 바꾸면 저장값이 따라갑니다(`syncFavorite`). Favorites 탭(All 다음)에서 룩을 고르면 저장값이 되살아납니다(`choose`); 다른 탭에서 고르면 현재 설정을 그대로 둡니다.
+
+## PRO 기능 (2026-11-19)
+
+- **무엇이 PRO인가**: `ProLooks.isPro` — 수식(레시피)·마감 효과가 있는 번들 룩과 커스텀 룩. 일반 `.cube` 룩은 무료. 체험(7일)과 구매는 `Store.hasPro`. 체험이 끝난 뒤: 일반 LUT 한 장은 워터마크 저장, PRO 룩 저장·영상·여러 장·불빛·누끼·색 편집·프로젝트는 구매 화면(`EditorModel.requirePro`). 환불은 `Store.refreshEntitlements`가 알아채 `accessNotice`로 한 번 알린다.
+- **비교선**(`PictureSurface`): 항상 켜져 있고 0~1 전 범위(`SplitCompare`), 잡을 때 100%·평소 30%. 선을 잡은 손가락의 스와이프는 페이지/룩 이동이 아니다(`handleGrabbed`). 선이 0이면 영상 프레임 합성을 건너뛴다.
+- **닫기**(`EditorModel+Close`): 열린 항목·일괄·참조·누끼를 모두 정리하고 `closedToEmpty`로 편집 화면에 + 버튼만 남긴다.
+- **일괄 넘겨 보기**(`EditorModel+Preview`): `batchPosition`이 열린 항목이다. 저장은 항상 전체 `batch`를 돈다.
+- **불빛**(`LightEffects`, `LightSheet`): 엔진의 `CameraLightStreak`·`CameraStarlight`를 룩 뒤에 사진에만 건다(미리보기·저장 같은 경로). 영상은 안 건다.
+- **색 편집**(`CustomRecipe`, `ColorEditorParts`, `LookTuning`): 커스텀 슬롯과 이름 붙인 커스텀 룩(`user-custom-<UUID>`, 항등 큐브 + 레시피)은 레시피 전 항목을 `CustomRecipe.sanitized` 범위로 저장하고, 가져온 큐브는 여섯 슬라이더만(`UserLooks.sanitized(_:for:)`). 곡선 핸들은 `shadows`·`contrast`·`highlights`, 색 범위는 6개 밴드, Auto는 `CustomRecipe.automatic`(사진 톤 측정).
+- **프로젝트**(`Projects`, `EditorModel+Projects`): `Documents/Projects/<UUID>/project.json` + `item-N.*`. 사진·Files 영상은 복사, 사진 앱 영상은 식별자만. 읽을 때 `Projects.sanitized`가 버전·경로·범위를 검사한다.
+- **누끼**(`Cutout`, `MaskCanvas`, `VisionCutout`): 회색 마스크를 가장자리에서 양쪽으로 가우시안 블러(너비 = 짧은 변 비율)하고 `CIBlendWithAlphaMask`로 "룩 적용"과 "룩 앞 그림"을 섞는다. `outside`는 바깥이 가질 룩의 몫. 룩 → 누끼 → 불빛 순서. 마스크가 비면 누끼는 없는 것으로 본다(`activeCutout`).
+

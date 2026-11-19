@@ -222,9 +222,9 @@ actor FilterEngine {
     /// gain). The engine's own global input correction stays off: a batch has a different matrix for every file.
     private func graded(_ image: CIImage, look: FilterLook, photo: Photo, intensity: Double, usesFaces: Bool = true,
                         includesFinish: Bool = true, preCorrection: PreCorrection? = nil,
-                        match: ToneMatch.Adjustment? = nil) throws -> CIImage {
+                        match: ToneMatch.Adjustment? = nil, light: LightEffects = .off, cutout: Cutout? = nil) throws -> CIImage {
         let image = Self.beforeLook(image, preCorrection: preCorrection, match: match)
-        guard let cube = look.cube else { return image }
+        guard let cube = look.cube else { return light.apply(to: image, canvas: image.extent) }
         let preparedCube: CameraPreparedLUTCube
         if let known = prepared[look.id] {
             preparedCube = known
@@ -233,9 +233,12 @@ actor FilterEngine {
             prepared[look.id] = preparedCube
         }
         let colors = Self.faceColors(for: photo, lookID: look.id, usesFaces: usesFaces, preCorrection: preCorrection, match: match)
-        return try renderer.filteredImage(image, lut: cube, intensity: intensity, preparedCube: preparedCube, canvas: image.extent,
-                                          faces: usesFaces ? photo.faces : [], faceColors: colors,
-                                          includesFinish: includesFinish, includesCorrection: false)
+        var out = try renderer.filteredImage(image, lut: cube, intensity: intensity, preparedCube: preparedCube, canvas: image.extent,
+                                             faces: usesFaces ? photo.faces : [], faceColors: colors,
+                                             includesFinish: includesFinish, includesCorrection: false)
+        // Only the chosen part takes the look; the rest is the picture as it came to the look, joined by a soft edge.
+        if let cutout { out = cutout.blend(graded: out, original: image) }
+        return light.apply(to: out, canvas: image.extent)
     }
 
     /// The colours the look's skin protection judges: the face and its surroundings as the look will see them. They were
@@ -259,9 +262,15 @@ actor FilterEngine {
     }
 
     func preview(_ photo: Photo, look: FilterLook, intensity: Double = 1, usesFaces: Bool = true,
-                 preCorrection: PreCorrection? = nil, match: ToneMatch.Adjustment? = nil) -> UIImage? {
+                 preCorrection: PreCorrection? = nil, match: ToneMatch.Adjustment? = nil, light: LightEffects = .off,
+                 cutout: Cutout? = nil) -> UIImage? {
         render(photo.preview, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces, preCorrection: preCorrection,
-               match: match)
+               match: match, light: light, cutout: cutout)
+    }
+
+    /// How the open picture is like before any look, for the colour editor's automatic first guess.
+    func tones(of photo: Photo) -> CustomRecipe.Measure? {
+        LookScopes.pixels(photo.thumbnail, context: readback).flatMap { CustomRecipe.measure(rgba: $0.bytes) }
     }
 
     func thumbnail(_ photo: Photo, look: FilterLook, preCorrection: PreCorrection? = nil,
@@ -298,9 +307,10 @@ actor FilterEngine {
     }
 
     private func render(_ image: CIImage, look: FilterLook, photo: Photo, intensity: Double, usesFaces: Bool = true,
-                        preCorrection: PreCorrection? = nil, match: ToneMatch.Adjustment? = nil) -> UIImage? {
+                        preCorrection: PreCorrection? = nil, match: ToneMatch.Adjustment? = nil, light: LightEffects = .off,
+                        cutout: Cutout? = nil) -> UIImage? {
         guard let output = try? graded(image, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
-                                       preCorrection: preCorrection, match: match),
+                                       preCorrection: preCorrection, match: match, light: light, cutout: cutout),
               let cgImage = try? renderer.createCGImage(output.cropped(to: image.extent)) else { return nil }
         return UIImage(cgImage: cgImage)
     }
@@ -317,9 +327,10 @@ actor FilterEngine {
     /// changes something counts as a change of the pixels (no pass-through).
     func export(_ photo: Photo, look: FilterLook, intensity: Double = 1, usesFaces: Bool = true, maxLongEdge: Int? = nil,
                 preCorrection: PreCorrection? = nil, reference: ActiveColorReference? = nil,
-                match: ToneMatch.Adjustment? = nil) throws -> URL {
+                match: ToneMatch.Adjustment? = nil, watermark: Watermark.Spec? = nil, light: LightEffects = .off,
+                cutout: Cutout? = nil) throws -> URL {
         try exportWithFacts(photo, look: look, intensity: intensity, usesFaces: usesFaces, maxLongEdge: maxLongEdge,
-                            preCorrection: preCorrection, reference: reference, match: match).url
+                            preCorrection: preCorrection, reference: reference, match: match, watermark: watermark, light: light, cutout: cutout).url
     }
 
     /// A finished photo export: the file, and what the engine did to make it.
@@ -331,7 +342,8 @@ actor FilterEngine {
     /// `export`, with the facts of what was made. Same work, same file.
     func exportWithFacts(_ photo: Photo, look: FilterLook, intensity: Double = 1, usesFaces: Bool = true, maxLongEdge: Int? = nil,
                          preCorrection: PreCorrection? = nil, reference: ActiveColorReference? = nil,
-                         match: ToneMatch.Adjustment? = nil) throws -> PhotoExport {
+                         match: ToneMatch.Adjustment? = nil, watermark: Watermark.Spec? = nil,
+                         light: LightEffects = .off, cutout: Cutout? = nil) throws -> PhotoExport {
         let started = Date()
         let info = photo.info
         let long = max(photo.source.extent.width, photo.source.extent.height)
@@ -341,7 +353,7 @@ actor FilterEngine {
         let data: Data
         var facts: ExportFacts
         let matches = match.map { !$0.isIdentity } ?? false
-        if isOriginal, preCorrection == nil, !matches, !resizes {
+        if isOriginal, preCorrection == nil, !matches, !resizes, watermark == nil, light.isEmpty {
             data = info.data
             url = try ExportFiles.makeURL(look: look.name, extension: Self.originalExtension(for: info))
             facts = ExportFacts(kind: .photo, format: ExportFacts.photoName(info.format), bitDepth: info.bitDepth > 0 ? info.bitDepth : 8,
@@ -352,8 +364,10 @@ actor FilterEngine {
             // transparent pixels are black underneath.
             let base = info.hasAlpha ? Self.flattenedOnWhite(photo.source) : photo.source
             let graded = try graded(base, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
-                                    preCorrection: preCorrection, match: match)
-            let finished = Self.resized(graded.cropped(to: photo.source.extent), maxLongEdge: maxLongEdge)
+                                    preCorrection: preCorrection, match: match, light: light, cutout: cutout)
+            let resized = Self.resized(graded.cropped(to: photo.source.extent), maxLongEdge: maxLongEdge)
+            // The mark goes on after the size is final, so it is the same share of every picture.
+            let finished = watermark.map { Watermark.apply($0, to: resized) } ?? resized
             data = try encode(finished, info: info,
                               preCorrected: preCorrection != nil, lookBaked: !isOriginal,
                               reference: reference ?? info.colorReference.map { ActiveColorReference($0) })

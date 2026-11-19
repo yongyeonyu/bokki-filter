@@ -42,6 +42,8 @@ extension EditorModel {
         // Opening something else deletes the copies and the movie that a running export reads.
         guard !exporting else { return }
         importTask?.cancel()
+        previewTask?.cancel()
+        previewTask = nil
         referenceSession.cancelScan()
         importProgress = nil
         #if DEBUG
@@ -166,17 +168,20 @@ extension EditorModel {
         var albumTitle: String?
         var groupTitle: String?
         var kept: (id: String, url: URL)?
+        /// Which item of `batch` is open.
+        var position = 0
     }
 
     /// The batch state as it is on screen now.
     func liveBatchState() -> BatchState {
         BatchState(batch: batch, reference: batchReference, candidate: chartCandidate, albumTitle: batchAlbumTitle,
-                   groupTitle: batchGroupTitle, kept: keptAsset)
+                   groupTitle: batchGroupTitle, kept: keptAsset, position: batchPosition)
     }
 
     /// Swaps in a new batch's state, everything but the kept file (which changes only when its picture has opened).
     private func apply(_ state: BatchState) {
         batch = state.batch
+        batchPosition = state.position
         batchReference = state.reference
         chartCandidate = state.candidate
         batchAlbumTitle = state.albumTitle
@@ -213,7 +218,8 @@ extension EditorModel {
         guard batchReference == nil, let photo else { return }
         let video = video
         // A batch can be 50 photos: only the first few after the open one are decoded for a chart.
-        let others = Array(batch.dropFirst().filter { !$0.isMovie }.prefix(Self.chartScanLimit))
+        let others = Array(batch.enumerated().filter { $0.offset != batchPosition && !$0.element.isMovie }.map(\.element)
+            .prefix(Self.chartScanLimit))
         scanTask = Task(priority: .utility) { [weak self] in
             let first: ChartReference.Fit? = await Task.detached(priority: .utility) {
                 if let video { return try? await ChartReference.fit(videoAt: video) }

@@ -96,7 +96,7 @@ struct ShareButton: View {
                 }
                 .hoverEffect(.highlight)
                 // A picture still opening could be swapped under the save: it waits until the item is open.
-                .disabled(model.importProgress != nil)
+                .disabled(model.importProgress != nil || !model.showsEditor)
                 .accessibilityLabel("Save")
                 .accessibilityIdentifier("bokki.filter.share")
             }

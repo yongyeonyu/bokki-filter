@@ -61,11 +61,12 @@ struct VideoPreviewTests {
         let graded = try await VideoFilter.previewComposition(url, look: Self.look, usesFaces: false)
         let divided = try await VideoFilter.previewComposition(url, look: Self.look, usesFaces: false, split: split)
 
-        // Off: the whole frame is the look.
-        let offLeft = try await mean(url, composition: divided, x: 0.1, width: 0.3)
-        #expect(distance(offLeft, try await mean(url, composition: graded, x: 0.1, width: 0.3)) < 2)
+        // The line is always on; at the left edge the whole frame is the look.
+        split.fraction = 0
+        let edge = try await mean(url, composition: divided, x: 0.1, width: 0.3)
+        #expect(distance(edge, try await mean(url, composition: graded, x: 0.1, width: 0.3)) < 2)
 
-        split.isOn = true
+        split.fraction = 0.5
         let left = try await mean(url, composition: divided, x: 0.1, width: 0.3)
         let right = try await mean(url, composition: divided, x: 0.6, width: 0.3)
         #expect(distance(left, try await mean(url, composition: plain, x: 0.1, width: 0.3)) < 2, "left of the line is the original")

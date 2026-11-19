@@ -4,34 +4,34 @@ import Testing
 @testable import BOKKIFilter
 
 struct SplitCompareTests {
-    @Test func clampedKeepsTheLineReachable() {
-        #expect(SplitCompare.clamped(-1) == 0.02)
-        #expect(SplitCompare.clamped(0) == 0.02)
+    @Test func theLineGoesEdgeToEdge() {
+        #expect(SplitCompare.clamped(-1) == 0)
+        #expect(SplitCompare.clamped(0) == 0)
         #expect(SplitCompare.clamped(0.5) == 0.5)
-        #expect(SplitCompare.clamped(1) == 0.98)
-        #expect(SplitCompare.clamped(7) == 0.98)
-        #expect(SplitCompare.clamped(.nan) == 0.5)
+        #expect(SplitCompare.clamped(1) == 1)
+        #expect(SplitCompare.clamped(7) == 1)
+        #expect(SplitCompare.clamped(.nan) == 0)
     }
 
     @Test func leftRectCoversTheOriginalSide() {
         let extent = CGRect(x: 10, y: 20, width: 200, height: 100)
         let rect = SplitCompare.leftRect(fraction: 0.25, in: extent)
         #expect(rect == CGRect(x: 10, y: 20, width: 50, height: 100))
-        #expect(SplitCompare.leftRect(fraction: 5, in: extent).width == 196)
+        #expect(SplitCompare.leftRect(fraction: 5, in: extent).width == 200)
     }
 
     @Test func dragMapsToAFraction() {
         #expect(SplitCompare.fraction(forDragAt: 50, width: 200) == 0.25)
-        #expect(SplitCompare.fraction(forDragAt: -30, width: 200) == 0.02)
-        #expect(SplitCompare.fraction(forDragAt: 999, width: 200) == 0.98)
-        #expect(SplitCompare.fraction(forDragAt: 10, width: 0) == 0.5)
+        #expect(SplitCompare.fraction(forDragAt: -30, width: 200) == 0)
+        #expect(SplitCompare.fraction(forDragAt: 999, width: 200) == 1)
+        #expect(SplitCompare.fraction(forDragAt: 10, width: 0) == 0)
     }
 
     @Test func stepMovesByTenPercentAndStaysInRange() {
         #expect(abs(SplitCompare.step(0.5, by: 0.1) - 0.6) < 1e-9)
         #expect(abs(SplitCompare.step(0.5, by: -0.1) - 0.4) < 1e-9)
-        #expect(SplitCompare.step(0.95, by: 0.1) == 0.98)
-        #expect(SplitCompare.step(0.05, by: -0.1) == 0.02)
+        #expect(SplitCompare.step(0.95, by: 0.1) == 1)
+        #expect(SplitCompare.step(0.05, by: -0.1) == 0)
     }
 
     @Test func fittedRectCentresTheContent() {
@@ -53,14 +53,14 @@ struct SplitCompareTests {
                     position.fraction = Double(i % 10) / 5   // some values outside 0...1
                     position.isOn = i.isMultiple(of: 2)
                     let value = position.fraction
-                    #expect(value >= 0.02 && value <= 0.98)
+                    #expect(value >= 0 && value <= 1)
                 }
             }
         }
         position.fraction = 2
-        #expect(position.fraction == 0.98)
-        #expect(SplitPosition(fraction: -3).fraction == 0.02)
-        #expect(!SplitPosition().isOn)
+        #expect(position.fraction == 1)
+        #expect(SplitPosition(fraction: -3).fraction == 0)
+        #expect(SplitPosition().isOn && SplitPosition().fraction == 0, "always on, starting at the left edge")
     }
 
     @Test func compositeShowsTheOriginalLeftAndGradedRight() {

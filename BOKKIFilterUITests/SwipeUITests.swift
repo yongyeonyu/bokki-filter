@@ -1,0 +1,40 @@
+import XCTest
+
+final class SwipeUITests: XCTestCase {
+    /// The three samples are two photos and a movie: swiping the picture turns through all of them.
+    func testSwipingTurnsThroughAMixedBatch() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-BokkiAccess", "trial"]
+        app.launch()
+        let sample = app.buttons["bokki.filter.sample"]
+        XCTAssertTrue(sample.waitForExistence(timeout: 15))
+        sample.tap()
+        let counter = app.descendants(matching: .any)["bokki.filter.itemCounter"]
+        XCTAssertTrue(counter.waitForExistence(timeout: 90), "a batch shows where it is")
+        Thread.sleep(forTimeInterval: 3)
+        attach(app, "1-photo")
+        func swipe(left: Bool, expecting text: String, _ name: String) {
+            // Not while the item before is still opening.
+            let end = app.buttons["bokki.filter.share"]
+            _ = end.waitForExistence(timeout: 5)
+            let from = left ? 0.85 : 0.6, to = left ? 0.5 : 0.95
+            app.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.3))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.3)))
+            let predicate = NSPredicate(format: "label == %@", text)
+            let done = expectation(for: predicate, evaluatedWith: counter)
+            wait(for: [done], timeout: 60)
+            Thread.sleep(forTimeInterval: 2)
+            attach(app, name)
+        }
+        swipe(left: true, expecting: "Item 2 of 3", "2-photo")
+        swipe(left: true, expecting: "Item 3 of 3", "3-video")
+        swipe(left: false, expecting: "Item 2 of 3", "2-again")
+    }
+
+    private func attach(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+}

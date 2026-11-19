@@ -9,7 +9,7 @@ struct ContentView: View {
     var body: some View {
         @Bindable var model = model
         ZStack {
-            if model.showsEditor {
+            if model.showsEditorScreen {
                 Color.white.ignoresSafeArea()
                 Style.paper.ignoresSafeArea()
                 EditorView(model: model)
@@ -34,6 +34,11 @@ struct ContentView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: model.status)
         // The badge goes away after a few seconds; VoiceOver hears it once when it appears.
+        .onChange(of: model.store.accessNotice) { _, text in
+            guard let text else { return }
+            model.showStatus(text, failed: true)
+            model.store.accessNotice = nil
+        }
         .onChange(of: model.status) { _, text in
             if let text { AccessibilityNotification.Announcement(text).post() }
         }
@@ -41,6 +46,11 @@ struct ContentView: View {
         .modifier(EditorDrivers(model: model))
         .task { await model.start() }
         .onChange(of: model.pickerItems) { _, items in model.picked(items) }
+        .alert("Name this project", isPresented: $model.namingProject) {
+            TextField("Name", text: $model.projectName)
+            Button("Save") { model.saveProject(named: model.projectName) }
+            Button("Cancel", role: .cancel) {}
+        }
         .photosPicker(isPresented: $model.showsPhotoPicker, selection: $model.pickerItems, maxSelectionCount: 50,
                       matching: .any(of: [.images, .videos]), preferredItemEncoding: .current, photoLibrary: .shared())
         .onChange(of: model.shared?.id) { _, id in
@@ -62,9 +72,18 @@ struct ContentView: View {
             PaywallView(store: model.store)
                 .presentationSizing(.form)
         }
+        .sheet(isPresented: $model.showsCutout) {
+            CutoutSheet(model: model)
+        }
+        .sheet(isPresented: $model.showsLight) {
+            LightSheet(model: model)
+                .presentationSizing(.form)
+        }
         .sheet(item: $model.tuning, onDismiss: model.refreshTunedThumbnail) { look in
             LookTuning(look: look, scopes: model.scopes, ink: Style.ink, tint: Style.rose,
-                       onChange: { model.recipeRevision += 1 }, onRemove: { model.remove(look) })
+                       onChange: { model.recipeRevision += 1 }, onRemove: { model.remove(look) },
+                       full: model.isColorEditable(look), measure: { await model.measureTones() },
+                       onSaveAs: { name, recipe in model.saveCustom(name: name, recipe: recipe) })
                 .presentationSizing(.form)
         }
         .background { KeyboardShortcuts(model: model) }

@@ -1,15 +1,13 @@
 import XCTest
 
 final class CompareUITests: XCTestCase {
-    func testTheSplitLineAppearsMovesAndGoes() {
+    func testTheSplitLineIsAlwaysThereAndMoves() {
         let app = XCUIApplication()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto"]
         app.launch()
-        let compare = app.buttons["bokki.filter.compare"]
-        XCTAssertTrue(compare.waitForExistence(timeout: 60))
-        compare.tap()
         let handle = app.descendants(matching: .any)["bokki.filter.compare.handle"]
-        XCTAssertTrue(handle.waitForExistence(timeout: 10))
+        XCTAssertTrue(handle.waitForExistence(timeout: 60), "the line needs no button")
+        XCTAssertFalse(app.buttons["bokki.filter.compare"].exists, "and the toolbar has no compare button")
         XCTAssertTrue(handle.isHittable)
         let before = handle.frame.midX
         handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
@@ -21,7 +19,24 @@ final class CompareUITests: XCTestCase {
             if !moved { Thread.sleep(forTimeInterval: 0.25) }
         }
         XCTAssertTrue(moved, "the line followed the drag")
-        compare.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["bokki.filter.compare.handle"].waitForNonExistence(timeout: 5))
+    }
+
+    func testClosingLeavesAPlusThatOpensThePickerAgain() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-BokkiAccess", "trial"]
+        app.launch()
+        let sample = app.buttons["bokki.filter.sample"]
+        XCTAssertTrue(sample.waitForExistence(timeout: 15))
+        sample.tap()
+        let close = app.buttons["bokki.filter.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 90))
+        XCTAssertTrue(app.staticTexts["3 items"].waitForExistence(timeout: 10))
+        close.tap()
+        let add = app.buttons["bokki.filter.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10), "a plus is left where the picture was")
+        XCTAssertFalse(app.staticTexts["3 items"].exists, "the whole selection is gone")
+        XCTAssertFalse(close.exists)
+        add.tap()
+        XCTAssertTrue(app.buttons["bokki.filter.add.photos"].waitForExistence(timeout: 5), "the plus offers the sources again")
     }
 }

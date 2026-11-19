@@ -1,16 +1,21 @@
 import AVFoundation
 import SwiftUI
 
-/// The picture or the playing movie. Hold to see it as it came; swipe to go to the next city.
+/// The line's dimming while nobody holds it.
+extension PictureSurface { static let idleOpacity = 0.3 }
+
+/// The picture or the playing movie. Hold to see it as it came; swipe to go to the next item of a batch, or the next city.
 struct PictureSurface: View {
     let model: EditorModel
 
     /// Where the line was when the current drag began, and where that touch landed (a new touch has another start location).
     @State private var dragStart: Double?
     @State private var dragOrigin: CGPoint?
+    /// A touch began on the line: the swipe that turns pages or looks is not this touch's.
+    @State private var handleGrabbed = false
 
     var body: some View {
-        let showsSplit = model.splitOn && !model.comparing && (model.player != nil || model.original != nil)
+        let showsSplit = !model.comparing && (model.player != nil || model.original != nil)
         let shown = model.comparing ? model.original : (model.graded ?? model.original)
         GeometryReader { proxy in
             let rect = fitted(in: proxy.size)
@@ -20,19 +25,63 @@ struct PictureSurface: View {
                         .accessibilityIdentifier("bokki.filter.picture")
                 } else if showsSplit, let original = model.original {
                     splitPhoto(original: original, graded: model.graded ?? original, rect: rect)
-                        .accessibilityIdentifier("bokki.filter.picture")
                 } else if let shown {
                     Image(uiImage: shown)
                         .resizable()
                         .scaledToFit()
                         .accessibilityIdentifier("bokki.filter.picture")
+                } else if model.closedToEmpty, model.photo == nil {
+                    AddPictureButton(model: model)
                 }
                 if showsSplit {
                     splitLine(in: rect)
                 }
+                if model.batch.count > 1 {
+                    Text(verbatim: "\(model.batchPosition + 1) / \(model.batch.count)")
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Capsule().fill(.black.opacity(0.45)))
+                        .position(x: proxy.size.width / 2, y: proxy.size.height - 16)
+                        .allowsHitTesting(false)
+                        .accessibilityLabel("Item \(model.batchPosition + 1) of \(model.batch.count)")
+                        .accessibilityIdentifier("bokki.filter.itemCounter")
+                }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .coordinateSpace(name: "bokki.split")
+            .overlay(alignment: .topLeading) {
+                if model.showsEditor {
+                    Button { model.projectName = ""; model.namingProject = true } label: {
+                        Image(systemName: "folder.badge.plus")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(.black.opacity(0.45)))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .disabled(!model.canSaveProject)
+                    .accessibilityLabel("Save project")
+                    .accessibilityIdentifier("bokki.filter.project.save")
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if model.showsEditor {
+                    Button { model.closeAll() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(.black.opacity(0.45)))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .disabled(model.exporting)
+                    .accessibilityLabel("Close")
+                    .accessibilityIdentifier("bokki.filter.close")
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
@@ -43,10 +92,12 @@ struct PictureSurface: View {
         // Holding is not possible with VoiceOver: the same comparison as an action.
         .accessibilityAction(named: model.comparing ? "Show with look" : "Show as it came") { model.comparing.toggle() }
         .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
-            // With the split line on, a horizontal drag belongs to the line.
-            guard !model.splitOn else { return }
+            // A touch that took the split line is the line's.
+            guard !handleGrabbed else { return }
             guard abs(value.translation.width) > abs(value.translation.height) else { return }
-            model.step(value.translation.width < 0 ? 1 : -1)
+            let direction = value.translation.width < 0 ? 1 : -1
+            // Several items picked: the swipe turns the pages. One item: it goes to the next look.
+            if model.batch.count > 1 { model.stepItem(direction) } else { model.step(direction) }
         })
     }
 
@@ -67,8 +118,11 @@ struct PictureSurface: View {
     /// Both pictures stacked; the original is cut off at the line.
     private func splitPhoto(original: UIImage, graded: UIImage, rect: CGRect) -> some View {
         ZStack {
+            // One picture to the eye and to VoiceOver: the two layers are not two pictures.
             Image(uiImage: graded).resizable().frame(width: rect.width, height: rect.height)
+                .accessibilityIdentifier("bokki.filter.picture")
             Image(uiImage: original).resizable().frame(width: rect.width, height: rect.height)
+                .accessibilityHidden(true)
                 .mask(alignment: .leading) {
                     Rectangle().frame(width: rect.width * model.splitFraction)
                 }
@@ -92,12 +146,16 @@ struct PictureSurface: View {
                     .shadow(color: .black.opacity(0.3), radius: 3)
             }
             .frame(width: 44, height: rect.height)
+            // 30 % while nobody holds it, 100 % under the finger.
+            .opacity(dragStart == nil ? Self.idleOpacity : 1)
+            .animation(.easeOut(duration: 0.12), value: dragStart == nil)
             .contentShape(Rectangle())
             .highPriorityGesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .named("bokki.split"))
                     .onChanged { value in
                         // The same touch also starts the hold that shows the original; moving the line is not a hold.
                         model.pressChanged(false)
+                        handleGrabbed = true
                         // A touch the system took away (a call, a swipe from the edge) never reports its end: a touch that
                         // begins somewhere else is a new drag, whatever the last one left behind.
                         if dragOrigin != value.startLocation || dragStart == nil {
@@ -109,7 +167,12 @@ struct PictureSurface: View {
                         let startX = rect.width * start
                         model.setSplit(SplitCompare.fraction(forDragAt: startX + value.translation.width, width: rect.width))
                     }
-                    .onEnded { _ in dragStart = nil; dragOrigin = nil }
+                    .onEnded { _ in
+                        dragStart = nil
+                        dragOrigin = nil
+                        // The page-turning swipe sees this touch end too: it is let go of after that.
+                        DispatchQueue.main.async { handleGrabbed = false }
+                    }
             )
             .position(x: x, y: rect.midY)
             .accessibilityElement(children: .ignore)
@@ -174,5 +237,32 @@ struct VideoSurface: UIViewRepresentable {
             player?.seek(to: view?.firstFrame ?? .zero, toleranceBefore: .zero, toleranceAfter: .zero)
             player?.play()
         }
+    }
+}
+
+/// Where the picture was after the close button: a plus that brings in photos and movies again.
+struct AddPictureButton: View {
+    let model: EditorModel
+
+    var body: some View {
+        Menu {
+            Button { model.showsPhotoPicker = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
+                .accessibilityIdentifier("bokki.filter.add.photos")
+            Button { model.importingFiles = true } label: { Label("Files", systemImage: "folder") }
+                .accessibilityIdentifier("bokki.filter.add.files")
+            Button { model.showsAlbumPicker = true } label: { Label("Album or day", systemImage: "rectangle.stack") }
+                .accessibilityIdentifier("bokki.filter.add.album")
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 44, weight: .light))
+                .foregroundStyle(Style.ink)
+                .frame(width: 140, height: 140)
+                .background(Circle().fill(Style.sky.opacity(0.25)))
+                .overlay(Circle().stroke(Style.track, style: StrokeStyle(lineWidth: 2, dash: [6, 5])))
+                .contentShape(Circle())
+        }
+        .disabled(model.exporting)
+        .accessibilityLabel("Add photos or videos")
+        .accessibilityIdentifier("bokki.filter.add")
     }
 }

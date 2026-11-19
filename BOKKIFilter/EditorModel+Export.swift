@@ -101,7 +101,9 @@ extension EditorModel {
         allowed = await store.allowsExport()
         #endif
         guard !Task.isCancelled else { return }
-        guard allowed else {
+        // Without an unlock a single photo is still saved, with the mark; movies and batches ask for the unlock.
+        let watermarked = !allowed && batch.isEmpty && video == nil && !ProLooks.isPro(look) && light.isEmpty && activeCutout == nil
+        guard allowed || watermarked else {
             pendingDestination = destination
             exportWaitsForPaywall = true
             showsPaywall = true
@@ -134,10 +136,11 @@ extension EditorModel {
         })
         run = current
         do {
-            let made = try await produce(look: look, run: current, destination: destination)
+            let made = try await produce(look: look, run: current, destination: destination, watermarked: watermarked)
             produced = made
             try Task.checkCancellation()
             try await deliver(made, to: destination)
+            if watermarked, let text = status { showStatus(text + " · Unlock removes the watermark") }
             succeeded = true
         } catch {
             discard(produced)
@@ -190,7 +193,7 @@ extension EditorModel {
     }
 
     /// The files for the open item, or for the whole batch. A single export is a batch of one: the same per-item work.
-    private func produce(look: FilterLook, run: ExportRun, destination: SaveDestination) async throws -> Produced {
+    private func produce(look: FilterLook, run: ExportRun, destination: SaveDestination, watermarked: Bool = false) async throws -> Produced {
         guard let photo else { throw CancellationError() }
         if !batch.isEmpty {
             run.beginLong(title: "Filtering \(batch.count) items", subtitle: look.name)
@@ -200,8 +203,11 @@ extension EditorModel {
         // by `makeMovie` itself; only the manual D-Log setting is passed.
         var single = exportSettings
         single.toneMatch = .off
-        let options = BatchExport.ItemOptions(look: look, intensity: intensity, usesFaces: usesFaces, settings: single,
+        var options = BatchExport.ItemOptions(look: look, intensity: intensity, usesFaces: usesFaces, settings: single,
                                               usesReference: usesColorReference, conversion: manualLogConversion)
+        options.watermarked = watermarked
+        options.light = light
+        options.cutout = activeCutout
         if let video {
             // The look on a movie takes real time; the phone stays awake for it.
             run.beginLong(title: "Filtering video", subtitle: look.name)
@@ -370,7 +376,7 @@ extension EditorModel {
         let result = try await BatchExport.run(
             items: items, look: look, intensity: intensity, usesFaces: usesFaces, engine: engine, settings: exportSettings,
             usesReference: usesColorReference, fallbackReference: batchReference, conversion: manualLogConversion,
-            openItemStats: await openItemStats(), statsCache: matchStats, groupSink: groupSink,
+            openItemStats: await openItemStats(), statsCache: matchStats, light: light, groupSink: groupSink,
             itemFinished: { [weak self] done, _ in
                 Task { @MainActor in
                     self?.batchDone = done

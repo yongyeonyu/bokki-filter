@@ -65,19 +65,6 @@ struct EditorToolbar: View {
             .disabled(model.exporting)
             .accessibilityLabel("Choose another photo or video")
             .accessibilityIdentifier("bokki.filter.choose.more")
-            Button { model.toggleSplit() } label: {
-                Image(systemName: "rectangle.split.2x1")
-                    .font(.system(size: 19))
-                    .foregroundStyle(model.splitOn ? Style.ink : Style.faded)
-                    .frame(width: 36, height: 36)
-                    .background { if model.splitOn { Circle().fill(Style.yellow) } }
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .hoverEffect(.highlight)
-            .accessibilityLabel("Compare before and after")
-            .accessibilityAddTraits(model.splitOn ? .isSelected : [])
-            .accessibilityIdentifier("bokki.filter.compare")
             Button { model.showsOptions = true } label: {
                 Image(systemName: "gearshape")
                     .font(.system(size: 19))

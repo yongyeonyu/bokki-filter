@@ -155,8 +155,9 @@ struct PhotoReviewLooksTests {
             defer { CameraLUTRecipe.setUserRecipe(nil, forIdentifier: custom) }
             UserLooks.installSavedRecipes()
             let installed = try #require(CameraLUTRecipe.recipe(forIdentifier: custom))
-            #expect(installed.baseChroma == UserLooks.Tuning.saturation.upperBound)
-            #expect(installed.exposure == 0)
+            // The custom slot is the colour editor's: every field is kept, inside the editor's own ranges.
+            #expect(installed.baseChroma == 2.5)
+            #expect(installed.exposure == 1.5)
             #expect(installed.contrast == 0.1)
         }
     }

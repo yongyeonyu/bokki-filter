@@ -10,6 +10,14 @@ struct LookTuning: View {
     let tint: Color
     let onChange: () -> Void
     let onRemove: () -> Void
+    /// The colour editor (PRO): the custom slot and a named custom look also get the curve, the colour chart and every other field.
+    var full = false
+    /// How the picture is like now, for the automatic first guess; nil when there is no picture.
+    var measure: (() async -> CustomRecipe.Measure?)?
+    /// Keeps the recipe under a name as a look of its own.
+    var onSaveAs: ((String, CameraLUTRecipe) -> Void)?
+    @State private var naming = false
+    @State private var newName = ""
     @Environment(\.dismiss) private var dismiss
     @State private var recipe = CameraLUTRecipe()
     @State private var settle: Task<Void, Never>?
@@ -23,7 +31,8 @@ struct LookTuning: View {
 
     private var detent: PresentationDetent { contentHeight > 0 ? .height(contentHeight + 24) : .medium }
 
-    private var isImported: Bool { look.id != CameraLUTRecipe.customIdentifier }
+    /// A cube brought in from a file: the six sliders only.
+    private var isImported: Bool { look.id != CameraLUTRecipe.customIdentifier && !UserLooks.isNamedCustom(look.id) }
 
     var body: some View {
         ScrollView { content }
@@ -46,12 +55,25 @@ struct LookTuning: View {
                     }
                         .padding(.leading, 12)
                 }
+                if full {
+                    Button { Task { await auto() } } label: { Text("Auto").contentShape(MinimumHitShape()) }
+                        .padding(.leading, 12)
+                        .accessibilityIdentifier("bokki.filter.color.auto")
+                    Button { newName = ""; naming = true } label: { Text("Save as…").contentShape(MinimumHitShape()) }
+                        .padding(.leading, 12)
+                        .disabled(recipe.isIdentity)
+                        .accessibilityIdentifier("bokki.filter.color.save")
+                }
                 Spacer()
                 Button { dismiss() } label: { Text("Done").contentShape(MinimumHitShape()) }.fontWeight(.semibold)
             }
             .font(.system(.subheadline, design: .rounded))
             .frame(minHeight: 44)
             LookScopesView(scopes: scopes, ink: ink)
+            if full {
+                CurveEditor(scopes: scopes, recipe: $recipe, ink: ink, tint: tint) { changed() }
+                ColorChart(scopes: scopes, recipe: $recipe, ink: ink, tint: tint) { changed() }
+            }
             VStack(spacing: 2) {
                 row("Saturation", \.baseChroma, UserLooks.Tuning.saturation, neutral: 1)
                 row("Contrast", \.contrast, UserLooks.Tuning.contrast, neutral: 0)
@@ -60,6 +82,7 @@ struct LookTuning: View {
                 row("Shadows", \.shadows, UserLooks.Tuning.shadows, neutral: 0)
                 row("Highlights", \.highlights, UserLooks.Tuning.highlights, neutral: 0)
             }
+            if full { AdvancedColor(recipe: $recipe) { changed() } }
         }
         .padding(.horizontal, 20)
         .padding(.top, 6)
@@ -68,10 +91,15 @@ struct LookTuning: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         .tint(tint)
         .foregroundStyle(ink)
-        .onAppear { recipe = UserLooks.sanitized(CameraLUTRecipe.recipe(forIdentifier: look.id) ?? CameraLUTRecipe()) }
+        .onAppear { recipe = UserLooks.sanitized(CameraLUTRecipe.recipe(forIdentifier: look.id) ?? CameraLUTRecipe(), for: look.id) }
         .onDisappear {
             settle?.cancel()
             if !removed { save(persisting: true) }
+        }
+        .alert("Name this look", isPresented: $naming) {
+            TextField("Name", text: $newName)
+            Button("Save") { onSaveAs?(newName, recipe); dismiss() }
+            Button("Cancel", role: .cancel) {}
         }
         .confirmationDialog("Remove \(look.name)?", isPresented: $confirmingRemoval, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
@@ -81,6 +109,14 @@ struct LookTuning: View {
                 onRemove()
             }
         }
+    }
+
+    /// An edit made by the curve, the chart or a field: the same path as a slider.
+    private func changed() { update { _ in } }
+
+    private func auto() async {
+        guard let measured = await measure?() else { return }
+        update { $0 = CustomRecipe.automatic(for: measured, from: $0) }
     }
 
     private func save(persisting: Bool) {

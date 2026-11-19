@@ -1,0 +1,68 @@
+import XCTest
+
+final class ProToolsUITests: XCTestCase {
+    private func attach(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testTheEditorShowsTheProToolsAndTheCutOutPaintsAPart() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]
+        app.launch()
+        let cutout = app.buttons["bokki.filter.cutout"]
+        XCTAssertTrue(cutout.waitForExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["bokki.filter.project.save"].exists)
+        XCTAssertTrue(app.buttons["bokki.filter.close"].exists)
+        sleep(2)
+        attach(app, "main")
+        cutout.tap()
+        let canvas = app.descendants(matching: .any)["bokki.filter.cutout.canvas"]
+        XCTAssertTrue(canvas.waitForExistence(timeout: 10))
+        app.segmentedControls["bokki.filter.cutout.tool"].buttons["Brush"].tap()
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.6)))
+        let clear = app.buttons["bokki.filter.cutout.clear"]
+        XCTAssertTrue(clear.isEnabled, "something is chosen")
+        sleep(2)
+        attach(app, "cutout")
+        app.buttons["bokki.filter.cutout.done"].tap()
+        XCTAssertTrue(app.buttons["bokki.filter.cutout"].waitForExistence(timeout: 5))
+    }
+
+    func testSavingAProjectAndOpeningItFromTheFirstScreen() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-BokkiAccess", "trial"]
+        app.launch()
+        let sample = app.buttons["bokki.filter.sample"]
+        XCTAssertTrue(sample.waitForExistence(timeout: 15))
+        sample.tap()
+        let save = app.buttons["bokki.filter.project.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 90))
+        XCTAssertTrue(app.staticTexts["3 items"].waitForExistence(timeout: 10))
+        save.tap()
+        let field = app.textFields["Name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("UI trip")
+        app.alerts.buttons["Save"].tap()
+        let close = app.buttons["bokki.filter.close"]
+        XCTAssertTrue(app.staticTexts["Project saved"].waitForExistence(timeout: 30))
+        close.tap()
+        XCTAssertTrue(app.buttons["bokki.filter.add"].waitForExistence(timeout: 10))
+        attach(app, "closed")
+        // A new launch finds it on the first screen.
+        app.terminate()
+        app.launchArguments = ["-BokkiAccess", "trial"]
+        app.launch()
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bokki.filter.project.' AND identifier != 'bokki.filter.project.save'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "the project is listed")
+        sleep(1)
+        attach(app, "start")
+        row.tap()
+        XCTAssertTrue(app.staticTexts["3 items"].waitForExistence(timeout: 90), "the three items are back")
+        // Tidy up: a project left behind would be listed by every later run.
+        app.buttons["bokki.filter.close"].tap()
+    }
+}

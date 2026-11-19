@@ -69,6 +69,10 @@ final class EditorModel {
     var showsOptions = false
     /// More than one picked: the first is shown, and saving goes through them all.
     var batch: [ImportedItem] = []
+    /// Which item of `batch` is open: swiping the picture moves it. Saving still goes through the whole batch.
+    var batchPosition = 0
+    @ObservationIgnored var previewTask: Task<Void, Never>?
+    @ObservationIgnored var projectTask: Task<Void, Never>?
     var photo: FilterEngine.Photo?
     var original: UIImage?
     var graded: UIImage?
@@ -77,18 +81,12 @@ final class EditorModel {
     var group: String?
     var comparing = false
     // MARK: - Split compare
-    /// The before/after line is on.
-    var splitOn = false
-    /// Where the line is, 0...1 across the picture; the views read this.
-    var splitFraction = 0.5
+    /// Where the line is, 0...1 across the picture; the views read this. It is always there; at 0 it sits on the left edge.
+    var splitFraction = 0.0
+    /// The picture was closed with the close button: the editor stays, with a plus where the picture was.
+    var closedToEmpty = false
     /// The same position for the video frame handler, which runs off the main actor.
     @ObservationIgnored let split = SplitPosition()
-
-    func toggleSplit() {
-        splitOn.toggle()
-        split.isOn = splitOn
-        refreshVideoFrame()
-    }
 
     func setSplit(_ fraction: Double) {
         let clamped = SplitCompare.clamped(fraction)
@@ -180,8 +178,19 @@ final class EditorModel {
     var tuning: FilterLook? {
         didSet { if tuning != nil { scheduleScopes() } }
     }
-    var recipeRevision = 0
+    var recipeRevision = 0 {
+        didSet { syncFavorite() }
+    }
+    /// The looks kept with their settings (the Favorites tab).
+    var favorites: [Favorite] = []
     var importingCube = false
+    /// The light-effects sheet is up.
+    var showsLight = false
+    /// The project-name question is up.
+    var namingProject = false
+    var projectName = ""
+    /// The saved projects, shown on the first screen.
+    var projects: [Projects.Summary] = []
     var exporting = false
     var message: String?
     var facts = ""
@@ -220,8 +229,22 @@ final class EditorModel {
     @ObservationIgnored var batchAlbumTitle: String?
     /// What was measured of the batch's items for Match colors, kept so nothing is measured twice.
     @ObservationIgnored let matchStats = MatchStatsCache()
-    var strength = 10.0
-    var usesFaces = true
+    /// Light trails and stars (PRO), photos only.
+    var light = LightEffects.off
+    /// The part of the open photo that takes the look (PRO); nil: the whole picture.
+    var cutout: Cutout?
+    @ObservationIgnored var cutoutCanvas: MaskCanvas?
+    var cutoutOverlay: UIImage?
+    var showsCutout = false
+    /// Something is chosen in the cut-out. An empty one takes nothing: the whole picture takes the look again.
+    var cutoutHasPixels = false
+    var activeCutout: Cutout? { cutoutHasPixels ? cutout : nil }
+    var strength = 10.0 {
+        didSet { if oldValue != strength { syncFavorite() } }
+    }
+    var usesFaces = true {
+        didSet { if oldValue != usesFaces { syncFavorite() } }
+    }
     /// The LOG button: D-Log footage converted by hand. Apple Log is found by itself (`detectedLog`).
     var convertsLog = false {
         didSet { if oldValue != convertsLog { logChanged() } }
@@ -240,6 +263,7 @@ final class EditorModel {
         self.store = store ?? Store()
         self.defaults = defaults
         exportSettings = Self.loadSettings(from: defaults)
+        favorites = Favorites.load(from: defaults)
         installDebugLibrary()
     }
 
@@ -328,6 +352,7 @@ final class EditorModel {
     var visibleLooks: [FilterLook] {
         let usable = video == nil ? looks : looks.filter { !CameraLUTPresets.isPhotoOnly($0.id) }
         guard let group else { return usable }
+        if group == Favorites.groupName { return Favorites.looks(usable, favorites: favorites) }
         return usable.filter { $0.group == group }
     }
 
@@ -338,14 +363,17 @@ final class EditorModel {
 
     /// Changes whenever the picture or its graphs have to be drawn again.
     var renderKey: String {
-        "\(opened)|\(looks.count)|\(selected)|\(strength)|\(usesFaces)|\(logKey)|\(recipeRevision)|\(referenceKey)|\(matchKey)"
+        "\(opened)|\(looks.count)|\(selected)|\(strength)|\(usesFaces)|\(logKey)|\(recipeRevision)|\(referenceKey)|\(matchKey)|\(light.key)|\(activeCutout?.key ?? "-")"
     }
 
     var showsEditor: Bool { photo != nil || player != nil }
+    /// The editor's screen: with something open, or after closing it.
+    var showsEditorScreen: Bool { showsEditor || closedToEmpty }
 
     // MARK: Launch
 
     func start() async {
+        projects = Projects.list()
         Task { await store.load() }
         // Folders of earlier runs go on a background thread (the first screen does not wait for the disk); nothing is opened
         // before this is done, since `start()` waits for it.
@@ -383,7 +411,7 @@ final class EditorModel {
     func step(_ by: Int) {
         let list = visibleLooks
         guard let index = list.firstIndex(where: { $0.id == selected }) ?? (list.isEmpty ? nil : 0) else { return }
-        selected = list[min(max(index + by, 0), list.count - 1)].id
+        choose(list[min(max(index + by, 0), list.count - 1)])
     }
 
     /// How opening one item went: it is open, it could not be read, or something newer was opened meanwhile (or it was cancelled).
@@ -497,6 +525,7 @@ final class EditorModel {
         guard token == openingSerial else { return }
         photo = loaded
         opened += 1
+        resetCutout()
         thumbnails = [:]
         thumbnailTask?.cancel()
         usesFaces = true
@@ -549,8 +578,8 @@ final class EditorModel {
         }
         guard let photo else { return }
         // "Original" has nothing to draw, unless the colour correction changes the picture.
-        guard look.cube != nil || correction != nil || matchAdjustment != nil else { graded = nil; return }
-        let image = await engine.preview(photo, look: look, intensity: intensity, usesFaces: usesFaces, preCorrection: previewCorrection)
+        guard look.cube != nil || correction != nil || matchAdjustment != nil || !light.isEmpty else { graded = nil; return }
+        let image = await engine.preview(photo, look: look, intensity: intensity, usesFaces: usesFaces, preCorrection: previewCorrection, light: light, cutout: activeCutout)
         if !Task.isCancelled { graded = image }
     }
 

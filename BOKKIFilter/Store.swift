@@ -43,6 +43,13 @@ final class Store {
     private(set) var loadingProducts = true
     /// A short sentence for the person, or nil.
     var errorMessage: String?
+    /// Said once, outside the purchase screen, when an unlock that was there is gone (the App Store took the purchase back).
+    /// The editor shows it and clears it. Nothing the person made is deleted; PRO is locked again.
+    var accessNotice: String?
+    static let refundedNotice = "Your purchase was refunded. PRO features are locked again."
+
+    /// PRO features (a PRO look's saving, light effects, colour editing, projects, cutout): the trial or the unlock.
+    var hasPro: Bool { canExport }
 
     var canExport: Bool {
         switch access {
@@ -137,7 +144,10 @@ final class Store {
         guard serial > appliedSerial else { return }
         appliedSerial = serial
         trialStartedAt = found.trialStart
+        let hadUnlock = unlocked
         unlocked = found.unlocked
+        // Only an unlock that had been seen and is now gone: not a first read, and not a restore that found nothing.
+        if hadUnlock, !found.unlocked { accessNotice = Self.refundedNotice }
         recompute()
     }
 

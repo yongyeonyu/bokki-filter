@@ -1,0 +1,154 @@
+import CameraLUTRender
+import Foundation
+import Testing
+@testable import BOKKIFilter
+
+struct CustomRecipeTests {
+    @Test func everyFieldIsBroughtInsideItsRange() {
+        var wild = CameraLUTRecipe(bands: (0..<9).map { _ in CameraLUTRecipe.Band(hue: 999, full: 1, fade: 0, hueShift: 500, chroma: 50, lightness: 9) },
+                                   baseChroma: .nan, tint: 9, warmth: -9, contrast: 7, shadows: -7, highlights: 7,
+                                   lightnessTwist: 1000, chromaTwist: -1000, attractors: 99.4, attractorStrength: 5,
+                                   chromaDensity: 9, lightnessFlip: 5, skinProtection: 5, exposure: 9)
+        wild.hueSteps = 5; wild.toneSteps = 4; wild.toneStepStrength = 1; wild.foldWidth = 30
+        let clean = CustomRecipe.sanitized(wild)
+        #expect(clean.baseChroma == 1, "not a number is untouched")
+        #expect(clean.tint == 0.08 && clean.warmth == -0.08 && clean.contrast == 0.5)
+        #expect(clean.shadows == -0.2 && clean.highlights == 0.2)
+        #expect(clean.lightnessTwist == 120 && clean.chromaTwist == -300 && clean.attractors == 12)
+        #expect(clean.attractorStrength == 1 && clean.chromaDensity == 1.5 && clean.lightnessFlip == 1 && clean.skinProtection == 1)
+        #expect(clean.exposure == 1.5)
+        #expect(clean.bands.count == CameraLUTRecipe.maximumBands)
+        let band = clean.bands[0]
+        #expect(band.hue == 360 && band.full == 5 && band.fade >= band.full && band.hueShift == 90 && band.chroma == 3 && band.lightness == 0.3)
+        #expect(!clean.isStepped, "step and fold terms are not kept")
+    }
+
+    @Test func aCleanRecipeIsNotChanged() {
+        var recipe = CameraLUTRecipe(baseChroma: 1.2, tint: 0.01, warmth: 0.02, contrast: 0.1, shadows: 0.03, highlights: -0.04)
+        CustomRecipe.setChange(CustomRecipe.Change(hueShift: 10, chroma: 1.3, lightness: 0.05), range: 2, in: &recipe)
+        #expect(CustomRecipe.sanitized(recipe) == recipe)
+    }
+
+    @Test func aColourRangeIsWrittenReadAndRemovedWhenNeutral() {
+        var recipe = CameraLUTRecipe()
+        let change = CustomRecipe.Change(hueShift: -20, chroma: 1.4, lightness: 0.05)
+        CustomRecipe.setChange(change, range: 4, in: &recipe)
+        #expect(recipe.bands.count == 1 && recipe.bands[0].hue == CustomRecipe.ranges[4].hue)
+        #expect(CustomRecipe.change(in: recipe, range: 4) == change)
+        #expect(CustomRecipe.change(in: recipe, range: 0).isNeutral)
+        CustomRecipe.setChange(CustomRecipe.Change(hueShift: 0, chroma: 0.5, lightness: 0), range: 0, in: &recipe)
+        #expect(recipe.bands.map(\.hue) == [CustomRecipe.ranges[0].hue, CustomRecipe.ranges[4].hue], "kept in hue order")
+        CustomRecipe.setChange(CustomRecipe.Change(), range: 4, in: &recipe)
+        #expect(recipe.bands.count == 1)
+        CustomRecipe.setChange(change, range: 99, in: &recipe)
+        #expect(recipe.bands.count == 1, "no such range")
+    }
+
+    @Test func theSixRangesFillTheBandLimit() {
+        var recipe = CameraLUTRecipe()
+        for index in CustomRecipe.ranges.indices {
+            CustomRecipe.setChange(CustomRecipe.Change(hueShift: 5, chroma: 1, lightness: 0), range: index, in: &recipe)
+        }
+        #expect(recipe.bands.count == CameraLUTRecipe.maximumBands)
+    }
+
+    @Test func draggingAHandleMovesItsValueAndStopsAtTheEnds() {
+        var recipe = CameraLUTRecipe()
+        CustomRecipe.dragged(.shadows, from: 0, delta: 0.25, in: &recipe)
+        #expect(abs(recipe.shadows - 0.1) < 1e-9)
+        CustomRecipe.dragged(.shadows, from: 0.1, delta: 5, in: &recipe)
+        #expect(recipe.shadows == 0.2)
+        CustomRecipe.dragged(.contrast, from: 0, delta: -9, in: &recipe)
+        #expect(recipe.contrast == -0.5)
+        CustomRecipe.dragged(.highlights, from: 0, delta: -0.1, in: &recipe)
+        #expect(abs(recipe.highlights + 0.04) < 1e-9)
+        #expect(CustomRecipe.value(of: .contrast, in: recipe) == -0.5)
+        let positions = CustomRecipe.Handle.allCases.map(\.position)
+        #expect(positions == positions.sorted(), "dark end, middle, light end")
+    }
+
+    @Test func measuringReadsTheTonesAndTheCast() throws {
+        // Half dark grey, half bright blue-ish.
+        var bytes: [UInt8] = []
+        for i in 0..<1000 { bytes += i < 500 ? [30, 30, 30, 255] : [150, 170, 230, 255] }
+        let measure = try #require(CustomRecipe.measure(rgba: bytes))
+        #expect(measure.dark < 0.15 && measure.light > 0.6)
+        #expect(measure.mean.z > measure.mean.x)
+        #expect(CustomRecipe.measure(rgba: [1, 2, 3, 4]) == nil, "too few pixels")
+    }
+
+    @Test func automaticLiftsADarkBluePictureWarmerAndLeavesAGoodOneAlone() throws {
+        let dark = CustomRecipe.Measure(dark: 0.02, middle: 0.12, light: 0.6, mean: SIMD3(0.1, 0.12, 0.22), colour: 0.2)
+        let fixed = CustomRecipe.automatic(for: dark)
+        #expect(fixed.exposure > 0.3, "a dark picture is brightened")
+        #expect(fixed.warmth > 0, "a bluish cast is warmed")
+        #expect(fixed.contrast > 0, "a narrow picture gets contrast")
+        let good = CustomRecipe.Measure(dark: 0.03, middle: 0.45, light: 0.92, mean: SIMD3(0.4, 0.4, 0.4), colour: 0.2)
+        let same = CustomRecipe.automatic(for: good)
+        #expect(abs(same.exposure) < 0.05 && abs(same.warmth) < 0.002 && abs(same.tint) < 0.002 && abs(same.shadows) < 0.01)
+        #expect(CustomRecipe.sanitized(fixed) == fixed, "what it makes is inside every range")
+    }
+}
+
+@Suite(.serialized)
+struct CustomLooksStoreTests {
+    private func sandbox() throws -> (root: URL, defaults: UserDefaults, restore: () -> Void) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("custom-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let suite = "bokki.filter.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let savedBase = UserLooks.baseDirectory, savedDefaults = UserLooks.defaults
+        UserLooks.baseDirectory = root
+        UserLooks.defaults = defaults
+        return (root, defaults, {
+            UserLooks.baseDirectory = savedBase
+            UserLooks.defaults = savedDefaults
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        })
+    }
+
+    @Test func aNamedCustomLookKeepsItsRecipeAndLightAcrossARestart() throws {
+        let box = try sandbox()
+        defer { box.restore() }
+        var recipe = CameraLUTRecipe(baseChroma: 1.3, shadowWarmth: 0.03, contrast: 0.2, lightnessTwist: 40)
+        CustomRecipe.setChange(CustomRecipe.Change(hueShift: 12, chroma: 1.4, lightness: 0), range: 1, in: &recipe)
+        let light = LightEffects(streak: CameraLightStreak(angleDegrees: 30, length: 0.4, intensity: 0.7), star: nil)
+        let look = try #require(UserLooks.createCustom(name: "  Sunset glow  ", recipe: recipe, light: light))
+        #expect(look.name == "Sunset glow" && look.group == UserLooks.groupName && look.cube != nil)
+        #expect(UserLooks.isNamedCustom(look.id) && CameraLUTRecipe.isUserEditable(look.id))
+
+        let reloaded = UserLooks.loadImported()
+        #expect(reloaded.map(\.id) == [look.id])
+        UserLooks.installSavedRecipes()
+        let back = try #require(CameraLUTRecipe.recipe(forIdentifier: look.id))
+        #expect(back.shadowWarmth == 0.03 && back.lightnessTwist == 40 && back.bands.count == 1, "fields beyond the six sliders survive")
+        #expect(UserLooks.light(forIdentifier: look.id)?.streak?.angleDegrees == 30)
+
+        UserLooks.remove(look.id)
+        #expect(UserLooks.loadImported().isEmpty)
+        #expect(UserLooks.light(forIdentifier: look.id) == nil)
+        #expect(CameraLUTRecipe.recipe(forIdentifier: look.id) == nil)
+    }
+
+    @Test func aBlankNameBecomesCustomAndALongOneIsCut() {
+        #expect(UserLooks.customName("   ") == "Custom")
+        #expect(UserLooks.customName(String(repeating: "x", count: 40)).count == 24)
+    }
+
+    @Test func theListIsLimited() throws {
+        let box = try sandbox()
+        defer { box.restore() }
+        for _ in 0..<UserLooks.customLimit { #expect(UserLooks.createCustom(name: "a", recipe: CameraLUTRecipe()) != nil) }
+        #expect(UserLooks.createCustom(name: "b", recipe: CameraLUTRecipe()) == nil)
+    }
+
+    @Test func anImportedCubeStillGetsOnlyTheSixSliders() throws {
+        var recipe = CameraLUTRecipe(baseChroma: 1.2, shadowWarmth: 0.05, lightnessTwist: 60)
+        recipe.exposure = 1
+        let imported = UserLooks.sanitized(recipe, for: "user-\(UUID().uuidString)")
+        #expect(imported.baseChroma == 1.2 && imported.shadowWarmth == 0 && imported.lightnessTwist == 0 && imported.exposure == 0)
+        let custom = UserLooks.sanitized(recipe, for: CameraLUTRecipe.customIdentifier)
+        #expect(custom.shadowWarmth == 0.05 && custom.lightnessTwist == 60 && custom.exposure == 1)
+    }
+}

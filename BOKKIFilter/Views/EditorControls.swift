@@ -95,7 +95,56 @@ struct LookSign: View {
             if !model.comparing, let flag = selectedLook.flatMap({ CameraLUTPresets.flag(forIdentifier: $0.id) }) {
                 Text(flag).font(.system(size: nameSize * 2 / 3))
             }
+            if !model.comparing, let selectedLook, ProLooks.isPro(selectedLook) { ProBadge(size: 10) }
             if !model.comparing, let selectedLook { signIcons(selectedLook) }
+            if !model.comparing, model.photo != nil, model.selectedLook.map({ !model.isColorEditable($0) }) ?? true {
+                Button { model.openColorEditor() } label: {
+                    Image(systemName: "paintpalette")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Style.ink)
+                        .frame(minWidth: 44, minHeight: 28)
+                        .contentShape(MinimumHitShape())
+                }
+                .hoverEffect(.highlight)
+                .accessibilityLabel("Edit colours")
+                .accessibilityIdentifier("bokki.filter.color")
+            }
+            if !model.comparing, model.video == nil, model.photo != nil {
+                Button { model.openCutout() } label: {
+                    Image(systemName: "lasso")
+                        .font(.system(size: 17))
+                        .foregroundStyle(model.activeCutout == nil ? Style.ink : Style.rose)
+                        .frame(minWidth: 44, minHeight: 28)
+                        .contentShape(MinimumHitShape())
+                }
+                .hoverEffect(.highlight)
+                .accessibilityLabel("Cut out")
+                .accessibilityIdentifier("bokki.filter.cutout")
+                Button { model.openLight() } label: {
+                    Image(systemName: model.light.isEmpty ? "sparkle" : "sparkles")
+                        .font(.system(size: 17))
+                        .foregroundStyle(model.light.isEmpty ? Style.ink : Style.rose)
+                        .frame(minWidth: 44, minHeight: 28)
+                        .contentShape(MinimumHitShape())
+                }
+                .hoverEffect(.highlight)
+                .accessibilityLabel("Light effects")
+                .accessibilityIdentifier("bokki.filter.light")
+            }
+            if !model.comparing, selectedLook != nil, selectedLook?.id != plainLook.id {
+                let kept = model.selectedFavorite != nil
+                Button { model.toggleFavorite() } label: {
+                    Image(systemName: kept ? "heart.fill" : "heart")
+                        .font(.system(size: 17))
+                        .foregroundStyle(kept ? Style.rose : Style.ink)
+                        .frame(minWidth: 44, minHeight: 28)
+                        .contentShape(MinimumHitShape())
+                }
+                .hoverEffect(.highlight)
+                .accessibilityLabel(kept ? "Remove from favorites" : "Add to favorites")
+                .accessibilityAddTraits(kept ? .isSelected : [])
+                .accessibilityIdentifier("bokki.filter.favorite")
+            }
             if !model.comparing, let selectedLook, CameraLUTRecipe.isUserEditable(selectedLook.id) {
                 Button { model.tuning = selectedLook } label: {
                     Image(systemName: "slider.horizontal.3")

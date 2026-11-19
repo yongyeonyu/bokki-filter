@@ -78,7 +78,6 @@ final class StoreShotsUITests: XCTestCase {
             XCTAssertTrue(app.buttons["bokki.filter.options.done"].waitForExistence(timeout: 10))
             shot(name)
         case "compare":
-            app.buttons["bokki.filter.compare"].tap()
             let handle = app.descendants(matching: .any).matching(identifier: "bokki.filter.compare.handle").firstMatch
             XCTAssertTrue(handle.waitForExistence(timeout: 10))
             // A little left of the middle, so more of the filtered side shows.
@@ -116,7 +115,6 @@ final class StoreShotsUITests: XCTestCase {
                     sleep(2)
                 }
             }
-            app.buttons["bokki.filter.compare"].tap()
             let line = app.descendants(matching: .any).matching(identifier: "bokki.filter.compare.handle").firstMatch
             XCTAssertTrue(line.waitForExistence(timeout: 10))
             let window = app.windows.firstMatch
@@ -126,7 +124,6 @@ final class StoreShotsUITests: XCTestCase {
                            withVelocity: .slow, thenHoldForDuration: 0.3)
             }
             sleep(1)
-            app.buttons["bokki.filter.compare"].tap()
             app.buttons["bokki.filter.choose.more"].tap()
             app.buttons["bokki.filter.choose.album"].tap()
             let first = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'bokki.filter.album.row.'")).firstMatch

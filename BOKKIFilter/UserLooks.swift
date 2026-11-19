@@ -28,6 +28,8 @@ enum UserLooks {
     private struct Entry: Codable {
         let id: String
         let name: String
+        /// A look made in the colour editor: no file, the recipe is the look.
+        var custom: Bool?
     }
 
     /// What the six sliders of the tuning sheet can set. A stored recipe is brought back inside these.
@@ -38,6 +40,12 @@ enum UserLooks {
         static let tint = -0.04...0.04
         static let shadows = -0.1...0.1
         static let highlights = -0.1...0.1
+    }
+
+    /// The colour editor's looks (the custom slot and the named ones) may use every field; an imported cube only the six sliders.
+    static func sanitized(_ recipe: CameraLUTRecipe, for id: String) -> CameraLUTRecipe {
+        CameraLUTRecipe.baseIdentifier(id) == CameraLUTRecipe.customIdentifier || isNamedCustom(id)
+            ? CustomRecipe.sanitized(recipe) : sanitized(recipe)
     }
 
     /// The recipe as the sliders could have made it: the six values inside their ranges (anything that is not a number, or
@@ -94,6 +102,7 @@ enum UserLooks {
     static func loadImported() -> [FilterLook] {
         guard let folder else { return [] }
         return entries.compactMap { entry in
+            if entry.custom == true, isOurID(entry.id) { return customFilterLook(id: entry.id, name: entry.name) }
             guard isOurID(entry.id), let data = try? Data(contentsOf: folder.appendingPathComponent(entry.id).appendingPathExtension("cube")),
                   let cube = try? parse(data, id: entry.id, name: entry.name) else { return nil }
             return FilterLook(id: entry.id, name: entry.name, group: groupName, cube: cube)
@@ -122,6 +131,54 @@ enum UserLooks {
         if let folder, isOurID(id) { try? FileManager.default.removeItem(at: folder.appendingPathComponent(id).appendingPathExtension("cube")) }
         entries.removeAll { $0.id == id }
         saveRecipe(nil, forIdentifier: id)
+        saveLight(nil, forIdentifier: id)
+    }
+
+    // MARK: Custom looks (colour editor, PRO)
+
+    static let customPrefix = "user-custom-"
+    static let customLimit = 50
+
+    static func isNamedCustom(_ id: String) -> Bool { id.hasPrefix(customPrefix) && isOurID(id) }
+
+    private static func customFilterLook(id: String, name: String) -> FilterLook {
+        let cube = LUTCatalog.identity3D(size: 2, identifier: id, name: name)
+        return FilterLook(id: id, name: name, group: groupName, cube: cube)
+    }
+
+    /// The name the person typed: trimmed, at most 24 characters, never empty.
+    static func customName(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Custom" : String(trimmed.prefix(24))
+    }
+
+    /// Keeps `recipe` (and the light effects) under a name as a look of its own. Nil when the list is full.
+    static func createCustom(name: String, recipe: CameraLUTRecipe, light: LightEffects = .off) -> FilterLook? {
+        guard entries.filter({ $0.custom == true }).count < customLimit else { return nil }
+        let id = customPrefix + UUID().uuidString
+        let name = customName(name)
+        entries.append(Entry(id: id, name: name, custom: true))
+        saveRecipe(recipe, forIdentifier: id)
+        saveLight(light.isEmpty ? nil : light, forIdentifier: id)
+        return customFilterLook(id: id, name: name)
+    }
+
+    // MARK: Light effects kept with a custom look
+
+    private static let lightsKey = "bokki.filter.customLights.v1"
+
+    private static var lights: [String: LightEffects] {
+        get { defaults.data(forKey: lightsKey).flatMap { try? JSONDecoder().decode([String: LightEffects].self, from: $0) } ?? [:] }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: lightsKey) }
+    }
+
+    static func light(forIdentifier id: String) -> LightEffects? {
+        isNamedCustom(id) ? lights[id]?.sanitized : nil
+    }
+
+    static func saveLight(_ light: LightEffects?, forIdentifier id: String) {
+        guard isNamedCustom(id) else { return }
+        lights[id] = light?.sanitized
     }
 
     private static func displayName(_ text: String) -> String {
@@ -174,13 +231,13 @@ enum UserLooks {
 
     /// At launch, before anything is rendered.
     static func installSavedRecipes() {
-        for (id, recipe) in recipes { CameraLUTRecipe.setUserRecipe(sanitized(recipe), forIdentifier: id) }
+        for (id, recipe) in recipes { CameraLUTRecipe.setUserRecipe(sanitized(recipe, for: id), forIdentifier: id) }
     }
 
     /// The look follows at once; `nil` returns it to untouched. Only the Custom look and imported looks can be changed.
     static func saveRecipe(_ recipe: CameraLUTRecipe?, forIdentifier id: String, persisting: Bool = true) {
         guard CameraLUTRecipe.isUserEditable(id) else { return }
-        let clean = recipe.map(sanitized)
+        let clean = recipe.map { sanitized($0, for: id) }
         CameraLUTRecipe.setUserRecipe(clean, forIdentifier: id)
         if persisting { recipes[id] = clean }
     }

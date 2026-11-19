@@ -24,7 +24,11 @@ BOKKI Filter(`~/Documents/BOKKI Filter`, iOS 26 SwiftUI, XcodeGen) 출시 작업
 
 ## TestFlight 기록
 
-- 1.0(3): 2026-11-17, Delivery 8e5dc1ab-d2ed-45cc-b523-ad6aa0472425, VALID, 내부 그룹(BOKKI Filter Internal), 영수증 확인.
-- 1.0(4): 2026-11-17, Delivery 95aa0f06-d691-4fcd-a516-e05b8295565e, VALID, 내부 그룹(BOKKI Filter Internal), 영수증 확인.
+- 1.0(3): 2026-11-17, Delivery 8e5dc1ab-d2ed-45cc-b523-ad6aa0472425, VALID, 내부 그룹(BOKKI Filter Team), 영수증 확인.
+- 1.0(4): 2026-11-17, Delivery 95aa0f06-d691-4fcd-a516-e05b8295565e, VALID, 내부 그룹(BOKKI Filter Team), 영수증 확인.
 - 1.0(5): 2026-11-17, Delivery e0e10bc3-f09f-4a7c-bae8-38d0a7be2c4d, VALID, 내부 그룹, 영수증 확인.
 - 1.0(6): 2026-11-19, Delivery 3526266a-2d12-4937-b3c3-91e59b4a3f15, VALID, 내부 그룹, 영수증 확인.
+
+## 2026-11-19 TestFlight 그룹 수정
+
+기존 "BOKKI Filter Internal" 그룹은 이름만 내부였고 실제로는 외부 그룹(`isInternalGroup: false`)이며 테스터가 0명이라 TestFlight 앱에 빌드가 안 보였다. 진짜 내부 그룹 "BOKKI Filter Team"(`3bd82c77-4056-4dea-818f-e7321088391d`, 모든 빌드 접근)을 만들고 계정 소유자를 테스터로 추가(초대 메일 발송, 상태 INVITED). 1.0(2)~(6)이 이 그룹에 들어 있다. `Scripts/testflight.env`의 그룹 ID도 바꿨다. 기존 외부 그룹은 그대로 둠.

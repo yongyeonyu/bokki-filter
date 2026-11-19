@@ -8,7 +8,7 @@
 | 앱 레코드 ID | 6835251448 (2026-11-16 생성, 기본 언어 영어(미국), SKU `BOKKIFILTER`) |
 | 번들 ID | `com.bokki.filter` (App ID 리소스 55K978RB8S) |
 | 팀 | 4FWG8XXYM7 |
-| TestFlight 내부 그룹 | BOKKI Filter Internal (`cbac7083-446a-4cbf-97d1-c5110b97a23c`) |
+| TestFlight 내부 그룹 | BOKKI Filter Team (`3bd82c77-4056-4dea-818f-e7321088391d`) |
 | 버전 | `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION` — 원본은 `project.yml` |
 
 ### 인앱 상품
@@ -23,7 +23,7 @@
 
 ### 심사 메모
 
-> BOKKI Filter is free to download. The 7-day trial is the free non-consumable "7-day Trial" (com.bokki.filter.trial7), as described in App Review Guideline 3.1.1. After the trial, previews stay free and saving or sharing asks for the one-time unlock (com.bokki.filter.unlock). Restore Purchases is on the unlock screen. To try it, tap "Try a sample" on the start screen, pick a look, then tap Save. All processing happens on the device; the app has no account and no server.
+> BOKKI Filter is free to download. The 7-day trial is the free non-consumable "7-day Trial" (com.bokki.filter.trial7), as described in App Review Guideline 3.1.1. After the trial, previews stay free, a single photo can still be saved or shared with a small BOKKI Filter watermark, and videos and batches ask for the one-time unlock (com.bokki.filter.unlock). Restore Purchases is on the unlock screen. To try it, tap "Try a sample" on the start screen, pick a look, then tap Save. All processing happens on the device; the app has no account and no server.
 
 ## TestFlight
 
