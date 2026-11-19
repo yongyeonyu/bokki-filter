@@ -17,3 +17,14 @@
 - **이미 필터한 항목 표식**: 지금은 파일 이름(`BOKKI-`)으로 건너뛴다. 메타데이터 표식(색 기준의 `appliedToPixels`처럼)으로 바꾸면 이름을 바꾼 파일도 알아본다.
 - **D-Log 자동 인식**: 파일에 믿을 표식이 없어 수동 LOG 버튼을 쓴다. 표식을 찾으면 자동으로. "정확한/공식" 표현 금지([dlog-action6.md](dlog-action6.md)).
 - **인코딩만 하는 흐름**: 지금은 Original 룩 + 크기 옵션으로 된다. 따로 보이는 입구를 둘지(새 컨트롤이므로 대표 확인).
+
+## 빛·효과 늘리기 (2026-11-20 조사)
+
+차별점인 알고리즘 빛 효과를 늘린다. 조사한 곳: Dehancer(Halation·Bloom·Grain·Gate Weave·Film Damage), Luminar Neo(Sunrays·Glow/Orton·Mystical·Matte), Huji·1998 Cam·Dazz(빛샘·먼지·날짜 도장), Core Image 내장 생성기(햇살·할로·별빛·보케 흐림), G'MIC(glow·light leaks·bokeh), GPUImage3·MetalPetal·Harbeth.
+
+- **먼저 하기로 한 4가지**(대표 선택): 빛샘, 햇살, 렌즈 플레어, 보케와 배경 흐림 → [engine-request-light.md](engine-request-light.md).
+- **2단계**(대표 요청): 프리즘·RGB 분리, 먼지·스크래치와 날짜 도장, 글로우(Orton)·확산, 안개·헤이즈, Trails·Stars에 색 입히기(아나모픽 파랑)와 글리터 → [engine-request-light-2.md](engine-request-light-2.md).
+- **나중**: 영상용 필름 흔들림(Gate Weave)·숨쉬기. 영상 Metal 경로가 필요하다.
+- 모든 효과를 누끼의 고른 부분·배경에 따로 걸 수 있게 하는 것이 우리만의 조합이다.
+- 오픈소스 코드는 라이선스를 확인하기 전에는 옮기지 않는다(아이디어만).
+
