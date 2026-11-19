@@ -12,7 +12,7 @@ BOKKI Filter(`~/Documents/BOKKI Filter`, iOS 26 SwiftUI, XcodeGen) 출시 작업
 
 - 코드: 1.0 기능이 모두 main에 있다. 그 위에 리뷰·성능 수정이 올라가 있다(a0469f1 편집기·보관함, 50ca64a 영상·내보내기, 69b6f77 사진·색, 그 뒤 마무리 커밋: 구매 복원 조회, 취소 시 대기분 저장, 공유 중 폴더 보호).
 - 엔진: BOKKI Cam main의 `.cubebin` 번들, Float 큐브 값, HDR 할레이션·블룸 변경에 맞춰 빌드·테스트됨. Filter 쪽 수정은 `UserLooks.swift` 한 줄뿐이었다.
-- TestFlight: 1.0(6)이 내부 그룹에 있다(1.0(5)와 앱 코드 같음, 문서·Scripts/dev.sh만 추가; 단축어 실패 알림은 1.0(5)부터, 커밋 5dfe7ec).
+- TestFlight: 1.0(7)이 내부 그룹에 있다(PRO 기능·즐겨찾기·워터마크·누끼(MobileSAM)·색 편집·프로젝트 포함, 커밋 ea39210). 실기기 확인 항목은 test.md.
 - App Store Connect: 문구·스크린샷 14장·미리보기 영상·인앱 상품 2개가 올라가 있고 심사 제출만 남았다.
 - 웹사이트: Filter 제품·지원·개인정보 페이지가 새 기능까지 반영돼 배포돼 있다.
 
@@ -28,7 +28,8 @@ BOKKI Filter(`~/Documents/BOKKI Filter`, iOS 26 SwiftUI, XcodeGen) 출시 작업
 - 1.0(4): 2026-11-17, Delivery 95aa0f06-d691-4fcd-a516-e05b8295565e, VALID, 내부 그룹(BOKKI Filter Team), 영수증 확인.
 - 1.0(5): 2026-11-17, Delivery e0e10bc3-f09f-4a7c-bae8-38d0a7be2c4d, VALID, 내부 그룹, 영수증 확인.
 - 1.0(6): 2026-11-19, Delivery 3526266a-2d12-4937-b3c3-91e59b4a3f15, VALID, 내부 그룹, 영수증 확인.
+- 1.0(7): 2026-11-19, Delivery b8c7aa28-d7d5-4ed4-8920-0277f3974407, VALID, 내부 그룹, 영수증 확인.
 
 ## 2026-11-19 TestFlight 그룹 수정
 
-기존 "BOKKI Filter Internal" 그룹은 이름만 내부였고 실제로는 외부 그룹(`isInternalGroup: false`)이며 테스터가 0명이라 TestFlight 앱에 빌드가 안 보였다. 진짜 내부 그룹 "BOKKI Filter Team"(`3bd82c77-4056-4dea-818f-e7321088391d`, 모든 빌드 접근)을 만들고 계정 소유자를 테스터로 추가(초대 메일 발송, 상태 INVITED). 1.0(2)~(6)이 이 그룹에 들어 있다. `Scripts/testflight.env`의 그룹 ID도 바꿨다. 기존 외부 그룹은 그대로 둠.
+기존 "BOKKI Filter Internal" 그룹은 이름만 내부였고 실제로는 외부 그룹(`isInternalGroup: false`)이며 테스터가 0명이라 TestFlight 앱에 빌드가 안 보였다. 진짜 내부 그룹 "BOKKI Filter Team"(`3bd82c77-4056-4dea-818f-e7321088391d`, 모든 빌드 접근)을 만들고 계정 소유자를 테스터로 추가(초대 메일 발송, 상태 INVITED). 1.0(2)~(7)이 이 그룹에 들어 있다. `Scripts/testflight.env`의 그룹 ID도 바꿨다. 기존 외부 그룹은 그대로 둠.
