@@ -71,7 +71,7 @@ struct EditorMetrics: Equatable {
         let label = 16 * min(max(typeScale, 1), 2)
         let carouselHeight = (thumbnail * 78 / 62 + 6 + label + 2).rounded()
 
-        let signHeight = 38 * min(max(typeScale, 1), 1.8) + 28
+        let signHeight = 38 * min(max(typeScale, 1), 1.8) + 28 + 32
         let fixed = toolbarHeight + 20 + signHeight + 32 + 50 + carouselHeight + 8
         let available = size.height
         let withScopes = fixed + scopesHeight + minimumPicture <= available

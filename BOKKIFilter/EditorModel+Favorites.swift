@@ -31,8 +31,12 @@ extension EditorModel {
 
     /// A look chosen from the list. In the Favorites tab it comes back with the settings it was kept with.
     func choose(_ look: FilterLook) {
+        // Two looks from a cut-out, the background's name tapped: the list changes the background's look.
+        if editingPart == .outside {
+            setCutoutLook(.outside, to: look)
+            return
+        }
         selected = look.id
-        restoreLight(for: look)
         guard group == Favorites.groupName, let kept = favorites.first(where: { $0.id == look.id }) else { return }
         if let recipe = kept.recipe, CameraLUTRecipe.isUserEditable(look.id) {
             UserLooks.saveRecipe(recipe, forIdentifier: look.id)
@@ -127,7 +131,7 @@ extension EditorModel {
     func forkLook(_ look: FilterLook, recipe: CameraLUTRecipe) -> FilterLook? {
         guard hasCustomRoom else { message = CustomAllowance.fullMessage; return nil }
         guard let city = cityChoices(for: look).first else { message = CustomAllowance.noCityMessage; return nil }
-        guard let made = UserLooks.createCustom(name: city.name, recipe: recipe, light: light, base: look) else { return nil }
+        guard let made = UserLooks.createCustom(name: city.name, recipe: recipe, base: look) else { return nil }
         looks.append(made)
         selected = made.id
         if let photo { Task { await makeThumbnails(photo) } }
@@ -139,11 +143,11 @@ extension EditorModel {
         return await engine.tones(of: photo)
     }
 
-    /// "Save as…": the recipe (and the light effects now on) kept as a look of its own named after `city`, and chosen.
+    /// The save button by the name: the recipe kept as a look of its own named after `city`, and chosen.
     func saveCustom(city: City, recipe: CameraLUTRecipe, finish: UserFinish? = nil, from source: FilterLook? = nil) {
         guard hasCustomRoom else { message = CustomAllowance.fullMessage; return }
         guard cityChoices(for: source).contains(city) else { message = CustomAllowance.noCityMessage; return }
-        guard let look = UserLooks.createCustom(name: city.name, recipe: recipe, light: light, finish: finish,
+        guard let look = UserLooks.createCustom(name: city.name, recipe: recipe, finish: finish,
                                                 base: source.flatMap(baseLook(of:))) else { return }
         looks.append(look)
         selected = look.id
@@ -151,8 +155,43 @@ extension EditorModel {
         if let photo { Task { await makeThumbnails(photo) } }
     }
 
-    /// A named custom look brings back the light effects it was saved with.
-    func restoreLight(for look: FilterLook) {
-        if let kept = UserLooks.light(forIdentifier: look.id) { light = kept }
+    /// The save button by the name shows for the looks the colour editor works on: the person's own and the app's city looks.
+    func canSaveAs(_ look: FilterLook) -> Bool {
+        (isColorEditable(look) || isBundled(look)) && !UserLooks.isDownloaded(look.id)
     }
+
+    /// The trash button by the name: the person's own looks (made here, from the Filter Market, or a cube brought in).
+    func canDelete(_ look: FilterLook) -> Bool {
+        look.id.hasPrefix("user-")
+    }
+
+    /// The recipe and finish the look has now, as the colour editor would start from them.
+    func currentRecipe(of look: FilterLook) -> (recipe: CameraLUTRecipe, finish: UserFinish) {
+        let recipe = isBundled(look) ? UserLooks.startingRecipe(for: look)
+            : UserLooks.sanitized(CameraLUTRecipe.recipe(forIdentifier: look.id) ?? CameraLUTRecipe(), for: look.id)
+        return (recipe, UserFinish.starting(for: look))
+    }
+
+    /// The save button by the name: asks for a city to keep the look under, after the same checks as the colour editor.
+    func startSaveAs() {
+        guard let look = selectedLook, canSaveAs(look) else { return }
+        if UserLooks.isDownloaded(look.id) { message = CustomAllowance.marketLookMessage; return }
+        let now = currentRecipe(of: look)
+        if look.id == CameraLUTRecipe.customIdentifier, now.recipe.isIdentity, now.finish.isEmpty {
+            message = CustomAllowance.nothingToSaveMessage
+            return
+        }
+        guard hasCustomRoom else { message = CustomAllowance.fullMessage; return }
+        guard !cityChoices(for: look).isEmpty else { message = CustomAllowance.noCityMessage; return }
+        savingAs = look
+    }
+
+    /// The city picked for the save button's look.
+    func finishSaveAs(city: City) {
+        guard let look = savingAs else { return }
+        savingAs = nil
+        let now = currentRecipe(of: look)
+        saveCustom(city: city, recipe: now.recipe, finish: now.finish, from: look)
+    }
+
 }

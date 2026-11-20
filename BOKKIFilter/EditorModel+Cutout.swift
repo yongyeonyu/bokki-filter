@@ -13,6 +13,7 @@ extension EditorModel {
     /// A new picture, or nothing open: the cut-out belonged to the one before.
     func resetCutout() {
         cutout = nil
+        cutoutEditing = .inside
         cutoutCanvas = nil
         cutoutOverlay = nil
         samCache = nil
@@ -270,6 +271,18 @@ extension EditorModel {
             if current.outside <= 0, look.id != plainLook.id { current.outside = 1 }
         }
         cutout = current
+    }
+
+    /// The part the look list and the strength slider change: the background only while it has a look of its own.
+    var editingPart: CutoutPart { hasTwoCutoutLooks ? cutoutEditing : .inside }
+
+    /// The look the list marks as chosen: the background's while that part is being changed.
+    var listedLookID: String { editingPart == .outside ? (cutoutLook(.outside)?.id ?? selected) : selected }
+
+    /// The background's strength on the 1…10 scale of the slider.
+    var outsideStrength: Double {
+        get { min(max(((cutout?.outside ?? 1) * 10).rounded(), 1), 10) }
+        set { setOutside(min(max(newValue, 1), 10) / 10) }
     }
 
     /// Two looks are at work: the Selected part's (the main look) and a different one on the background.

@@ -25,6 +25,12 @@ export function cleanRecipe(input) {
     return b;
   });
   out.replacesCube = false;
+  // The hand-drawn curve: up to toneCurve.points values, each clamped; all zero is left out.
+  if (Array.isArray(input.toneCurve)) {
+    const { points, range } = ranges.toneCurve;
+    const curve = Array.from({ length: points }, (_, i) => fit(input.toneCurve[i], range));
+    if (curve.some((v) => v !== 0)) out.toneCurve = curve;
+  }
   const finish = cleanFinish(input.finish);
   if (finish) out.finish = finish;
   const light = cleanLight(input.light);
@@ -176,5 +182,5 @@ export function cleanFinish(input) {
 /** True when the recipe changes nothing (an upload of it would be the base look itself). */
 export function isIdentity(recipe) {
   for (const [key, [, , neutral]] of Object.entries(ranges.fields)) if (recipe[key] !== neutral) return false;
-  return recipe.bands.length === 0 && !recipe.toneTowardMiddle && !recipe.foldOverlaps && !recipe.finish && !recipe.light;
+  return recipe.bands.length === 0 && !recipe.toneTowardMiddle && !recipe.foldOverlaps && !recipe.finish && !recipe.light && !recipe.toneCurve;
 }

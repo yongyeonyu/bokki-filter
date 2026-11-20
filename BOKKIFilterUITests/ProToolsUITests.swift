@@ -112,6 +112,18 @@ final class ProToolsUITests: XCTestCase {
         tools.buttons["Lasso"].tap()
         sleep(1)
         attach(app, "zoomed")
+        // Back on the editor: Selected on the left, Background on the right; tapping one makes the list change it.
+        app.buttons["bokki.filter.cutout.done"].tap()
+        let inside = app.buttons["bokki.filter.part.inside"], outside = app.buttons["bokki.filter.part.outside"]
+        XCTAssertTrue(inside.waitForExistence(timeout: 10))
+        XCTAssertTrue(outside.exists)
+        XCTAssertLessThan(inside.frame.midX, outside.frame.midX)
+        XCTAssertTrue(inside.isSelected)
+        outside.tap()
+        XCTAssertTrue(outside.isSelected)
+        XCTAssertEqual(app.sliders["Background filter strength"].exists, true)
+        sleep(2)
+        attach(app, "parts")
     }
 
     func testSavingAProjectAndOpeningItFromTheFirstScreen() {

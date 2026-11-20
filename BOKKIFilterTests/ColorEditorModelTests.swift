@@ -97,7 +97,7 @@ struct ColorEditorModelTests {
         #expect(model.forkLook(kyoto, recipe: CameraLUTRecipe()) == nil)
     }
 
-    @Test func savingNamesTheLookChoosesItAndBringsItsLightBack() async throws {
+    @Test func savingNamesTheLookChoosesItAndLeavesTheLightEffectsApart() async throws {
         let restore = try sandbox()
         defer { restore() }
         let model = await proModel()
@@ -107,10 +107,11 @@ struct ColorEditorModelTests {
         #expect(CityNames.all.contains { $0.name == saved.name } && UserLooks.isNamedCustom(saved.id))
         #expect(model.looks.contains { $0.id == saved.id })
         #expect(model.isColorEditable(saved))
-        // Another look without the effect, then back to the saved one.
+        // Light effects are not part of a look: none is kept with it, and choosing it leaves the effects as they are.
+        #expect(UserLooks.light(forIdentifier: saved.id) == nil)
         model.light = .off
         model.choose(saved)
-        #expect(model.light.streak?.angleDegrees == 90, "the saved look brings its light back")
+        #expect(model.light.isEmpty, "choosing the saved look does not bring light effects")
         UserLooks.remove(saved.id)
     }
 
@@ -123,5 +124,51 @@ struct ColorEditorModelTests {
         let kept = try #require(model.selectedFavorite)
         #expect(kept.recipe?.shadowWarmth == 0.04, "a field beyond the six sliders is kept with the favorite")
         UserLooks.remove(kept.id)
+    }
+
+    @Test func theSaveButtonByTheNameKeepsTheLookUnderAPickedCity() async throws {
+        let restore = try sandbox()
+        defer { restore() }
+        let model = await proModel()
+        let kyoto = try #require(model.looks.first { $0.id == "shotguide-kyoto_film" })
+        model.selected = kyoto.id
+        #expect(model.canSaveAs(kyoto))
+        #expect(!model.canSaveAs(plainLook), "nothing to keep on the original")
+        model.startSaveAs()
+        #expect(model.savingAs?.id == kyoto.id, "the city picker opens")
+        let city = try #require(model.cityChoices(for: kyoto).first)
+        #expect(city.country == "JP")
+        model.finishSaveAs(city: city)
+        #expect(model.savingAs == nil)
+        let saved = try #require(model.selectedLook)
+        #expect(saved.name == city.name && UserLooks.isNamedCustom(saved.id))
+        #expect(model.baseLook(of: saved)?.id == kyoto.id, "it stands on Kyoto")
+        UserLooks.remove(saved.id)
+    }
+
+    @Test func theSaveButtonSaysWhyWhenThereIsNothingToKeep() async throws {
+        let restore = try sandbox()
+        defer { restore() }
+        let model = await proModel()
+        let slot = try #require(model.looks.first { $0.id == CameraLUTRecipe.customIdentifier })
+        UserLooks.saveRecipe(nil, forIdentifier: slot.id)
+        UserLooks.saveFinish(nil, forIdentifier: slot.id)
+        model.selected = slot.id
+        model.startSaveAs()
+        #expect(model.savingAs == nil && model.message == CustomAllowance.nothingToSaveMessage)
+    }
+
+    @Test func onlyThePersonsOwnLooksCanBeDeleted() async throws {
+        let restore = try sandbox()
+        defer { restore() }
+        let model = await proModel()
+        let kyoto = try #require(model.looks.first { $0.id == "shotguide-kyoto_film" })
+        #expect(!model.canDelete(kyoto) && !model.canDelete(plainLook))
+        #expect(!model.canDelete(try #require(model.looks.first { $0.id == CameraLUTRecipe.customIdentifier })), "the slot stays")
+        model.saveCustom(city: try #require(model.cityChoices(for: nil).first), recipe: CameraLUTRecipe(baseChroma: 1.2))
+        let made = try #require(model.selectedLook)
+        #expect(model.canDelete(made))
+        model.remove(made)
+        #expect(!model.looks.contains { $0.id == made.id } && model.selected == plainLook.id)
     }
 }

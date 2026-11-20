@@ -37,8 +37,8 @@ extension EditorModel {
         thumbnailTask?.cancel()
         facts = ""
         comparing = false
-        splitFraction = 0
-        split.fraction = 0
+        splitFraction = SplitCompare.start
+        split.fraction = SplitCompare.start
         opened += 1
         Task { await showPlaceholderThumbnails() }
     }

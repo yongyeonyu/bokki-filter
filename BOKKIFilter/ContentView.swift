@@ -81,14 +81,16 @@ struct ContentView: View {
             LightSheet(model: model)
                 .presentationSizing(.form)
         }
-        .sheet(item: $model.tuning, onDismiss: model.refreshTunedThumbnail) { look in
+        .fullScreenCover(item: $model.tuning, onDismiss: model.refreshTunedThumbnail) { look in
             let bundled = model.isBundled(look)
             LookTuning(look: look, scopes: model.scopes, ink: Style.ink, tint: Style.rose,
                        onChange: { model.recipeRevision += 1 }, onRemove: { model.remove(look) },
                        full: model.isColorEditable(look) || bundled, measure: { await model.measureTones() },
-                       onSaveAs: { city, recipe, finish in model.saveCustom(city: city, recipe: recipe, finish: finish, from: look) },
-                       cities: model.cityChoices(for: look),
-                       onFork: bundled ? { recipe in model.forkLook(look, recipe: recipe) } : nil)
+                       onFork: bundled ? { recipe in model.forkLook(look, recipe: recipe) } : nil,
+                       preview: AnyView(TuningPreview(model: model)))
+        }
+        .sheet(item: $model.savingAs) { look in
+            CityPicker(cities: model.cityChoices(for: look)) { city in model.finishSaveAs(city: city) }
                 .presentationSizing(.form)
         }
         .background { KeyboardShortcuts(model: model) }

@@ -46,6 +46,9 @@ enum CustomRecipe {
         clean.foldWidth = fit(recipe.foldWidth, 0...180, 0)
         clean.foldOverlaps = recipe.foldOverlaps
         clean.replacesCube = recipe.replacesCube
+        // The hand-drawn curve: the engine's seven points, each within ±curveLimit (Shared/recipe-ranges.json "toneCurve").
+        let curve = recipe.curveValues.map { fit($0, -curveLimit...curveLimit, 0) }
+        clean.toneCurve = curve.allSatisfy { $0 == 0 } ? [] : curve
         clean.bands = recipe.bands.prefix(CameraLUTRecipe.maximumBands).map { band in
             var b = band
             b.hue = fit(band.hue, 0...360, 0)
@@ -104,6 +107,27 @@ enum CustomRecipe {
     // MARK: Curve
 
     /// The curve's three handles: the dark end, the contrast and the light end.
+    /// How far one point of the hand-drawn curve may move lightness, up or down.
+    static let curveLimit = 0.3
+    /// How much of the curve's range a drag across the whole graph's height moves a point.
+    static let curveReach = 0.6
+
+    /// Where the curve's points sit along the grey ramp (0 dark … 1 light): 1/8 … 7/8.
+    static var curvePositions: [Double] { (1...CameraLUTRecipe.curvePoints).map { Double($0) / 8 } }
+
+    static func curveValue(at index: Int, in recipe: CameraLUTRecipe) -> Double {
+        let values = recipe.curveValues
+        return values.indices.contains(index) ? values[index] : 0
+    }
+
+    /// A drag of point `index` by `delta` (fraction of the graph's height, up is positive) from where it was taken.
+    static func draggedCurve(_ index: Int, from start: Double, delta: Double, in recipe: inout CameraLUTRecipe) {
+        guard (0..<CameraLUTRecipe.curvePoints).contains(index) else { return }
+        var values = recipe.curveValues
+        values[index] = min(max(start + delta * curveReach, -curveLimit), curveLimit)
+        recipe.toneCurve = values.allSatisfy { $0 == 0 } ? [] : values
+    }
+
     enum Handle: CaseIterable, Sendable {
         case shadows, contrast, highlights
 

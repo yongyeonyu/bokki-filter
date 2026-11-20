@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "What a Filter Market recipe may hold: [lowest, highest, neutral]. The app's CustomRecipe.sanitized keeps the same bounds (RecipeRangesTests); the server clamps to them (server/src/recipe.js). Integers are rounded. \"finish\" and \"styles\" are a custom look's finish (the app's UserFinish), kept under the recipe's \"finish\" key. \"stylize\" is the engine's CameraLUTStylize.ranges (field name: [lowest, highest, default]); a style may be sent as one of \"styles\" (an older app's) or as an object of these values, and inkHigh is kept 0.01 above inkLow.",
+  "about": "What a Filter Market recipe may hold: [lowest, highest, neutral]. The app's CustomRecipe.sanitized keeps the same bounds (RecipeRangesTests); the server clamps to them (server/src/recipe.js). Integers are rounded. \"finish\" and \"styles\" are a custom look's finish (the app's UserFinish), kept under the recipe's \"finish\" key. \"stylize\" is the engine's CameraLUTStylize.ranges (field name: [lowest, highest, default]); a style may be sent as one of \"styles\" (an older app's) or as an object of these values, and inkHigh is kept 0.01 above inkLow. \"toneCurve\" is the hand-drawn lightness curve (the engine's CameraLUTRecipe.toneCurve): up to \"points\" values, each held in \"range\"; all zero is left out.",
   "maxBands": 6,
   "fields": {
     "baseChroma": [
@@ -761,5 +761,13 @@
       "above": "inkLow",
       "by": 0.01
     }
+  },
+  "toneCurve": {
+    "points": 7,
+    "range": [
+      -0.3,
+      0.3,
+      0
+    ]
   }
 }

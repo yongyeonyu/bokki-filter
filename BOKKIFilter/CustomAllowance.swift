@@ -16,5 +16,6 @@ enum CustomAllowance {
         "This look is made on \(base), a PRO look. Unlock PRO, or open \(base) with points, to use it."
     }
 
+    static let nothingToSaveMessage = "Change the look in the colour editor first, then save it."
     static let marketLookMessage = "Filters from the Filter Market are used as they are."
 }

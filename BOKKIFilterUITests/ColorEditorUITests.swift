@@ -18,18 +18,38 @@ final class ColorEditorUITests: XCTestCase {
         palette.tap()
         let curve = app.descendants(matching: .any)["bokki.filter.curve"]
         XCTAssertTrue(curve.waitForExistence(timeout: 15), "the editor shows the curve")
+        // Full screen: the picture on top, the controls scrolling under it.
+        let preview = app.descendants(matching: .any)["bokki.filter.color.preview"]
+        XCTAssertTrue(preview.exists)
+        XCTAssertGreaterThan(preview.frame.height, app.frame.height * 0.3)
+        XCTAssertLessThan(preview.frame.maxY, curve.frame.minY + 1)
+        // Seven points on the curve, dark to light; one dragged up.
+        let points = (0..<7).map { app.descendants(matching: .any)["bokki.filter.curve.point.\($0)"] }
+        XCTAssertTrue(points.allSatisfy(\.exists), "seven curve points")
+        XCTAssertLessThan(points[0].frame.midX, points[6].frame.midX)
+        let start = points[3].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let before = points[3].value as? String
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -40)))
+        XCTAssertNotEqual(points[3].value as? String, before, "the point moved")
+        sleep(1)
+        attach(app, "curve")
         let red = app.buttons["bokki.filter.chart.range.0"]
         XCTAssertTrue(red.exists, "and the colour chart")
         red.tap()
         let auto = app.buttons["bokki.filter.color.auto"]
         XCTAssertTrue(auto.exists)
         auto.tap()
-        let save = app.buttons["bokki.filter.color.save"]
-        XCTAssertTrue(save.waitForExistence(timeout: 5))
-        let enabled = NSPredicate(format: "isEnabled == true")
-        wait(for: [expectation(for: enabled, evaluatedWith: save)], timeout: 20)
+        XCTAssertFalse(app.buttons["bokki.filter.color.save"].exists, "the editor has no save button any more")
         sleep(2)
         attach(app, "editor")
+        app.buttons["Done"].firstMatch.tap()
+        // The save button sits by the name, left of the tune button.
+        let save = app.buttons["bokki.filter.save-look"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        let tune = app.buttons["bokki.filter.tune"]
+        XCTAssertTrue(tune.exists)
+        XCTAssertLessThan(save.frame.midX, tune.frame.midX)
+        attach(app, "name row")
         save.tap()
         // Named after a city of the look's country (Kyoto: Japan) that no look has yet, largest first. The first change
         // already made a look of Kyoto under the first city, so this is the next one.
@@ -43,6 +63,20 @@ final class ColorEditorUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 10), "the saved look is chosen under its city")
         sleep(2)
         attach(app, "saved")
+        // The tools sit on a row of their own under the name; a look of one's own can be deleted there.
+        let title = app.staticTexts[name].firstMatch
+        let saveAgain = app.buttons["bokki.filter.save-look"]
+        XCTAssertGreaterThanOrEqual(saveAgain.frame.minY, title.frame.maxY - 2)
+        let trash = app.buttons["bokki.filter.delete-look"]
+        XCTAssertTrue(trash.exists)
+        XCTAssertLessThan(saveAgain.frame.midX, trash.frame.midX)
+        trash.tap()
+        let confirm = app.buttons["Delete"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        attach(app, "delete")
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["Original"].waitForExistence(timeout: 10), "back to the original")
+        XCTAssertFalse(app.buttons["bokki.filter.delete-look"].exists)
     }
 
     func testTheFinishStartsFromTheChosenLook() {

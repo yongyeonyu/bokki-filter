@@ -91,7 +91,7 @@ private struct LookStation: View {
     @ScaledMetric(relativeTo: .caption) private var labelSize = 12.0
 
     var body: some View {
-        let isOn = look.id == model.selected
+        let isOn = look.id == model.listedLookID
         let thumbnail = metrics.thumbnail
         VStack(spacing: 6) {
             ZStack {
@@ -112,6 +112,11 @@ private struct LookStation: View {
                 .frame(width: thumbnail, height: thumbnail)
                 .clipShape(Circle())
                 .overlay { Circle().stroke(isOn ? Style.rose : .white, lineWidth: isOn ? 4 : 3) }
+                // PRO sits on the thumbnail's top right, so the name below keeps its room.
+                .overlay(alignment: .topTrailing) {
+                    if ProLooks.isPro(look) { ProBadge(size: labelSize * 0.55).shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
+                        .offset(x: thumbnail * 0.08, y: -thumbnail * 0.02) }
+                }
                 .scaleEffect(isOn ? 1.14 : 1)
                 .animation(.spring(response: 0.25, dampingFraction: 0.7), value: isOn)
             }
@@ -132,7 +137,6 @@ private struct LookStation: View {
                         .accessibilityLabel(kind.title)
                 }
                 LookIcons(look: look, size: labelSize * 0.75)
-                if ProLooks.isPro(look) { ProBadge(size: labelSize * 0.55) }
             }
         }
         .frame(width: metrics.stationWidth)

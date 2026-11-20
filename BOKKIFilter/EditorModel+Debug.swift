@@ -154,7 +154,15 @@ extension EditorModel {
                               {"id":"r2","filterId":"demo1","name":"Busan Rain","country":"KR","status":"needs_rename","note":"Could you pick another name?","shippedVersion":null}]}
             """
             market.me = try? JSONDecoder().decode(MarketClient.Me.self, from: Data(json.utf8))
-            market.showsAccount = true
+            // The first card is the person's own, for its … menu (Register, Delete).
+            if let first = market.filters.first {
+                market.filters[0] = MarketClient.Filter(id: first.id, name: first.name, displayName: first.displayName, city: first.city,
+                                                        cityId: first.cityId, cityCountry: first.cityCountry, official: false,
+                                                        creator: .init(id: "me", nickname: "U_MO_C", country: "KR"), baseId: first.baseId,
+                                                        advanced: false, likes: first.likes, uses: first.uses, liked: nil,
+                                                        createdAt: 0, photos: first.photos)
+            }
+            market.showsAccount = !arguments.contains("-BokkiDemoMarketCards")
         }
         market.shows = true
     }

@@ -10,6 +10,8 @@ struct MarketView: View {
     @State private var creatorShown: MarketClient.Creator?
     @State private var registering: MarketClient.Filter?
     @State private var choosingShare = false
+    /// A card was tapped: its big preview is up.
+    @State private var detail: MarketClient.Filter?
     /// The look chosen in the share list: its sheet opens once the list has gone.
     @State private var pendingShare: FilterLook?
 
@@ -84,6 +86,7 @@ struct MarketView: View {
             .navigationDestination(isPresented: $model.market.showsAccount) { MarketAccountView(model: model) }
             .modifier(ReportDialog(model: model, reporting: $reporting))
             .sheet(item: $creatorShown) { CreatorView(model: model, creator: $0) }
+            .sheet(item: $detail) { MarketDetailView(model: model, filter: $0) }
             .sheet(isPresented: $choosingShare, onDismiss: {
                 if let look = pendingShare { pendingShare = nil; model.market.sharing = look }
             }) {
@@ -101,7 +104,7 @@ struct MarketView: View {
     private func card(_ filter: MarketClient.Filter, featured: Bool) -> some View {
         MarketCard(model: model, filter: filter, featured: featured, report: { reporting = filter },
                    openCreator: { creatorShown = filter.creator }, block: { model.block(filter.creator) },
-                   register: { registering = filter })
+                   register: { registering = filter }, open: { detail = filter })
     }
 }
 
@@ -251,7 +254,7 @@ struct MarketSharePicker: View {
                         VStack(spacing: 8) {
                             Image(systemName: "paintpalette").font(.system(size: 30, weight: .semibold))
                             Text("No looks to share yet").font(.system(.headline, design: .rounded))
-                            Text("Change a look in the colour editor and keep it with Save as\u{2026} under a city's name. It shows up here.")
+                            Text("Change a look in the colour editor and save it under a city's name with the save button by its name. It shows up here.")
                                 .font(.system(.subheadline, design: .rounded))
                                 .multilineTextAlignment(.center)
                         }
@@ -330,6 +333,7 @@ struct CreatorView: View {
     @State private var loading = true
     @State private var error: String?
     @State private var reporting: MarketClient.Filter?
+    @State private var detail: MarketClient.Filter?
 
     var body: some View {
         NavigationStack {
@@ -339,7 +343,7 @@ struct CreatorView: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 16, alignment: .top)], spacing: 22) {
                         ForEach(filters) { filter in
                             MarketCard(model: model, filter: filter, featured: false, report: { reporting = filter }, openCreator: nil,
-                                       block: { model.block(creator); dismiss() }, register: nil)
+                                       block: { model.block(creator); dismiss() }, register: nil, open: { detail = filter })
                         }
                     }
                     if loading { ProgressView().padding() }
@@ -352,6 +356,7 @@ struct CreatorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.accessibilityIdentifier("bokki.filter.creator.done") } }
             .modifier(ReportDialog(model: model, reporting: $reporting))
+            .sheet(item: $detail) { MarketDetailView(model: model, filter: $0) }
         }
         .accessibilityIdentifier("bokki.filter.creator")
         .task {
@@ -376,7 +381,10 @@ private struct MarketCard: View {
     let block: () -> Void
     /// Sends one of the person's own looks for registration; nil where that isn't offered.
     let register: (() -> Void)?
+    /// Opens the big preview (strength and the before/after line).
+    var open: (() -> Void)?
     @State private var showsBefore = false
+    @State private var confirmingDelete = false
 
     private var isOwn: Bool { filter.creator.id != nil && filter.creator.id == model.market.me?.id }
     private var got: Bool { UserLooks.downloaded(marketID: filter.id) != nil }
@@ -398,8 +406,12 @@ private struct MarketCard: View {
                 .overlay(alignment: .bottomTrailing) { likeButton }
                 .shadow(color: Style.ink.opacity(0.14), radius: 12, y: 5)
                 .onLongPressGesture(minimumDuration: 0.15, maximumDistance: 40) {} onPressingChanged: { showsBefore = $0 }
+                .simultaneousGesture(TapGesture().onEnded { open?() })
                 .accessibilityLabel("\(filter.name) photo")
-                .accessibilityHint("Hold to see the original.")
+                .accessibilityHint("Tap to look closer. Hold to see the original.")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { open?() }
+                .accessibilityIdentifier("bokki.filter.market.open.\(filter.id)")
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -440,6 +452,12 @@ private struct MarketCard: View {
                     .foregroundStyle(Style.faded)
             }
         }
+        .confirmationDialog("Delete \(filter.displayName) from the Filter Market?", isPresented: $confirmingDelete,
+                            titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { Task { await model.deleteMarketFilter(filter) } }
+        } message: {
+            Text("People who already got it keep it. Its likes go with it.")
+        }
     }
 
     private var likeButton: some View {
@@ -471,6 +489,10 @@ private struct MarketCard: View {
             }
             .disabled(reason != nil || model.market.busy)
             .accessibilityIdentifier("bokki.filter.market.register.\(filter.id)")
+        }
+        if isOwn {
+            Button(role: .destructive) { confirmingDelete = true } label: { Label("Delete from the market", systemImage: "trash") }
+                .accessibilityIdentifier("bokki.filter.market.delete.\(filter.id)")
         }
         if !isOwn {
             Button(role: .destructive, action: report) { Label("Report", systemImage: "flag") }
@@ -859,4 +881,145 @@ private struct RegistrationSheet: View {
         }
         .presentationDetents([.medium])
     }
+}
+
+/// A market look up close: the maker's photo with the look, a strength slider and a before/after line to drag. The look itself
+/// is brought down only with Get, so the strength here mixes the maker's "after" photo over their "before" one.
+struct MarketDetailView: View {
+    @Bindable var model: EditorModel
+    let filter: MarketClient.Filter
+    @Environment(\.dismiss) private var dismiss
+    @State private var before: UIImage?
+    @State private var after: UIImage?
+    @State private var strength = 10.0
+    @State private var split = 0.5
+    @State private var failed = false
+    private var got: Bool { UserLooks.downloaded(marketID: filter.id) != nil }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 14) {
+                picture
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                HStack(spacing: 12) {
+                    Text("Strength").font(.system(.subheadline, design: .rounded)).foregroundStyle(Style.ink)
+                    Slider(value: $strength, in: 0...10, step: 1)
+                        .tint(Style.rose)
+                        .accessibilityValue("\(Int(strength))")
+                        .accessibilityIdentifier("bokki.filter.market.detail.strength")
+                    Text(verbatim: "\(Int(strength))").font(Style.mono(15)).foregroundStyle(Style.ink).frame(minWidth: 24)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(filter.displayName).font(.system(.title3, design: .rounded).weight(.bold)).foregroundStyle(Style.ink)
+                        if let baseId = filter.baseId, ProLooks.isPro(identifier: baseId) { ProBadge(size: 10) }
+                    }
+                    Text("\(CityNames.flag(for: filter.creator.country)) \(filter.creator.nickname)")
+                        .font(.system(.footnote, design: .rounded)).foregroundStyle(Style.faded)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button { Task { await model.getMarketFilter(filter); if !model.market.shows { dismiss() } } } label: {
+                    Text(got ? "Use" : "Get")
+                        .font(.system(.headline, design: .rounded))
+                        .foregroundStyle(got ? Style.ink : Color.white)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(got ? Style.yellow : Style.ink, in: Capsule())
+                }
+                .disabled(model.market.busy)
+                .accessibilityIdentifier("bokki.filter.market.detail.get")
+                if let error = model.market.error {
+                    Text(error).font(.system(.footnote, design: .rounded)).foregroundStyle(Style.ink)
+                }
+            }
+            .padding(16)
+            .background(Style.paper.ignoresSafeArea())
+            .navigationTitle(filter.displayName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+        }
+        .tint(Style.ink)
+        .accessibilityIdentifier("bokki.filter.market.detail")
+        .task { await load() }
+    }
+
+    @ViewBuilder private var picture: some View {
+        if let before, let after {
+            GeometryReader { proxy in
+                let rect = SplitCompare.fittedRect(content: after.size, in: proxy.size)
+                ZStack {
+                    Image(uiImage: before).resizable()
+                    Image(uiImage: after).resizable().opacity(strength / 10)
+                        .mask(alignment: .trailing) { Rectangle().frame(width: rect.width * (1 - split)) }
+                    line(height: rect.height).position(x: rect.width * split, y: rect.height / 2)
+                    Group {
+                        if split > 0.15 { caption("Before").position(x: 36, y: 18) }
+                        if split < 0.85 { caption("After").position(x: rect.width - 32, y: 18) }
+                    }
+                    .allowsHitTesting(false)
+                }
+                .frame(width: rect.width, height: rect.height)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                    split = SplitCompare.fraction(forDragAt: value.location.x, width: rect.width)
+                })
+                .position(x: rect.midX, y: rect.midY)
+            }
+        } else if failed {
+            Text("The photos could not be loaded.").foregroundStyle(Style.faded)
+        } else {
+            ProgressView()
+        }
+    }
+
+    private func line(height: CGFloat) -> some View {
+        ZStack {
+            Rectangle().fill(.white).frame(width: 2).shadow(color: .black.opacity(0.45), radius: 2)
+            Image(systemName: "arrow.left.and.right")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Style.ink)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(.white))
+                .shadow(color: .black.opacity(0.3), radius: 3)
+        }
+        .frame(width: 44, height: height)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Before and after divider")
+        .accessibilityValue("\(Int((split * 100).rounded())) percent")
+        .accessibilityAdjustableAction { direction in
+            split = SplitCompare.step(split, by: direction == .increment ? 0.1 : -0.1)
+        }
+        .accessibilityIdentifier("bokki.filter.market.detail.split")
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11, weight: .bold, design: .rounded))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(Capsule().fill(.black.opacity(0.45)))
+    }
+
+    private func load() async {
+        #if DEBUG
+        if filter.photos.after.hasPrefix("demo:") {
+            before = Self.demoImage(filter.photos.before)
+            after = Self.demoImage(filter.photos.after)
+            return
+        }
+        #endif
+        async let b = try? await model.marketClient.photo(filter.photos.before)
+        async let a = try? await model.marketClient.photo(filter.photos.after)
+        let (beforeData, afterData) = await (b, a)
+        before = beforeData.flatMap(UIImage.init(data:))
+        after = afterData.flatMap(UIImage.init(data:))
+        failed = before == nil || after == nil
+    }
+
+    #if DEBUG
+    @MainActor private static func demoImage(_ path: String) -> UIImage? {
+        let renderer = ImageRenderer(content: MarketImage.demo(path).frame(width: 300, height: 400))
+        return renderer.uiImage
+    }
+    #endif
 }

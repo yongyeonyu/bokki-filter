@@ -14,16 +14,11 @@ struct LookTuning: View {
     var full = false
     /// How the picture is like now, for the automatic first guess; nil when there is no picture.
     var measure: (() async -> CustomRecipe.Measure?)?
-    /// Keeps the recipe as a look of its own, named after one of `cities`.
-    var onSaveAs: ((City, CameraLUTRecipe, UserFinish) -> Void)?
-    /// The cities a new look made here may be named after.
-    var cities: [City] = []
     /// A bundled look: the first change makes a custom look of it (given back here), and that one takes every change after.
     var onFork: ((CameraLUTRecipe) -> FilterLook?)?
     @State private var forked: FilterLook?
     /// The look the changes go to: the fork once there is one.
     private var editing: FilterLook { forked ?? look }
-    @State private var naming = false
     @Environment(\.dismiss) private var dismiss
     @State private var recipe = CameraLUTRecipe()
     /// The colour editor only: vignette, glows, paper, local tone and the drawing style.
@@ -37,23 +32,63 @@ struct LookTuning: View {
     @ScaledMetric(relativeTo: .footnote) private var labelWidth = 74.0
     @ScaledMetric(relativeTo: .caption) private var valueWidth = 36.0
 
-    private var detent: PresentationDetent { contentHeight > 0 ? .height(contentHeight + 24) : .medium }
+    private var detent: PresentationDetent { contentHeight > 0 ? .height(contentHeight + 74) : .medium }
 
     /// A cube brought in from a file: the six sliders only.
     private var isImported: Bool { onFork == nil && look.id != CameraLUTRecipe.customIdentifier && !UserLooks.isNamedCustom(look.id) }
     /// Still the bundled look itself: nothing is written until the first change.
     private var isUntouchedBundled: Bool { onFork != nil && forked == nil }
 
+    /// The picture as the changes make it, shown above the controls (beside them on a wide screen).
+    var preview: AnyView?
+
     var body: some View {
-        ScrollView { content }
-            .scrollBounceBehavior(.basedOnSize)
-            .presentationDetents([detent, .large])
-            .presentationBackgroundInteraction(.enabled(upThrough: detent))
-            .presentationDragIndicator(.visible)
+        if let preview {
+            GeometryReader { proxy in
+                let wide = proxy.size.width > proxy.size.height && proxy.size.width > 700
+                VStack(spacing: 0) {
+                    topBar.padding(.horizontal, 20)
+                    if wide {
+                        HStack(spacing: 0) {
+                            preview.frame(maxWidth: .infinity, maxHeight: .infinity).padding(12)
+                            controls.frame(width: min(480, proxy.size.width * 0.45))
+                        }
+                    } else {
+                        preview
+                            .frame(maxWidth: .infinity)
+                            .frame(height: Self.previewHeight(total: proxy.size.height))
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 6)
+                        controls
+                    }
+                }
+            }
+            .background { ZStack { Color.white; Style.paper }.ignoresSafeArea() }
+            .tint(tint)
+            .foregroundStyle(ink)
+        } else {
+            ScrollView { VStack(spacing: 0) { topBar.padding(.horizontal, 20).padding(.top, 6); content } }
+                .scrollBounceBehavior(.basedOnSize)
+                .presentationDetents([detent, .large])
+                .presentationBackgroundInteraction(.enabled(upThrough: detent))
+                .presentationDragIndicator(.visible)
+        }
     }
 
-    private var content: some View {
-        VStack(spacing: 8) {
+    /// How tall the picture is on a tall screen: about two fifths, never less than 180 points.
+    static func previewHeight(total: CGFloat) -> CGFloat {
+        max(180, (total * 0.42).rounded())
+    }
+
+    /// The controls under (or beside) the picture: they scroll, the picture stays.
+    private var controls: some View {
+        ScrollView { content }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.visible)
+            .accessibilityIdentifier("bokki.filter.color.controls")
+    }
+
+    private var topBar: some View {
             HStack {
                 Button { reset() } label: {
                     Text("Reset").contentShape(MinimumHitShape())
@@ -69,16 +104,18 @@ struct LookTuning: View {
                     Button { Task { await auto() } } label: { Text("Auto").contentShape(MinimumHitShape()) }
                         .padding(.leading, 12)
                         .accessibilityIdentifier("bokki.filter.color.auto")
-                    Button { naming = true } label: { Text("Save as…").contentShape(MinimumHitShape()) }
-                        .padding(.leading, 12)
-                        .disabled((recipe.isIdentity && finish.isEmpty) || cities.isEmpty)
-                        .accessibilityIdentifier("bokki.filter.color.save")
                 }
                 Spacer()
                 Button { dismiss() } label: { Text("Done").contentShape(MinimumHitShape()) }.fontWeight(.semibold)
             }
             .font(.system(.subheadline, design: .rounded))
             .frame(minHeight: 44)
+            .tint(tint)
+            .foregroundStyle(ink)
+    }
+
+    private var content: some View {
+        VStack(spacing: 8) {
             if onFork != nil {
                 // Which look the changes are going to, so the new look in Yours is no surprise.
                 Text(forked.map { "Changes are kept in \($0.name), in Yours." } ?? "Editing \(look.name). Your changes become a new look.")
@@ -120,12 +157,6 @@ struct LookTuning: View {
         .onDisappear {
             settle?.cancel()
             if !removed { save(persisting: true) }
-        }
-        .sheet(isPresented: $naming) {
-            CityPicker(cities: cities) { city in
-                onSaveAs?(city, recipe, finish)
-                dismiss()
-            }
         }
         .confirmationDialog("Remove \(look.name)?", isPresented: $confirmingRemoval, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {

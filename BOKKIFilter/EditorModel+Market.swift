@@ -174,10 +174,11 @@ extension EditorModel {
         guard hasCustomRoom else { market.error = CustomAllowance.fullMessage; return }
         await marketAction {
             let download = try await marketClient.use(filter.id)
-            let (recipe, finish, light) = try Self.marketLook(from: download.recipe.data)
+            // Light effects are not part of a look (2026-11-20): one shared with them comes down without them.
+            let (recipe, finish, _) = try Self.marketLook(from: download.recipe.data)
             let base = download.baseId.flatMap { id in looks.first { $0.id == id && isBundled($0) } }
             guard let made = UserLooks.createDownloaded(marketID: download.id, name: download.name, creator: download.creator.nickname,
-                                                        recipe: recipe, finish: finish, light: light, base: base) else { return }
+                                                        recipe: recipe, finish: finish, base: base) else { return }
             UserLooks.installSavedRecipes()
             looks.append(made)
             choose(made)
@@ -275,15 +276,14 @@ extension EditorModel {
         guard let city = shareCity(for: look) else { market.error = "Only looks named after a city can be shared."; return false }
         let recipe = CameraLUTRecipe.recipe(forIdentifier: look.id) ?? CameraLUTRecipe()
         let finish = UserLooks.finish(forIdentifier: look.id)
-        let light = UserLooks.light(forIdentifier: look.id)
-        guard !recipe.isIdentity || finish != nil || light != nil else { market.error = "Change the look a little before sharing it."; return false }
+        guard !recipe.isIdentity || finish != nil else { market.error = "Change the look a little before sharing it."; return false }
         guard !isSampleOpen else { market.error = Self.sampleShareMessage; return false }
         var done = false
         await marketAction {
             guard let photos = await marketPhotos(for: look) else { throw MarketClient.Failure(code: "photo", message: "Open one of your own photos to share the look with it.") }
             let me = try await marketClient.update(nickname: nickname, country: country, acceptTerms: true)
             market.me = me
-            let data = try Self.marketRecipe(recipe, finish: finish, light: light)
+            let data = try Self.marketRecipe(recipe, finish: finish, light: nil)
             _ = try await marketClient.upload(cityId: city.id, baseId: baseLook(of: look)?.id, recipe: data, after: photos.after, before: photos.before)
             await refreshMarketAccount()
             done = true
@@ -326,6 +326,9 @@ extension EditorModel {
     }
 
     func deleteMarketFilter(_ filter: MarketClient.Filter) async {
+        #if DEBUG
+        if Self.demoMarket { market.filters.removeAll { $0.id == filter.id }; return }
+        #endif
         await marketAction {
             try await marketClient.delete(filter.id)
             await refreshMarketAccount()

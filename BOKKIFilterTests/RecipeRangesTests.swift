@@ -11,6 +11,8 @@ struct RecipeRangesTests {
         let fields: [String: [Double]]
         let integers: [String]
         let band: [String: [Double]]
+        let toneCurve: Curve
+        struct Curve: Decodable { let points: Int; let range: [Double] }
     }
 
     private func ranges() throws -> Ranges {
@@ -56,6 +58,17 @@ struct RecipeRangesTests {
         #expect(try cleaned("toneSteps", 2.2)["toneSteps"] as? Double == 2)
         #expect(r.maxBands == CameraLUTRecipe.maximumBands)
         #expect(Set(r.integers).isSuperset(of: ["hueSteps", "toneSteps", "attractors"]))
+    }
+
+    @Test func theCurveIsHeldInsideTheSharedBounds() throws {
+        let r = try ranges()
+        #expect(r.toneCurve.points == CameraLUTRecipe.curvePoints)
+        #expect(r.toneCurve.range[1] == CustomRecipe.curveLimit && r.toneCurve.range[0] == -CustomRecipe.curveLimit)
+        var recipe = CameraLUTRecipe()
+        recipe.toneCurve = [0.1, 9, -9]
+        #expect(CustomRecipe.sanitized(recipe).toneCurve == [0.1, 0.3, -0.3, 0, 0, 0, 0])
+        recipe.toneCurve = [0, 0]
+        #expect(CustomRecipe.sanitized(recipe).toneCurve.isEmpty)
     }
 }
 

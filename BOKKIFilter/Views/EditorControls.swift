@@ -15,22 +15,38 @@ struct ScopesPanel: View {
 /// The station sign: where you are, and the picture's facts.
 struct LookSign: View {
     @Bindable var model: EditorModel
-    @State private var part = EditorModel.CutoutPart.inside
+    /// The trash button was tapped: the look waiting for "Delete".
+    @State private var deleting: FilterLook?
     @ScaledMetric(relativeTo: .title) private var nameSize = 30.0
     @ScaledMetric(relativeTo: .caption) private var factsSize = 12.0
     @ScaledMetric(relativeTo: .caption) private var chipSize = 12.0
     @ScaledMetric(relativeTo: .caption) private var chipHeight = 26.0
 
     var body: some View {
+        // Holding the picture shows it as it came. The sign keeps its whole layout underneath (hidden), so nothing around
+        // the picture moves and the picture keeps its frame.
         VStack(alignment: .trailing, spacing: 0) {
             sign
             chips
+        }
+        .opacity(model.comparing ? 0 : 1)
+        .allowsHitTesting(!model.comparing)
+        .accessibilityHidden(model.comparing)
+        .overlay(alignment: .topLeading) {
+            if model.comparing {
+                Text("As it came")
+                    .font(.system(size: nameSize, weight: .bold, design: .rounded))
+                    .foregroundStyle(Style.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .accessibilityIdentifier("bokki.filter.as-it-came")
+            }
         }
     }
 
     /// Next to the facts: the correction's switch, and the offer to take a chart in the picture as the reference.
     @ViewBuilder private var chips: some View {
-        if (model.canCorrect && !model.comparing) || model.chartCandidate != nil {
+        if model.canCorrect || model.chartCandidate != nil {
             HStack(spacing: 8) {
                 if model.chartCandidate != nil {
                     chip("Use as reference", isOn: true, id: "bokki.filter.chart.use") { model.useChartAsReference() }
@@ -63,15 +79,34 @@ struct LookSign: View {
     }
 
     private var sign: some View {
-        let selectedLook = model.selectedLook
-        // The facts drop under the name when the row is too narrow for both.
-        return ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                nameRow(selectedLook)
-                Spacer(minLength: 0)
-                facts
+        VStack(alignment: .leading, spacing: 2) {
+            nameAndFacts
+            toolRow(model.selectedLook)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                if let deleting { model.remove(deleting) }
+                deleting = nil
             }
-            VStack(alignment: .leading, spacing: 0) {
+        } message: {
+            Text("It goes from Yours on this phone. This can't be undone.")
+        }
+    }
+
+    private var nameAndFacts: some View {
+        let selectedLook = model.selectedLook
+        // The facts drop under the name when the row is too narrow for both, and always under two looks' names.
+        return ViewThatFits(in: .horizontal) {
+            if !model.hasTwoCutoutLooks {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    nameRow(selectedLook)
+                    Spacer(minLength: 0)
+                    facts
+                }
+            }
+            VStack(alignment: .leading, spacing: 2) {
                 nameRow(selectedLook)
                 facts
             }
@@ -80,11 +115,8 @@ struct LookSign: View {
         // Two looks from a cut-out: a swipe along the name shows the other part's look.
         .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { value in
             guard model.hasTwoCutoutLooks, abs(value.translation.width) > abs(value.translation.height) else { return }
-            part = part == .inside ? .outside : .inside
+            model.cutoutEditing = model.editingPart == .inside ? .outside : .inside
         })
-        .accessibilityAction(named: "Show the other part's look") {
-            if model.hasTwoCutoutLooks { part = part == .inside ? .outside : .inside }
-        }
     }
 
     private var facts: some View {
@@ -94,29 +126,80 @@ struct LookSign: View {
             .lineLimit(1)
     }
 
-    /// Which look the name shows when a cut-out gives the Selected part and the background a look each: swipe the name to see the other.
-    private var shownPart: EditorModel.CutoutPart { model.hasTwoCutoutLooks ? part : .inside }
+    /// Which part's look the tools work on when a cut-out gives the Selected part and the background a look each.
+    private var shownPart: EditorModel.CutoutPart { model.editingPart }
 
     private func nameRow(_ mainLook: FilterLook?) -> some View {
         let selectedLook = shownPart == .outside ? model.cutoutLook(.outside) : mainLook
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            if model.hasTwoCutoutLooks, !model.comparing {
-                Text(shownPart == .inside ? "Selected" : "Background")
+            if model.hasTwoCutoutLooks {
+                // Selected on the left, Background on the right: tap one to change its look with the list and the slider.
+                HStack(spacing: 8) {
+                    partButton(.inside)
+                    partButton(.outside)
+                }
+            } else {
+                singleName(selectedLook)
+            }
+        }
+    }
+
+    /// One part of a two-look cut-out: its name, with the part above it. The one being changed is filled.
+    private func partButton(_ part: EditorModel.CutoutPart) -> some View {
+        let look = model.cutoutLook(part)
+        let on = model.editingPart == part
+        return Button { model.cutoutEditing = part } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(part == .inside ? "Selected" : "Background")
                     .font(.system(size: chipSize, weight: .semibold, design: .rounded))
                     .foregroundStyle(Style.rose)
-                    .accessibilityIdentifier("bokki.filter.part")
+                HStack(spacing: 4) {
+                    Text(look?.name ?? "")
+                        .font(.system(size: nameSize * 0.66, weight: .bold, design: .rounded))
+                        .foregroundStyle(on ? Style.ink : Style.faded)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    if let flag = look.flatMap({ CameraLUTPresets.flag(forIdentifier: $0.id) }) {
+                        Text(flag).font(.system(size: nameSize * 0.45))
+                    }
+                    if let look, ProLooks.isPro(look) { ProBadge(size: 9) }
+                }
             }
-            Text(model.comparing ? "As it came" : (selectedLook?.name ?? ""))
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(on ? Style.yellow : Color.clear)
+                    .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(on ? Color.clear : Style.track, lineWidth: 1) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(part == .inside ? "Selected" : "Background"), \(look?.name ?? "")")
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("bokki.filter.part.\(part.rawValue)")
+    }
+
+    private func singleName(_ selectedLook: FilterLook?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(selectedLook?.name ?? "")
                 .font(.system(size: nameSize, weight: .bold, design: .rounded))
                 .foregroundStyle(Style.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
-            if !model.comparing, let flag = selectedLook.flatMap({ CameraLUTPresets.flag(forIdentifier: $0.id) }) {
+            if let flag = selectedLook.flatMap({ CameraLUTPresets.flag(forIdentifier: $0.id) }) {
                 Text(flag).font(.system(size: nameSize * 2 / 3))
             }
-            if !model.comparing, let selectedLook, ProLooks.isPro(selectedLook) { ProBadge(size: 10) }
-            if !model.comparing, let selectedLook { signIcons(selectedLook) }
-            if !model.comparing, model.photo != nil, model.selectedLook.map({ !model.isColorEditable($0) }) ?? true {
+            if let selectedLook, ProLooks.isPro(selectedLook) { ProBadge(size: 10) }
+            if let selectedLook { signIcons(selectedLook) }
+        }
+    }
+
+    /// Under the name, so a long name is never cut short by them: the tools for the look and the picture.
+    private func toolRow(_ mainLook: FilterLook?) -> some View {
+        let selectedLook = shownPart == .outside ? model.cutoutLook(.outside) : mainLook
+        return HStack(spacing: 0) {
+            if model.photo != nil, model.selectedLook.map({ !model.isColorEditable($0) }) ?? true {
                 Button { model.openColorEditor() } label: {
                     Image(systemName: "paintpalette")
                         .font(.system(size: 17))
@@ -128,7 +211,7 @@ struct LookSign: View {
                 .accessibilityLabel("Edit colours")
                 .accessibilityIdentifier("bokki.filter.color")
             }
-            if !model.comparing, model.video == nil, model.photo != nil {
+            if model.video == nil, model.photo != nil {
                 Button { model.openCutout() } label: {
                     Image(systemName: "lasso")
                         .font(.system(size: 17))
@@ -150,7 +233,7 @@ struct LookSign: View {
                 .accessibilityLabel("Light effects")
                 .accessibilityIdentifier("bokki.filter.light")
             }
-            if !model.comparing, selectedLook != nil, selectedLook?.id != plainLook.id {
+            if selectedLook != nil, selectedLook?.id != plainLook.id {
                 let kept = model.selectedFavorite != nil
                 Button { model.toggleFavorite() } label: {
                     Image(systemName: kept ? "heart.fill" : "heart")
@@ -164,7 +247,31 @@ struct LookSign: View {
                 .accessibilityAddTraits(kept ? .isSelected : [])
                 .accessibilityIdentifier("bokki.filter.favorite")
             }
-            if !model.comparing, let selectedLook, CameraLUTRecipe.isUserEditable(selectedLook.id) {
+            if shownPart == .inside, let selectedLook, model.canSaveAs(selectedLook) {
+                Button { model.startSaveAs() } label: {
+                    FloppyIcon()
+                        .frame(width: 18, height: 18)
+                        .foregroundStyle(Style.ink)
+                        .frame(minWidth: 44, minHeight: 28)
+                        .contentShape(MinimumHitShape())
+                }
+                .hoverEffect(.highlight)
+                .accessibilityLabel("Save as a new look")
+                .accessibilityIdentifier("bokki.filter.save-look")
+            }
+            if shownPart == .inside, let selectedLook, model.canDelete(selectedLook) {
+                Button { deleting = selectedLook } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Style.ink)
+                        .frame(minWidth: 44, minHeight: 28)
+                        .contentShape(MinimumHitShape())
+                }
+                .hoverEffect(.highlight)
+                .accessibilityLabel("Delete \(selectedLook.name)")
+                .accessibilityIdentifier("bokki.filter.delete-look")
+            }
+            if let selectedLook, CameraLUTRecipe.isUserEditable(selectedLook.id) {
                 Button { model.tuning = selectedLook } label: {
                     Image(systemName: "slider.horizontal.3")
                         .font(.system(size: 17))
@@ -212,10 +319,11 @@ struct StrengthControl: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Slider(value: $model.strength, in: 1...10, step: 1, onEditingChanged: { model.dragging = $0 })
+            let background = model.editingPart == .outside
+            Slider(value: background ? $model.outsideStrength : $model.strength, in: 1...10, step: 1, onEditingChanged: { model.dragging = $0 })
                 .tint(Style.rose)
-                .accessibilityLabel("Filter strength")
-            Text(verbatim: "\(Int(model.strength))")
+                .accessibilityLabel(background ? "Background filter strength" : "Filter strength")
+            Text(verbatim: "\(Int(background ? model.outsideStrength : model.strength))")
                 .font(Style.mono(14))
                 .foregroundStyle(Style.ink)
                 .frame(width: 24, alignment: .trailing)
@@ -247,5 +355,35 @@ struct LookIcons: View {
                 .foregroundStyle(Style.rose)
                 .accessibilityLabel("Soft glow on faces")
         }
+    }
+}
+
+/// A floppy disk, for the save button (SF Symbols has none).
+struct FloppyIcon: View {
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width, h = size.height, line = max(1.6, w * 0.09)
+            let r = w * 0.12
+            var body = Path()
+            body.move(to: CGPoint(x: r, y: 0))
+            body.addLine(to: CGPoint(x: w * 0.78, y: 0))
+            body.addLine(to: CGPoint(x: w, y: h * 0.22))
+            body.addLine(to: CGPoint(x: w, y: h - r))
+            body.addQuadCurve(to: CGPoint(x: w - r, y: h), control: CGPoint(x: w, y: h))
+            body.addLine(to: CGPoint(x: r, y: h))
+            body.addQuadCurve(to: CGPoint(x: 0, y: h - r), control: CGPoint(x: 0, y: h))
+            body.addLine(to: CGPoint(x: 0, y: r))
+            body.addQuadCurve(to: CGPoint(x: r, y: 0), control: .zero)
+            body.closeSubpath()
+            let inset = line / 2
+            let shape = body.applying(CGAffineTransform(translationX: inset, y: inset)
+                .scaledBy(x: (w - line) / w, y: (h - line) / h))
+            context.stroke(shape, with: .foreground, style: StrokeStyle(lineWidth: line, lineJoin: .round))
+            // The shutter at the top and the label at the bottom.
+            context.fill(Path(CGRect(x: w * 0.28, y: inset, width: w * 0.38, height: h * 0.28)), with: .foreground)
+            context.stroke(Path(roundedRect: CGRect(x: w * 0.22, y: h * 0.56, width: w * 0.56, height: h * 0.44 - inset),
+                                cornerRadius: w * 0.04), with: .foreground, lineWidth: line)
+        }
+        .accessibilityHidden(true)
     }
 }

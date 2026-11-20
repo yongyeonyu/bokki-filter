@@ -72,3 +72,11 @@ test("prism, dust, date stamp, glow, haze, glitter and the trails' colour are he
   const old = cleanLight({ streak: { angleDegrees: 10, length: 0.3, intensity: 0.5 } });
   assert.equal(old.streak.tint, 0, "a trail shared before colours keeps its own colour");
 });
+
+test("the hand-drawn curve is cut to its points and range, and all zero is left out", () => {
+  const r = cleanRecipe({ toneCurve: [0.1, 9, -9, "x", 0, 0, 0, 0.2, 0.2] });
+  assert.deepEqual(r.toneCurve, [0.1, 0.3, -0.3, 0, 0, 0, 0]);
+  assert.equal(isIdentity(r), false, "a curve alone is a change worth sharing");
+  assert.equal(cleanRecipe({ toneCurve: [0, 0] }).toneCurve, undefined);
+  assert.equal(cleanRecipe({ toneCurve: "x" }).toneCurve, undefined);
+});

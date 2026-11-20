@@ -67,6 +67,23 @@ struct CustomRecipeTests {
         #expect(positions == positions.sorted(), "dark end, middle, light end")
     }
 
+    @Test func draggingACurvePointMovesOnlyThatPointAndStopsAtTheEnds() {
+        var recipe = CameraLUTRecipe()
+        #expect(CustomRecipe.curvePositions == [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875])
+        CustomRecipe.draggedCurve(3, from: 0, delta: 0.25, in: &recipe)
+        #expect(abs(CustomRecipe.curveValue(at: 3, in: recipe) - 0.15) < 1e-9)
+        #expect(recipe.toneCurve.count == 7 && recipe.toneCurve.enumerated().allSatisfy { $0.offset == 3 || $0.element == 0 })
+        CustomRecipe.draggedCurve(0, from: 0, delta: -9, in: &recipe)
+        #expect(CustomRecipe.curveValue(at: 0, in: recipe) == -CustomRecipe.curveLimit)
+        #expect(!recipe.isIdentity)
+        // Back on the line everywhere: nothing is kept.
+        CustomRecipe.draggedCurve(0, from: 0, delta: 0, in: &recipe)
+        CustomRecipe.draggedCurve(3, from: 0, delta: 0, in: &recipe)
+        #expect(recipe.toneCurve.isEmpty && recipe.isIdentity)
+        CustomRecipe.draggedCurve(9, from: 0, delta: 1, in: &recipe)
+        #expect(recipe.toneCurve.isEmpty, "no such point")
+    }
+
     @Test func measuringReadsTheTonesAndTheCast() throws {
         // Half dark grey, half bright blue-ish.
         var bytes: [UInt8] = []

@@ -7,8 +7,8 @@ final class SplitPosition: @unchecked Sendable {
     private var storedFraction: Double
     private var storedOn = true
 
-    /// The line starts at the left edge: the whole picture is graded until it is pulled across.
-    init(fraction: Double = 0) {
+    /// The line starts in the middle: the left half shows the original, the right half the look.
+    init(fraction: Double = SplitCompare.start) {
         storedFraction = SplitCompare.clamped(fraction)
     }
 
@@ -26,6 +26,9 @@ final class SplitPosition: @unchecked Sendable {
 
 /// The before/after split: pure geometry and the per-frame composite.
 enum SplitCompare {
+    /// Where the line starts (and returns to when the picture is closed): across the middle.
+    static let start = 0.5
+
     /// The line goes the whole way, edge to edge.
     static func clamped(_ fraction: Double) -> Double {
         guard fraction.isFinite else { return 0 }

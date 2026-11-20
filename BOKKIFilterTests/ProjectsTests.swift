@@ -106,6 +106,35 @@ struct ProjectsTests {
         #expect(Projects.list().isEmpty)
     }
 
+    @Test func tappingTheBackgroundsNameLetsTheListAndSliderChangeIt() async throws {
+        let undo = sandbox()
+        defer { undo() }
+        let model = await proModel()
+        await model.open(try PhotoFixture.make(PhotoFixture.Options()))
+        let cubes = model.looks.filter { $0.cube != nil && $0.id != plainLook.id }
+        let (a, b, c) = (cubes[0], cubes[1], cubes[2])
+        model.openCutout()
+        model.paintCutout(from: CGPoint(x: 0.2, y: 0.5), to: CGPoint(x: 0.4, y: 0.5), radius: 0.1, erase: false)
+        model.setCutoutLook(.inside, to: a)
+        model.setCutoutLook(.outside, to: b)
+        #expect(model.hasTwoCutoutLooks && model.editingPart == .inside && model.listedLookID == a.id)
+        // The background's name tapped: the list and the slider now change the background.
+        model.cutoutEditing = .outside
+        #expect(model.listedLookID == b.id)
+        model.choose(c)
+        #expect(model.selected == a.id && model.cutout?.outsideLook?.id == c.id, "the Selected part keeps its look")
+        model.outsideStrength = 4
+        #expect(model.cutout?.outside == 0.4 && model.strength == 10)
+        // Back to the Selected part.
+        model.cutoutEditing = .inside
+        model.choose(b)
+        #expect(model.selected == b.id && model.cutout?.outsideLook?.id == c.id)
+        // No cut-out: the whole picture again.
+        model.cutoutEditing = .outside
+        model.resetCutout()
+        #expect(model.editingPart == .inside && model.cutoutEditing == .inside)
+    }
+
     @Test func theChosenPartAndItsLooksComeBackWithTheProject() async throws {
         let undo = sandbox()
         defer { undo() }

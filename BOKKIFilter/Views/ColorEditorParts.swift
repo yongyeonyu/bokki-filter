@@ -18,8 +18,8 @@ struct CurveEditor: View {
             let size = proxy.size
             ZStack {
                 Canvas { context, size in draw(&context, size) }
-                ForEach(Array(CustomRecipe.Handle.allCases.enumerated()), id: \.offset) { index, handle in
-                    knob(handle, index: index, size: size)
+                ForEach(0..<CameraLUTRecipe.curvePoints, id: \.self) { index in
+                    knob(index, size: size)
                 }
             }
         }
@@ -49,34 +49,35 @@ struct CurveEditor: View {
         context.stroke(path, with: .color(ink), lineWidth: 2)
     }
 
-    private func knob(_ handle: CustomRecipe.Handle, index: Int, size: CGSize) -> some View {
-        let name: String = switch handle { case .shadows: "Shadows"; case .contrast: "Contrast"; case .highlights: "Highlights" }
+    /// One of the curve's seven points, from the dark end to the light: drag it up or down to lift or sink that tone.
+    private func knob(_ index: Int, size: CGSize) -> some View {
+        let position = CustomRecipe.curvePositions[index]
+        let value = CustomRecipe.curveValue(at: index, in: recipe)
         return Circle()
-            .fill(tint)
+            .fill(value == 0 ? tint.opacity(0.75) : tint)
             .overlay(Circle().stroke(.white, lineWidth: 2))
-            .frame(width: 22, height: 22)
+            .frame(width: 20, height: 20)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
-            .position(x: size.width * handle.position, y: y(at: handle.position, in: size))
+            .position(x: size.width * position, y: y(at: position, in: size))
             .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    let start = taken[index] ?? CustomRecipe.value(of: handle, in: recipe)
+                .onChanged { drag in
+                    let start = taken[index] ?? CustomRecipe.curveValue(at: index, in: recipe)
                     taken[index] = start
-                    CustomRecipe.dragged(handle, from: start, delta: -value.translation.height / size.height, in: &recipe)
+                    CustomRecipe.draggedCurve(index, from: start, delta: -drag.translation.height / size.height, in: &recipe)
                     onChange()
                 }
                 .onEnded { _ in taken[index] = nil })
-            .accessibilityLabel(name)
-            .accessibilityValue("\(Int((CustomRecipe.value(of: handle, in: recipe) / handle.range.upperBound * 100).rounded())) percent")
+            .accessibilityLabel("Curve point \(index + 1) of \(CameraLUTRecipe.curvePoints)")
+            .accessibilityValue("\(Int((value / CustomRecipe.curveLimit * 100).rounded())) percent")
             .accessibilityAdjustableAction { direction in
-                let step = handle.range.upperBound * 0.1
+                let step = CustomRecipe.curveLimit * 0.1 / CustomRecipe.curveReach
                 var next = recipe
-                CustomRecipe.dragged(handle, from: CustomRecipe.value(of: handle, in: recipe),
-                                     delta: (direction == .increment ? step : -step) / handle.reach, in: &next)
+                CustomRecipe.draggedCurve(index, from: value, delta: direction == .increment ? step : -step, in: &next)
                 recipe = next
                 onChange()
             }
-            .accessibilityIdentifier("bokki.filter.curve.\(name.lowercased())")
+            .accessibilityIdentifier("bokki.filter.curve.point.\(index)")
     }
 }
 
@@ -440,5 +441,38 @@ struct StyleDetails: View {
             }
         }
         .frame(minHeight: 36)
+    }
+}
+
+/// The colour editor's picture: the look as the changes make it. Hold to see it as it came.
+struct TuningPreview: View {
+    let model: EditorModel
+
+    var body: some View {
+        let shown = model.comparing ? model.original : (model.graded ?? model.original)
+        ZStack {
+            if let player = model.player {
+                VideoSurface(player: player, firstFrame: model.firstFrame).allowsHitTesting(false)
+            } else if let shown {
+                Image(uiImage: shown).resizable().scaledToFit()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .topTrailing) {
+            Text(model.comparing ? "Before" : "After")
+                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(Capsule().fill(.black.opacity(0.45)))
+                .padding(8)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+        .onLongPressGesture(minimumDuration: 0.12, perform: {}, onPressingChanged: { model.pressChanged($0) })
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Picture")
+        .accessibilityAction(named: model.comparing ? "Show with look" : "Show as it came") { model.comparing.toggle() }
+        .accessibilityIdentifier("bokki.filter.color.preview")
     }
 }

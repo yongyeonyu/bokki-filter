@@ -4,6 +4,11 @@ import Testing
 @testable import BOKKIFilter
 
 struct SplitCompareTests {
+    @Test func theLineStartsInTheMiddle() {
+        #expect(SplitCompare.start == 0.5)
+        #expect(SplitPosition().fraction == 0.5)
+    }
+
     @Test func theLineGoesEdgeToEdge() {
         #expect(SplitCompare.clamped(-1) == 0)
         #expect(SplitCompare.clamped(0) == 0)
@@ -60,7 +65,7 @@ struct SplitCompareTests {
         position.fraction = 2
         #expect(position.fraction == 1)
         #expect(SplitPosition(fraction: -3).fraction == 0)
-        #expect(SplitPosition().isOn && SplitPosition().fraction == 0, "always on, starting at the left edge")
+        #expect(SplitPosition().isOn && SplitPosition().fraction == 0.5, "always on, starting in the middle")
     }
 
     @Test func compositeShowsTheOriginalLeftAndGradedRight() {

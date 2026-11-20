@@ -83,10 +83,10 @@ final class EditorModel {
     var group: String?
     var comparing = false
     // MARK: - Split compare
-    /// Where the line is, 0...1 across the picture; the views read this. It is always there; at 0 it sits on the left edge.
-    var splitFraction = 0.0
+    /// Where the line is, 0...1 across the picture; the views read this. It is always there; it starts in the middle (SplitCompare.start).
+    var splitFraction = SplitCompare.start
     /// The same position for the video frame handler, which runs off the main actor.
-    @ObservationIgnored let split = SplitPosition()
+    @ObservationIgnored let split = SplitPosition(fraction: SplitCompare.start)
 
     func setSplit(_ fraction: Double) {
         let clamped = SplitCompare.clamped(fraction)
@@ -178,6 +178,10 @@ final class EditorModel {
     var tuning: FilterLook? {
         didSet { if tuning != nil { scheduleScopes() } }
     }
+    /// Two looks from a cut-out: which part the look list and the strength slider change (tap a name to switch).
+    var cutoutEditing = EditorModel.CutoutPart.inside
+    /// The save button by the look's name: the city picker is up for this look.
+    var savingAs: FilterLook?
     var recipeRevision = 0 {
         didSet { syncFavorite() }
     }
