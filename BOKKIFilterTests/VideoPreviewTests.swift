@@ -77,4 +77,14 @@ struct VideoPreviewTests {
         let moved = try await mean(url, composition: divided, x: 0.1, width: 0.3)
         #expect(distance(moved, try await mean(url, composition: graded, x: 0.1, width: 0.3)) < 2, "the line moved left of this part")
     }
+
+    @Test func theMovieIsMeasuredOnceForItsCompositions() async throws {
+        let url = try await clip()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let first = try await VideoFilter.previewInfo(url)
+        let direct = try await VideoFilter.info(url)
+        let again = try await VideoFilter.previewInfo(url)
+        #expect(first.size == direct.size && first.duration == direct.duration)
+        #expect(again.size == first.size && again.duration == first.duration)
+    }
 }

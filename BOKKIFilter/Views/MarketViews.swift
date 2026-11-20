@@ -682,7 +682,7 @@ struct MarketAccountView: View {
                     }
                     .listRowInsets(EdgeInsets())
                 } footer: {
-                    Text("You get 1 point when a new person likes a look of yours and 1 when a new person gets one, up to 100 a day. Points from a brand-new account arrive after a day (On the way). Points can't be bought, sold or turned into money; they only work inside BOKKI Filter. Free: \(cost) points open one PRO look for good. With the unlock: \(cost) points register a look of yours under a name you choose, and they come back if it is turned down.")
+                    Text("You get 10 points when a new person likes a look of yours and 10 when a new person gets one, up to 1000 a day. Points from a brand-new account arrive after a day (On the way). Points can't be bought, sold or turned into money; they only work inside BOKKI Filter. Free: \(cost) points open one PRO look for good. With the unlock: \(cost) points register a look of yours under a name you choose, and they come back if it is turned down.")
                 }
                 .listRowBackground(Color.clear)
                 if !model.store.hasPro { unlocks(me) }

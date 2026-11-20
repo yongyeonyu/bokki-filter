@@ -15,7 +15,8 @@ final class SwipeUITests: XCTestCase {
             // Not while the item before is still opening.
             let end = app.buttons["bokki.filter.share"]
             _ = end.waitForExistence(timeout: 5)
-            let from = left ? 0.85 : 0.6, to = left ? 0.5 : 0.95
+            // Both start well away from the before/after line in the middle: a swipe that starts near it moves the line.
+            let from = left ? 0.85 : 0.15, to = left ? 0.5 : 0.5
             app.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.3))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.3)))
             let predicate = NSPredicate(format: "label == %@", text)

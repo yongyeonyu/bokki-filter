@@ -153,7 +153,7 @@ test("likes and downloads pay the maker once each, held a day for a new account,
   await call("PUT", `/v1/filters/${f.id}/like`, { token: fresh.token });
   assert.equal((await call("PUT", `/v1/filters/${f.id}/like`, { token: maker.token })).status, 403, "not their own");
   const me = (await call("GET", "/v1/me", { token: maker.token })).data;
-  assert.deepEqual(me.points, { available: 2, pending: 1 }, "fan: like + download; the new account's like waits");
+  assert.deepEqual(me.points, { available: 20, pending: 10 }, "fan: like + download; the new account's like waits");
   const listed = (await call("GET", "/v1/filters?sort=popular", { token: fan.token })).data.filters.find((x) => x.id === f.id);
   assert.equal(listed.likes, 2);
   assert.equal(listed.uses, 1);
@@ -172,17 +172,17 @@ test("a pair of people pays once, however many looks: a second look, or the same
   };
   const first = await share(DAEGU);
   await touch(first);
-  assert.equal(await points(), 2);
+  assert.equal(await points(), 20);
   const second = await share(1835553);
   await touch(second);
-  assert.equal(await points(), 2, "a second look of the same maker, same person");
+  assert.equal(await points(), 20, "a second look of the same maker, same person");
   await call("DELETE", `/v1/filters/${second.id}`, { token: maker.token });
   await touch(await share(1835553));
-  assert.equal(await points(), 2, "deleted and shared again");
+  assert.equal(await points(), 20, "deleted and shared again");
   const other = await newAccount();
   await age(other.id, 2);
   await call("PUT", `/v1/filters/${first.id}/like`, { token: other.token });
-  assert.equal(await points(), 3, "another person still pays");
+  assert.equal(await points(), 30, "another person still pays");
 });
 
 test("points come only from accounts that accepted the terms and are not banned", async () => {
@@ -219,14 +219,14 @@ test("opening a look and registering take the points and write their record toge
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM points WHERE account_id = ?").bind(b.id).first()).n, 0);
 });
 
-test("a maker earns at most 100 points a day", async () => {
+test("a maker earns at most 1000 points (a hundred likes and gets) a day", async () => {
   const maker = await newAccount();
   const f = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: 1843564 }) })).data;
-  await db.prepare("INSERT INTO points (account_id, delta, kind, ref, available_at, created_at) VALUES (?, 100, 'like', 'x', 0, ?)").bind(maker.id, Math.floor(Date.now() / 1000)).run();
+  await db.prepare("INSERT INTO points (account_id, delta, kind, ref, available_at, created_at) VALUES (?, 1000, 'like', 'x', 0, ?)").bind(maker.id, Math.floor(Date.now() / 1000)).run();
   const fan = await newAccount();
   await age(fan.id, 2);
   await call("PUT", `/v1/filters/${f.id}/like`, { token: fan.token });
-  assert.equal((await call("GET", "/v1/me", { token: maker.token })).data.points.available, 100);
+  assert.equal((await call("GET", "/v1/me", { token: maker.token })).data.points.available, 1000);
 });
 
 test("three reports from different people hide a filter until the admin looks", async () => {

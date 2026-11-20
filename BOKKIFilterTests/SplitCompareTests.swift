@@ -86,4 +86,25 @@ struct SplitCompareTests {
         #expect(left[0] > 200 && left[2] < 50)
         #expect(right[2] > 200 && right[0] < 50)
     }
+
+    @Test func manyRedrawAsksFoldIntoOneMore() {
+        var gate = RedrawGate()
+        let first = gate.request(), second = gate.request(), third = gate.request()
+        #expect(first, "the first ask starts a redraw")
+        #expect(!second && !third)
+        let again = gate.finished()
+        #expect(again, "the asks that waited are one more redraw")
+        let quiet = gate.finished()
+        #expect(!quiet, "and then it is quiet")
+        let later = gate.request()
+        #expect(later, "a later ask starts again")
+    }
+
+    @Test func aRedrawWithNothingWaitingLeavesTheGateFree() {
+        var gate = RedrawGate()
+        let started = gate.request()
+        let again = gate.finished()
+        let next = gate.request()
+        #expect(started && !again && next)
+    }
 }

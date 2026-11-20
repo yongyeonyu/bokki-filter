@@ -246,6 +246,11 @@ struct MaskHistory {
 /// Makes a mask's edge follow the photo: a guided filter (He et al.; the photo's brightness is the guide) moves the soft edge of a
 /// coarse mask onto the picture's own edges, then the edge is made firm again. On the device, in a few passes over the pixels.
 enum MaskEdges {
+    /// One context for every read of the photo's pixels in the cut-out (making one costs more than the small render it does).
+    static let context = CIContext(options: [.cacheIntermediates: false])
+    /// The photo's brightness at the sizes asked for last: every tap and loop on the same photo reads it again.
+    static let brightnessCache = ImageCache<[Float]>(capacity: 2)
+
     /// The photo at `width` × `height` as sRGB bytes (RGBA), top row first.
     static func rgba(of guide: CIImage, width: Int, height: Int) -> [UInt8]? {
         let extent = guide.extent
@@ -253,7 +258,7 @@ enum MaskEdges {
         var rgba = [UInt8](repeating: 0, count: width * height * 4)
         let photo = guide.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
             .transformed(by: CGAffineTransform(scaleX: CGFloat(width) / extent.width, y: CGFloat(height) / extent.height))
-        CIContext(options: [.cacheIntermediates: false]).render(photo, toBitmap: &rgba, rowBytes: width * 4,
+        context.render(photo, toBitmap: &rgba, rowBytes: width * 4,
                                                                 bounds: CGRect(x: 0, y: 0, width: width, height: height),
                                                                 format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
         return rgba
@@ -261,6 +266,13 @@ enum MaskEdges {
 
     /// The photo at `width` × `height` as brightness 0...1, top row first.
     static func brightness(of guide: CIImage, width: Int, height: Int) -> [Float]? {
+        if let kept = brightnessCache.value(for: guide, width: width, height: height) { return kept }
+        guard let luma = measuredBrightness(of: guide, width: width, height: height) else { return nil }
+        brightnessCache.store(luma, for: guide, width: width, height: height)
+        return luma
+    }
+
+    private static func measuredBrightness(of guide: CIImage, width: Int, height: Int) -> [Float]? {
         guard let rgba = rgba(of: guide, width: width, height: height) else { return nil }
         let n = width * height
         var luma = [Float](repeating: 0, count: n)
@@ -354,8 +366,7 @@ enum VisionCutout {
         if let tap, let index = instance(at: tap, in: found), index > 0 { chosen = IndexSet(integer: index) }
         let buffer = try found.generateScaledMaskForImage(forInstances: chosen, from: handler)
         let mask = CIImage(cvPixelBuffer: buffer)
-        let context = CIContext()
-        guard let output = context.createCGImage(mask, from: mask.extent, format: .L8, colorSpace: nil) else { throw Failure.nothingFound }
+        guard let output = MaskEdges.context.createCGImage(mask, from: mask.extent, format: .L8, colorSpace: nil) else { throw Failure.nothingFound }
         return output
     }
 
@@ -375,6 +386,9 @@ enum VisionCutout {
 /// across it (up to `reach`) to where the photo's edge is strongest; moving a lot from one point to the next costs, so the
 /// result is one smooth line, not a scatter. Where there is no edge worth following the line stays where it was drawn.
 enum MagneticLasso {
+    /// The photo's edges, made once per photo: each loop on it uses the same map.
+    static let edgeCache = ImageCache<[Float]>(capacity: 1)
+
     /// How far and how weak an edge may be to pull the line: `sensitivity` 0 barely moves it, 1 reaches far and follows faint edges.
     static func reach(sensitivity: Double) -> Double { 0.01 + 0.05 * min(max(sensitivity, 0), 1) }
     static func threshold(sensitivity: Double) -> Float { Float((1 - min(max(sensitivity, 0), 1)) * 0.5) }
@@ -386,8 +400,14 @@ enum MagneticLasso {
         guard loop.count >= 4, !extent.isInfinite, extent.width > 0, extent.height > 0 else { return loop }
         let k = CGFloat(side) / max(extent.width, extent.height)
         let width = max(8, Int((extent.width * k).rounded())), height = max(8, Int((extent.height * k).rounded()))
-        guard let luma = MaskEdges.brightness(of: image, width: width, height: height) else { return loop }
-        let edges = edgeStrength(luma, width: width, height: height)
+        let edges: [Float]
+        if let kept = edgeCache.value(for: image, width: width, height: height) {
+            edges = kept
+        } else {
+            guard let luma = MaskEdges.brightness(of: image, width: width, height: height) else { return loop }
+            edges = edgeStrength(luma, width: width, height: height)
+            edgeCache.store(edges, for: image, width: width, height: height)
+        }
         let snapped = snap(loop, edges: edges, width: width, height: height, sensitivity: sensitivity)
         return snapped
     }
@@ -587,4 +607,30 @@ enum ColourRange {
                        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0), provider: provider,
                        decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
+}
+
+/// A few results worked out from a picture at a size, kept for the next ask about the same picture. The picture is held, and
+/// compared by identity, so a new picture that happens to reuse the old one's memory is never taken for it.
+final class ImageCache<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private let capacity: Int
+    private var entries: [(image: CIImage, width: Int, height: Int, value: Value)] = []
+
+    init(capacity: Int) { self.capacity = max(1, capacity) }
+
+    func value(for image: CIImage, width: Int, height: Int) -> Value? {
+        lock.withLock { entries.first { $0.image === image && $0.width == width && $0.height == height }?.value }
+    }
+
+    func store(_ value: Value, for image: CIImage, width: Int, height: Int) {
+        lock.withLock {
+            entries.removeAll { $0.image === image && $0.width == width && $0.height == height }
+            entries.insert((image, width, height, value), at: 0)
+            if entries.count > capacity { entries.removeLast(entries.count - capacity) }
+        }
+    }
+
+    func removeAll() { lock.withLock { entries.removeAll() } }
+
+    var count: Int { lock.withLock { entries.count } }
 }

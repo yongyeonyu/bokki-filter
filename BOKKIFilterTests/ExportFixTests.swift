@@ -228,3 +228,35 @@ struct ExportFixTests {
         #expect(seen == [0.3, 0.5])
     }
 }
+
+struct FetchReuseTests {
+    private func file(_ bytes: Int) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("kept-\(UUID().uuidString)")
+        try Data(count: bytes).write(to: url)
+        return url
+    }
+
+    @Test func aMeasuredSourceIsKeptForItsTurnWithinTheBudget() throws {
+        let kept = KeptSources(budget: 100)
+        let a = try file(60), b = try file(60)
+        #expect(kept.keep(a, for: 0))
+        #expect(!kept.keep(b, for: 1), "over the budget: the caller deletes it as before")
+        #expect(kept.take(0) == a && kept.take(0) == nil, "handed over once")
+        #expect(kept.keep(b, for: 1), "room again once taken")
+        kept.discardAll()
+        #expect(!FileManager.default.fileExists(atPath: b.path), "what nobody took is deleted")
+        #expect(FileManager.default.fileExists(atPath: a.path), "what was taken is the taker's")
+        try? FileManager.default.removeItem(at: a)
+    }
+
+    @Test func copyingStopsAndLeavesNothingWhenCancelled() throws {
+        let sources = try (0..<3).map { _ in try file(10) }
+        defer { sources.forEach { try? FileManager.default.removeItem(at: $0) } }
+        let all = EditorModel.copyIntoApp(sources)
+        #expect(all.count == 3)
+        all.forEach { try? FileManager.default.removeItem(at: $0) }
+        var asked = 0
+        let stopped = EditorModel.copyIntoApp(sources, isCancelled: { asked += 1; return asked > 2 })
+        #expect(stopped.isEmpty, "cancelled after two files: the two copies are removed")
+    }
+}

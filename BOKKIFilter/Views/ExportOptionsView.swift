@@ -123,6 +123,10 @@ struct ExportOptionsView: View {
                             Text("Profile")
                             Spacer()
                             Text(model.profileNickname).foregroundStyle(Style.faded)
+                            Image(systemName: "person.crop.circle.fill")
+                                .font(.system(size: 26))
+                                .foregroundStyle(Style.ink)
+                                .accessibilityHidden(true)
                         }
                     }
                     .accessibilityIdentifier("bokki.filter.options.profile")

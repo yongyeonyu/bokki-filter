@@ -137,11 +137,15 @@ enum BatchExport {
                 }
             }
         }
+        // Sources fetched to measure Match colors' average, kept for their own turn so they are not downloaded twice.
+        let kept = KeptSources()
+        defer { kept.discardAll() }
         do {
             // Match colors: the target the items are brought to, found before the first export.
             if settings.matchesTone {
                 let target = try await matchTarget(for: settings.toneMatch, items: items, options: options, engine: engine,
                                                    fallback: fallbackReference, cache: cache, scope: scope, openItem: openItemStats,
+                                                   kept: kept,
                                                    progress: { meter.report($0 * measureShare) })
                 options.matchTarget = target
                 if target == nil {
@@ -160,8 +164,13 @@ enum BatchExport {
                 var source: URL?
                 var made: Made?
                 do {
-                    let fetched = try await item.fetch { fraction in
-                        meter.report(overallProgress(overall(finished: base, weight: item.weight, fraction: fetchShare * fraction, total: total)))
+                    let fetched: URL
+                    if let ready = kept.take(index) {
+                        fetched = ready
+                    } else {
+                        fetched = try await item.fetch { fraction in
+                            meter.report(overallProgress(overall(finished: base, weight: item.weight, fraction: fetchShare * fraction, total: total)))
+                        }
                     }
                     source = fetched
                     try Task.checkCancellation()
@@ -275,7 +284,8 @@ enum BatchExport {
     /// What every item is brought to; nil when matching is off or the target cannot be trusted.
     private static func matchTarget(for target: ToneMatch.Target, items: [BatchItem], options: ItemOptions, engine: FilterEngine,
                                     fallback: ActiveColorReference?, cache: MatchStatsCache, scope: String,
-                                    openItem: ToneMatch.Stats?, progress: @Sendable (Double) -> Void) async throws -> ToneMatch.Stats? {
+                                    openItem: ToneMatch.Stats?, kept: KeptSources,
+                                    progress: @Sendable (Double) -> Void) async throws -> ToneMatch.Stats? {
         switch target {
         case .off:
             return nil
@@ -305,7 +315,7 @@ enum BatchExport {
                         // Without the library there is nothing to measure or to make.
                         if error is PhotoLibrarySaver.Failure { throw error }
                     }
-                    if item.discardSourceAfter, let source { try? FileManager.default.removeItem(at: source) }
+                    if item.discardSourceAfter, let source, !kept.keep(source, for: index) { try? FileManager.default.removeItem(at: source) }
                 }
                 progress(Double(index + 1) / Double(max(items.count, 1)))
             }
@@ -574,4 +584,44 @@ enum ExportMessage {
 /// The Photos library did not take a file.
 struct PhotosNotSaved: LocalizedError {
     var errorDescription: String? { "The photos could not be saved." }
+}
+
+/// Fetched sources held between measuring and making, up to `budget` bytes on disk; whatever is not taken is deleted.
+final class KeptSources: @unchecked Sendable {
+    private let lock = NSLock()
+    private var files: [Int: (url: URL, bytes: Int64)] = [:]
+    private let budget: Int64
+    private var used: Int64 = 0
+
+    init(budget: Int64 = 512 * 1024 * 1024) { self.budget = budget }
+
+    /// True when the file is kept for item `index` (it is then this object's to delete); false when it would not fit.
+    func keep(_ url: URL, for index: Int, bytes: Int64? = nil) -> Bool {
+        let size = bytes ?? ExportFacts.fileSize(url) ?? .max
+        return lock.withLock {
+            guard files[index] == nil, size <= budget - used else { return false }
+            files[index] = (url, size)
+            used += size
+            return true
+        }
+    }
+
+    /// The file kept for item `index`, handed over: from here it is the caller's.
+    func take(_ index: Int) -> URL? {
+        lock.withLock {
+            guard let file = files.removeValue(forKey: index) else { return nil }
+            used -= file.bytes
+            return file.url
+        }
+    }
+
+    func discardAll() {
+        let left = lock.withLock { () -> [URL] in
+            defer { files = [:]; used = 0 }
+            return files.values.map(\.url)
+        }
+        for url in left { try? FileManager.default.removeItem(at: url) }
+    }
+
+    var count: Int { lock.withLock { files.count } }
 }

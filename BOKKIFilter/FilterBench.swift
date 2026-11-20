@@ -38,8 +38,54 @@ enum FilterBench {
         if parts.contains("dlog") { await dlog(looks: looks, log: log) }
         if parts.contains("preview") { await previewMatch(looks: looks, log: log) }
         if parts.contains("batch") { await batch(looks: looks, engine: engine, log: log) }
+        if parts.contains("sam") { await sam(engine: engine, log: log) }
         log.add("left_foreground", watcher.count)
         log.add("done", true)
+    }
+
+    // MARK: Cut-out Pick
+
+    /// The cut-out's Pick on the bundled sample: the model, the picture's embedding and one tap, each timed, with the error if one
+    /// throws (`sam_*_error`). A step that never logs its time is where the app was stopped.
+    private static func sam(engine: FilterEngine, log: Log) async {
+        log.add("sam_available", MobileSAM.isAvailable)
+        log.add("sam_units", MobileSAM.computeUnits.rawValue)
+        guard let url = EditorModel.sampleURLs().first(where: { $0.lastPathComponent.hasPrefix("sample-photo") }),
+              let data = try? Data(contentsOf: url), let photo = await engine.load(data) else {
+            log.add("sam_error", "no sample photo")
+            return
+        }
+        let image = photo.preview
+        log.add("sam_started", true)
+        log.add("sam_footprint_before_mb", footprintMB())
+        let result: [String: Any] = await Task.detached(priority: .userInitiated) {
+            var out: [String: Any] = [:]
+            let started = Date()
+            do {
+                try MobileSAM.shared.prepare()
+                out["sam_load_ms"] = Date().timeIntervalSince(started) * 1000
+                let embedStart = Date()
+                let embedding = try MobileSAM.shared.embed(image)
+                out["sam_embed_ms"] = Date().timeIntervalSince(embedStart) * 1000
+                let again = Date()
+                _ = try MobileSAM.shared.embed(image)
+                out["sam_embed_again_ms"] = Date().timeIntervalSince(again) * 1000
+                let tapped = Date()
+                let mask = try MobileSAM.shared.mask(at: CGPoint(x: 0.5, y: 0.55), in: embedding, sensitivity: 1)
+                out["sam_mask_ms"] = Date().timeIntervalSince(tapped) * 1000
+                out["sam_mask_size"] = "\(mask.width)x\(mask.height)"
+                if let grey = MaskCanvas(shape: CGSize(width: mask.width, height: mask.height), side: max(mask.width, mask.height)) {
+                    grey.set(from: mask)
+                    out["sam_mask_coverage"] = grey.coverage
+                }
+            } catch {
+                out["sam_error"] = String(describing: error)
+                out["sam_failed_after_ms"] = Date().timeIntervalSince(started) * 1000
+            }
+            return out
+        }.value
+        for (key, value) in result { log.add(key, value) }
+        log.add("sam_footprint_after_mb", footprintMB())
     }
 
     // MARK: Photo

@@ -191,7 +191,7 @@ actor MarketClient {
         return liked.likes
     }
 
-    /// Records the download (a point for the maker, once) and brings the recipe.
+    /// Records the download (points for the maker, once) and brings the recipe.
     func use(_ id: String) async throws -> Download { try await send("POST", "/v1/filters/\(safe(id))/use") }
 
     func report(_ id: String, reason: String) async throws {

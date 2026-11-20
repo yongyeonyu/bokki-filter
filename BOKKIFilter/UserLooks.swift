@@ -91,12 +91,22 @@ enum UserLooks {
     }
 
     private static var entries: [Entry] {
-        get {
-            defaults.data(forKey: entriesKey).flatMap { try? JSONDecoder().decode([Entry].self, from: $0) } ?? []
-        }
-        set {
-            defaults.set(try? JSONEncoder().encode(newValue), forKey: entriesKey)
-        }
+        get { stored(entriesKey, empty: []) }
+        set { store(newValue, entriesKey) }
+    }
+
+    /// The lists kept in the defaults, decoded once and kept until they are written again: every look shown (its name row, the
+    /// city choices, the PRO check) used to decode the JSON again.
+    private static let decoded = DecodedDefaults()
+
+    private static func stored<T: Codable>(_ key: String, empty: T) -> T {
+        decoded.value(key, in: defaults) { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) } ?? empty }
+    }
+
+    private static func store<T: Codable>(_ value: T, _ key: String) {
+        let data = try? JSONEncoder().encode(value)
+        defaults.set(data, forKey: key)
+        decoded.set(data == nil ? nil : value, key, in: defaults)
     }
 
     static var customLook: FilterLook {
@@ -226,8 +236,8 @@ enum UserLooks {
     private static let lightsKey = "bokki.filter.customLights.v1"
 
     private static var lights: [String: LightEffects] {
-        get { defaults.data(forKey: lightsKey).flatMap { try? JSONDecoder().decode([String: LightEffects].self, from: $0) } ?? [:] }
-        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: lightsKey) }
+        get { stored(lightsKey, empty: [:]) }
+        set { store(newValue, lightsKey) }
     }
 
     static func light(forIdentifier id: String) -> LightEffects? {
@@ -244,8 +254,8 @@ enum UserLooks {
     private static let finishesKey = "bokki.filter.customFinishes.v1"
 
     private static var finishes: [String: UserFinish] {
-        get { defaults.data(forKey: finishesKey).flatMap { try? JSONDecoder().decode([String: UserFinish].self, from: $0) } ?? [:] }
-        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: finishesKey) }
+        get { stored(finishesKey, empty: [:]) }
+        set { store(newValue, finishesKey) }
     }
 
     /// The custom slot and named custom looks carry a finish of their own; other looks keep the engine's.
@@ -307,12 +317,8 @@ enum UserLooks {
     // MARK: Tuned values
 
     private static var recipes: [String: CameraLUTRecipe] {
-        get {
-            defaults.data(forKey: recipesKey).flatMap { try? JSONDecoder().decode([String: CameraLUTRecipe].self, from: $0) } ?? [:]
-        }
-        set {
-            defaults.set(try? JSONEncoder().encode(newValue), forKey: recipesKey)
-        }
+        get { stored(recipesKey, empty: [:]) }
+        set { store(newValue, recipesKey) }
     }
 
     /// At launch, before anything is rendered.
@@ -327,5 +333,25 @@ enum UserLooks {
         let clean = recipe.map { sanitized($0, for: id) }
         CameraLUTRecipe.setUserRecipe(clean, forIdentifier: id)
         if persisting { recipes[id] = clean }
+    }
+}
+
+/// Values decoded from a defaults store, kept per key. The store they came from is held and compared by identity, so another
+/// store (a test's own) never gets them; writing through `set` keeps them current.
+final class DecodedDefaults: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: (owner: UserDefaults, value: Any)] = [:]
+
+    func value<T>(_ key: String, in defaults: UserDefaults, make: () -> T) -> T {
+        lock.lock(); defer { lock.unlock() }
+        if let kept = values[key], kept.owner === defaults, let value = kept.value as? T { return value }
+        let made = make()
+        values[key] = (defaults, made)
+        return made
+    }
+
+    /// nil forgets the key, so the next read decodes it again.
+    func set<T>(_ value: T?, _ key: String, in defaults: UserDefaults) {
+        lock.withLock { values[key] = value.map { (defaults, $0 as Any) } }
     }
 }

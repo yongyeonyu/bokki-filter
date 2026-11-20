@@ -7,6 +7,14 @@ import SwiftUI
 enum ProLooks {
     static func isPro(_ look: FilterLook) -> Bool { isPro(identifier: look.id) }
 
+    /// FREE1120 (대표 2026-11-20): one look of each group free besides the plain tables, so the free version has a look of
+    /// every kind: Rome (Warm), Los Angeles (Cinematic), Maldives (Cool), Berlin (Mono), Singapore (Art), Porto (Styles).
+    /// Clean already has two free.
+    static let alsoFree: Set<String> = [
+        "shotguide-golden_years_film", "shotguide-hero_cinema", "shotguide-maldives_vivid",
+        "shotguide-berlin_gray", "shotguide-singapore_neon", "shotguide-porto_film",
+    ]
+
     static func isPro(identifier id: String) -> Bool {
         if id == plainLook.id { return false }
         // Opened for good with Filter Market points.
@@ -18,6 +26,7 @@ enum ProLooks {
             return isPro(identifier: base)
         }
         guard id.hasPrefix("shotguide-") else { return false }
+        if alsoFree.contains(id) { return false }
         if CameraLUTRecipe.recipe(forIdentifier: id) != nil { return true }
         if let finish = CameraLUTFinish.finish(forIdentifier: id), !finish.isEmpty { return true }
         return false

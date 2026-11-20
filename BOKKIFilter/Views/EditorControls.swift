@@ -97,21 +97,12 @@ struct LookSign: View {
 
     private var nameAndFacts: some View {
         let selectedLook = model.selectedLook
-        // The facts drop under the name when the row is too narrow for both, and always under two looks' names.
-        return ViewThatFits(in: .horizontal) {
-            if !model.hasTwoCutoutLooks {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    nameRow(selectedLook)
-                    Spacer(minLength: 0)
-                    facts
-                }
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                nameRow(selectedLook)
-                facts
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        // The facts always sit on their own line under the name (대표 2026-11-20), so the row does not jump between layouts.
+        return VStack(alignment: .leading, spacing: 2) {
+            nameRow(selectedLook)
+            facts
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         // Two looks from a cut-out: a swipe along the name shows the other part's look.
         .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { value in
             guard model.hasTwoCutoutLooks, abs(value.translation.width) > abs(value.translation.height) else { return }

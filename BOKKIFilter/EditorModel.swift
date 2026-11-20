@@ -42,6 +42,12 @@ final class EditorModel {
     let store: Store
     /// The paywall is up, and a save the person asked for is waiting for it.
     var showsPaywall = false
+    /// The bag left of the app's name: the plan, buying PRO and the purchase history (`PurchasesView`).
+    var showsPurchases = false
+    /// The bundled sample, for the purchase screen's picture while nothing is open.
+    var purchasesHero: UIImage? {
+        Self.sampleURLs().first { $0.lastPathComponent.hasPrefix("sample-photo") }.flatMap { UIImage(contentsOfFile: $0.path) }
+    }
     @ObservationIgnored var exportWaitsForPaywall = false
     var looks: [FilterLook] = []
     var pickerItems: [PhotosPickerItem] = []
@@ -98,10 +104,25 @@ final class EditorModel {
 
     /// A paused movie shows the last frame it drew: a zero-tolerance seek to where it is draws it again through the handler.
     /// While it plays, the next frame uses the new position by itself.
+    /// One seek at a time: dragging the line asks for many, and each zero-tolerance seek decodes a frame, so while one is
+    /// under way the later asks fold into one more that draws the newest position (`RedrawGate`).
     func refreshVideoFrame() {
         guard let player, player.timeControlStatus != .playing, player.currentItem != nil else { return }
-        player.seek(to: player.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero)
+        guard redrawGate.request() else { return }
+        redrawFrame(of: player)
     }
+
+    private func redrawFrame(of player: AVPlayer) {
+        player.seek(to: player.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let again = self.redrawGate.finished()
+                guard again else { return }
+                if player === self.player, player.timeControlStatus != .playing { self.redrawFrame(of: player) } else { self.redrawGate = RedrawGate() }
+            }
+        }
+    }
+    @ObservationIgnored var redrawGate = RedrawGate()
     @ObservationIgnored var holding: Task<Void, Never>?
     @ObservationIgnored var importTask: Task<Void, Never>?
     /// Counts the imports that reached `open(items:)`; an older one that wakes up after a newer began only cleans up after itself.
@@ -251,8 +272,12 @@ final class EditorModel {
     var showsCutout = false
     /// Something is chosen in the cut-out. An empty one takes nothing: the whole picture takes the look again.
     var cutoutHasPixels = false
+    /// A brush or eraser stroke is under way (`beginCutoutStroke` … `endCutoutStroke`).
+    @ObservationIgnored var cutoutStroking = false
     /// A slider is being dragged: the picture is drawn smaller until the finger lifts, so it keeps up (`draftSide`).
-    var dragging = false
+    var dragging = false {
+        didSet { if oldValue, !dragging { syncFavorite() } }
+    }
     nonisolated static let draftSide: CGFloat = 1024
     /// How much a tap with Pick takes: 1 the whole thing, 0.5 the thing, 0 a part (see `MobileSAM.choose`).
     var pickSensitivity = 1.0
@@ -288,6 +313,7 @@ final class EditorModel {
     @ObservationIgnored var scopeViews = 0
     @ObservationIgnored var scopeTask: Task<Void, Never>?
     @ObservationIgnored var thumbnailTask: Task<Void, Never>?
+    @ObservationIgnored var tunedThumbnailTask: Task<Void, Never>?
     /// The bundled sample the looks are drawn from while nothing is open.
     @ObservationIgnored var placeholderPhoto: FilterEngine.Photo?
     /// Counts what has been opened, so a slower, older load can tell that something newer came in and drop its result.
@@ -405,9 +431,27 @@ final class EditorModel {
 
     // MARK: Launch
 
+    /// The free version (trial never started, or over) sees the purchase screen at every launch (대표 2026-11-20).
+    nonisolated static func offersAtLaunch(_ access: Access) -> Bool {
+        access == .notStarted || access == .expired
+    }
+
+    func offerAtLaunch() {
+        #if DEBUG
+        // UI tests choose the access themselves; the screen comes up only when one asks for it.
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-BokkiAccess"), !arguments.contains("-BokkiLaunchOffer") { return }
+        #endif
+        guard Self.offersAtLaunch(store.access), !showsPaywall else { return }
+        showsPurchases = true
+    }
+
     func start() async {
         projects = Projects.list()
-        Task { await store.load() }
+        Task {
+            await store.load()
+            offerAtLaunch()
+        }
         // Folders of earlier runs go on a background thread (the first screen does not wait for the disk); nothing is opened
         // before this is done, since `start()` waits for it.
         await Task.detached(priority: .utility) {
@@ -593,7 +637,8 @@ final class EditorModel {
             return self.photo.map { $0.source === loaded.source } ?? (self.placeholderPhoto?.source === loaded.source)
         }
         thumbnailTask?.cancel()
-        let key = thumbnailKey, correction = previewCorrection, list = looks
+        let key = thumbnailKey, correction = previewCorrection
+        let list = Self.thumbnailOrder(looks, selected: selected, visible: visibleLooks)
         let task = Task { @MainActor [weak self] in
             var pending: [String: UIImage] = [:]
             @MainActor func flush() {
@@ -615,6 +660,15 @@ final class EditorModel {
     }
 
     nonisolated static let thumbnailBatch = 4
+
+    /// The order the row is drawn in: the chosen look, then the looks of the group on screen, then the rest, so what the person
+    /// sees fills in first.
+    nonisolated static func thumbnailOrder(_ looks: [FilterLook], selected: String, visible: [FilterLook]) -> [FilterLook] {
+        let first = looks.filter { $0.id == selected }
+        var seen = Set(first.map(\.id))
+        let shown = visible.filter { seen.insert($0.id).inserted }
+        return first + shown + looks.filter { seen.insert($0.id).inserted }
+    }
 
     /// With nothing open the row of looks is drawn from the bundled sample photo, so each look can be seen before a photo is chosen.
     /// The sample is never "opened": it has no picture, no save and no share.
@@ -713,10 +767,11 @@ final class EditorModel {
         guard let photo, let look = selectedLook else { return }
         let correction = previewCorrection
         let key = thumbnailKey
-        Task {
+        tunedThumbnailTask?.cancel()
+        tunedThumbnailTask = Task {
             let image = await engine.thumbnail(photo, look: look, preCorrection: correction)
             // Another picture (or another correction) may have come in meanwhile: this one is not for it.
-            guard self.photo?.source === photo.source, key == thumbnailKey else { return }
+            guard !Task.isCancelled, self.photo?.source === photo.source, key == thumbnailKey else { return }
             thumbnails[look.id] = image
         }
     }
@@ -732,7 +787,13 @@ final class VideoLoading: @unchecked Sendable {
     func watch(_ progress: Progress, onChange: @escaping @Sendable (Double) -> Void) {
         lock.withLock {
             self.progress = progress
-            observation = progress.observe(\.fractionCompleted) { progress, _ in onChange(progress.fractionCompleted) }
+            // Reported in steps of a hundredth: the progress ticks far more often, and each report is a hop to the main actor
+            // that redraws the bar.
+            let step = ProgressStep()
+            observation = progress.observe(\.fractionCompleted) { progress, _ in
+                let value = progress.fractionCompleted
+                if step.passes(value) { onChange(value) }
+            }
             if cancelled { progress.cancel() }
         }
     }
@@ -741,6 +802,23 @@ final class VideoLoading: @unchecked Sendable {
         lock.withLock {
             cancelled = true
             progress?.cancel()
+        }
+    }
+}
+
+/// Lets a progress value through when it has moved by `step` since the last one let through, or reached the end.
+final class ProgressStep: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last = -1.0
+    private let step: Double
+
+    init(step: Double = 0.01) { self.step = step }
+
+    func passes(_ value: Double) -> Bool {
+        lock.withLock {
+            guard value.isFinite, value >= 1 && last < 1 || abs(value - last) >= step else { return false }
+            last = value
+            return true
         }
     }
 }

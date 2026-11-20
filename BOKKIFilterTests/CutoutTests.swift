@@ -1,6 +1,7 @@
 import UIKit
 import CoreImage
 import Foundation
+import CoreML
 import Testing
 @testable import BOKKIFilter
 
@@ -507,6 +508,27 @@ struct CutoutUndoModelTests {
         #expect(!model.cutoutHistory.canUndo, "a new picture starts with no steps")
     }
 
+    @Test func aStrokeDrawsSmallAndCountsTheChosenShareWhenItEnds() async throws {
+        let model = try await proModel()
+        model.beginCutoutStroke()
+        #expect(model.dragging, "the picture is drawn at the dragged size while the finger paints")
+        model.paintCutout(from: CGPoint(x: 0.2, y: 0.5), to: CGPoint(x: 0.4, y: 0.5), radius: 0.1, erase: false)
+        #expect(model.cutoutHasPixels, "a brush stroke chooses something at once")
+        model.endCutoutStroke()
+        #expect(!model.dragging)
+        #expect(model.cutoutHasPixels)
+        // Erasing it all: counted at the end of the stroke, not on every move.
+        model.beginCutoutStroke()
+        model.paintCutout(from: CGPoint(x: 0, y: 0.5), to: CGPoint(x: 1, y: 0.5), radius: 0.6, erase: true)
+        #expect(model.cutoutHasPixels, "still the count from before the stroke")
+        model.endCutoutStroke()
+        #expect(!model.cutoutHasPixels && !model.dragging, "nothing is chosen any more")
+        // A stroke that became a pinch gives the size back too.
+        model.beginCutoutStroke()
+        model.cancelCutoutStroke()
+        #expect(!model.dragging)
+    }
+
     @Test func aLoopRoundThePersonOfTheSamplePhotoChoosesThePersonOnly() async throws {
         try #require(MobileSAM.isAvailable)
         let url = try #require(Bundle.main.url(forResource: "sample-photo", withExtension: "heic"))
@@ -810,5 +832,64 @@ struct ColourModelTests {
         model.brushColourOnly = false
         model.paintCutout(from: CGPoint(x: 0.05, y: 0.5), to: CGPoint(x: 0.95, y: 0.5), radius: 0.2, erase: false)
         #expect(canvas.value(at: CGPoint(x: 0.25, y: 0.5)) > 0.9, "any colour: all of it")
+    }
+}
+
+struct CutoutSpeedTests {
+    @Test func theOutlineMovesInSmallSteps() {
+        #expect(EditorModel.outlineFeather(0.02) == 0.02)
+        #expect(EditorModel.outlineFeather(0.0201) == 0.02)
+        #expect(abs(EditorModel.outlineFeather(0.0213) - 0.0225) < 1e-12)
+        #expect(EditorModel.outlineFeather(0) == 0)
+        #expect(EditorModel.outlineFeather(.nan) == 0)
+    }
+
+    @Test func aCacheKeepsTheNewestPicturesAndKnowsThemByIdentity() {
+        let cache = ImageCache<Int>(capacity: 2)
+        let a = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 0, width: 4, height: 4))
+        let b = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 0, width: 4, height: 4))
+        let c = CIImage(color: .blue).cropped(to: CGRect(x: 0, y: 0, width: 4, height: 4))
+        cache.store(1, for: a, width: 8, height: 8)
+        #expect(cache.value(for: a, width: 8, height: 8) == 1)
+        #expect(cache.value(for: a, width: 9, height: 8) == nil, "another size is another answer")
+        #expect(cache.value(for: b, width: 8, height: 8) == nil, "an equal picture is not the same picture")
+        cache.store(2, for: b, width: 8, height: 8)
+        cache.store(3, for: c, width: 8, height: 8)
+        #expect(cache.count == 2 && cache.value(for: a, width: 8, height: 8) == nil, "the oldest goes")
+        cache.store(4, for: c, width: 8, height: 8)
+        #expect(cache.value(for: c, width: 8, height: 8) == 4 && cache.count == 2)
+        cache.removeAll()
+        #expect(cache.count == 0)
+    }
+
+    @Test func theLassoUsesTheSameEdgesForTheSamePhoto() {
+        MagneticLasso.edgeCache.removeAll()
+        let image = CIImage(color: .gray).cropped(to: CGRect(x: 0, y: 0, width: 200, height: 100))
+        let loop = [CGPoint(x: 0.2, y: 0.2), CGPoint(x: 0.8, y: 0.2), CGPoint(x: 0.8, y: 0.8), CGPoint(x: 0.2, y: 0.8)]
+        let first = MagneticLasso.snap(loop, in: image, sensitivity: 0.5)
+        #expect(MagneticLasso.edgeCache.count == 1)
+        #expect(MagneticLasso.snap(loop, in: image, sensitivity: 0.5) == first, "the kept edges give the same line")
+        MagneticLasso.edgeCache.removeAll()
+    }
+
+    @Test func modelNumbersAreReadInOrder() throws {
+        let plain = try MLMultiArray(shape: [2, 3], dataType: .float32)
+        for i in 0..<6 { plain[i] = NSNumber(value: Float(i) - 2.5) }
+        #expect(MobileSAM.floats(plain) == [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5])
+        let half = try MLMultiArray(shape: [3], dataType: .float16)
+        for i in 0..<3 { half[i] = NSNumber(value: Float(i) * 0.5) }
+        #expect(MobileSAM.floats(half) == [0, 0.5, 1])
+        let doubles = try MLMultiArray(shape: [2], dataType: .double)
+        doubles[0] = 1.25; doubles[1] = -3
+        #expect(MobileSAM.floats(doubles) == [1.25, -3], "another kind of number is read one by one")
+    }
+
+    @Test func pickRunsOnTheCPUAndAnEmptyAnswerCountsAsNoAnswer() throws {
+        #expect(MobileSAM.computeUnits == .cpuOnly, "the GPU and Neural Engine gave empty masks on an iPhone 11 Pro")
+        let blank = try #require(MaskCanvas(shape: CGSize(width: 64, height: 48), side: 64))
+        let empty = try #require(blank.image)
+        #expect(EditorModel.isEmptyMask(empty))
+        blank.fill(loop: [CGPoint(x: 0.2, y: 0.2), CGPoint(x: 0.8, y: 0.2), CGPoint(x: 0.5, y: 0.8)], grow: 0)
+        #expect(!EditorModel.isEmptyMask(try #require(blank.image)))
     }
 }

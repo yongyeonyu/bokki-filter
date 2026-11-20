@@ -96,4 +96,19 @@ struct ExportFilesTests {
         ExportFiles.discard(url)
         #expect(!FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path))
     }
+
+    @Test func theRowIsDrawnFromTheLookOnScreenFirst() {
+        func look(_ id: String, _ group: String) -> FilterLook { FilterLook(id: id, name: id, group: group, cube: nil) }
+        let all = [look("a", "One"), look("b", "One"), look("c", "Two"), look("d", "Two"), look("e", "Three")]
+        let order = EditorModel.thumbnailOrder(all, selected: "d", visible: [all[2], all[3]]).map(\.id)
+        #expect(order == ["d", "c", "a", "b", "e"], "chosen, then its group, then the rest; each look once")
+        #expect(EditorModel.thumbnailOrder(all, selected: "none", visible: all).map(\.id) == ["a", "b", "c", "d", "e"])
+        #expect(EditorModel.thumbnailOrder([], selected: "a", visible: []).isEmpty)
+    }
+
+    @Test func progressIsReportedInHundredthsAndAlwaysAtTheEnd() {
+        let step = ProgressStep()
+        let seen = [0, 0.001, 0.004, 0.01, 0.015, 0.02, 0.5, 0.995, 1, 1, .nan].filter { step.passes($0) }
+        #expect(seen == [0, 0.01, 0.02, 0.5, 0.995, 1], "small moves fold together; the end is said once")
+    }
 }

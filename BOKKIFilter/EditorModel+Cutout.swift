@@ -17,6 +17,9 @@ extension EditorModel {
         cutoutCanvas = nil
         cutoutOverlay = nil
         samCache = nil
+        if cutoutStroking { cutoutStroking = false; dragging = false }
+        MaskEdges.brightnessCache.removeAll()
+        MagneticLasso.edgeCache.removeAll()
         cutoutLab = nil
         colourMaskCache = nil
         lastColourPick = nil
@@ -64,7 +67,8 @@ extension EditorModel {
         } else {
             cutoutCanvas?.stroke(from: from, to: to, radius: radius, erase: erase)
         }
-        commitCutout()
+        // A plain brush stroke always leaves something chosen; an eraser or a colour-only brush may not, so those wait for the end.
+        commitCutout(painting: true, surelyChosen: !erase && !(brushColourOnly && cutoutColour != nil))
     }
 
     // MARK: Colour
@@ -119,10 +123,24 @@ extension EditorModel {
         commitCutout()
     }
 
-    func beginCutoutStroke() { recordCutoutStep() }
+    /// While a finger paints, the picture is drawn at the dragged-slider size and the chosen share is not counted on every
+    /// move (a pass over the whole mask); both are done properly when the stroke ends (`endCutoutStroke`).
+    func beginCutoutStroke() {
+        recordCutoutStep()
+        cutoutStroking = true
+        dragging = true
+    }
+
+    func endCutoutStroke() {
+        guard cutoutStroking else { return }
+        cutoutStroking = false
+        dragging = false
+        commitCutout()
+    }
 
     /// The stroke became a pinch (a second finger came down): it is taken back and leaves no undo step.
     func cancelCutoutStroke() {
+        if cutoutStroking { cutoutStroking = false; dragging = false }
         guard let before = cutoutHistory.drop() else { return }
         cutoutCanvas?.set(from: before)
         commitCutout()
@@ -199,6 +217,13 @@ extension EditorModel {
         loop > 0 && found >= loop * 0.1 ? .found : .loop
     }
 
+    /// A mask with nothing chosen in it.
+    nonisolated static func isEmptyMask(_ mask: CGImage) -> Bool {
+        guard let grey = MaskCanvas(shape: CGSize(width: mask.width, height: mask.height), side: max(mask.width, mask.height)) else { return true }
+        grey.set(from: mask)
+        return grey.coverage <= 0
+    }
+
     /// Everything that stands out, or the one thing under `tap`, joins the cut-out (with no tap the cut-out is replaced).
     func selectSubject(at tap: CGPoint? = nil) async {
         guard let photo, let canvas = cutoutCanvas else { return }
@@ -213,6 +238,8 @@ extension EditorModel {
                 do {
                     let embedding = try cached ?? MobileSAM.shared.embed(image)
                     let coarse = try MobileSAM.shared.mask(at: tap, in: embedding, sensitivity: sensitivity)
+                    // An empty answer is the model failing, not "nothing there": Apple's subject finder answers instead.
+                    guard !Self.isEmptyMask(coarse) else { return (try? VisionCutout.subject(in: image, tap: tap), embedding) }
                     // The model's outline is a quarter of its square: the photo's own edges place it exactly.
                     return (MaskEdges.refine(coarse, guide: image, width: size.0, height: size.1) ?? coarse, embedding)
                 } catch {
@@ -299,12 +326,18 @@ extension EditorModel {
 
     /// The mask has changed: the picture and the red overlay follow. An empty mask is no cut-out at all, so the whole
     /// picture takes the look again.
-    private func commitCutout() {
+    /// `painting`: a move of the brush or eraser. Within a stroke those leave the chosen share to the stroke's end; every
+    /// other change counts it at once.
+    private func commitCutout(painting: Bool = false, surelyChosen: Bool = false) {
         guard let canvas = cutoutCanvas, let image = canvas.image else { return }
         var next = cutout ?? Cutout(mask: image)
         next.mask = image
         next.revision += 1
-        cutoutHasPixels = canvas.coverage > 0.0005
+        if !(painting && cutoutStroking) {
+            cutoutHasPixels = canvas.coverage > 0.0005
+        } else if surelyChosen {
+            cutoutHasPixels = true
+        }
         cutout = next
         cutoutOverlay = Self.overlay(of: image)
     }
@@ -314,11 +347,18 @@ extension EditorModel {
     /// one side takes over.
     func cutoutOutline() -> UIImage? {
         guard let canvas = cutoutCanvas, let current = cutout else { return nil }
-        let feather = current.feather
+        // Blend width moves in small steps for the outline: each drawing is a blur and a read back on the main actor, and a
+        // dragged slider asks for one on every tick. 0.0025 of the short side is under a pixel on the sheet's picture.
+        let feather = Self.outlineFeather(current.feather)
         if let cache = cutoutOutlineCache, cache.revision == current.revision, cache.feather == feather { return cache.image }
         let image = canvas.image.flatMap { Self.outline(of: $0, feather: feather) }
         cutoutOutlineCache = (current.revision, feather, image)
         return image
+    }
+
+    nonisolated static func outlineFeather(_ feather: Double) -> Double {
+        guard feather.isFinite else { return 0 }
+        return (feather / 0.0025).rounded() * 0.0025
     }
 
     private nonisolated static let outlineContext = CIContext(options: [.cacheIntermediates: false])
@@ -348,6 +388,6 @@ extension EditorModel {
             "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputAVector": CIVector(x: 0.45, y: 0, z: 0, w: 0),
             "inputBiasVector": CIVector(x: 0.95, y: 0.15, z: 0.25, w: 0),
         ])
-        return CIContext().createCGImage(red, from: red.extent).map { UIImage(cgImage: $0) }
+        return outlineContext.createCGImage(red, from: red.extent).map { UIImage(cgImage: $0) }
     }
 }

@@ -47,6 +47,8 @@ enum VideoFilter {
                     duration: Plan.finiteSeconds(try await asset.load(.duration).seconds))
     }
 
+    private static let posterContext = CIContext(options: [.cacheIntermediates: false])
+
     /// The first frame, as a still file the photo path can read for the thumbnails.
     static func poster(_ url: URL, side: CGFloat = 1800) async throws -> Data {
         #if DEBUG
@@ -56,7 +58,7 @@ enum VideoFilter {
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: side, height: side)
         let frame = try await generator.image(at: .zero).image
-        guard let data = CIContext().jpegRepresentation(of: CIImage(cgImage: frame),
+        guard let data = posterContext.jpegRepresentation(of: CIImage(cgImage: frame),
                                                         colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) else {
             throw CocoaError(.fileReadCorruptFile)
         }
@@ -64,6 +66,27 @@ enum VideoFilter {
     }
 
     // MARK: Preview
+
+    /// The open movie's size and length, read once: every look and every strength builds a composition, and each read the
+    /// file's tracks again. Known by the file and its modification date.
+    static func previewInfo(_ url: URL) async throws -> Info {
+        let stamp = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        if let known = previewInfos.value(url, stamp) { return known }
+        let measured = try await info(url)
+        previewInfos.store(measured, url, stamp)
+        return measured
+    }
+
+    private static let previewInfos = InfoCache()
+
+    final class InfoCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var kept: (url: URL, stamp: Date?, info: Info)?
+        func value(_ url: URL, _ stamp: Date?) -> Info? {
+            lock.withLock { kept.flatMap { $0.url == url && $0.stamp == stamp ? $0.info : nil } }
+        }
+        func store(_ info: Info, _ url: URL, _ stamp: Date?) { lock.withLock { kept = (url, stamp, info) } }
+    }
 
     /// Plays smaller than the file, so a 4K source keeps up on an old phone.
     /// `split`, when on, shows the picture before the look (after the colour correction, the Log conversion and the batch's
@@ -75,7 +98,7 @@ enum VideoFilter {
                                    match: ToneMatch.Adjustment? = nil,
                                    split: SplitPosition? = nil) async throws -> AVVideoComposition {
         let asset = AVURLAsset(url: url)
-        let info = try await info(url)
+        let info = try await previewInfo(url)
         let scale = min(1, previewSide / max(info.size.width, info.size.height))
         let canvas = CGRect(x: 0, y: 0, width: (info.size.width * scale).rounded(), height: (info.size.height * scale).rounded())
         let grade = try look.cube.map { try grader($0, intensity: intensity, usesFaces: usesFaces) }

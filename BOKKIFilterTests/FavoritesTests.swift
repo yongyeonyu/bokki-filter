@@ -64,6 +64,22 @@ struct FavoritesTests {
         #expect(model.favorites.isEmpty)
     }
 
+    @Test func aDraggedSliderWritesTheFavoriteWhenTheFingerLifts() {
+        let model = model()
+        let look = FilterLook(id: "shotguide-kyoto_film", name: "Kyoto", group: "Cinematic", cube: nil)
+        model.looks = [look]
+        model.selected = look.id
+        model.strength = 4
+        model.toggleFavorite()
+        model.dragging = true
+        model.strength = 6
+        model.strength = 7
+        #expect(model.favorites.first?.strength == 4, "nothing written while the slider is held")
+        model.dragging = false
+        #expect(model.favorites.first?.strength == 7, "the value it was let go at")
+        #expect(EditorModel(defaults: model.defaults).favorites.first?.strength == 7)
+    }
+
     @Test func theOriginalCannotBeKept() {
         let model = model()
         model.toggleFavorite()

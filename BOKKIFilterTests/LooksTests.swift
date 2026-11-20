@@ -84,3 +84,20 @@ struct UserLooksTests {
         #expect(throws: UserLooks.ImportError.self) { try UserLooks.importCube(from: file) }
     }
 }
+
+struct DecodedDefaultsTests {
+    @Test func aValueIsDecodedOnceAndFollowsWrites() throws {
+        let store = DecodedDefaults()
+        let one = try #require(UserDefaults(suiteName: "test-\(UUID().uuidString)"))
+        let two = try #require(UserDefaults(suiteName: "test-\(UUID().uuidString)"))
+        var made = 0
+        #expect(store.value("k", in: one) { made += 1; return 1 } == 1)
+        #expect(store.value("k", in: one) { made += 1; return 9 } == 1, "kept")
+        #expect(made == 1)
+        store.set(5, "k", in: one)
+        #expect(store.value("k", in: one) { 0 } == 5, "a write is what is read next")
+        #expect(store.value("k", in: two) { 7 } == 7, "another store is decoded on its own")
+        store.set(Int?.none, "k", in: two)
+        #expect(store.value("k", in: two) { 8 } == 8, "a forgotten key is decoded again")
+    }
+}

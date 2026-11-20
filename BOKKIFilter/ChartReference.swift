@@ -220,6 +220,11 @@ enum ChartReference {
         let poster: Data
         do { poster = try await VideoFilter.poster(url, side: analysisSide) } catch { throw Failure.unreadable }
         guard let image = CIImage(data: poster) else { throw Failure.unreadable }
+        return try await fit(frame: image, ofVideoAt: url)
+    }
+
+    /// A frame of the movie that is already decoded (the open movie's poster), with the model from the movie's metadata.
+    static func fit(frame image: CIImage, ofVideoAt url: URL) async throws -> Fit {
         var properties: [String: Any] = [:]
         let items = (try? await AVURLAsset(url: url).load(.metadata)) ?? []
         if let model = items.first(where: { $0.commonKey == .commonKeyModel }), let name = try? await model.load(.stringValue) {

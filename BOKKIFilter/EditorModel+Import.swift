@@ -21,20 +21,41 @@ extension EditorModel {
             return
         }
         beginImport {
-            let copies = await Task.detached(priority: .userInitiated) { Self.copyIntoApp(urls) }.value
-            return copies.map(ImportedItem.file)
+            await Self.copiedIntoApp(urls).map(ImportedItem.file)
         }
     }
 
     /// Copies Files items next to the picked ones, where `removeLeftoverVideos` finds them. Items that cannot be read are left out.
-    nonisolated static func copyIntoApp(_ urls: [URL]) -> [URL] {
-        urls.compactMap { url in
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            let copy = FileManager.default.temporaryDirectory.appendingPathComponent("source-\(UUID().uuidString)")
-                .appendingPathExtension(url.pathExtension)
-            return (try? FileManager.default.copyItem(at: url, to: copy)) == nil ? nil : copy
+    /// Stops between files when `isCancelled` says so, and then removes the copies it made: nothing is left for nobody.
+    nonisolated static func copyIntoApp(_ urls: [URL], isCancelled: () -> Bool = { false }) -> [URL] {
+        var copies: [URL] = []
+        for url in urls {
+            if isCancelled() {
+                copies.forEach { try? FileManager.default.removeItem(at: $0) }
+                return []
+            }
+            if let copy = copyOne(url) { copies.append(copy) }
         }
+        return copies
+    }
+
+    /// `copyIntoApp` off the main actor; cancelling the calling task stops it between files.
+    nonisolated static func copiedIntoApp(_ urls: [URL]) async -> [URL] {
+        let flag = VideoFilter.CancelFlag()
+        let copies = await withTaskCancellationHandler {
+            await Task.detached(priority: .userInitiated) { copyIntoApp(urls, isCancelled: { flag.isCancelled }) }.value
+        } onCancel: { flag.cancel() }
+        guard Task.isCancelled else { return copies }
+        copies.forEach { try? FileManager.default.removeItem(at: $0) }
+        return []
+    }
+
+    private nonisolated static func copyOne(_ url: URL) -> URL? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("source-\(UUID().uuidString)")
+            .appendingPathExtension(url.pathExtension)
+        return (try? FileManager.default.copyItem(at: url, to: copy)) == nil ? nil : copy
     }
 
     /// `group`: the album or day these items came from; it names the album the results go into.
@@ -222,7 +243,8 @@ extension EditorModel {
             .prefix(Self.chartScanLimit))
         scanTask = Task(priority: .utility) { [weak self] in
             let first: ChartReference.Fit? = await Task.detached(priority: .utility) {
-                if let video { return try? await ChartReference.fit(videoAt: video) }
+                // A movie's poster is already the open picture: it is read from there, not made again from the file.
+                if let video { return try? await ChartReference.fit(frame: photo.preview, ofVideoAt: video) }
                 return try? ChartReference.fit(image: photo.preview, properties: photo.info.properties)
             }.value
             if let first, !Task.isCancelled { self?.chartCandidate = first; return }
@@ -257,7 +279,7 @@ extension EditorModel {
 
     func trySample() {
         beginImport {
-            let copies = await Task.detached(priority: .userInitiated) { Self.copyIntoApp(Self.sampleURLs()) }.value
+            let copies = await Self.copiedIntoApp(Self.sampleURLs())
             let items = copies.map(ImportedItem.file)
             self.sampleItemIDs = Set(items.map(\.id))
             return items

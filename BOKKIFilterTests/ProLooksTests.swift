@@ -24,8 +24,20 @@ struct ProLooksTests {
             let finish = CameraLUTFinish.finish(forIdentifier: look.id)
             #expect(hasRecipe || finish?.isEmpty == false, "\(look.id) is PRO for a reason")
         }
-        for look in free {
+        for look in free where !ProLooks.alsoFree.contains(look.id) {
             #expect(CameraLUTRecipe.recipe(forIdentifier: look.id) == nil && (CameraLUTFinish.finish(forIdentifier: look.id)?.isEmpty ?? true))
+        }
+    }
+
+    @Test func everyGroupHasAFreeLook() {
+        let looks = FilterEngine.loadLooks().filter { $0.id.hasPrefix("shotguide-") }
+        for group in CameraLUTPresets.groupNames {
+            let inGroup = looks.filter { $0.group == group }
+            #expect(inGroup.contains { !ProLooks.isPro($0) }, "\(group) has a free look")
+        }
+        for id in ProLooks.alsoFree {
+            #expect(!ProLooks.isPro(identifier: id))
+            #expect(looks.contains { $0.id == id }, "\(id) is a look the app has")
         }
     }
 
@@ -73,5 +85,27 @@ struct RefundNoticeTests {
                           entitlements: { Store.Entitlements(trialStart: nil, unlocked: false) }, trustedTime: { nil })
         await store.refreshEntitlements()
         #expect(store.accessNotice == nil && !store.hasPro)
+    }
+
+    @Test func purchasesAreNamedAndNewestFirst() {
+        #expect(PurchaseRecord.title(for: Store.unlockID) == "BOKKI Filter PRO")
+        #expect(PurchaseRecord.title(for: Store.trialID) == "7-Day Free Trial")
+        let old = PurchaseRecord(id: 1, productID: Store.trialID, date: Date(timeIntervalSince1970: 100), refunded: false)
+        let new = PurchaseRecord(id: 2, productID: Store.unlockID, date: Date(timeIntervalSince1970: 200), refunded: true)
+        #expect(PurchaseRecord.sorted([old, new]) == [new, old])
+    }
+
+    @Test func thePlanRowSaysWhereThePersonIs() {
+        #expect(PurchasesView.status(for: .unlocked).title == "PRO is unlocked")
+        #expect(PurchasesView.status(for: .expired).detail == "Your free trial has ended.")
+        #expect(PurchasesView.status(for: .notStarted).title == "Free version")
+    }
+
+    @Test func theFreeVersionSeesThePurchaseScreenAtLaunch() {
+        #expect(EditorModel.offersAtLaunch(.notStarted))
+        #expect(EditorModel.offersAtLaunch(.expired))
+        #expect(!EditorModel.offersAtLaunch(.trial(endsAt: .distantFuture)))
+        #expect(!EditorModel.offersAtLaunch(.unlocked))
+        #expect(!EditorModel.offersAtLaunch(.unknown))
     }
 }

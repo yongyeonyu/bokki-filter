@@ -26,6 +26,41 @@ final class MobileSAM: @unchecked Sendable {
 
     private let lock = NSLock()
     private var loaded: (encoder: MLModel, decoder: MLModel, prompt: PromptWeights)?
+    /// "No mask yet", the decoder's dense input: the same million numbers for every tap, so filled once.
+    private var dense: MLMultiArray?
+
+    private func noMaskInput(_ weights: PromptWeights) throws -> MLMultiArray {
+        lock.lock(); defer { lock.unlock() }
+        if let dense { return dense }
+        let made = try MLMultiArray(shape: [1, 256, 64, 64], dataType: .float32)
+        let dp = made.dataPointer.bindMemory(to: Float32.self, capacity: 256 * 4096)
+        for c in 0..<256 { for i in 0..<4096 { dp[c * 4096 + i] = Float(weights.noMask[c]) } }
+        dense = made
+        return made
+    }
+
+    /// The array's numbers in order: straight from memory when they lie there plainly (Float32 or Float16, no gaps), else one
+    /// by one.
+    static func floats(_ array: MLMultiArray) -> [Float] {
+        let n = array.count
+        let shape = array.shape.map(\.intValue), strides = array.strides.map(\.intValue)
+        var expected = 1, plain = shape.count == strides.count
+        for i in stride(from: shape.count - 1, through: 0, by: -1) where plain {
+            if shape[i] > 1, strides[i] != expected { plain = false }
+            expected *= shape[i]
+        }
+        if plain {
+            switch array.dataType {
+            case .float32:
+                return Array(UnsafeBufferPointer(start: array.dataPointer.bindMemory(to: Float32.self, capacity: n), count: n))
+            case .float16:
+                let p = array.dataPointer.bindMemory(to: Float16.self, capacity: n)
+                return (0..<n).map { Float(p[$0]) }
+            default: break
+            }
+        }
+        return (0..<n).map { array[$0].floatValue }
+    }
 
     struct PromptWeights {
         let gaussian: [[Double]]
@@ -54,12 +89,32 @@ final class MobileSAM: @unchecked Sendable {
         guard let e = Self.modelURL("mobile_sam_encoder"), let d = Self.modelURL("mobile_sam_decoder"),
               let p = Bundle.main.url(forResource: "mobile_sam_prompt_encoder_weights", withExtension: "json"),
               let weights = Self.promptWeights(from: try Data(contentsOf: p)) else { throw Failure.modelMissing }
-        // The setting the conversion was verified against: other units can change the numbers or crash.
+        // The CPU: the numbers the conversion was verified against (the simulator runs the same). On an iPhone 11 Pro (A13) the
+        // GPU and Neural Engine gave an empty mask for every tap, took 4–9 s for the first picture and held about 790 MB; the CPU
+        // picked the person in 0.8 s with about 150 MB (2026-11-20, `-BokkiBench sam`).
         let config = MLModelConfiguration()
-        config.computeUnits = .all
+        config.computeUnits = Self.computeUnits
         let made = (try MLModel(contentsOf: e, configuration: config), try MLModel(contentsOf: d, configuration: config), weights)
         loaded = made
         return made
+    }
+
+    /// Loads the models now (the first Pick otherwise pays for it).
+    func prepare() throws { _ = try models() }
+
+    static var computeUnits: MLComputeUnits {
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        if let i = arguments.firstIndex(of: "-BokkiSAMUnits"), arguments.indices.contains(i + 1) {
+            switch arguments[i + 1] {
+            case "cpuOnly": return .cpuOnly
+            case "cpuAndGPU": return .cpuAndGPU
+            case "cpuAndNeuralEngine": return .cpuAndNeuralEngine
+            default: break
+            }
+        }
+        #endif
+        return .cpuOnly
     }
 
     static func promptWeights(from data: Data) -> PromptWeights? {
@@ -88,7 +143,7 @@ final class MobileSAM: @unchecked Sendable {
         var rgba = [UInt8](repeating: 0, count: width * height * 4)
         let small = image.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
             .transformed(by: CGAffineTransform(scaleX: CGFloat(width) / extent.width, y: CGFloat(height) / extent.height))
-        CIContext(options: [.cacheIntermediates: false]).render(small, toBitmap: &rgba, rowBytes: width * 4,
+        MaskEdges.context.render(small, toBitmap: &rgba, rowBytes: width * 4,
                                                                 bounds: CGRect(x: 0, y: 0, width: width, height: height),
                                                                 format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
         let input = try MLMultiArray(shape: [1, 3, NSNumber(value: Self.side), NSNumber(value: Self.side)], dataType: .float32)
@@ -181,10 +236,9 @@ final class MobileSAM: @unchecked Sendable {
         }
         guard !tokens.isEmpty, tokens.count <= 10 else { throw Failure.badImage }
         let sparse = try MLMultiArray(shape: [1, NSNumber(value: tokens.count), 256], dataType: .float32)
-        for (i, token) in tokens.enumerated() { for j in 0..<256 { sparse[i * 256 + j] = NSNumber(value: token[j]) } }
-        let dense = try MLMultiArray(shape: [1, 256, 64, 64], dataType: .float32)
-        let dp = dense.dataPointer.bindMemory(to: Float32.self, capacity: 256 * 4096)
-        for c in 0..<256 { for i in 0..<4096 { dp[c * 4096 + i] = Float(weights.noMask[c]) } }
+        let sp = sparse.dataPointer.bindMemory(to: Float32.self, capacity: tokens.count * 256)
+        for (i, token) in tokens.enumerated() { for j in 0..<256 { sp[i * 256 + j] = Float32(token[j]) } }
+        let dense = try noMaskInput(weights)
         let out = try decoder.prediction(from: MLDictionaryFeatureProvider(dictionary: [
             "image_embeddings": MLFeatureValue(multiArray: embedding.values), "sparse_embeddings": MLFeatureValue(multiArray: sparse),
             "dense_embeddings": MLFeatureValue(multiArray: dense)]))
@@ -192,10 +246,12 @@ final class MobileSAM: @unchecked Sendable {
               masks.count >= 3 * 65536, quality.count >= 3 else { throw Failure.badOutput }
         // The masks are 256 across, a quarter of the 1024 square; the picture sits at its top left.
         let mw = max(1, Int((Double(embedding.width) / 4).rounded())), mh = max(1, Int((Double(embedding.height) / 4).rounded()))
+        // Read once from memory: going through the array one boxed number at a time cost about 200 000 calls per tap.
+        let values = Self.floats(masks)
         var coverage = [Double](repeating: 0, count: 3)
         for m in 0..<3 {
             var on = 0
-            for yy in 0..<mh { for xx in 0..<mw where masks[m * 65536 + yy * 256 + xx].floatValue > 0 { on += 1 } }
+            for yy in 0..<mh { for xx in 0..<mw where values[m * 65536 + yy * 256 + xx] > 0 { on += 1 } }
             coverage[m] = Double(on) / Double(mw * mh)
         }
         let scores = (0..<3).map { quality[$0].doubleValue }
@@ -204,7 +260,7 @@ final class MobileSAM: @unchecked Sendable {
         for yy in 0..<mh {
             for xx in 0..<mw {
                 // A soft edge from the model's own number, so the outline is not stair-stepped.
-                let logit = Double(masks[chosen * 65536 + yy * 256 + xx].floatValue)
+                let logit = Double(values[chosen * 65536 + yy * 256 + xx])
                 bytes[yy * mw + xx] = UInt8(max(0, min(255, 255 / (1 + exp(-logit * 1.5)))))
             }
         }

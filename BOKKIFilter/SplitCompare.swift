@@ -73,3 +73,24 @@ enum SplitCompare {
                       width: size.width, height: size.height)
     }
 }
+
+/// Folds many redraw asks into one at a time: while a redraw runs, the next ask is only remembered, and when the running one
+/// finishes a single further redraw covers all of them.
+struct RedrawGate {
+    private var running = false
+    private var queued = false
+
+    /// True when the caller starts the redraw now; false when one is running and this ask waits for it.
+    mutating func request() -> Bool {
+        if running { queued = true; return false }
+        running = true
+        return true
+    }
+
+    /// The running redraw ended. True when asks came in meanwhile: the caller redraws once more (the gate stays busy).
+    mutating func finished() -> Bool {
+        if queued { queued = false; return true }
+        running = false
+        return false
+    }
+}

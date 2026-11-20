@@ -131,6 +131,8 @@ actor FilterEngine {
     private let renderer = CameraLUTRenderer()
     private let readback = CIContext(options: [.cacheIntermediates: false])
     private var prepared: [String: CameraPreparedLUTCube] = [:]
+    /// The hue strip before any look is the same for every photo and look: drawn once.
+    private var plainSpectrum: UIImage?
 
     /// The shared cities, without the identity and Custom entries, with "Original" first.
     static func loadLooks() -> [FilterLook] {
@@ -336,7 +338,8 @@ actor FilterEngine {
                 stride(from: channel, to: ramp.bytes.count, by: 4).map { Float(ramp.bytes[$0]) / 255 }
             }
         }
-        scopes.spectrumBefore = LookScopes.strip(LookScopes.hueRamp).flatMap(stripImage)
+        if plainSpectrum == nil { plainSpectrum = LookScopes.strip(LookScopes.hueRamp).flatMap(stripImage) }
+        scopes.spectrumBefore = plainSpectrum
         scopes.spectrumAfter = throughLook(LookScopes.hueRamp).flatMap(stripImage)
         return scopes
     }

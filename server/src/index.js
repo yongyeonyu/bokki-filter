@@ -10,7 +10,9 @@ import { checkTransaction, confirmUnlock } from "./apple.js";
 
 export const RULES = {
   pointsToSpend: 200,
-  dailyEarnCap: 100,
+  // 2026-11-20 (대표): ten points for a like and ten for a get; the day's cap stays at a hundred of them.
+  pointsPerAction: 10,
+  dailyEarnCap: 1000,
   newAccountHold: 24 * 60 * 60,
   hideAfterReports: 3,
   nicknameEvery: 30 * 24 * 60 * 60,
@@ -461,7 +463,7 @@ async function deleteFilter(request, env, id) {
 
 // MARK: Likes, downloads, reports and the points they earn
 
-/** Pays the filter's maker one point for `kind` by `actor`: once ever for that pair of people, however many looks the maker
+/** Pays the filter's maker `RULES.pointsPerAction` points for `kind` by `actor`: once ever for that pair of people, however many looks the maker
  *  shares or shares again (the point is for a new person liking or using the maker's work, not for each look). Not for
  *  their own filter, not past their 100 for today, not from an account that has not accepted the terms or is banned. A new
  *  account's points wait a day. */
@@ -473,9 +475,9 @@ async function earn(env, f, actor, kind) {
   // One statement: the day's 100 is checked and the point written together, so two at once cannot both pass.
   await env.DB.prepare(
     `INSERT OR IGNORE INTO points (account_id, delta, kind, ref, available_at, created_at)
-     SELECT ?1, 1, ?2, ?3, ?4, ?5
+     SELECT ?1, ?8, ?2, ?3, ?4, ?5
      WHERE (SELECT COALESCE(SUM(delta), 0) FROM points WHERE account_id = ?1 AND kind IN ('like', 'use') AND created_at >= ?6) < ?7`,
-  ).bind(f.account_id, kind, `${f.account_id}:${actor.id}`, availableAt, t, dayStart, RULES.dailyEarnCap).run();
+  ).bind(f.account_id, kind, `${f.account_id}:${actor.id}`, availableAt, t, dayStart, RULES.dailyEarnCap, RULES.pointsPerAction).run();
 }
 
 async function writer(request, env) {

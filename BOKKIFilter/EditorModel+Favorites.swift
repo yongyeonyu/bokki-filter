@@ -21,8 +21,10 @@ extension EditorModel {
     }
 
     /// A favorite follows what the person sets while it is the open look: strength, faces and the tuning sliders.
+    /// A dragged slider writes it once, when the finger lifts (`dragging`): each write encodes the list into the defaults and
+    /// changes `favorites`, which the row of looks reads.
     func syncFavorite() {
-        guard let index = favorites.firstIndex(where: { $0.id == selected }) else { return }
+        guard !dragging, let index = favorites.firstIndex(where: { $0.id == selected }) else { return }
         let now = currentFavorite()
         guard favorites[index] != now else { return }
         favorites[index] = now

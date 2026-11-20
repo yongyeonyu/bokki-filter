@@ -47,7 +47,7 @@
    "id": "shotguide-golden_years_film",
    "name": "Rome",
    "country": "IT",
-   "pro": true
+   "pro": false
   },
   {
    "id": "shotguide-pirate_gold",
@@ -71,7 +71,7 @@
    "id": "shotguide-hero_cinema",
    "name": "Los Angeles",
    "country": "US",
-   "pro": true
+   "pro": false
   },
   {
    "id": "shotguide-miami_neon",
@@ -137,7 +137,7 @@
    "id": "shotguide-maldives_vivid",
    "name": "Maldives",
    "country": "MV",
-   "pro": true
+   "pro": false
   },
   {
    "id": "shotguide-nice_azure",
@@ -173,7 +173,7 @@
    "id": "shotguide-berlin_gray",
    "name": "Berlin",
    "country": "DE",
-   "pro": true
+   "pro": false
   },
   {
    "id": "shotguide-dublin_green",
@@ -221,7 +221,7 @@
    "id": "shotguide-singapore_neon",
    "name": "Singapore",
    "country": "SG",
-   "pro": true
+   "pro": false
   },
   {
    "id": "shotguide-amsterdam_cross",
@@ -293,7 +293,7 @@
    "id": "shotguide-porto_film",
    "name": "Porto",
    "country": "PT",
-   "pro": true
+   "pro": false
   },
   {
    "id": "shotguide-manila_digicam",

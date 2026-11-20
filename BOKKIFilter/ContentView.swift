@@ -74,6 +74,10 @@ struct ContentView: View {
             PaywallView(store: model.store)
                 .presentationSizing(.form)
         }
+        .sheet(isPresented: $model.showsPurchases) {
+            PurchasesView(store: model.store, hero: model.graded ?? model.original ?? model.purchasesHero)
+                .presentationSizing(.form)
+        }
         .sheet(isPresented: $model.showsCutout) {
             CutoutSheet(model: model)
         }
@@ -174,7 +178,7 @@ private struct KeyboardShortcuts: View {
 
     /// Nothing is triggered from behind a sheet or an alert.
     private var isFree: Bool {
-        !model.showsOptions && !model.showsPaywall && model.tuning == nil && !model.importingFiles && !model.importingCube
+        !model.showsOptions && !model.showsPaywall && !model.showsPurchases && model.tuning == nil && !model.importingFiles && !model.importingCube
             && !model.showsPhotoPicker && !model.showsAlbumPicker && model.batchPrompt == nil
     }
 

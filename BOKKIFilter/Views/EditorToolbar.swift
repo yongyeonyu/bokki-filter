@@ -13,6 +13,16 @@ struct EditorToolbar: View {
 
     private func row(showsName: Bool) -> some View {
         HStack(spacing: 0) {
+            Button { model.showsPurchases = true } label: {
+                Image(systemName: "bag")
+                    .font(.system(size: 19))
+                    .foregroundStyle(Style.ink)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .hoverEffect(.highlight)
+            .accessibilityLabel("Purchases")
+            .accessibilityIdentifier("bokki.filter.purchases.open")
             HStack(spacing: 8) {
                 BokkiMark(size: 24)
                 if showsName {

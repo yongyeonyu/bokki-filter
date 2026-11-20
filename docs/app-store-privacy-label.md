@@ -47,7 +47,7 @@ User-generated content (Guideline 1.2):
 - A person can delete their account and everything they shared from the market's account screen ("Delete my account").
 
 Points (Guideline 3.1.1):
-- Points are earned only when other people like or get a look you shared (1 point each per person, at most 100 a day). They can't be bought, sold, gifted or exchanged for money, and have no use outside the app.
+- Points are earned only when other people like or get a look you shared (10 points each per person, at most 1000 a day). They can't be bought, sold, gifted or exchanged for money, and have no use outside the app.
 - Without the unlock, 200 points open one PRO look permanently, as an alternative to the one-time unlock; with the unlock, 200 points submit a look to be registered under a name the person chooses, which we review and may ship in a later update. A request that is turned down gives the points back. No price is shown anywhere in the app for points.
 - The unlock itself is still only sold through In-App Purchase.
 

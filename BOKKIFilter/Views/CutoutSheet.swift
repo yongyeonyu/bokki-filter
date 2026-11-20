@@ -12,13 +12,13 @@ struct CutoutSheet: View {
     @State private var tool = Tool.pick
     @State private var brush = 0.04
     @State private var last: CGPoint?
-    /// Where the brush or eraser is (0...1 on the picture) while a finger paints: its circle is drawn there.
-    @State private var brushAt: CGPoint?
+    /// The lasso's line and the brush's place while a finger moves. Only `StrokeMarks` reads them, so a touch tick redraws
+    /// those marks and not the whole sheet.
+    @State private var trace = StrokeTrace()
     /// The Brush size slider is held: the circle is shown in the middle of the picture.
     @State private var sizingBrush = false
     /// Brush or Erase is waiting for a tap on the photo to take its colour.
     @State private var pickingColour = false
-    @State private var loop: [CGPoint] = []
     @State private var zoom = CanvasZoom()
     @State private var working = false
     /// A filter slider is being dragged: the chosen part is shown by its edge only, so the photo can be judged.
@@ -144,26 +144,8 @@ struct CutoutSheet: View {
                     Image(uiImage: overlay).resizable().frame(width: rect.width, height: rect.height)
                         .position(x: rect.midX, y: rect.midY).allowsHitTesting(false)
                 }
-                if loop.count > 1 {
-                    Path { path in path.addLines(loop.map { CGPoint(x: rect.minX + $0.x * rect.width, y: rect.minY + $0.y * rect.height) }) }
-                        .stroke(Color.white, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round, dash: [6, 4]))
-                        .shadow(color: .black.opacity(0.6), radius: 1)
-                        .allowsHitTesting(false)
-                }
-                if tool == .brush || tool == .erase, let centre = brushAt ?? (sizingBrush ? CGPoint(x: 0.5, y: 0.5) : nil) {
-                    // The brush's size on screen: the same at any zoom (the stroke is made thinner as the picture is enlarged).
-                    let diameter = CGFloat(Self.brushDiameter(brush, fitted: fitted))
-                    let at = CGPoint(x: rect.minX + centre.x * rect.width, y: rect.minY + centre.y * rect.height)
-                    ZStack {
-                        if tool == .brush { Circle().fill(Style.rose.opacity(0.18)) }
-                        Circle().stroke(Color.white, style: StrokeStyle(lineWidth: 2, dash: tool == .erase ? [5, 4] : []))
-                        Circle().stroke(Color.black.opacity(0.35), lineWidth: 1).padding(-1.5)
-                    }
-                    .frame(width: diameter, height: diameter)
-                    .position(at)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                }
+                StrokeMarks(trace: trace, rect: rect, showsBrush: tool == .brush || tool == .erase, erasing: tool == .erase,
+                            sizingBrush: sizingBrush, diameter: CGFloat(Self.brushDiameter(brush, fitted: fitted)))
                 CutoutTouchSurface(
                     onTap: { point in
                         guard rect.width > 0, !working else { return }
@@ -200,13 +182,13 @@ struct CutoutSheet: View {
         case .pick, .colour: return
         case .lasso:
             switch phase {
-            case .began: loop = [point]
-            case .changed: loop.append(point)
+            case .began: trace.loop = [point]
+            case .changed: trace.loop.append(point)
             case .ended:
-                let drawn = loop + [point]
-                loop = []
+                let drawn = trace.loop + [point]
+                trace.loop = []
                 Task { working = true; await model.selectInLoop(drawn); working = false }
-            case .cancelled: loop = []
+            case .cancelled: trace.loop = []
             }
         case .brush, .erase:
             guard !pickingColour else { return }
@@ -218,11 +200,14 @@ struct CutoutSheet: View {
             case .changed:
                 model.paintCutout(from: last ?? point, to: point, radius: brush / Double(zoom.scale), erase: tool == .erase)
                 last = point
-                brushAt = point
-            case .ended: last = nil; brushAt = nil
+                trace.brushAt = point
+            case .ended:
+                last = nil
+                trace.brushAt = nil
+                model.endCutoutStroke()
             case .cancelled:
                 last = nil
-                brushAt = nil
+                trace.brushAt = nil
                 model.cancelCutoutStroke()
             }
         }
@@ -421,5 +406,44 @@ private struct LookChoice: View {
         .padding(14)
         .frame(minHeight: 300, alignment: .top)
         .background(Color.white.opacity(0.75), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+/// Where a finger is drawing: the lasso's line so far and the brush's centre (0...1 on the picture).
+@Observable final class StrokeTrace {
+    var loop: [CGPoint] = []
+    var brushAt: CGPoint?
+}
+
+/// The lasso's dashed line and the brush's circle over the picture. The brush keeps its size on screen at any zoom (the stroke is
+/// made thinner as the picture is enlarged).
+private struct StrokeMarks: View {
+    let trace: StrokeTrace
+    let rect: CGRect
+    let showsBrush: Bool
+    let erasing: Bool
+    let sizingBrush: Bool
+    let diameter: CGFloat
+
+    var body: some View {
+        ZStack {
+            if trace.loop.count > 1 {
+                Path { path in path.addLines(trace.loop.map { CGPoint(x: rect.minX + $0.x * rect.width, y: rect.minY + $0.y * rect.height) }) }
+                    .stroke(Color.white, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round, dash: [6, 4]))
+                    .shadow(color: .black.opacity(0.6), radius: 1)
+            }
+            if showsBrush, let centre = trace.brushAt ?? (sizingBrush ? CGPoint(x: 0.5, y: 0.5) : nil) {
+                ZStack {
+                    if !erasing { Circle().fill(Style.rose.opacity(0.18)) }
+                    Circle().stroke(Color.white, style: StrokeStyle(lineWidth: 2, dash: erasing ? [5, 4] : []))
+                    Circle().stroke(Color.black.opacity(0.35), lineWidth: 1).padding(-1.5)
+                }
+                .frame(width: diameter, height: diameter)
+                .position(CGPoint(x: rect.minX + centre.x * rect.width, y: rect.minY + centre.y * rect.height))
+                .accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(false)
     }
 }

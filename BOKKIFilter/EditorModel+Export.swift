@@ -441,7 +441,9 @@ extension EditorModel {
         guard let data = try? await picked.loadTransferable(type: Data.self) else { return nil }
         let suffix = picked.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
         let file = folder.appendingPathComponent(number).appendingPathExtension(suffix)
-        return (try? data.write(to: file)) == nil ? nil : file
+        // Written off the main actor: a picked photo can be tens of megabytes, and a batch writes one after another.
+        let written = await Task.detached(priority: .userInitiated) { (try? data.write(to: file)) != nil }.value
+        return written ? file : nil
     }
 
     /// The open item's stats for "Match colors: to this item"; nil unless that is what is chosen.
