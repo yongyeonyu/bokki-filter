@@ -8,17 +8,13 @@ struct MarketView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var reporting: MarketClient.Filter?
     @State private var creatorShown: MarketClient.Creator?
+    @State private var registering: MarketClient.Filter?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    Picker("Order", selection: $model.market.sort) {
-                        Text("Popular").tag(MarketState.Sort.popular)
-                        Text("New").tag(MarketState.Sort.new)
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("bokki.filter.market.sort")
+                    SortChips(sort: $model.market.sort)
                     if let error = model.market.error {
                         Text(error)
                             .font(.system(.footnote, design: .rounded))
@@ -28,10 +24,18 @@ struct MarketView: View {
                             .background(Style.pink.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .accessibilityIdentifier("bokki.filter.market.error")
                     }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12)], spacing: 12) {
-                        ForEach(model.market.filters) { filter in
-                            MarketCard(model: model, filter: filter, report: { reporting = filter },
-                                       openCreator: { creatorShown = filter.creator }, block: { model.block(filter.creator) })
+                    if let first = model.market.filters.first {
+                        Text(model.market.sort == .popular ? "Most liked" : "Just shared")
+                            .font(.system(.footnote, design: .rounded).weight(.semibold))
+                            .textCase(.uppercase)
+                            .foregroundStyle(Style.faded)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityAddTraits(.isHeader)
+                        card(first, featured: true)
+                    }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 16, alignment: .top)], spacing: 22) {
+                        ForEach(model.market.filters.dropFirst()) { filter in
+                            card(filter, featured: false)
                                 .onAppear {
                                     if filter.id == model.market.filters.last?.id, model.market.next != nil { Task { await model.loadMoreMarket() } }
                                 }
@@ -75,9 +79,63 @@ struct MarketView: View {
             .navigationDestination(isPresented: $model.market.showsAccount) { MarketAccountView(model: model) }
             .modifier(ReportDialog(model: model, reporting: $reporting))
             .sheet(item: $creatorShown) { CreatorView(model: model, creator: $0) }
+            .sheet(item: $registering) { filter in
+                RegistrationSheet.register(filter, model: model)
+            }
         }
         .onChange(of: model.market.sort) { Task { await model.reloadMarket() } }
         .tint(Style.ink)
+    }
+
+    private func card(_ filter: MarketClient.Filter, featured: Bool) -> some View {
+        MarketCard(model: model, filter: filter, featured: featured, report: { reporting = filter },
+                   openCreator: { creatorShown = filter.creator }, block: { model.block(filter.creator) },
+                   register: { registering = filter })
+    }
+}
+
+/// Popular and New, as two pills.
+private struct SortChips: View {
+    @Binding var sort: MarketState.Sort
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(MarketState.Sort.allCases, id: \.self) { option in
+                Button { sort = option } label: {
+                    Text(option == .popular ? "Popular" : "New")
+                        .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                        .foregroundStyle(sort == option ? Color.white : Style.ink)
+                        .padding(.horizontal, 18)
+                        .frame(minHeight: 44)
+                        .background(sort == option ? Style.ink : Color.white.opacity(0.85), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(sort == option ? .isSelected : [])
+                .accessibilityIdentifier("bokki.filter.market.sort.\(option.rawValue)")
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+/// Registering a look of yours under a name you choose: what it costs, and why it can't be done yet.
+enum Registering {
+    static let cost = 200
+
+    /// Why `filter` can't be sent for registration now, or nil when it can. nil for a look already registered too: the
+    /// button isn't shown for it.
+    static func block(_ filter: MarketClient.Filter, me: MarketClient.Me) -> String? {
+        block(official: filter.official,
+              requested: me.registrations.contains { $0.filterId == filter.id && $0.status != "rejected" },
+              paid: me.paid, points: me.points.available)
+    }
+
+    static func block(official: Bool, requested: Bool, paid: Bool, points: Int) -> String? {
+        if official { return nil }
+        if requested { return "Already sent. See Registration requests in your account." }
+        if !paid { return "Registering comes with the BOKKI Filter unlock." }
+        if points < cost { return "Needs \(cost) points. You have \(points)." }
+        return nil
     }
 }
 
@@ -117,10 +175,10 @@ struct CreatorView: View {
             ScrollView {
                 VStack(spacing: 14) {
                     if let error { Text(error).font(.system(.footnote, design: .rounded)).frame(maxWidth: .infinity, alignment: .leading) }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12)], spacing: 12) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 16, alignment: .top)], spacing: 22) {
                         ForEach(filters) { filter in
-                            MarketCard(model: model, filter: filter, report: { reporting = filter }, openCreator: nil,
-                                       block: { model.block(creator); dismiss() })
+                            MarketCard(model: model, filter: filter, featured: false, report: { reporting = filter }, openCreator: nil,
+                                       block: { model.block(creator); dismiss() }, register: nil)
                         }
                     }
                     if loading { ProgressView().padding() }
@@ -149,72 +207,114 @@ extension MarketClient.Creator: Identifiable {}
 private struct MarketCard: View {
     @Bindable var model: EditorModel
     let filter: MarketClient.Filter
+    /// The first look on the page: a wide picture with the name over it.
+    let featured: Bool
     let report: () -> Void
     /// Opens the maker's page; nil on that page itself.
     let openCreator: (() -> Void)?
     let block: () -> Void
+    /// Sends one of the person's own looks for registration; nil where that isn't offered.
+    let register: (() -> Void)?
     @State private var showsBefore = false
 
     private var isOwn: Bool { filter.creator.id != nil && filter.creator.id == model.market.me?.id }
+    private var got: Bool { UserLooks.downloaded(marketID: filter.id) != nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: featured ? 12 : 10) {
             MarketImage(model: model, path: showsBefore ? filter.photos.before : filter.photos.after)
-                .aspectRatio(1, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .aspectRatio(featured ? 4.0 / 3.0 : 1, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: featured ? 26 : 22, style: .continuous))
+                .overlay(alignment: .bottomLeading) {
+                    if showsBefore {
+                        Text("Original")
+                            .font(.system(.caption, design: .rounded).weight(.semibold))
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .padding(10)
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) { likeButton }
+                .shadow(color: Style.ink.opacity(0.14), radius: 12, y: 5)
                 .onLongPressGesture(minimumDuration: 0.15, maximumDistance: 40) {} onPressingChanged: { showsBefore = $0 }
                 .accessibilityLabel("\(filter.name) photo")
                 .accessibilityHint("Hold to see the original.")
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(marketTitle(filter))
-                    .font(.system(.subheadline, design: .rounded).weight(.semibold))
-                    .foregroundStyle(Style.ink)
-                    .lineLimit(2)
-                // Made on a PRO look: needs PRO, or that look opened with points.
-                if let baseId = filter.baseId, ProLooks.isPro(identifier: baseId) { ProBadge(size: 10) }
-            }
-            HStack(spacing: 6) {
-                Button { Task { await model.toggleLike(filter) } } label: {
-                    Label("\(filter.likes)", systemImage: filter.liked == true ? "heart.fill" : "heart")
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(filter.displayName)
+                            .font(.system(featured ? .title3 : .subheadline, design: .rounded).weight(.bold))
+                            .foregroundStyle(Style.ink)
+                            .lineLimit(2)
+                        // Made on a PRO look: needs PRO, or that look opened with points.
+                        if let baseId = filter.baseId, ProLooks.isPro(identifier: baseId) { ProBadge(size: 10) }
+                    }
+                    Text("\(CityNames.flag(for: filter.creator.country)) \(filter.creator.nickname)")
                         .font(.system(.footnote, design: .rounded))
-                        .frame(minWidth: 44, minHeight: 44)
+                        .foregroundStyle(Style.faded)
+                        .lineLimit(1)
                 }
-                .accessibilityLabel(filter.liked == true ? "Liked, \(filter.likes)" : "Like, \(filter.likes)")
-                .accessibilityAddTraits(filter.liked == true ? .isSelected : [])
-                .disabled(isOwn)
-                .accessibilityIdentifier("bokki.filter.market.like.\(filter.id)")
                 Spacer(minLength: 0)
                 Menu {
-                    if let openCreator, filter.creator.id != nil {
-                        Button(action: openCreator) { Label("See all by \(filter.creator.nickname)", systemImage: "person.crop.square") }
-                    }
-                    if !isOwn {
-                        Button(role: .destructive, action: report) { Label("Report", systemImage: "flag") }
-                        Button(role: .destructive, action: block) { Label("Block \(filter.creator.nickname)", systemImage: "hand.raised") }
-                    }
+                    menuItems
                 } label: {
-                    Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                    Image(systemName: "ellipsis").foregroundStyle(Style.ink).frame(width: 36, height: 44)
                 }
                 .accessibilityLabel("More")
+            }
+            HStack(spacing: 8) {
                 Button { Task { await model.getMarketFilter(filter) } } label: {
-                    Text(UserLooks.downloaded(marketID: filter.id) != nil ? "Use" : "Get")
-                        .font(.system(.subheadline, design: .rounded).weight(.semibold))
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 44)
-                        .background(Style.yellow, in: Capsule())
+                    Text(got ? "Use" : "Get")
+                        .font(.system(.subheadline, design: .rounded).weight(.bold))
+                        .foregroundStyle(got ? Style.ink : Color.white)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(got ? Style.yellow : Style.ink, in: Capsule())
                 }
                 .disabled(model.market.busy)
                 .accessibilityIdentifier("bokki.filter.market.get.\(filter.id)")
             }
-            .foregroundStyle(Style.ink)
             if filter.advanced == true, !CameraLUTHighPerformance.isEnabled {
                 Text("This iPhone shows it without some effects.")
                     .font(.system(.caption2, design: .rounded))
                     .foregroundStyle(Style.faded)
             }
         }
-        .padding(10)
-        .background(.white.opacity(0.85), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var likeButton: some View {
+        Button { Task { await model.toggleLike(filter) } } label: {
+            Label("\(filter.likes)", systemImage: filter.liked == true ? "heart.fill" : "heart")
+                .font(.system(.footnote, design: .rounded).weight(.semibold))
+                .foregroundStyle(filter.liked == true ? Color(red: 0.86, green: 0.25, blue: 0.45) : Style.ink)
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(Color.white.opacity(0.88), in: Capsule())
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .padding(2)
+        .accessibilityLabel(filter.liked == true ? "Liked, \(filter.likes)" : "Like, \(filter.likes)")
+        .accessibilityAddTraits(filter.liked == true ? .isSelected : [])
+        .disabled(isOwn)
+        .accessibilityIdentifier("bokki.filter.market.like.\(filter.id)")
+    }
+
+    @ViewBuilder private var menuItems: some View {
+        if let openCreator, filter.creator.id != nil {
+            Button(action: openCreator) { Label("See all by \(filter.creator.nickname)", systemImage: "person.crop.square") }
+        }
+        if isOwn, let register, !filter.official, let me = model.market.me {
+            let reason = Registering.block(filter, me: me)
+            Button(action: register) {
+                Label("Register under your name", systemImage: "checkmark.seal")
+                Text(reason ?? "\(Registering.cost) points")
+            }
+            .disabled(reason != nil || model.market.busy)
+            .accessibilityIdentifier("bokki.filter.market.register.\(filter.id)")
+        }
+        if !isOwn {
+            Button(role: .destructive, action: report) { Label("Report", systemImage: "flag") }
+            Button(role: .destructive, action: block) { Label("Block \(filter.creator.nickname)", systemImage: "hand.raised") }
+        }
     }
 }
 
@@ -227,14 +327,34 @@ struct MarketImage: View {
     var body: some View {
         ZStack {
             Style.track
-            if let image { Image(uiImage: image).resizable().scaledToFill() } else { ProgressView() }
+            #if DEBUG
+            if path.hasPrefix("demo:") { Self.demo(path) }
+            #endif
+            if let image { Image(uiImage: image).resizable().scaledToFill() } else if !path.hasPrefix("demo:") { ProgressView() }
         }
         .task(id: path) {
             image = nil
+            #if DEBUG
+            if path.hasPrefix("demo:") { return }
+            #endif
             if let data = try? await model.marketClient.photo(path) { image = UIImage(data: data) }
         }
     }
 }
+
+#if DEBUG
+extension MarketImage {
+    /// `demo:<hue>:<0|1>` (a debug run without a server): a soft gradient, tinted when it is the "after".
+    @ViewBuilder static func demo(_ path: String) -> some View {
+        let parts = path.split(separator: ":")
+        let hue = parts.count > 1 ? Double(parts[1]) ?? 0.5 : 0.5
+        let after = parts.count > 2 && parts[2] == "1"
+        LinearGradient(colors: [Color(hue: hue, saturation: after ? 0.55 : 0.12, brightness: 0.95),
+                                Color(hue: (hue + 0.12).truncatingRemainder(dividingBy: 1), saturation: after ? 0.7 : 0.1, brightness: after ? 0.7 : 0.8)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+#endif
 
 /// Sharing one of the person's looks: the photo it will carry, the name it will show, the nickname and country, and the
 /// rules, which must be accepted.
@@ -253,14 +373,28 @@ struct MarketShareSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    if let preview { Image(uiImage: preview).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 12)) }
-                    if model.isSampleOpen {
-                        Text(EditorModel.sampleShareMessage)
-                            .foregroundStyle(Style.rose)
-                            .accessibilityIdentifier("bokki.filter.share.sample")
+                    VStack(alignment: .leading, spacing: 12) {
+                        Group {
+                            if let preview {
+                                Image(uiImage: preview).resizable().scaledToFill().frame(maxWidth: .infinity).frame(height: 260).clipped()
+                            } else {
+                                ZStack { Style.track; ProgressView() }.frame(height: 260)
+                            }
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .shadow(color: Style.ink.opacity(0.14), radius: 12, y: 5)
+                        if model.isSampleOpen {
+                            Text(EditorModel.sampleShareMessage)
+                                .foregroundStyle(Style.rose)
+                                .accessibilityIdentifier("bokki.filter.share.sample")
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(look.name).font(.system(.title3, design: .rounded).weight(.bold)).foregroundStyle(Style.ink)
+                            Text("\(CityNames.flag(for: country)) \(nickname.isEmpty ? (model.market.me?.nickname ?? "You") : nickname)")
+                                .font(.system(.subheadline, design: .rounded)).foregroundStyle(Style.faded)
+                        }
                     }
-                    Text("\(CityNames.flag(for: country)) \(nickname.isEmpty ? (model.market.me?.nickname ?? "You") : nickname) · \(look.name)")
-                        .font(.system(.headline, design: .rounded))
+                    .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
                 } footer: {
                     Text("Your photo with the look and without it, made smaller, with nothing else from the file.")
                 }
@@ -284,6 +418,8 @@ struct MarketShareSheet: View {
                 }
                 if let error = model.market.error { Section { Text(error).foregroundStyle(Style.rose) } }
             }
+            .scrollContentBackground(.hidden)
+            .background(Style.paper.ignoresSafeArea())
             .navigationTitle("Share \(look.name)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -328,41 +464,66 @@ struct MarketAccountView: View {
     @State private var renaming: MarketClient.Registration?
     @State private var confirmingDelete = false
 
-    private let cost = 200
+    private let cost = Registering.cost
 
     var body: some View {
         Form {
             if let me = model.market.me {
                 Section {
-                    HStack {
-                        Text("\(CityNames.flag(for: me.country)) \(me.nickname)").font(.system(.title3, design: .rounded).weight(.semibold))
-                        Spacer()
+                    VStack(spacing: 10) {
+                        Text(CityNames.flag(for: me.country))
+                            .font(.system(size: 44))
+                            .frame(width: 88, height: 88)
+                            .background(Style.yellow, in: Circle())
+                            .accessibilityHidden(true)
+                        Text(me.nickname).font(.system(.title2, design: .rounded).weight(.bold)).foregroundStyle(Style.ink)
                         Button("Change") { newNickname = me.nickname; country = me.country; editingName = true }
+                            .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                            .padding(.horizontal, 16).frame(minHeight: 44)
+                            .background(Color.white.opacity(0.9), in: Capsule())
+                            .buttonStyle(.plain)
                             .disabled(me.nicknameChangeableAt > Int(Date().timeIntervalSince1970))
+                        if me.nicknameChangeableAt > Int(Date().timeIntervalSince1970) {
+                            Text("You can change your nickname again on \(Date(timeIntervalSince1970: TimeInterval(me.nicknameChangeableAt)).formatted(date: .abbreviated, time: .omitted)).")
+                                .font(.footnote).foregroundStyle(Style.faded).multilineTextAlignment(.center)
+                        }
                     }
-                    if me.nicknameChangeableAt > Int(Date().timeIntervalSince1970) {
-                        Text("You can change your nickname again on \(Date(timeIntervalSince1970: TimeInterval(me.nicknameChangeableAt)).formatted(date: .abbreviated, time: .omitted)).")
-                            .font(.footnote).foregroundStyle(Style.faded)
-                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
                 }
+                .listRowBackground(Color.clear)
                 Section {
-                    LabeledContent("Points", value: "\(me.points.available)")
-                    if me.points.pending > 0 { LabeledContent("On the way", value: "\(me.points.pending)") }
+                    HStack(spacing: 12) {
+                        statTile("Points", "\(me.points.available)")
+                        if me.points.pending > 0 { statTile("On the way", "\(me.points.pending)") }
+                    }
+                    .listRowInsets(EdgeInsets())
                 } footer: {
                     Text("You get 1 point when a new person likes a look of yours and 1 when a new person gets one, up to 100 a day. Points from a brand-new account arrive after a day (On the way). Points can't be bought, sold or turned into money; they only work inside BOKKI Filter. Free: \(cost) points open one PRO look for good. With the unlock: \(cost) points register a look of yours under a name you choose, and they come back if it is turned down.")
                 }
+                .listRowBackground(Color.clear)
                 if !model.store.hasPro { unlocks(me) }
                 Section("Your looks on the market") {
                     if me.filters.isEmpty { Text("None yet. Share one from the colour editor.").foregroundStyle(Style.faded) }
                     ForEach(me.filters) { filter in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(filter.displayName).font(.system(.body, design: .rounded).weight(.semibold))
-                            Text("\(filter.likes) likes · \(filter.uses) gets\(filter.official ? " · registered" : "")").font(.footnote).foregroundStyle(Style.faded)
-                            if me.paid, !filter.official, !me.registrations.contains(where: { $0.filterId == filter.id && $0.status != "rejected" }) {
-                                Button("Register under your own name (\(cost) points)") { registering = filter }
-                                    .disabled(me.points.available < cost)
+                        HStack(alignment: .top, spacing: 12) {
+                            MarketImage(model: model, path: filter.photos.after)
+                                .frame(width: 64, height: 64)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(filter.displayName).font(.system(.body, design: .rounded).weight(.semibold)).foregroundStyle(Style.ink)
+                                Text("\(filter.likes) likes · \(filter.uses) gets\(filter.official ? " · registered" : "")").font(.footnote).foregroundStyle(Style.faded)
+                                if !filter.official {
+                                    let block = Registering.block(filter, me: me)
+                                    Button("Register under your own name (\(cost) points)") { registering = filter }
+                                        .font(.system(.footnote, design: .rounded).weight(.semibold))
+                                        .disabled(block != nil || model.market.busy)
+                                        .accessibilityIdentifier("bokki.filter.account.register.\(filter.id)")
+                                    if let block { Text(block).font(.caption).foregroundStyle(Style.faded) }
+                                }
                             }
                         }
+                        .padding(.vertical, 4)
                         .swipeActions { Button("Delete", role: .destructive) { Task { await model.deleteMarketFilter(filter) } } }
                     }
                 }
@@ -370,8 +531,12 @@ struct MarketAccountView: View {
                     Section {
                         ForEach(me.registrations) { r in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("\(CityNames.flag(for: r.country)) \(r.name)").font(.system(.body, design: .rounded).weight(.semibold))
-                                Text(Self.status(r)).font(.footnote).foregroundStyle(Style.faded)
+                                Text("\(CityNames.flag(for: r.country)) \(r.name)").font(.system(.body, design: .rounded).weight(.semibold)).foregroundStyle(Style.ink)
+                                Text(Self.status(r))
+                                    .font(.system(.caption, design: .rounded).weight(.semibold))
+                                    .foregroundStyle(Style.ink)
+                                    .padding(.horizontal, 10).padding(.vertical, 4)
+                                    .background(Self.statusColor(r), in: Capsule())
                                 if let note = r.note, !note.isEmpty { Text(note).font(.footnote) }
                                 if r.status == "needs_rename" { Button("Send a new name") { renaming = r } }
                             }
@@ -397,7 +562,10 @@ struct MarketAccountView: View {
             }
             if let error = model.market.error, model.market.me != nil { Section { Text(error).foregroundStyle(Style.rose) } }
         }
+        .scrollContentBackground(.hidden)
+        .background(Style.paper.ignoresSafeArea())
         .navigationTitle("Your account")
+        .navigationBarTitleDisplayMode(.inline)
         .task { await model.refreshMarketAccount() }
         .sheet(isPresented: $editingName) {
             NavigationStack {
@@ -424,10 +592,7 @@ struct MarketAccountView: View {
             .presentationDetents([.medium])
         }
         .sheet(item: $registering) { filter in
-            RegistrationSheet(title: "Register \(filter.displayName)", country: model.market.me?.country ?? model.accountCountry,
-                              note: "Uses \(cost) points. We look at every name and may ask for another; turned down, the points come back.") { name, country in
-                await model.requestRegistration(of: filter, name: name, country: country)
-            }
+            RegistrationSheet.register(filter, model: model)
         }
         .sheet(item: $renaming) { r in
             RegistrationSheet(title: "A new name", country: r.country, note: r.note ?? "") { name, country in
@@ -462,6 +627,26 @@ struct MarketAccountView: View {
         }
     }
 
+    /// Waiting is yellow, good news is blue, a name to change or a no is pink.
+    static func statusColor(_ r: MarketClient.Registration) -> Color {
+        switch r.status {
+        case "approved", "shipped": Style.sky
+        case "needs_rename", "rejected": Style.pink
+        default: Style.yellow
+        }
+    }
+
+    private func statTile(_ title: String, _ value: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(.system(.title, design: .rounded).weight(.bold)).foregroundStyle(Style.ink)
+            Text(title).font(.system(.footnote, design: .rounded)).foregroundStyle(Style.faded)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 14)
+        .background(Color.white.opacity(0.85), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
     static func status(_ r: MarketClient.Registration) -> String {
         switch r.status {
         case "pending": "Waiting for review"
@@ -484,6 +669,14 @@ private struct RegistrationSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     private var problem: NameRules.Problem? { name.isEmpty ? nil : NameRules.registrationProblem(name) }
+
+    /// Sending one of the person's looks for registration, from its card or from the account.
+    static func register(_ filter: MarketClient.Filter, model: EditorModel) -> RegistrationSheet {
+        RegistrationSheet(title: "Register \(filter.displayName)", country: model.market.me?.country ?? model.accountCountry,
+                          note: "Uses \(Registering.cost) points. We look at every name and may ask for another; turned down, the points come back.") { name, country in
+            await model.requestRegistration(of: filter, name: name, country: country)
+        }
+    }
 
     var body: some View {
         NavigationStack {

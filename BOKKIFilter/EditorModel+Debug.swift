@@ -127,4 +127,35 @@ extension EditorModel {
         if arguments.contains("-BokkiDemoFacesOff") { usesFaces = false }
     }
     #endif
+
+    #if DEBUG
+    /// `-BokkiDemoMarket`: opens the market with made-up looks (no server): for looking at the screen.
+    func openDebugMarket() {
+        guard ProcessInfo.processInfo.arguments.contains("-BokkiDemoMarket") else { return }
+        Self.demoMarket = true
+        let makers: [(String, String, String)] = [("Kyoto Film", "U_MO_C", "KR"), ("Paris Rain", "mina.k", "FR"), ("Lisbon Gold", "tomas_p", "PT"),
+                                                    ("Seoul Night", "bokki", "KR"), ("Oslo Frost", "ingrid", "NO"), ("Tokyo Pop", "ren", "JP")]
+        market.filters = makers.enumerated().map { i, m in
+            MarketClient.Filter(id: "demo\(i)", name: m.0, displayName: "\(m.0) \u{00B7} City", city: "City", cityId: i, cityCountry: m.2, official: false,
+                                creator: .init(id: "c\(i)", nickname: m.1, country: m.2), baseId: i % 2 == 0 ? "shotguide-kyoto_film" : nil,
+                                advanced: false, likes: 120 - i * 17, uses: 300 - i * 40, liked: i == 1, createdAt: 0,
+                                photos: .init(after: "demo:\(Double(i) / 6 + 0.05):1", before: "demo:\(Double(i) / 6 + 0.05):0"))
+        }
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-BokkiDemoMarketAccount") {
+            let mine = market.filters.prefix(3).map { f in
+                "{\"id\":\"\(f.id)\",\"name\":\"\(f.name)\",\"displayName\":\"\(f.displayName)\",\"city\":\"City\",\"cityId\":1,\"cityCountry\":\"KR\",\"official\":\(f.id == "demo2"),\"creator\":{\"id\":\"me\",\"nickname\":\"U_MO_C\",\"country\":\"KR\"},\"baseId\":null,\"likes\":\(f.likes),\"uses\":\(f.uses),\"createdAt\":0,\"photos\":{\"after\":\"\(f.photos.after)\",\"before\":\"\(f.photos.before)\"}}"
+            }.joined(separator: ",")
+            let json = """
+            {"id":"me","nickname":"U_MO_C","nicknameIsDefault":false,"nicknameChangeableAt":4000000000,"country":"KR","acceptedTerms":true,"paid":true,
+             "banned":false,"points":{"available":340,"pending":12},"unlocks":[],"filters":[\(mine)],
+             "registrations":[{"id":"r1","filterId":"demo0","name":"Daegu Film","country":"KR","status":"pending","note":null,"shippedVersion":null},
+                              {"id":"r2","filterId":"demo1","name":"Busan Rain","country":"KR","status":"needs_rename","note":"Could you pick another name?","shippedVersion":null}]}
+            """
+            market.me = try? JSONDecoder().decode(MarketClient.Me.self, from: Data(json.utf8))
+            market.showsAccount = true
+        }
+        market.shows = true
+    }
+    #endif
 }

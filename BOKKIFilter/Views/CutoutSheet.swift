@@ -45,6 +45,19 @@ struct CutoutSheet: View {
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("bokki.filter.cutout.tool")
+                    if tool == .pick {
+                        slider("Sensitivity", value: Binding(get: { model.pickSensitivity }, set: { model.pickSensitivity = $0 }),
+                               range: 0...1, id: "sensitivity", step: 0.5)
+                    }
+                    if tool == .lasso {
+                        Toggle("Magnetic", isOn: $model.magneticLasso)
+                            .font(.system(.footnote, design: .rounded))
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("bokki.filter.cutout.magnetic")
+                        if model.magneticLasso {
+                            slider("Sensitivity", value: $model.lassoSensitivity, range: 0...1, id: "lasso-sensitivity")
+                        }
+                    }
                     if tool == .brush || tool == .erase { slider("Brush", value: $brush, range: 0.01...0.12, id: "brush") }
                     slider("Blend width", adjusts: true, value: Binding(get: { model.cutout?.feather ?? 0 }, set: { model.setBlend($0) }),
                            range: Cutout.featherRange, id: "blend")
@@ -59,6 +72,8 @@ struct CutoutSheet: View {
         .background(Style.paper)
         .tint(Style.rose)
         .presentationDetents([.large])
+        .onChange(of: adjusting) { model.dragging = adjusting }
+        .onDisappear { model.dragging = false }
     }
 
     /// Clear on the left; Undo and Redo as round buttons on the right, just under the picture where the thumb is.
@@ -179,7 +194,7 @@ struct CutoutSheet: View {
     }
 
     private func slider(_ title: String, part: EditorModel.CutoutPart? = nil, adjusts: Bool = false, value: Binding<Double>,
-                        range: ClosedRange<Double>, id: String) -> some View {
+                        range: ClosedRange<Double>, id: String, step: Double? = nil) -> some View {
         HStack(spacing: 10) {
             Group {
                 if let part {
@@ -202,7 +217,11 @@ struct CutoutSheet: View {
                 }
             }
             .frame(width: 156, alignment: .leading)
-            Slider(value: value, in: range, onEditingChanged: { if adjusts { adjusting = $0 } }).accessibilityLabel(title).accessibilityIdentifier("bokki.filter.cutout.\(id)")
+            Group {
+                if let step { Slider(value: value, in: range, step: step, onEditingChanged: { if adjusts { adjusting = $0 } }) }
+                else { Slider(value: value, in: range, onEditingChanged: { if adjusts { adjusting = $0 } }) }
+            }
+            .accessibilityLabel(title).accessibilityIdentifier("bokki.filter.cutout.\(id)")
             Text(verbatim: String(format: "%.0f%%", (value.wrappedValue - range.lowerBound) / (range.upperBound - range.lowerBound) * 100))
                 .font(.system(.caption, design: .monospaced)).frame(width: 40, alignment: .trailing)
         }

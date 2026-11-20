@@ -241,12 +241,20 @@ final class EditorModel {
     @ObservationIgnored var samCache: (key: ObjectIdentifier, embedding: MobileSAM.Embedding)?
     var cutoutOverlay: UIImage?
     /// The chosen part's outline alone, for while the filter is being adjusted (made when asked for, once per change).
-    @ObservationIgnored var cutoutOutlineCache: (revision: Int, image: UIImage?)?
+    @ObservationIgnored var cutoutOutlineCache: (revision: Int, feather: Double, image: UIImage?)?
     /// Undo and redo in the cut-out.
     var cutoutHistory = MaskHistory()
     var showsCutout = false
     /// Something is chosen in the cut-out. An empty one takes nothing: the whole picture takes the look again.
     var cutoutHasPixels = false
+    /// A slider is being dragged: the picture is drawn smaller until the finger lifts, so it keeps up (`draftSide`).
+    var dragging = false
+    nonisolated static let draftSide: CGFloat = 1024
+    /// How much a tap with Pick takes: 1 the whole thing, 0.5 the thing, 0 a part (see `MobileSAM.choose`).
+    var pickSensitivity = 1.0
+    /// The lasso follows the photo's edges (`MagneticLasso`); `lassoSensitivity` is how far and how faint an edge may pull the line.
+    var magneticLasso = true
+    var lassoSensitivity = 0.5
     var activeCutout: Cutout? { cutoutHasPixels ? cutout : nil }
     var strength = 10.0 {
         didSet { if oldValue != strength { syncFavorite() } }
@@ -374,7 +382,7 @@ final class EditorModel {
 
     /// Changes whenever the picture or its graphs have to be drawn again.
     var renderKey: String {
-        "\(opened)|\(looks.count)|\(selected)|\(strength)|\(usesFaces)|\(logKey)|\(recipeRevision)|\(referenceKey)|\(matchKey)|\(light.key)|\(activeCutout?.key ?? "-")"
+        "\(opened)|\(looks.count)|\(selected)|\(strength)|\(usesFaces)|\(logKey)|\(recipeRevision)|\(referenceKey)|\(matchKey)|\(light.key)|\(activeCutout?.key ?? "-")|\(dragging)"
     }
 
     var showsEditor: Bool { photo != nil || player != nil }
@@ -416,6 +424,7 @@ final class EditorModel {
         #if DEBUG
         if !early { await openDebugPhoto() }
         await openDebugAlbum()
+        openDebugMarket()
         #endif
     }
 
@@ -619,7 +628,8 @@ final class EditorModel {
         // "Original" has nothing to draw, unless the colour correction changes the picture.
         // A cut-out can give its parts looks of their own, so it has something to draw even when the whole picture is the original.
         guard look.cube != nil || correction != nil || matchAdjustment != nil || !light.isEmpty || activeCutout != nil else { graded = nil; return }
-        let image = await engine.preview(photo, look: look, intensity: intensity, usesFaces: usesFaces, preCorrection: previewCorrection, light: light, cutout: activeCutout)
+        let image = await engine.preview(photo, look: look, intensity: intensity, usesFaces: usesFaces, preCorrection: previewCorrection, light: light,
+                                         cutout: activeCutout, side: dragging ? Self.draftSide : nil)
         if !Task.isCancelled { graded = image }
     }
 

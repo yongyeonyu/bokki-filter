@@ -83,8 +83,21 @@ extension EditorModel {
     /// The lasso: a loop drawn round a thing (0...1, top left first). MobileSAM finds the thing in the loop's box and its outline
     /// is kept inside the loop (with a little room, so an edge the line just touches stays whole). When the model is missing or
     /// finds next to nothing in the loop, the loop itself is the choice. Either way the edge is then fitted to the photo.
-    func selectInLoop(_ loop: [CGPoint]) async {
-        guard let photo, let canvas = cutoutCanvas, loop.count >= 3 else { return }
+    func selectInLoop(_ drawn: [CGPoint]) async {
+        guard let photo, let canvas = cutoutCanvas, drawn.count >= 3 else { return }
+        // Magnetic: the line is pulled onto the photo's edges and is the choice as it is (no model in between).
+        if magneticLasso {
+            let image = photo.preview, sensitivity = lassoSensitivity
+            let snapped = await Task.detached(priority: .userInitiated) { MagneticLasso.snap(drawn, in: image, sensitivity: sensitivity) }.value
+            guard self.photo?.source === photo.source, canvas === cutoutCanvas, let tight = canvas.blank() else { return }
+            tight.fill(loop: snapped, grow: 0)
+            guard tight.coverage > 0.0005, let result = tight.image else { return }
+            recordCutoutStep()
+            canvas.add(from: result)
+            commitCutout()
+            return
+        }
+        let loop = drawn
         let xs = loop.map(\.x), ys = loop.map(\.y)
         let box = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
         guard box.width > 0.01 || box.height > 0.01 else { return }
@@ -127,11 +140,12 @@ extension EditorModel {
         let key = ObjectIdentifier(photo.source)
         let cached = samCache?.key == key ? samCache?.embedding : nil
         let size = (canvas.width, canvas.height)
+        let sensitivity = pickSensitivity
         let attempt: (found: CGImage?, embedding: MobileSAM.Embedding?) = await Task.detached(priority: .userInitiated) {
             if let tap, MobileSAM.isAvailable {
                 do {
                     let embedding = try cached ?? MobileSAM.shared.embed(image)
-                    let coarse = try MobileSAM.shared.mask(at: tap, in: embedding)
+                    let coarse = try MobileSAM.shared.mask(at: tap, in: embedding, sensitivity: sensitivity)
                     // The model's outline is a quarter of its square: the photo's own edges place it exactly.
                     return (MaskEdges.refine(coarse, guide: image, width: size.0, height: size.1) ?? coarse, embedding)
                 } catch {
@@ -216,25 +230,36 @@ extension EditorModel {
         cutoutOverlay = Self.overlay(of: image)
     }
 
-    /// Only the edge of the chosen part, so the picture under it can be judged while the filter is adjusted.
+    /// Only the edge of the chosen part, so the picture under it can be judged while the filter is adjusted. The line is as
+    /// wide and as soft as the join Blend width makes: brightest where the two sides meet half and half, fading out where
+    /// one side takes over.
     func cutoutOutline() -> UIImage? {
-        guard let canvas = cutoutCanvas, let revision = cutout?.revision else { return nil }
-        if let cache = cutoutOutlineCache, cache.revision == revision { return cache.image }
-        let image = canvas.image.flatMap(Self.outline(of:))
-        cutoutOutlineCache = (revision, image)
+        guard let canvas = cutoutCanvas, let current = cutout else { return nil }
+        let feather = current.feather
+        if let cache = cutoutOutlineCache, cache.revision == current.revision, cache.feather == feather { return cache.image }
+        let image = canvas.image.flatMap { Self.outline(of: $0, feather: feather) }
+        cutoutOutlineCache = (current.revision, feather, image)
         return image
     }
 
-    nonisolated static func outline(of mask: CGImage) -> UIImage? {
+    private nonisolated static let outlineContext = CIContext(options: [.cacheIntermediates: false])
+
+    /// The join between the chosen part and the rest, in white. `feather` softens the mask the way `Cutout` does on the
+    /// picture (a fraction of the shorter side); 0 still draws a thin line.
+    nonisolated static func outline(of mask: CGImage, feather: Double = 0) -> UIImage? {
         let input = CIImage(cgImage: mask, options: [.colorSpace: NSNull()])
-        let radius = max(1.5, Double(max(mask.width, mask.height)) / 300)
-        let edge = input.clampedToExtent().applyingFilter("CIMorphologyGradient", parameters: [kCIInputRadiusKey: radius]).cropped(to: input.extent)
-        let drawn = edge.applyingFilter("CIColorMatrix", parameters: [
+        let thin = max(1.5, Double(max(mask.width, mask.height)) / 300)
+        let feather = Cutout.clamped(feather, Cutout.featherRange, 0)
+        let sigma = max(feather * Double(min(mask.width, mask.height)), thin * 0.75)
+        let soft = input.clampedToExtent().applyingGaussianBlur(sigma: sigma).cropped(to: input.extent)
+        // a·(1 − a): 0 on either side, highest (¼) in the middle of the join.
+        let band = soft.applyingFilter("CIColorInvert").applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: soft])
+        let drawn = band.applyingFilter("CIColorMatrix", parameters: [
             "inputRVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 0),
-            "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputAVector": CIVector(x: 1.6, y: 0, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputAVector": CIVector(x: 3.8, y: 0, z: 0, w: 0),
             "inputBiasVector": CIVector(x: 1, y: 1, z: 1, w: 0),
         ])
-        return CIContext().createCGImage(drawn, from: input.extent).map { UIImage(cgImage: $0) }
+        return outlineContext.createCGImage(drawn, from: input.extent).map { UIImage(cgImage: $0) }
     }
 
     /// The mask as a red wash, for showing where it is.

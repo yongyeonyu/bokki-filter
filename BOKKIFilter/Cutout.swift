@@ -80,7 +80,7 @@ struct Cutout: @unchecked Sendable {
         ]).cropped(to: extent)
     }
 
-    private static func clamped(_ value: Double, _ range: ClosedRange<Double>, _ neutral: Double) -> Double {
+    static func clamped(_ value: Double, _ range: ClosedRange<Double>, _ neutral: Double) -> Double {
         value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : neutral
     }
 }
@@ -242,12 +242,11 @@ struct MaskHistory {
 /// Makes a mask's edge follow the photo: a guided filter (He et al.; the photo's brightness is the guide) moves the soft edge of a
 /// coarse mask onto the picture's own edges, then the edge is made firm again. On the device, in a few passes over the pixels.
 enum MaskEdges {
-    /// `mask` of any size; the answer is `width` × `height`. Nil if the pictures cannot be read (then use the mask as it is).
-    static func refine(_ mask: CGImage, guide: CIImage, width: Int, height: Int) -> CGImage? {
+    /// The photo at `width` × `height` as brightness 0...1, top row first.
+    static func brightness(of guide: CIImage, width: Int, height: Int) -> [Float]? {
         let extent = guide.extent
-        guard width > 0, height > 0, mask.width > 0, mask.height > 0, !extent.isInfinite, extent.width > 0, extent.height > 0 else { return nil }
+        guard width > 0, height > 0, !extent.isInfinite, extent.width > 0, extent.height > 0 else { return nil }
         let n = width * height
-        // The photo at the mask's size, as brightness 0...1.
         var rgba = [UInt8](repeating: 0, count: n * 4)
         let photo = guide.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
             .transformed(by: CGAffineTransform(scaleX: CGFloat(width) / extent.width, y: CGFloat(height) / extent.height))
@@ -258,6 +257,15 @@ enum MaskEdges {
         for i in 0..<n {
             luma[i] = (0.299 * Float(rgba[i * 4]) + 0.587 * Float(rgba[i * 4 + 1]) + 0.114 * Float(rgba[i * 4 + 2])) / 255
         }
+        return luma
+    }
+
+    /// `mask` of any size; the answer is `width` × `height`. Nil if the pictures cannot be read (then use the mask as it is).
+    static func refine(_ mask: CGImage, guide: CIImage, width: Int, height: Int) -> CGImage? {
+        let extent = guide.extent
+        guard width > 0, height > 0, mask.width > 0, mask.height > 0, !extent.isInfinite, extent.width > 0, extent.height > 0 else { return nil }
+        let n = width * height
+        guard let luma = brightness(of: guide, width: width, height: height) else { return nil }
         // The mask stretched smoothly to the same size (both top row first).
         var bytes = [UInt8](repeating: 0, count: n)
         guard let context = CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
@@ -350,5 +358,137 @@ enum VisionCutout {
         let w = CVPixelBufferGetWidth(buffer), h = CVPixelBufferGetHeight(buffer), row = CVPixelBufferGetBytesPerRow(buffer)
         let x = min(w - 1, max(0, Int(point.x * CGFloat(w)))), y = min(h - 1, max(0, Int(point.y * CGFloat(h))))
         return Int(base.load(fromByteOffset: y * row + x, as: UInt8.self))
+    }
+}
+
+/// The magnetic lasso: a loop drawn by hand is pulled onto the nearest edges of the photo. Along the line, each point may move
+/// across it (up to `reach`) to where the photo's edge is strongest; moving a lot from one point to the next costs, so the
+/// result is one smooth line, not a scatter. Where there is no edge worth following the line stays where it was drawn.
+enum MagneticLasso {
+    /// How far and how weak an edge may be to pull the line: `sensitivity` 0 barely moves it, 1 reaches far and follows faint edges.
+    static func reach(sensitivity: Double) -> Double { 0.01 + 0.05 * min(max(sensitivity, 0), 1) }
+    static func threshold(sensitivity: Double) -> Float { Float((1 - min(max(sensitivity, 0), 1)) * 0.5) }
+
+    /// `loop` in 0...1 across the picture (top left first); the answer is in the same terms. The input comes back unchanged when
+    /// the photo cannot be read or the loop is too short to follow.
+    static func snap(_ loop: [CGPoint], in image: CIImage, sensitivity: Double, side: Int = 800) -> [CGPoint] {
+        let extent = image.extent
+        guard loop.count >= 4, !extent.isInfinite, extent.width > 0, extent.height > 0 else { return loop }
+        let k = CGFloat(side) / max(extent.width, extent.height)
+        let width = max(8, Int((extent.width * k).rounded())), height = max(8, Int((extent.height * k).rounded()))
+        guard let luma = MaskEdges.brightness(of: image, width: width, height: height) else { return loop }
+        let edges = edgeStrength(luma, width: width, height: height)
+        let snapped = snap(loop, edges: edges, width: width, height: height, sensitivity: sensitivity)
+        return snapped
+    }
+
+    /// 0...1 edge strength: the Sobel gradient of the slightly softened brightness, scaled so that the strong edges are 1.
+    static func edgeStrength(_ luma: [Float], width: Int, height: Int) -> [Float] {
+        let soft = MaskEdges.box(luma, width, height, 1)
+        var mag = [Float](repeating: 0, count: width * height)
+        guard width > 2, height > 2 else { return mag }
+        for y in 1..<(height - 1) {
+            for x in 1..<(width - 1) {
+                let i = y * width + x
+                let gx = (soft[i - width + 1] + 2 * soft[i + 1] + soft[i + width + 1]) - (soft[i - width - 1] + 2 * soft[i - 1] + soft[i + width - 1])
+                let gy = (soft[i + width - 1] + 2 * soft[i + width] + soft[i + width + 1]) - (soft[i - width - 1] + 2 * soft[i - width] + soft[i - width + 1])
+                mag[i] = (gx * gx + gy * gy).squareRoot()
+            }
+        }
+        // Scaled by a high percentile, so one glint does not make every other edge look weak.
+        let sorted = mag.sorted()
+        let top = max(sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.98))], 0.02)
+        return mag.map { min(1, $0 / top) }
+    }
+
+    static func snap(_ loop: [CGPoint], edges: [Float], width: Int, height: Int, sensitivity: Double) -> [CGPoint] {
+        let long = Double(max(width, height))
+        let reachPx = max(1, Int((reach(sensitivity: sensitivity) * long).rounded()))
+        let floor = threshold(sensitivity: sensitivity)
+        // The line as pixels, then evenly spaced points (about 3 px apart) along it.
+        let pixels = loop.map { CGPoint(x: $0.x * Double(width), y: $0.y * Double(height)) }
+        let points = resample(pixels, spacing: 3)
+        guard points.count >= 8 else { return loop }
+        let n = points.count
+        // Across the line at each point: the normal from its neighbours.
+        let normals: [CGPoint] = (0..<n).map { i in
+            let a = points[(i + n - 2) % n], b = points[(i + 2) % n]
+            let dx = b.x - a.x, dy = b.y - a.y, length = max((dx * dx + dy * dy).squareRoot(), 1e-6)
+            return CGPoint(x: -dy / length, y: dx / length)
+        }
+        func edge(_ x: Double, _ y: Double) -> Float {
+            let ix = Int(x.rounded()), iy = Int(y.rounded())
+            guard ix >= 0, iy >= 0, ix < width, iy < height else { return 0 }
+            return edges[iy * width + ix]
+        }
+        let states = 2 * reachPx + 1
+        func gain(_ i: Int, _ s: Int) -> Float {
+            let o = Double(s - reachPx)
+            let e = edge(points[i].x + normals[i].x * o, points[i].y + normals[i].y * o)
+            let strength = e > floor ? (e - floor) / max(1 - floor, 0.05) : 0
+            // A small pull back to the drawn line, so a faint edge far away does not beat the line where it is.
+            return strength - 0.15 * Float(abs(Int(o))) / Float(reachPx)
+        }
+        // The best smooth path over the loop taken twice round, so that its end meets its start; the second round is kept.
+        let total = 2 * n
+        var score = [Float](repeating: 0, count: states), next = score
+        var back = [[Int16]](repeating: [Int16](repeating: 0, count: states), count: total)
+        let jump = 0.12 as Float, maxStep = 2
+        for t in 0..<total {
+            let i = t % n
+            for s in 0..<states {
+                var best = -Float.infinity, from = s
+                if t == 0 { best = 0 } else {
+                    for d in -maxStep...maxStep {
+                        let p = s + d
+                        guard p >= 0, p < states else { continue }
+                        let value = score[p] - jump * Float(abs(d))
+                        if value > best { best = value; from = p }
+                    }
+                }
+                next[s] = best + gain(i, s)
+                back[t][s] = Int16(from)
+            }
+            swap(&score, &next)
+        }
+        var state = score.indices.max { score[$0] < score[$1] } ?? reachPx
+        var chosen = [Int](repeating: reachPx, count: total)
+        for t in stride(from: total - 1, through: 0, by: -1) {
+            chosen[t] = state
+            state = Int(back[t][state])
+        }
+        let moved: [CGPoint] = (0..<n).map { i in
+            let o = Double(chosen[n + i] - reachPx)
+            return CGPoint(x: points[i].x + normals[i].x * o, y: points[i].y + normals[i].y * o)
+        }
+        // One light smoothing round, so single steps of a pixel do not show.
+        let smooth: [CGPoint] = (0..<n).map { i in
+            let a = moved[(i + n - 1) % n], b = moved[i], c = moved[(i + 1) % n]
+            return CGPoint(x: (a.x + 2 * b.x + c.x) / 4, y: (a.y + 2 * b.y + c.y) / 4)
+        }
+        return smooth.map { CGPoint(x: min(max($0.x / Double(width), 0), 1), y: min(max($0.y / Double(height), 0), 1)) }
+    }
+
+    /// Points `spacing` apart along the closed line through `points` (the last joins the first).
+    static func resample(_ points: [CGPoint], spacing: Double) -> [CGPoint] {
+        guard points.count >= 2 else { return points }
+        var closed = points
+        if let first = points.first, let last = points.last, hypot(first.x - last.x, first.y - last.y) > 0.5 { closed.append(first) }
+        var out: [CGPoint] = [closed[0]]
+        var carried = 0.0
+        for i in 1..<closed.count {
+            let a = closed[i - 1], b = closed[i]
+            let length = hypot(b.x - a.x, b.y - a.y)
+            guard length > 0 else { continue }
+            var at = spacing - carried
+            while at <= length {
+                let t = at / length
+                out.append(CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t))
+                at += spacing
+            }
+            carried = length - (at - spacing)
+        }
+        if out.count > 1, let first = out.first, let last = out.last, hypot(first.x - last.x, first.y - last.y) < spacing * 0.5 { out.removeLast() }
+        return out
     }
 }

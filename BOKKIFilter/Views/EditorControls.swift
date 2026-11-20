@@ -212,7 +212,7 @@ struct StrengthControl: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Slider(value: $model.strength, in: 1...10, step: 1)
+            Slider(value: $model.strength, in: 1...10, step: 1, onEditingChanged: { model.dragging = $0 })
                 .tint(Style.rose)
                 .accessibilityLabel("Filter strength")
             Text(verbatim: "\(Int(model.strength))")

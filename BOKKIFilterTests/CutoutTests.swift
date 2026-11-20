@@ -242,6 +242,15 @@ struct MobileSAMTests {
         #expect(MobileSAM.choose(scores: [], coverage: []) == 0)
     }
 
+    @Test func theSensitivityTakesAPartTheThingOrTheWhole() {
+        let scores = [0.77, 1.0, 0.99], coverage = [0.03, 0.15, 0.21]
+        #expect(MobileSAM.choose(scores: scores, coverage: coverage, sensitivity: 1) == 2, "full: as before")
+        #expect(MobileSAM.choose(scores: scores, coverage: coverage, sensitivity: 0.5) == 1, "middle: the middle-sized outline")
+        #expect(MobileSAM.choose(scores: scores, coverage: coverage, sensitivity: 0) == 0, "low: the smallest")
+        #expect(MobileSAM.choose(scores: [0.9, 0.2, 0.5], coverage: [0.4, 0.01, 0.2], sensitivity: 0) == 1, "smallest by size, not by score")
+        #expect(MobileSAM.choose(scores: [], coverage: [], sensitivity: 0) == 0)
+    }
+
     @Test func theTapBecomesAPromptOfTheRightShape() throws {
         let gaussian = (0..<2).map { r in (0..<128).map { Double($0 + r) / 64 } }
         let weights = MobileSAM.PromptWeights(gaussian: gaussian, positive: [Double](repeating: 0.5, count: 256), noMask: [Double](repeating: 0, count: 256))
@@ -414,6 +423,28 @@ struct CutoutEditingTests {
         #expect((0..<8).map { alpha(0.25 + Double($0 - 4) * 0.002, 0.5) }.max()! > 150, "the edge is drawn")
     }
 
+    @Test func theOutlineIsAsWideAndSoftAsTheBlend() throws {
+        let canvas = try #require(MaskCanvas(shape: CGSize(width: 200, height: 200), side: 200))
+        canvas.fill(loop: [CGPoint(x: 0.25, y: 0.25), CGPoint(x: 0.75, y: 0.25), CGPoint(x: 0.75, y: 0.75), CGPoint(x: 0.25, y: 0.75)], grow: 0)
+        let mask = try #require(canvas.image)
+        func row(_ feather: Double) throws -> [Int] {
+            let outline = try #require(EditorModel.outline(of: mask, feather: feather)?.cgImage)
+            var data = [UInt8](repeating: 0, count: outline.width * 4)
+            let context = try #require(CGContext(data: &data, width: outline.width, height: 1, bitsPerComponent: 8, bytesPerRow: outline.width * 4,
+                                                 space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(outline, in: CGRect(x: 0, y: -(outline.height / 2), width: outline.width, height: outline.height))
+            return (0..<outline.width).map { Int(data[$0 * 4 + 3]) }
+        }
+        let hard = try row(0), soft = try row(0.06)
+        func width(_ alphas: [Int]) -> Int { alphas.filter { $0 > 40 }.count }
+        #expect(width(soft) > width(hard) * 3, "a wider blend draws a wider line (\(width(hard)) → \(width(soft)))")
+        #expect(soft[100] < 10 && soft[2] < 10, "the middle and the far outside stay clear")
+        let side = Array(soft[20...80])
+        let peak = try #require(side.max())
+        #expect(peak > 150, "the middle of the join is bright")
+        #expect(side.filter { $0 > 15 && $0 < peak / 2 }.count >= 6, "and it fades out: soft, not a hard band")
+    }
+
     @Test func theBoxMeanIsTheMeanOfTheWindow() {
         let x: [Float] = [1, 2, 3, 4, 5, 6, 7, 8, 9]
         let mean = MaskEdges.box(x, 3, 3, 1)
@@ -484,6 +515,8 @@ struct CutoutUndoModelTests {
                           entitlements: { Store.Entitlements(trialStart: nil, unlocked: true) }, trustedTime: { nil })
         await store.refreshEntitlements()
         let model = EditorModel(store: store, defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        // The model's way (Magnetic off): a rough loop is enough, the thing in it is found.
+        model.magneticLasso = false
         await model.open(try Data(contentsOf: url))
         model.openCutout()
         // Where the person is, from a tap.
@@ -513,6 +546,15 @@ struct CutoutUndoModelTests {
         model.undoCutout()
         #expect(!model.cutoutHasPixels, "the lasso is one step")
         _ = tapped
+        // Magnetic (the default): the line itself is the choice, pulled to edges, kept inside the loop's own reach.
+        model.magneticLasso = true
+        await model.selectInLoop(loop)
+        #expect(model.cutoutHasPixels)
+        #expect(canvas.coverage < loopShare * 1.05, "not beyond the loop (\(canvas.coverage) of \(loopShare))")
+        #expect(canvas.value(at: CGPoint(x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2)) > 0.9, "the middle is in")
+        #expect(canvas.value(at: CGPoint(x: box.minX - 3 * pad, y: box.minY - 3 * pad)) < 0.1, "far outside is out")
+        model.undoCutout()
+        #expect(!model.cutoutHasPixels, "one step too")
     }
 }
 
@@ -567,5 +609,85 @@ struct CutoutLookTests {
         let otherWhole = try #require(await engine.preview(photo, look: other, intensity: 1))
         #expect(try distance(pixel(mixed, 0.1, 0.1), pixel(otherWhole, 0.1, 0.1)) <= 3, "outside: the background's look")
         #expect(try distance(pixel(mixed, 0.5, 0.6), pixel(whole, 0.5, 0.6)) <= 3, "inside: the picture's look")
+    }
+}
+
+struct MagneticLassoTests {
+    /// A white rectangle (x 200...440, y 150...330 in a 640 × 480 picture, top row first) on black.
+    private func picture() throws -> CIImage {
+        let space = CGColorSpaceCreateDeviceRGB()
+        let context = try #require(CGContext(data: nil, width: 640, height: 480, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(gray: 0.1, alpha: 1); context.fill(CGRect(x: 0, y: 0, width: 640, height: 480))
+        context.setFillColor(gray: 0.9, alpha: 1); context.fill(CGRect(x: 200, y: 480 - 330, width: 240, height: 180))
+        return CIImage(cgImage: try #require(context.makeImage()))
+    }
+
+    /// How far a point (0...1) is from the rectangle's outline, in pixels.
+    private func distance(_ p: CGPoint) -> Double {
+        let x = p.x * 640, y = p.y * 480
+        let dx = max(200 - x, 0, x - 440), dy = max(150 - y, 0, y - 330)
+        if dx > 0 || dy > 0 { return hypot(dx, dy) }
+        return min(x - 200, 440 - x, y - 150, 330 - y)
+    }
+
+    /// A loop round the rectangle, `gap` pixels outside it.
+    private func loop(gap: Double) -> [CGPoint] {
+        let l = 200 - gap, r = 440 + gap, t = 150 - gap, b = 330 + gap
+        let corners = [(l, t), (r, t), (r, b), (l, b), (l, t)]
+        var out: [CGPoint] = []
+        for i in 0..<4 {
+            for k in 0..<30 {
+                let f = Double(k) / 30
+                out.append(CGPoint(x: (corners[i].0 + (corners[i + 1].0 - corners[i].0) * f) / 640,
+                                   y: (corners[i].1 + (corners[i + 1].1 - corners[i].1) * f) / 480))
+            }
+        }
+        return out
+    }
+
+    @Test func aLooseLoopIsPulledOntoTheEdge() throws {
+        let image = try picture()
+        let drawn = loop(gap: 10)
+        let snapped = MagneticLasso.snap(drawn, in: image, sensitivity: 0.5)
+        let before = drawn.map(distance).reduce(0, +) / Double(drawn.count)
+        let after = snapped.map(distance).reduce(0, +) / Double(snapped.count)
+        #expect(before > 9, "drawn about ten pixels off")
+        #expect(after < 2.5, "and snapped to within a couple of pixels (\(after))")
+    }
+
+    @Test func theLowestSensitivityReachesLessThanTheHighest() throws {
+        let image = try picture()
+        let drawn = loop(gap: 14)
+        let low = MagneticLasso.snap(drawn, in: image, sensitivity: 0)
+        let high = MagneticLasso.snap(drawn, in: image, sensitivity: 1)
+        let meanLow = low.map(distance).reduce(0, +) / Double(low.count), meanHigh = high.map(distance).reduce(0, +) / Double(high.count)
+        #expect(meanLow > 6, "too far for a low reach: it stays near where it was drawn (\(meanLow))")
+        #expect(meanHigh < 3, "a high reach gets there (\(meanHigh))")
+    }
+
+    @Test func aLineWithNoEdgeNearItStaysWhereItWasDrawn() throws {
+        let image = try picture()
+        let drawn = loop(gap: 70)
+        let snapped = MagneticLasso.snap(drawn, in: image, sensitivity: 0.5)
+        #expect(snapped.count > 10)
+        let meanAfter = snapped.map(distance).reduce(0, +) / Double(snapped.count)
+        #expect(meanAfter > 55, "no edge within reach: left alone (\(meanAfter))")
+    }
+
+    @Test func aTooShortLoopComesBackAsItWas() throws {
+        let image = try picture()
+        let few = [CGPoint(x: 0.1, y: 0.1), CGPoint(x: 0.2, y: 0.1), CGPoint(x: 0.2, y: 0.2)]
+        #expect(MagneticLasso.snap(few, in: image, sensitivity: 0.5) == few)
+    }
+
+    @Test func theResampledLineIsEvenlySpacedAndClosed() {
+        let square = [CGPoint(x: 0, y: 0), CGPoint(x: 30, y: 0), CGPoint(x: 30, y: 30), CGPoint(x: 0, y: 30)]
+        let points = MagneticLasso.resample(square, spacing: 3)
+        #expect(points.count >= 38 && points.count <= 41, "about 120 / 3 points (\(points.count))")
+        for i in 0..<points.count {
+            let a = points[i], b = points[(i + 1) % points.count]
+            #expect(hypot(a.x - b.x, a.y - b.y) < 3.6)
+        }
     }
 }

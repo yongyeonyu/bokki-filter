@@ -277,3 +277,13 @@ struct ProfileTests {
         #expect(model.pendingNickname == nil, "blank: one from us")
     }
 }
+
+struct RegisteringTests {
+    @Test func theReasonALookCantBeRegisteredIsSaidAndNoneWhenItCan() {
+        #expect(Registering.block(official: false, requested: false, paid: true, points: Registering.cost) == nil)
+        #expect(Registering.block(official: true, requested: false, paid: false, points: 0) == nil)
+        #expect(Registering.block(official: false, requested: true, paid: false, points: 0)?.hasPrefix("Already sent") == true)
+        #expect(Registering.block(official: false, requested: false, paid: false, points: 999)?.contains("unlock") == true)
+        #expect(Registering.block(official: false, requested: false, paid: true, points: 12) == "Needs \(Registering.cost) points. You have 12.")
+    }
+}

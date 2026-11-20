@@ -84,6 +84,17 @@ actor FilterEngine {
         let previewColors: CameraLUTFaceColors?
         let info: SourceInfo
 
+        /// The same photo drawn smaller (long edge `side`), for the picture while a slider is dragged: the preview, thumbnail and
+        /// faces shrink together, so everything that works in the preview's coordinates still lines up.
+        func reduced(to side: CGFloat) -> Photo {
+            let long = max(preview.extent.width, preview.extent.height)
+            guard long > 0, side > 0, side < long * 0.95 else { return self }
+            let k = side / long
+            let scale = CGAffineTransform(scaleX: k, y: k)
+            return Photo(source: source, preview: preview.transformed(by: scale), thumbnail: thumbnail, faces: faces.map { $0.applying(scale) },
+                         previewColors: previewColors, info: info)
+        }
+
         var isHEIF: Bool { info.format == .heic }
         var formatLabel: String { info.format.label }
         /// The colour reference BOKKI CAM wrote into the file, if any.
@@ -284,10 +295,15 @@ actor FilterEngine {
         return match?.apply(to: corrected) ?? corrected
     }
 
+    /// The picture for the screen. `side` draws it smaller (a dragged slider asks for this). A call whose task was cancelled
+    /// while it waited (a newer slider value is already queued) draws nothing: the drawing itself cannot be stopped, so without
+    /// this a fast drag piles up pictures nobody will see and the screen falls behind the finger.
     func preview(_ photo: Photo, look: FilterLook, intensity: Double = 1, usesFaces: Bool = true,
                  preCorrection: PreCorrection? = nil, match: ToneMatch.Adjustment? = nil, light: LightEffects = .off,
-                 cutout: Cutout? = nil) -> UIImage? {
-        render(photo.preview, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces, preCorrection: preCorrection,
+                 cutout: Cutout? = nil, side: CGFloat? = nil) -> UIImage? {
+        guard !Task.isCancelled else { return nil }
+        let photo = side.map { photo.reduced(to: $0) } ?? photo
+        return render(photo.preview, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces, preCorrection: preCorrection,
                match: match, light: light, cutout: cutout)
     }
 

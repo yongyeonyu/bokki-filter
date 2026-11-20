@@ -21,7 +21,16 @@ final class ProToolsUITests: XCTestCase {
         cutout.tap()
         let canvas = app.descendants(matching: .any)["bokki.filter.cutout.canvas"]
         XCTAssertTrue(canvas.waitForExistence(timeout: 10))
+        // Pick, the first tool, has its Sensitivity slider; Brush swaps it for the brush size.
+        XCTAssertTrue(app.sliders["bokki.filter.cutout.sensitivity"].waitForExistence(timeout: 5))
+        // Lasso: the Magnetic switch (on) and its own Sensitivity; Pick's slider is gone.
+        app.segmentedControls["bokki.filter.cutout.tool"].buttons["Lasso"].tap()
+        XCTAssertTrue(app.switches["bokki.filter.cutout.magnetic"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.switches["bokki.filter.cutout.magnetic"].value as? String, "1")
+        XCTAssertTrue(app.sliders["bokki.filter.cutout.lasso-sensitivity"].exists)
+        XCTAssertFalse(app.sliders["bokki.filter.cutout.sensitivity"].exists)
         app.segmentedControls["bokki.filter.cutout.tool"].buttons["Brush"].tap()
+        XCTAssertFalse(app.sliders["bokki.filter.cutout.lasso-sensitivity"].exists)
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.6)))
         let clear = app.buttons["bokki.filter.cutout.clear"]

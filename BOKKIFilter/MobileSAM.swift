@@ -153,7 +153,13 @@ final class MobileSAM: @unchecked Sendable {
 
     /// Picks which of the model's three outlines to use: the biggest of those it trusts, else the one it trusts most. The three
     /// are a part, a thing and the whole it belongs to; the person tapping a coat usually means the person.
-    static func choose(scores: [Double], coverage: [Double]) -> Int {
+    /// `sensitivity` (0...1, the Pick slider) says how much a tap takes: 1 is the above; the middle takes the middle-sized outline
+    /// (the thing, not the whole it belongs to); 0 the smallest (a part: the coat, not the person).
+    static func choose(scores: [Double], coverage: [Double], sensitivity: Double = 1) -> Int {
+        if sensitivity < 0.75, scores.count >= 2, scores.count == coverage.count {
+            let bySize = scores.indices.sorted { coverage[$0] < coverage[$1] }
+            return sensitivity < 0.25 ? bySize[0] : bySize[bySize.count / 2]
+        }
         let trusted = scores.indices.filter { scores[$0] >= Self.trusted }
         if let best = trusted.max(by: { coverage[$0] < coverage[$1] }) { return best }
         return scores.indices.max(by: { scores[$0] < scores[$1] }) ?? 0
@@ -161,13 +167,13 @@ final class MobileSAM: @unchecked Sendable {
 
     /// The outline of what is at `point` (0...1 across the picture, top left first) as a grey mask of the picture's own shape,
     /// white where the thing is.
-    func mask(at point: CGPoint, in embedding: Embedding) throws -> CGImage {
-        try mask(for: Prompt(points: [(point, true)]), in: embedding)
+    func mask(at point: CGPoint, in embedding: Embedding, sensitivity: Double = 1) throws -> CGImage {
+        try mask(for: Prompt(points: [(point, true)]), in: embedding, sensitivity: sensitivity)
     }
 
     /// The outline the prompt asks for. With a box the model's most trusted outline is taken (the box already says how big
     /// the thing is); with points only, the biggest trusted one.
-    func mask(for prompt: Prompt, in embedding: Embedding) throws -> CGImage {
+    func mask(for prompt: Prompt, in embedding: Embedding, sensitivity: Double = 1) throws -> CGImage {
         let (_, decoder, weights) = try models()
         var tokens = Self.tokens(for: prompt, width: embedding.width, height: embedding.height, weights: weights)
         if tokens.isEmpty, let first = prompt.points.first(where: { $0.1 })?.0 {
@@ -193,7 +199,7 @@ final class MobileSAM: @unchecked Sendable {
             coverage[m] = Double(on) / Double(mw * mh)
         }
         let scores = (0..<3).map { quality[$0].doubleValue }
-        let chosen = prompt.box == nil ? Self.choose(scores: scores, coverage: coverage) : (scores.indices.max { scores[$0] < scores[$1] } ?? 0)
+        let chosen = prompt.box == nil ? Self.choose(scores: scores, coverage: coverage, sensitivity: sensitivity) : (scores.indices.max { scores[$0] < scores[$1] } ?? 0)
         var bytes = [UInt8](repeating: 0, count: mw * mh)
         for yy in 0..<mh {
             for xx in 0..<mw {

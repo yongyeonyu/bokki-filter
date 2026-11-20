@@ -55,6 +55,7 @@ struct LightSheet: View {
                 }
             }
         }
+        .onDisappear { model.dragging = false }
     }
 
     // MARK: Trail
@@ -403,7 +404,7 @@ struct LightSheet: View {
                 Text(Self.valueText(value, range: range, unit: unit, count: count))
                     .font(Style.mono(12)).foregroundStyle(Style.faded)
             }
-            Slider(value: Binding(get: { value }, set: set), in: range)
+            Slider(value: Binding(get: { value }, set: set), in: range, onEditingChanged: { model.dragging = $0 })
                 .tint(Style.rose)
                 .accessibilityLabel(title)
                 .accessibilityIdentifier("bokki.filter.light.\(id)")

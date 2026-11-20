@@ -65,12 +65,19 @@ extension EditorModel {
 
     // MARK: The market
 
+    #if DEBUG
+    nonisolated(unsafe) static var demoMarket = false
+    #endif
+
     func openMarket() {
         market.shows = true
         Task { await reloadMarket() }
     }
 
     func reloadMarket() async {
+        #if DEBUG
+        if Self.demoMarket { return }
+        #endif
         market.error = nil
         market.next = nil
         market.filters = []
