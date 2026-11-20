@@ -62,6 +62,13 @@ actor FilterEngine {
         /// The file's XMP and other tags.
         let metadata: CGImageMetadata?
         let colorReference: CameraColorReference?
+        /// The file's own date (Files, a batch item), when it came as a file; the date stamp's fallback.
+        var fileDate: Date?
+
+        /// The day a date stamp prints: when the camera took it, else the file's date, else today.
+        var stampDate: StampDate {
+            StampDate.captured(properties) ?? StampDate(date: fileDate ?? Date(), timeZone: .current)
+        }
 
         var hasGainMap: Bool { gainMap != nil }
         /// The file has an alpha channel (PNG, some HEIC and TIFF). Such a picture is laid on white, here and in a saved file.
@@ -129,9 +136,10 @@ actor FilterEngine {
         CameraLUTRecipe.warmUpKernels()
     }
 
-    func load(_ data: Data) -> Photo? {
+    func load(_ data: Data, fileDate: Date? = nil) -> Photo? {
         guard let source = CIImage(data: data, options: [.applyOrientationProperty: true]) else { return nil }
-        let info = Self.sourceInfo(data: data, image: source)
+        var info = Self.sourceInfo(data: data, image: source)
+        info.fileDate = fileDate
         // What is shown is what is saved: a picture with transparency is laid on white (see `exportWithFacts`), not left to
         // show whatever is behind the screen.
         var shown = info.hasAlpha ? Self.flattenedOnWhite(source) : source
@@ -249,7 +257,11 @@ actor FilterEngine {
             let outside = try cutout.outsideLook.flatMap { $0.id == look.id ? nil : try apply($0) } ?? out
             out = cutout.blend(inside: inside, outside: outside, original: image)
         }
-        return light.apply(to: out, canvas: image.extent)
+        guard !light.isEmpty else { return out }
+        // The cut-out's chosen part stays sharp under the bokeh's blur and clear of haze; dust keeps off faces.
+        let context = LightEffects.Context(keep: cutout.map { $0.keep(extent: image.extent) }, faces: usesFaces ? photo.faces : [],
+                                           date: photo.info.stampDate)
+        return light.apply(to: out, canvas: image.extent, context: context)
     }
 
     /// The colours the look's skin protection judges: the face and its surroundings as the look will see them. They were
@@ -378,7 +390,9 @@ actor FilterEngine {
                                     preCorrection: preCorrection, match: match, light: light, cutout: cutout)
             let resized = Self.resized(graded.cropped(to: photo.source.extent), maxLongEdge: maxLongEdge)
             // The mark goes on after the size is final, so it is the same share of every picture.
-            let finished = watermark.map { Watermark.apply($0, to: resized) } ?? resized
+            // It keeps clear of a date stamp (same short-side share, so the box is found on the final size).
+            let stamp = light.stampBox(canvas: resized.extent, date: info.stampDate)
+            let finished = watermark.map { Watermark.apply($0, to: resized, avoiding: stamp) } ?? resized
             data = try encode(finished, info: info,
                               preCorrected: preCorrection != nil, lookBaked: !isOriginal,
                               reference: reference ?? info.colorReference.map { ActiveColorReference($0) })

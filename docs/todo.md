@@ -62,8 +62,7 @@
 
 ## 4. 1.1 (출시 뒤)
 
-- [ ] **빛 효과 4가지**(빛샘·햇살·렌즈 플레어·보케와 배경 흐림, 2026-11-20 대표 선택): BOKKI CAM 엔진 요청 [engine-request-light.md](engine-request-light.md)을 그 저장소에 넘긴다. 엔진이 끝나면 요청서 끝의 "앱에서 할 일".
-- [ ] **빛·필름 효과 2단계**(프리즘·RGB 분리, 먼지·스크래치, 날짜 도장, 글로우·확산, 안개, Trails·Stars 색, 글리터): [engine-request-light-2.md](engine-request-light-2.md).
+- [ ] **영상의 빛줄기 색**: BOKKI CAM의 영상 Metal 경로(`LiveLightTrailRenderer`)가 아직 Trails의 Colour·Hue를 그리지 않는다. 이 앱의 불빛은 사진만이라 지금은 영향 없음. 영상에 불빛을 넣을 때 CAM에 요청.
 
 - [ ] 룩 뒤 축소 순서(대표 결정 2026-11-17: 1.0은 룩 먼저 그대로). 순서를 바꾸면 48MP에서 빨라지지만 픽셀이 달라지므로, 실기기로 속도·화질을 잰 뒤 다시 결정.
 - [ ] 사진 앱 공유 시트 확장. 먼저 대표 계정으로 개발자 포털에서 App Group `group.com.bokki.filter`를 만들고 `com.bokki.filter`와 확장 번들 ID에 연결(API로는 못 만듦).

@@ -29,6 +29,109 @@ struct LightEffectsTests {
         #expect((clean.star?.length ?? 0) <= CameraStarlight.maximumLength)
     }
 
+    @Test func eachNewEffectChangesTheKeyAndOldJSONReadsAsOff() throws {
+        var light = LightEffects.off
+        var keys: Set<String> = [light.key]
+        light.sunRays = .default; keys.insert(light.key)
+        light.sunRays?.center = CGPoint(x: 0.2, y: 0.3); keys.insert(light.key)
+        light.flare = .default; keys.insert(light.key)
+        light.bokeh = .default; keys.insert(light.key)
+        light.bokeh?.shape = .heart; keys.insert(light.key)
+        light.leak = .default; keys.insert(light.key)
+        light.leak?.seed = 42; keys.insert(light.key)
+        #expect(keys.count == 8, "every change draws again")
+        // A value saved before these effects existed.
+        let old = try JSONDecoder().decode(LightEffects.self, from: Data(#"{"streak":{"angleDegrees":10,"length":0.3,"intensity":0.5}}"#.utf8))
+        #expect(old.sunRays == nil && old.flare == nil && old.bokeh == nil && old.leak == nil && old.streak != nil)
+        // And round-trips.
+        #expect(try JSONDecoder().decode(LightEffects.self, from: JSONEncoder().encode(light)) == light)
+    }
+
+    @Test func sanitizingHoldsTheNewEffectsToo() {
+        let wild = LightEffects(sunRays: CameraSunRays(center: CGPoint(x: 4, y: -1), length: 9, rays: 0.5, warmth: 0.3, intensity: 2),
+                                flare: CameraLensFlare(center: nil, ghosts: 40, spread: 1, shape: 0.5, halo: 0.4, tint: -9, intensity: 0.5),
+                                bokeh: CameraBokeh(size: 1, shape: .star, threshold: 0, intensity: 0.6, backgroundBlur: 3),
+                                leak: CameraLightLeak(edge: 2, size: 0, hue: 5, intensity: 0.6, seed: 3))
+        let c = wild.sanitized
+        #expect(c.sunRays?.length == 1.5 && c.sunRays?.intensity == 1)
+        #expect(c.sunRays?.center.map { (0...1).contains($0.x) && (0...1).contains($0.y) } ?? true)
+        #expect(c.flare?.ghosts == 8 && c.flare?.tint == -1)
+        #expect(c.bokeh?.size == 0.08 && c.bokeh?.threshold == 0.5 && c.bokeh?.backgroundBlur == 1 && c.bokeh?.shape == .star)
+        #expect(c.leak?.edge == 1 && c.leak?.size == 0.1 && c.leak?.hue == 1 && c.leak?.seed == 3)
+    }
+
+    @Test func aLeakChangesTheEdgeOfAPlainPhoto() {
+        let extent = CGRect(x: 0, y: 0, width: 400, height: 300)
+        let grey = CIImage(color: CIColor(red: 0.3, green: 0.3, blue: 0.3)).cropped(to: extent)
+        let lit = LightEffects(leak: .default).apply(to: grey, canvas: extent)
+        let context = CIContext()
+        var a = [UInt8](repeating: 0, count: 400 * 300 * 4), b = a
+        context.render(grey, toBitmap: &a, rowBytes: 1600, bounds: extent, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        context.render(lit, toBitmap: &b, rowBytes: 1600, bounds: extent, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        #expect(a != b)
+    }
+
+    @Test func theSecondSetOfEffectsChangesTheKeyAndReadsBackOff() throws {
+        var light = LightEffects.off
+        var keys: Set<String> = [light.key]
+        light.prism = .default; keys.insert(light.key)
+        light.damage = .default; keys.insert(light.key)
+        light.dateStamp = .default; keys.insert(light.key)
+        light.dateStamp?.corner = .topLeft; keys.insert(light.key)
+        light.glow = .default; keys.insert(light.key)
+        light.glow?.mode = .orton; keys.insert(light.key)
+        light.haze = .default; keys.insert(light.key)
+        light.glitter = .default; keys.insert(light.key)
+        light.streak = .default; keys.insert(light.key)
+        light.streak?.tint = 1; keys.insert(light.key)
+        light.streak?.hue = 0.5; keys.insert(light.key)
+        #expect(keys.count == 12)
+        #expect(try JSONDecoder().decode(LightEffects.self, from: JSONEncoder().encode(light)) == light)
+        // A date stamp alone is something to draw (the engine says a stamp is never empty; off is nil).
+        #expect(!LightEffects(dateStamp: .default).isEmpty)
+        let old = try JSONDecoder().decode(LightEffects.self, from: Data(#"{"star":{"points":6,"angleDegrees":0,"length":0.2,"intensity":0.5}}"#.utf8))
+        #expect(old.star?.tint == 0 && old.prism == nil && old.dateStamp == nil && old.glitter == nil)
+    }
+
+    @Test func theStampPrintsTheDayTheCameraWroteElseTheFilesDay() throws {
+        let exif: [String: Any] = [kCGImagePropertyExifDictionary as String: [kCGImagePropertyExifDateTimeOriginal as String: "2024:05:21 23:30:00"]]
+        let taken = try #require(StampDate.captured(exif))
+        #expect(CameraDateStamp.default.text(for: taken.date, timeZone: taken.timeZone) == "'24 05 21", "the camera's own day, whatever the phone's zone")
+        let tiff: [String: Any] = [kCGImagePropertyTIFFDictionary as String: [kCGImagePropertyTIFFDateTime as String: "2019:01:02 10:00:00"]]
+        #expect(StampDate.captured(tiff).map { CameraDateStamp(format: .yyMMdd).text(for: $0.date, timeZone: $0.timeZone) } == "190102")
+        #expect(StampDate.captured([:]) == nil)
+        #expect(StampDate.captured([kCGImagePropertyExifDictionary as String: [kCGImagePropertyExifDateTimeOriginal as String: "garbage"]]) == nil)
+        #expect(LightSheet.dateNote(.default, photo: nil) == "Prints the day each photo was taken.")
+    }
+
+    @Test func theWatermarkMovesAboveADateStampInItsCorner() {
+        let extent = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let mark = CGRect(x: 900, y: 20, width: 80, height: 30)
+        let stamp = CGRect(x: 850, y: 32, width: 118, height: 24)
+        let moved = Watermark.place(mark, avoiding: stamp, gap: 10, extent: extent)
+        #expect(moved.minY >= stamp.maxY && moved.minX == mark.minX)
+        #expect(Watermark.place(mark, avoiding: CGRect(x: 10, y: 32, width: 118, height: 24), gap: 10, extent: extent) == mark,
+                "a stamp in another corner leaves it")
+        #expect(Watermark.place(mark, avoiding: nil, gap: 10, extent: extent) == mark)
+    }
+
+    @Test func aDateStampAndDustChangeAPhotoAndTheSavedFileCarriesThem() async throws {
+        let engine = FilterEngine()
+        let photo = try #require(await engine.load(try PhotoFixture.make(PhotoFixture.Options())))
+        let plain = try await engine.export(photo, look: plainLook, intensity: 1)
+        let stamped = try await engine.export(photo, look: plainLook, intensity: 1,
+                                              light: LightEffects(damage: .default, dateStamp: .default, haze: .default))
+        defer { [plain, stamped].forEach { try? FileManager.default.removeItem(at: $0) } }
+        #expect(try Data(contentsOf: plain) != Data(contentsOf: stamped))
+    }
+
+    @Test func valueTextReadsEachKindOfRange() {
+        #expect(LightSheet.valueText(4, range: 0...8, unit: "", count: true) == "4")
+        #expect(LightSheet.valueText(90, range: 0...360, unit: "°", count: false) == "90°")
+        #expect(LightSheet.valueText(-0.5, range: -1...1, unit: "", count: false) == "-50")
+        #expect(LightSheet.valueText(0.75, range: 0.5...1, unit: "", count: false) == "50%")
+    }
+
     @Test func theEffectChangesAPhotoThatHasAnyBrightLightAndNothingElse() throws {
         let extent = CGRect(x: 0, y: 0, width: 400, height: 300)
         let dark = CIImage(color: CIColor(red: 0.02, green: 0.02, blue: 0.03)).cropped(to: extent)

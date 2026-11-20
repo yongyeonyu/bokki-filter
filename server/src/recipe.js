@@ -34,24 +34,103 @@ export function cleanRecipe(input) {
 
 const pointCounts = ranges.light.starPoints;
 
-/** A custom look's light effects (trails and a star), or null when neither is on. Same bounds as the app's LightEffects. */
+/** A custom look's light effects, or null when none is on. Same bounds and "is it nothing" rules as the app's LightEffects
+ * (the engine's `isEmpty`). Positions are [x, y] in 0…1 or left out (the brightest place). */
 export function cleanLight(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const L = ranges.light;
+  const part = (key) => (input[key] && typeof input[key] === "object" && !Array.isArray(input[key]) ? input[key] : null);
+  const fields = (from, table) => Object.fromEntries(Object.entries(table).map(([key, range]) => [key, fit(from[key], range)]));
   const out = {};
-  const streak = input.streak && typeof input.streak === "object" ? input.streak : null;
+  const streak = part("streak");
   if (streak) {
-    const s = {};
-    for (const [key, range] of Object.entries(ranges.light.streak)) s[key] = fit(streak[key], range);
+    const s = fields(streak, L.streak);
     if (s.length > 0.001 && s.intensity > 0.001) out.streak = s;
   }
-  const star = input.star && typeof input.star === "object" ? input.star : null;
+  const star = part("star");
   if (star) {
-    const s = {};
-    for (const [key, range] of Object.entries(ranges.light.star)) s[key] = fit(star[key], range);
+    const s = fields(star, L.star);
     s.points = pointCounts.reduce((best, n) => (Math.abs(n - s.points) < Math.abs(best - s.points) ? n : best), pointCounts[0]);
     if (s.length > 0.001 && s.intensity > 0.001) out.star = s;
   }
-  return out.streak || out.star ? out : null;
+  const sunRays = part("sunRays");
+  if (sunRays) {
+    const s = { ...fields(sunRays, L.sunRays), ...centerOf(sunRays) };
+    if (s.length > 0.001 && s.intensity > 0.001) out.sunRays = s;
+  }
+  const flare = part("flare");
+  if (flare) {
+    const s = { ...fields(flare, L.flare), ...centerOf(flare) };
+    s.ghosts = Math.round(s.ghosts);
+    if (s.intensity > 0.001 && !(s.ghosts === 0 && s.halo <= 0.001)) out.flare = s;
+  }
+  const bokeh = part("bokeh");
+  if (bokeh) {
+    const s = fields(bokeh, L.bokeh);
+    s.shape = L.bokehShapes.includes(bokeh.shape) ? bokeh.shape : L.bokehShapes[0];
+    if (!((s.size <= 0.0005 || s.intensity <= 0.001) && s.backgroundBlur <= 0.001)) out.bokeh = s;
+  }
+  const leak = part("leak");
+  if (leak) {
+    const s = fields(leak, L.leak);
+    s.seed = seedOf(leak);
+    if (s.intensity > 0.001) out.leak = s;
+  }
+  const prism = part("prism");
+  if (prism) {
+    const s = fields(prism, L.prism);
+    if (s.intensity > 0.001 && (s.split > 0.00005 || s.fringe > 0.001)) out.prism = s;
+  }
+  const damage = part("damage");
+  if (damage) {
+    const s = { ...fields(damage, L.damage), seed: seedOf(damage) };
+    if (s.dust > 0.001 || s.scratches > 0.001 || s.hairs > 0.001) out.damage = s;
+  }
+  const stamp = part("dateStamp");
+  if (stamp) {
+    out.dateStamp = {
+      ...fields(stamp, L.dateStamp),
+      format: oneOf(stamp.format, L.dateFormats, "apostropheYearFirst"),
+      corner: oneOf(stamp.corner, L.dateCorners, "bottomRight"),
+      colour: oneOf(stamp.colour, L.dateColours, "orange"),
+    };
+  }
+  const glow = part("glow");
+  if (glow) {
+    const s = { ...fields(glow, L.glow), mode: oneOf(glow.mode, L.glowModes, "diffusion") };
+    if (s.intensity > 0.001) out.glow = s;
+  }
+  const haze = part("haze");
+  if (haze) {
+    const s = fields(haze, L.haze);
+    if (s.amount > 0.001) out.haze = s;
+  }
+  const glitter = part("glitter");
+  if (glitter) {
+    const s = fields(glitter, L.glitter);
+    const points = typeof glitter.points === "number" ? glitter.points : L.glitterPoints[0];
+    s.points = L.glitterPoints.reduce((best, n) => (Math.abs(n - points) < Math.abs(best - points) ? n : best), L.glitterPoints[0]);
+    s.seed = seedOf(glitter);
+    if (s.density > 0.001 && s.intensity > 0.001) out.glitter = s;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** A whole-number pattern seed inside the shared range; missing reads as the engine's 1. */
+function seedOf(effect) {
+  return Math.round(fit(effect.seed, ranges.light.seed));
+}
+
+/** A name from a fixed list, else the engine's default (an unknown value reads as the default in the app too). */
+function oneOf(value, allowed, fallback) {
+  return allowed.includes(value) ? value : fallback;
+}
+
+/** A position kept only when it is two numbers; each is held to 0…1. */
+function centerOf(effect) {
+  const c = effect.center;
+  if (!Array.isArray(c) || c.length !== 2 || !c.every((v) => typeof v === "number" && Number.isFinite(v))) return {};
+  return { center: c.map((v) => fit(v, ranges.light.center)) };
 }
 
 /** Colour steps, folds and local tone are drawn only by phones with high performance on (the app says so on the card). */

@@ -80,6 +80,55 @@ final class ColorEditorUITests: XCTestCase {
         attach(app, "light")
     }
 
+    func testTheLightTabsShowTheirEffectsAndControls() {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto"]
+        app.launch()
+        let light = app.buttons["bokki.filter.light"]
+        XCTAssertTrue(light.waitForExistence(timeout: 60))
+        light.tap()
+        let tabs = app.segmentedControls["bokki.filter.light.group"]
+        XCTAssertTrue(tabs.waitForExistence(timeout: 10))
+        func tab(_ name: String) {
+            for _ in 0..<8 where !tabs.isHittable { app.swipeDown() }
+            tabs.buttons[name].tap()
+        }
+        func turnOn(_ id: String, shows control: XCUIElement) {
+            let toggle = app.switches["bokki.filter.light.\(id)"]
+            XCTAssertTrue(toggle.waitForExistence(timeout: 10), id)
+            for _ in 0..<8 where !toggle.isHittable { app.swipeUp() }
+            toggle.tap()
+            XCTAssertTrue(control.waitForExistence(timeout: 5), id)
+        }
+        // Light
+        turnOn("trails", shows: app.sliders["bokki.filter.light.trails.tint"])
+        turnOn("sunrays", shows: app.sliders["bokki.filter.light.sunrays.length"])
+        XCTAssertTrue(app.segmentedControls["bokki.filter.light.sunrays.position"].exists)
+        turnOn("flare", shows: app.sliders["bokki.filter.light.flare.ghosts"])
+        turnOn("glitter", shows: app.buttons["bokki.filter.light.glitter.shuffle"])
+        attach(app, "light-tab")
+        // Lens
+        tab("Lens")
+        turnOn("bokeh", shows: app.segmentedControls["bokki.filter.light.bokeh.shape"])
+        XCTAssertTrue(app.staticTexts["bokki.filter.light.bokeh.needsCutout"].exists, "no cut-out: the blur says why it is off")
+        XCTAssertFalse(app.sliders["bokki.filter.light.bokeh.blur"].isEnabled)
+        turnOn("prism", shows: app.sliders["bokki.filter.light.prism.split"])
+        turnOn("glow", shows: app.segmentedControls["bokki.filter.light.glow.mode"])
+        turnOn("haze", shows: app.sliders["bokki.filter.light.haze.amount"])
+        attach(app, "lens-tab")
+        // Film
+        tab("Film")
+        turnOn("leak", shows: app.buttons["bokki.filter.light.leak.shuffle"])
+        turnOn("damage", shows: app.buttons["bokki.filter.light.damage.shuffle"])
+        turnOn("date", shows: app.staticTexts["bokki.filter.light.date.note"])
+        sleep(2)
+        attach(app, "film-tab")
+        // The Light tab still has what was turned on.
+        tab("Light")
+        XCTAssertTrue(app.switches["bokki.filter.light.trails"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.switches["bokki.filter.light.trails"].value as? String, "1")
+    }
+
     func testWithoutPROTheEditorOpensThePurchaseScreen() {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "expired", "-BokkiDemoPhoto"]

@@ -282,6 +282,16 @@
         0,
         1,
         0
+      ],
+      "tint": [
+        0,
+        1,
+        0
+      ],
+      "hue": [
+        0,
+        1,
+        0
       ]
     },
     "star": {
@@ -304,12 +314,282 @@
         0,
         1,
         0
+      ],
+      "tint": [
+        0,
+        1,
+        0
+      ],
+      "hue": [
+        0,
+        1,
+        0
       ]
     },
     "starPoints": [
       4,
       6,
       8
+    ],
+    "sunRays": {
+      "length": [
+        0,
+        1.5,
+        0.6
+      ],
+      "rays": [
+        0,
+        1,
+        0.5
+      ],
+      "warmth": [
+        0,
+        1,
+        0.3
+      ],
+      "intensity": [
+        0,
+        1,
+        0.6
+      ]
+    },
+    "flare": {
+      "ghosts": [
+        0,
+        8,
+        4
+      ],
+      "spread": [
+        0,
+        1.5,
+        1
+      ],
+      "shape": [
+        0,
+        1,
+        0.5
+      ],
+      "halo": [
+        0,
+        1,
+        0.4
+      ],
+      "tint": [
+        -1,
+        1,
+        0
+      ],
+      "intensity": [
+        0,
+        1,
+        0.5
+      ]
+    },
+    "bokeh": {
+      "size": [
+        0,
+        0.08,
+        0.03
+      ],
+      "threshold": [
+        0.5,
+        1,
+        0.8
+      ],
+      "intensity": [
+        0,
+        1,
+        0.6
+      ],
+      "backgroundBlur": [
+        0,
+        1,
+        0
+      ]
+    },
+    "bokehShapes": [
+      "circle",
+      "hexagon",
+      "heart",
+      "star"
+    ],
+    "leak": {
+      "edge": [
+        0,
+        1,
+        0.85
+      ],
+      "size": [
+        0.1,
+        1.2,
+        0.6
+      ],
+      "hue": [
+        -1,
+        1,
+        0
+      ],
+      "intensity": [
+        0,
+        1,
+        0.6
+      ]
+    },
+    "center": [
+      0,
+      1,
+      0.5
+    ],
+    "seed": [
+      0,
+      2147483647,
+      1
+    ],
+    "prism": {
+      "split": [
+        0,
+        0.02,
+        0.004
+      ],
+      "angle": [
+        0,
+        360,
+        0
+      ],
+      "fringe": [
+        0,
+        1,
+        0.3
+      ],
+      "intensity": [
+        0,
+        1,
+        1
+      ]
+    },
+    "damage": {
+      "dust": [
+        0,
+        1,
+        0.4
+      ],
+      "scratches": [
+        0,
+        1,
+        0.2
+      ],
+      "hairs": [
+        0,
+        1,
+        0.1
+      ],
+      "dark": [
+        0,
+        1,
+        0.5
+      ]
+    },
+    "dateStamp": {
+      "size": [
+        0.015,
+        0.06,
+        0.03
+      ],
+      "glow": [
+        0,
+        1,
+        0.5
+      ]
+    },
+    "dateFormats": [
+      "yyMMdd",
+      "apostropheYearFirst",
+      "apostropheYearLast"
+    ],
+    "dateCorners": [
+      "topLeft",
+      "topRight",
+      "bottomLeft",
+      "bottomRight"
+    ],
+    "dateColours": [
+      "orange",
+      "red",
+      "yellow"
+    ],
+    "glow": {
+      "radius": [
+        0.005,
+        0.08,
+        0.02
+      ],
+      "threshold": [
+        0,
+        1,
+        0.6
+      ],
+      "warmth": [
+        0,
+        1,
+        0.2
+      ],
+      "intensity": [
+        0,
+        1,
+        0.5
+      ]
+    },
+    "glowModes": [
+      "orton",
+      "diffusion"
+    ],
+    "haze": {
+      "amount": [
+        0,
+        1,
+        0.4
+      ],
+      "colour": [
+        -1,
+        1,
+        0
+      ],
+      "gradient": [
+        0,
+        1,
+        0.5
+      ],
+      "softness": [
+        0,
+        1,
+        0.3
+      ]
+    },
+    "glitter": {
+      "density": [
+        0,
+        1,
+        0.4
+      ],
+      "size": [
+        0.003,
+        0.03,
+        0.01
+      ],
+      "threshold": [
+        0.5,
+        1,
+        0.8
+      ],
+      "intensity": [
+        0,
+        1,
+        0.6
+      ]
+    },
+    "glitterPoints": [
+      4,
+      6
     ]
   },
   "stylize": {

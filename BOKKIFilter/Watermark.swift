@@ -73,8 +73,9 @@ enum Watermark {
 
     private static let context = CIContext(options: [.cacheIntermediates: false])
 
-    /// `image` with the mark laid on its bottom right corner. A picture too small to carry text comes back as it was.
-    static func apply(_ spec: Spec, to image: CIImage) -> CIImage {
+    /// `image` with the mark laid on its bottom right corner, raised above `avoiding` (a date stamp's box) when they would
+    /// touch. A picture too small to carry text comes back as it was.
+    static func apply(_ spec: Spec, to image: CIImage, avoiding: CGRect? = nil) -> CIImage {
         let extent = image.extent
         let short = min(extent.width, extent.height)
         guard !extent.isInfinite, short >= 120 else { return image }
@@ -87,7 +88,8 @@ enum Watermark {
         let width = min(widest.rounded(.up) + 2, maxWidth)
         let heights = lines.map { ceil($0.1.lineHeight) }
         let height = heights.reduce(0, +)
-        let box = CGRect(x: extent.maxX - edge - width, y: extent.minY + edge, width: width, height: height)
+        let box = place(CGRect(x: extent.maxX - edge - width, y: extent.minY + edge, width: width, height: height),
+                        avoiding: avoiding, gap: edge / 2, extent: extent)
         let color = backgroundColor(of: image, in: box.insetBy(dx: -size, dy: -size).intersection(extent))
         let tint = textColor(behind: color)
         let ink = UIColor(red: tint.r, green: tint.g, blue: tint.b, alpha: opacity)
@@ -108,6 +110,14 @@ enum Watermark {
         guard let cg = drawn.cgImage else { return image }
         let mark = CIImage(cgImage: cg).transformed(by: CGAffineTransform(translationX: box.minX, y: box.minY))
         return mark.composited(over: image).cropped(to: extent)
+    }
+
+    /// `box` moved up just above `avoiding` when the two would touch, staying inside `extent`.
+    static func place(_ box: CGRect, avoiding: CGRect?, gap: CGFloat, extent: CGRect) -> CGRect {
+        guard let avoiding, box.insetBy(dx: -gap, dy: -gap).intersects(avoiding) else { return box }
+        var moved = box
+        moved.origin.y = min(avoiding.maxY + gap, extent.maxY - box.height)
+        return moved
     }
 
     /// The average colour of `region`, 0...1 in sRGB; mid grey when it cannot be read.

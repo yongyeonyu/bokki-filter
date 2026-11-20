@@ -386,7 +386,7 @@ enum BatchExport {
         }
         await waitUntilActive(allowBackground: BackgroundExport.isRunning)
         try Task.checkCancellation()
-        guard let photo = await engine.load(try Data(contentsOf: source)) else { throw CocoaError(.fileReadCorruptFile) }
+        guard let photo = await engine.load(try Data(contentsOf: source), fileDate: EditorModel.fileDate(of: source)) else { throw CocoaError(.fileReadCorruptFile) }
         return try await makePhoto(photo, active: photo.colorReference.map { ActiveColorReference($0) } ?? fallback, options: options,
                                    engine: engine, match: await adjustment())
     }

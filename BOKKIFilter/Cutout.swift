@@ -52,6 +52,9 @@ struct Cutout: @unchecked Sendable {
         ]).cropped(to: extent)
     }
 
+    /// The chosen part over a picture of `extent`, softened like the join (white chosen): what bokeh and haze keep clear.
+    func keep(extent: CGRect) -> CIImage { alpha(extent: extent, feather: feather) }
+
     /// The mask over the picture, softened by `feather`. The mask's numbers are the mask: no colour conversion on the way in.
     private func alpha(extent: CGRect, feather: Double) -> CIImage {
         var alpha = CIImage(cgImage: mask, options: [.colorSpace: NSNull()])

@@ -144,6 +144,50 @@ struct UserFinishTests {
         #expect(ranges.starPoints == CameraStarlight.allowedPoints)
     }
 
+    @Test func theNewerLightEffectsHaveTheServersBoundsAndDefaults() throws {
+        struct Ranges: Decodable {
+            struct L: Decodable {
+                let sunRays, flare, bokeh, leak, prism, damage, dateStamp, glow, haze, glitter, streak, star: [String: [Double]]
+                let bokehShapes, dateFormats, dateCorners, dateColours, glowModes: [String]
+                let center: [Double]; let glitterPoints: [Int]
+            }
+            let light: L
+        }
+        let url = try #require(Bundle(for: FinishToken.self).url(forResource: "recipe-ranges", withExtension: "json"))
+        let r = try JSONDecoder().decode(Ranges.self, from: Data(contentsOf: url)).light
+        // Each field: the engine's range, and the engine's default as the value a missing key reads as.
+        func check(_ server: [String: [Double]], _ engine: [String: ClosedRange<Double>], _ defaults: [String: Double]) {
+            for (key, value) in defaults {
+                let range = engine[key]
+                #expect(server[key] == range.map { [$0.lowerBound, $0.upperBound, value] }, "\(key)")
+            }
+        }
+        let s = CameraSunRays.default, f = CameraLensFlare.default, b = CameraBokeh.default, l = CameraLightLeak.default
+        check(r.sunRays, CameraSunRays.ranges, ["length": s.length, "rays": s.rays, "warmth": s.warmth, "intensity": s.intensity])
+        check(r.flare, CameraLensFlare.ranges, ["ghosts": Double(f.ghosts), "spread": f.spread, "shape": f.shape, "halo": f.halo,
+                                                "tint": f.tint, "intensity": f.intensity])
+        check(r.bokeh, CameraBokeh.ranges, ["size": b.size, "threshold": b.threshold, "intensity": b.intensity, "backgroundBlur": b.backgroundBlur])
+        check(r.leak, CameraLightLeak.ranges, ["edge": l.edge, "size": l.size, "hue": l.hue, "intensity": l.intensity])
+        let p = CameraPrism.default, d = CameraFilmDamage.default, a = CameraDateStamp.default, g = CameraGlow.default
+        let h = CameraHaze.default, i = CameraGlitter.default
+        check(r.prism, CameraPrism.ranges, ["split": p.split, "angle": p.angle, "fringe": p.fringe, "intensity": p.intensity])
+        check(r.damage, CameraFilmDamage.ranges, ["dust": d.dust, "scratches": d.scratches, "hairs": d.hairs, "dark": d.dark])
+        check(r.dateStamp, CameraDateStamp.ranges, ["size": a.size, "glow": a.glow])
+        check(r.glow, CameraGlow.ranges, ["radius": g.radius, "threshold": g.threshold, "warmth": g.warmth, "intensity": g.intensity])
+        check(r.haze, CameraHaze.ranges, ["amount": h.amount, "colour": h.colour, "gradient": h.gradient, "softness": h.softness])
+        check(r.glitter, CameraGlitter.ranges, ["density": i.density, "size": i.size, "threshold": i.threshold, "intensity": i.intensity])
+        // The trails' and stars' colour: off (0) when missing, so older looks keep their light's own colour.
+        check(r.streak, CameraLightStreak.ranges, ["tint": 0, "hue": 0])
+        check(r.star, CameraStarlight.ranges, ["tint": 0, "hue": 0])
+        #expect(r.glitterPoints == CameraGlitter.allowedPoints)
+        #expect(r.dateFormats == CameraDateStampFormat.allCases.map(\.rawValue))
+        #expect(r.dateCorners == CameraDateStampCorner.allCases.map(\.rawValue))
+        #expect(r.dateColours == CameraDateStampColour.allCases.map(\.rawValue))
+        #expect(Set(r.glowModes) == Set(CameraGlowMode.allCases.map(\.rawValue)))
+        #expect(r.bokehShapes == CameraBokeh.Shape.allCases.map(\.rawValue))
+        #expect(r.center.prefix(2) == [CameraSunRays.ranges["center"]!.lowerBound, CameraSunRays.ranges["center"]!.upperBound])
+    }
+
     @Test func aLookBroughtFromTheMarketKeepsItsLightEffects() throws {
         let restore = try sandbox()
         defer { restore() }

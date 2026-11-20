@@ -438,5 +438,5 @@ test("light effects travel with a look, inside their bounds", async () => {
   const made = await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ cityId: 1835329, recipe: { light: { streak: { angleDegrees: 400, length: 9, intensity: 0.5 }, star: { points: 7, angleDegrees: 10, length: 0.3, intensity: 0 } } } }) });
   assert.equal(made.status, 201, JSON.stringify(made.data));
   const detail = (await call("GET", `/v1/filters/${made.data.id}`)).data;
-  assert.deepEqual(detail.recipe.light, { streak: { angleDegrees: 360, length: 1.5, intensity: 0.5 } }, "clamped; a star with no brightness is not kept");
+  assert.deepEqual(detail.recipe.light, { streak: { angleDegrees: 360, length: 1.5, intensity: 0.5, tint: 0, hue: 0 } }, "clamped; a star with no brightness is not kept");
 });

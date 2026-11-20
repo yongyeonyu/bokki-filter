@@ -22,8 +22,8 @@
 
 차별점인 알고리즘 빛 효과를 늘린다. 조사한 곳: Dehancer(Halation·Bloom·Grain·Gate Weave·Film Damage), Luminar Neo(Sunrays·Glow/Orton·Mystical·Matte), Huji·1998 Cam·Dazz(빛샘·먼지·날짜 도장), Core Image 내장 생성기(햇살·할로·별빛·보케 흐림), G'MIC(glow·light leaks·bokeh), GPUImage3·MetalPetal·Harbeth.
 
-- **먼저 하기로 한 4가지**(대표 선택): 빛샘, 햇살, 렌즈 플레어, 보케와 배경 흐림 → [engine-request-light.md](engine-request-light.md).
-- **2단계**(대표 요청): 프리즘·RGB 분리, 먼지·스크래치와 날짜 도장, 글로우(Orton)·확산, 안개·헤이즈, Trails·Stars에 색 입히기(아나모픽 파랑)와 글리터 → [engine-request-light-2.md](engine-request-light-2.md).
+- **먼저 하기로 한 4가지**(대표 선택): 빛샘, 햇살, 렌즈 플레어, 보케와 배경 흐림 → 2026-11-20 앱에 넣음(Light 시트 네 구역).
+- **2단계**(대표 요청): 프리즘·RGB 분리, 먼지·스크래치와 날짜 도장, 글로우(Orton)·확산, 안개·헤이즈, Trails·Stars에 색 입히기(아나모픽 파랑)와 글리터 → 2026-11-20 앱에 넣음(Light 시트 Light·Lens·Film 탭).
 - **나중**: 영상용 필름 흔들림(Gate Weave)·숨쉬기. 영상 Metal 경로가 필요하다.
 - 모든 효과를 누끼의 고른 부분·배경에 따로 걸 수 있게 하는 것이 우리만의 조합이다.
 - 오픈소스 코드는 라이선스를 확인하기 전에는 옮기지 않는다(아이디어만).

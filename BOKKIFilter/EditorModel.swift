@@ -455,11 +455,13 @@ final class EditorModel {
                 return await open(video: shown, reportsFailure: reportsFailure)
             }
             let data = await Task.detached(priority: .userInitiated, operation: { try? Data(contentsOf: url) }).value
+            // The file's date is the date stamp's fallback when the camera wrote none.
+            let fileDate = Self.fileDate(of: url)
             // The copy goes when it is not kept, also when the import was cancelled meanwhile.
             if !keepsCopy { try? FileManager.default.removeItem(at: url) }
             guard let data else { return failed("This photo could not be read.") }
             guard !Task.isCancelled else { return .superseded }
-            return await open(data, reportsFailure: reportsFailure)
+            return await open(data, fileDate: fileDate, reportsFailure: reportsFailure)
         case .asset(let libraryItem):
             // `open(items:)` fetches the item it opens itself; this is for a caller that loads one directly.
             switch await fetchOpened(libraryItem) {
@@ -482,11 +484,17 @@ final class EditorModel {
         }
     }
 
+    /// When the file was last changed (kept by a copy, unlike its creation date), if the file system knows.
+    nonisolated static func fileDate(of url: URL) -> Date? {
+        let values = try? url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
+        return values?.contentModificationDate ?? values?.creationDate
+    }
+
     @discardableResult
-    func open(_ data: Data, reportsFailure: Bool = true) async -> OpenOutcome {
+    func open(_ data: Data, fileDate: Date? = nil, reportsFailure: Bool = true) async -> OpenOutcome {
         openingSerial += 1
         let token = openingSerial
-        let loaded = await engine.load(data)
+        let loaded = await engine.load(data, fileDate: fileDate)
         guard token == openingSerial, !Task.isCancelled else { return .superseded }
         guard let loaded else {
             if reportsFailure { message = "This photo could not be read." }
