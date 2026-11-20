@@ -1,6 +1,6 @@
 # 인수인계 프롬프트 (새 대화에 그대로 붙여 넣기)
 
-> 이 파일은 최신 인수인계 하나만 둡니다. 새로 쓸 때 덮어씁니다. 마지막 갱신: 2026-11-20.
+> 이 파일은 최신 인수인계 하나만 둡니다. 새로 쓸 때 덮어씁니다. 마지막 갱신: 2026-11-21.
 
 ---
 
@@ -12,7 +12,7 @@ BOKKI Filter(`~/Documents/BOKKI Filter`, iOS 26 SwiftUI, XcodeGen) 출시 작업
 
 - 코드: 1.0 기능이 모두 main에 있다. 그 위에 리뷰·성능 수정이 올라가 있다(a0469f1 편집기·보관함, 50ca64a 영상·내보내기, 69b6f77 사진·색, 그 뒤 마무리 커밋: 구매 복원 조회, 취소 시 대기분 저장, 공유 중 폴더 보호).
 - 엔진: BOKKI Cam main의 `.cubebin` 번들, Float 큐브 값, HDR 할레이션·블룸 변경에 맞춰 빌드·테스트됨. Filter 쪽 수정은 `UserLooks.swift` 한 줄뿐이었다.
-- TestFlight: 1.0(16)이 내부 그룹에 있다(1.0(15) 뒤로 들어간 것: 색 편집기 전체 화면·디스켓 저장·휴지통 삭제·7점 곡선, 마켓 카드 크게 보기와 내 카드 삭제, 커스텀 룩에서 빛 효과 제외, 누끼 두 룩의 Selected·Background 칩, 비교선이 가운데에서 시작; 서버 `toneCurve`는 2026-11-20 배포). 1.0(15): 1.0(14) 뒤로 들어간 것: 마켓 정렬 줄의 Share 버튼(내 룩 고르기 → 공유 시트)과 색 편집기 Share 삭제, 빈 마켓의 점선 카드 틀, 붓·지우개 원, Colour 도구와 Range, Brush·Erase의 색 메뉴. 1.0(13) 뒤로 1.0(14)에 들어간 것: 마켓 화면 새 디자인(큰 첫 카드·알약·카드, 계정·공유 화면), 내 룩 카드 메뉴의 등록 요청(안 될 때 이유 표시), 누끼 Blend width 테두리, Pick Sensitivity, Lasso의 Magnetic·Sensitivity, 슬라이더를 끄는 동안 작은 그림으로 미리보기. 1.0(12) 뒤로 1.0(13)에 들어간 것: 첫 화면이 편집 화면(가운데 +, 왼쪽 위 최근 프로젝트 카드, 사진이 없을 때 기본 사진으로 룩 미리보기), 첫 실행 나라·닉네임 화면 대신 설정의 Profile, Market 칩 맨 왼쪽, 색 편집기 Share 항상 표시, 누끼의 Selected 룩이 메인 룩·이름 줄을 쓸어 Background 보기·프로젝트에 누끼 저장, Light 시트를 Light·Lens·Film 탭으로 나누고 빛 효과 12가지(BOKKI CAM 엔진 8973e51). Filter Market 주소는 Release 빌드에 들어 있다(서버·방침은 docs/action-items.md 맨 위). 실기기 확인 항목은 test.md. 구매 확인 키(`ASC_*`)가 아직 없어 등록 요청은 막혀 있다.
+- TestFlight: 1.0(17)이 내부 그룹에 있다(1.0(16) 뒤로 들어간 것: 제목 왼쪽 가방 버튼의 구매 창과 무료 사용자에게 실행마다 뜨는 구매 안내, 설정 Profile의 사람 아이콘, 그룹마다 무료 룩 하나 더(Rome·Los Angeles·Maldives·Berlin·Singapore·Porto), 이름 아래 사진 정보는 항상 아랫줄, 누끼 Pick이 CPU로(아이폰 11 수정), 마켓 포인트 좋아요·받기 10점(하루 1000, 서버 2026-11-21 배포), 최적화 2차). 1.0(16): 1.0(15) 뒤로 들어간 것: 색 편집기 전체 화면·디스켓 저장·휴지통 삭제·7점 곡선, 마켓 카드 크게 보기와 내 카드 삭제, 커스텀 룩에서 빛 효과 제외, 누끼 두 룩의 Selected·Background 칩, 비교선이 가운데에서 시작; 서버 `toneCurve`는 2026-11-20 배포). 1.0(15): 1.0(14) 뒤로 들어간 것: 마켓 정렬 줄의 Share 버튼(내 룩 고르기 → 공유 시트)과 색 편집기 Share 삭제, 빈 마켓의 점선 카드 틀, 붓·지우개 원, Colour 도구와 Range, Brush·Erase의 색 메뉴. 1.0(13) 뒤로 1.0(14)에 들어간 것: 마켓 화면 새 디자인(큰 첫 카드·알약·카드, 계정·공유 화면), 내 룩 카드 메뉴의 등록 요청(안 될 때 이유 표시), 누끼 Blend width 테두리, Pick Sensitivity, Lasso의 Magnetic·Sensitivity, 슬라이더를 끄는 동안 작은 그림으로 미리보기. 1.0(12) 뒤로 1.0(13)에 들어간 것: 첫 화면이 편집 화면(가운데 +, 왼쪽 위 최근 프로젝트 카드, 사진이 없을 때 기본 사진으로 룩 미리보기), 첫 실행 나라·닉네임 화면 대신 설정의 Profile, Market 칩 맨 왼쪽, 색 편집기 Share 항상 표시, 누끼의 Selected 룩이 메인 룩·이름 줄을 쓸어 Background 보기·프로젝트에 누끼 저장, Light 시트를 Light·Lens·Film 탭으로 나누고 빛 효과 12가지(BOKKI CAM 엔진 8973e51). Filter Market 주소는 Release 빌드에 들어 있다(서버·방침은 docs/action-items.md 맨 위). 실기기 확인 항목은 test.md. 구매 확인 키(`ASC_*`)가 아직 없어 등록 요청은 막혀 있다.
 - App Store Connect: 문구·스크린샷 14장·미리보기 영상·인앱 상품 2개가 올라가 있고 심사 제출만 남았다.
 - 웹사이트: Filter 제품·지원·개인정보 페이지가 새 기능까지 반영돼 배포돼 있다.
 
@@ -34,6 +34,7 @@ BOKKI Filter(`~/Documents/BOKKI Filter`, iOS 26 SwiftUI, XcodeGen) 출시 작업
 - 1.0(10): 2026-11-20, Delivery 43a106af-afcd-48c0-8f01-7b3244af4c69, VALID, 내부 그룹, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261119T183314Z/verification.json`. Filter Market 주소가 들어간 첫 빌드.
 - 1.0(11): 2026-11-20, Delivery 8577778a-5adf-4493-adab-734df6f303a0, VALID, 내부 그룹, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261119T184135Z/verification.json`. 커밋 24ed60b 위에서 올림(작업 트리 깨끗).
 - 1.0(12): 2026-11-20, Delivery a9bea548-c7d3-4ac3-80c1-76b4365113aa, VALID, 내부 그룹. 올가미 부분 룩이 Original 위에서도 적용되는 수정.
+- 1.0(17): 2026-11-21, Delivery 67620089-ad38-49d9-a320-d2da1359e350, VALID, 내부 그룹, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261120T153049Z/verification.json`. 커밋 c497e3c 위에서 올림(작업 트리 깨끗).
 - 1.0(16): 2026-11-20, Delivery 5774ae40-21a1-48b1-a0ab-ac6d681c287c, VALID, 내부 그룹, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261120T105829Z/verification.json`. 앞 커밋 위에서 올림.
 - 1.0(15): 2026-11-20, Delivery a94c9be0-f018-4365-851b-9829a65e8895, VALID, 내부 그룹, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261120T052841Z/verification.json`. 커밋 5b74e73 위에서 올림.
 - 1.0(14): 2026-11-20, Delivery d0c1911f-9bf0-4bce-9d43-ad16be54e093, VALID, 내부 그룹, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261120T040902Z/verification.json`. 커밋 a0182a6 위에서 올림.
