@@ -176,7 +176,11 @@ final class MaskCanvas {
     }
 
     /// A brush stroke from one point to the next, as dabs close enough to leave no gaps.
-    func stroke(from start: CGPoint, to end: CGPoint, radius: Double, erase: Bool) {
+    func stroke(from start: CGPoint, to end: CGPoint, radius: Double, erase: Bool, within region: CGImage? = nil) {
+        // Only where `region` (a mask of this canvas's size) is white: painting or erasing one colour.
+        context.saveGState()
+        defer { context.restoreGState() }
+        if let region { context.clip(to: CGRect(x: 0, y: 0, width: width, height: height), mask: region) }
         let distance = hypot((end.x - start.x) * CGFloat(width), (end.y - start.y) * CGFloat(height))
         let step = max(1, CGFloat(radius) * CGFloat(min(width, height)) * 0.4)
         let count = max(1, Int(distance / step))
@@ -242,17 +246,23 @@ struct MaskHistory {
 /// Makes a mask's edge follow the photo: a guided filter (He et al.; the photo's brightness is the guide) moves the soft edge of a
 /// coarse mask onto the picture's own edges, then the edge is made firm again. On the device, in a few passes over the pixels.
 enum MaskEdges {
-    /// The photo at `width` × `height` as brightness 0...1, top row first.
-    static func brightness(of guide: CIImage, width: Int, height: Int) -> [Float]? {
+    /// The photo at `width` × `height` as sRGB bytes (RGBA), top row first.
+    static func rgba(of guide: CIImage, width: Int, height: Int) -> [UInt8]? {
         let extent = guide.extent
         guard width > 0, height > 0, !extent.isInfinite, extent.width > 0, extent.height > 0 else { return nil }
-        let n = width * height
-        var rgba = [UInt8](repeating: 0, count: n * 4)
+        var rgba = [UInt8](repeating: 0, count: width * height * 4)
         let photo = guide.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
             .transformed(by: CGAffineTransform(scaleX: CGFloat(width) / extent.width, y: CGFloat(height) / extent.height))
         CIContext(options: [.cacheIntermediates: false]).render(photo, toBitmap: &rgba, rowBytes: width * 4,
                                                                 bounds: CGRect(x: 0, y: 0, width: width, height: height),
                                                                 format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        return rgba
+    }
+
+    /// The photo at `width` × `height` as brightness 0...1, top row first.
+    static func brightness(of guide: CIImage, width: Int, height: Int) -> [Float]? {
+        guard let rgba = rgba(of: guide, width: width, height: height) else { return nil }
+        let n = width * height
         var luma = [Float](repeating: 0, count: n)
         for i in 0..<n {
             luma[i] = (0.299 * Float(rgba[i * 4]) + 0.587 * Float(rgba[i * 4 + 1]) + 0.114 * Float(rgba[i * 4 + 2])) / 255
@@ -490,5 +500,91 @@ enum MagneticLasso {
         }
         if out.count > 1, let first = out.first, let last = out.last, hypot(first.x - last.x, first.y - last.y) < spacing * 0.5 { out.removeLast() }
         return out
+    }
+}
+
+/// Choosing by colour: every pixel close enough to a colour picked from the photo. Closeness is measured in CIELAB (ΔE), which
+/// follows how different two colours look; `range` (0...1, the Range slider) is how far from the picked colour still counts, with
+/// a soft edge so the choice does not end in a hard step.
+enum ColourRange {
+    struct Colour: Equatable, Sendable { var l: Float, a: Float, b: Float }
+
+    /// The photo in Lab at the mask canvas's size, top row first.
+    struct Lab: Sendable {
+        let width: Int
+        let height: Int
+        let values: [Float]   // l, a, b per pixel
+
+        init(width: Int, height: Int, values: [Float]) { self.width = width; self.height = height; self.values = values }
+
+        init?(rgba: [UInt8], width: Int, height: Int) {
+            guard width > 0, height > 0, rgba.count >= width * height * 4 else { return nil }
+            self.width = width
+            self.height = height
+            var values = [Float](repeating: 0, count: width * height * 3)
+            for i in 0..<(width * height) {
+                let c = ColourRange.lab(r: Float(rgba[i * 4]) / 255, g: Float(rgba[i * 4 + 1]) / 255, b: Float(rgba[i * 4 + 2]) / 255)
+                values[i * 3] = c.l; values[i * 3 + 1] = c.a; values[i * 3 + 2] = c.b
+            }
+            self.values = values
+        }
+
+        /// The colour round `point` (0...1, top left first): the mean of a 5 × 5 patch, so one noisy pixel does not decide it.
+        func sample(at point: CGPoint) -> Colour {
+            let cx = min(width - 1, max(0, Int(point.x * CGFloat(width)))), cy = min(height - 1, max(0, Int(point.y * CGFloat(height))))
+            var sum = (Float(0), Float(0), Float(0)), count: Float = 0
+            for y in max(0, cy - 2)...min(height - 1, cy + 2) {
+                for x in max(0, cx - 2)...min(width - 1, cx + 2) {
+                    let i = (y * width + x) * 3
+                    sum.0 += values[i]; sum.1 += values[i + 1]; sum.2 += values[i + 2]; count += 1
+                }
+            }
+            return Colour(l: sum.0 / count, a: sum.1 / count, b: sum.2 / count)
+        }
+
+        /// 255 where the photo is `colour` (within `range`), falling softly to 0; top row first.
+        func mask(colour: Colour, range: Double) -> [UInt8] {
+            let limit = ColourRange.limit(range), full = limit * 0.7
+            var out = [UInt8](repeating: 0, count: width * height)
+            for i in 0..<(width * height) {
+                let dl = values[i * 3] - colour.l, da = values[i * 3 + 1] - colour.a, db = values[i * 3 + 2] - colour.b
+                let d = (dl * dl + da * da + db * db).squareRoot()
+                out[i] = d <= full ? 255 : d >= limit ? 0 : UInt8(255 * (limit - d) / (limit - full))
+            }
+            return out
+        }
+    }
+
+    /// How far from the picked colour (ΔE) still counts: 0 → 4 (that colour only), 1 → 50 (much of the picture).
+    static func limit(_ range: Double) -> Float { Float(4 + 46 * min(max(range, 0), 1)) }
+
+    /// sRGB 0...1 → CIELAB (D65).
+    static func lab(r: Float, g: Float, b: Float) -> Colour {
+        func linear(_ c: Float) -> Float { c <= 0.04045 ? c / 12.92 : powf((c + 0.055) / 1.055, 2.4) }
+        let lr = linear(r), lg = linear(g), lb = linear(b)
+        let x = (0.4124 * lr + 0.3576 * lg + 0.1805 * lb) / 0.95047
+        let y = 0.2126 * lr + 0.7152 * lg + 0.0722 * lb
+        let z = (0.0193 * lr + 0.1192 * lg + 0.9505 * lb) / 1.08883
+        func f(_ t: Float) -> Float { t > 0.008856 ? cbrtf(t) : 7.787 * t + 16 / 116 }
+        let fx = f(x), fy = f(y), fz = f(z)
+        return Colour(l: 116 * fy - 16, a: 500 * (fx - fy), b: 200 * (fy - fz))
+    }
+
+    /// CIELAB → sRGB 0...1 (for the swatch that shows the picked colour).
+    static func rgb(_ c: Colour) -> (r: Double, g: Double, b: Double) {
+        let fy = (c.l + 16) / 116, fx = fy + c.a / 500, fz = fy - c.b / 200
+        func finv(_ t: Float) -> Float { t * t * t > 0.008856 ? t * t * t : (t - 16 / 116) / 7.787 }
+        let x = finv(fx) * 0.95047, y = finv(fy), z = finv(fz) * 1.08883
+        let lr = 3.2406 * x - 1.5372 * y - 0.4986 * z, lg = -0.9689 * x + 1.8758 * y + 0.0415 * z, lb = 0.0557 * x - 0.2040 * y + 1.0570 * z
+        func gamma(_ v: Float) -> Double { let v = max(0, min(1, v)); return Double(v <= 0.0031308 ? 12.92 * v : 1.055 * powf(v, 1 / 2.4) - 0.055) }
+        return (gamma(lr), gamma(lg), gamma(lb))
+    }
+
+    /// Grey bytes (top row first) as a mask picture.
+    static func image(_ bytes: [UInt8], width: Int, height: Int) -> CGImage? {
+        guard bytes.count == width * height, let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
+                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0), provider: provider,
+                       decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 }

@@ -37,6 +37,14 @@ final class MarketUITests: XCTestCase {
         XCTAssertTrue(app.buttons["bokki.filter.market.done"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["bokki.filter.market.error"].waitForExistence(timeout: 10), "a test build has no server")
         attach(app, "market")
+        // Share is on the market itself: it lists the looks that can go up (or says how to make one; the simulator may keep
+        // looks saved by other tests).
+        let share = app.buttons["bokki.filter.market.share"]
+        XCTAssertTrue(share.exists)
+        share.tap()
+        XCTAssertTrue(app.navigationBars["Share a look"].waitForExistence(timeout: 10))
+        attach(app, "share-picker")
+        app.buttons["Cancel"].tap()
         app.buttons["bokki.filter.market.done"].tap()
     }
 }

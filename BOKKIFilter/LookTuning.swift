@@ -20,10 +20,6 @@ struct LookTuning: View {
     var cities: [City] = []
     /// A bundled look: the first change makes a custom look of it (given back here), and that one takes every change after.
     var onFork: ((CameraLUTRecipe) -> FilterLook?)?
-    /// Whether a look may go to the Filter Market, and the sheet that shares it.
-    var canShare: ((FilterLook) -> Bool)?
-    var shareSheet: ((FilterLook) -> AnyView)?
-    @State private var sharing = false
     @State private var forked: FilterLook?
     /// The look the changes go to: the fork once there is one.
     private var editing: FilterLook { forked ?? look }
@@ -77,25 +73,12 @@ struct LookTuning: View {
                         .padding(.leading, 12)
                         .disabled((recipe.isIdentity && finish.isEmpty) || cities.isEmpty)
                         .accessibilityIdentifier("bokki.filter.color.save")
-                    if shareSheet != nil, !UserLooks.isDownloaded(editing.id) {
-                        Button { save(persisting: true); sharing = true } label: { Text("Share").contentShape(MinimumHitShape()) }
-                            .padding(.leading, 12)
-                            .disabled(canShare?(editing) != true)
-                            .accessibilityIdentifier("bokki.filter.color.share")
-                    }
                 }
                 Spacer()
                 Button { dismiss() } label: { Text("Done").contentShape(MinimumHitShape()) }.fontWeight(.semibold)
             }
             .font(.system(.subheadline, design: .rounded))
             .frame(minHeight: 44)
-            if full, canShare != nil, canShare?(editing) == false, !UserLooks.isDownloaded(editing.id) {
-                Text(UserLooks.isNamedCustom(editing.id) ? CustomAllowance.cannotShareMessage : CustomAllowance.saveBeforeShareMessage)
-                    .font(.system(.caption, design: .rounded))
-                    .foregroundStyle(ink.opacity(0.7))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("bokki.filter.color.cannotShare")
-            }
             if onFork != nil {
                 // Which look the changes are going to, so the new look in Yours is no surprise.
                 Text(forked.map { "Changes are kept in \($0.name), in Yours." } ?? "Editing \(look.name). Your changes become a new look.")
@@ -138,7 +121,6 @@ struct LookTuning: View {
             settle?.cancel()
             if !removed { save(persisting: true) }
         }
-        .sheet(isPresented: $sharing) { shareSheet?(editing) }
         .sheet(isPresented: $naming) {
             CityPicker(cities: cities) { city in
                 onSaveAs?(city, recipe, finish)

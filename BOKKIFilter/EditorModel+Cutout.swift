@@ -16,6 +16,11 @@ extension EditorModel {
         cutoutCanvas = nil
         cutoutOverlay = nil
         samCache = nil
+        cutoutLab = nil
+        colourMaskCache = nil
+        lastColourPick = nil
+        cutoutColour = nil
+        brushColourOnly = false
         cutoutHistory.clear()
         cutoutHasPixels = false
         showsCutout = false
@@ -51,7 +56,65 @@ extension EditorModel {
     /// The brush. `from` and `to` are 0...1 across the picture, top left first. A stroke is one undo step: call
     /// `beginCutoutStroke` when the finger goes down.
     func paintCutout(from: CGPoint, to: CGPoint, radius: Double, erase: Bool) {
-        cutoutCanvas?.stroke(from: from, to: to, radius: radius, erase: erase)
+        // With "Picked colour" the brush and the eraser touch only that colour; with no mask yet (still being made) nothing.
+        if brushColourOnly, cutoutColour != nil {
+            guard let region = colourMask() else { return }
+            cutoutCanvas?.stroke(from: from, to: to, radius: radius, erase: erase, within: region)
+        } else {
+            cutoutCanvas?.stroke(from: from, to: to, radius: radius, erase: erase)
+        }
+        commitCutout()
+    }
+
+    // MARK: Colour
+
+    /// The photo in Lab at the canvas's size (made off the main actor the first time).
+    func cutoutColours() async -> ColourRange.Lab? {
+        guard let photo, let canvas = cutoutCanvas else { return nil }
+        let key = ObjectIdentifier(photo.source)
+        if let cached = cutoutLab, cached.key == key, cached.lab.width == canvas.width, cached.lab.height == canvas.height { return cached.lab }
+        let image = photo.preview, size = (canvas.width, canvas.height)
+        let lab = await Task.detached(priority: .userInitiated) { () -> ColourRange.Lab? in
+            guard let rgba = MaskEdges.rgba(of: image, width: size.0, height: size.1) else { return nil }
+            return ColourRange.Lab(rgba: rgba, width: size.0, height: size.1)
+        }.value
+        guard let lab, self.photo?.source === photo.source else { return nil }
+        cutoutLab = (key, lab)
+        return lab
+    }
+
+    /// The picked colour within Range, as a mask of the canvas's size (nil before the photo's colours are ready).
+    func colourMask() -> CGImage? {
+        guard let colour = cutoutColour, let lab = cutoutLab?.lab else { return nil }
+        if let cache = colourMaskCache, cache.colour == colour, cache.range == colourRange { return cache.image }
+        guard let image = ColourRange.image(lab.mask(colour: colour, range: colourRange), width: lab.width, height: lab.height) else { return nil }
+        colourMaskCache = (colour, colourRange, image)
+        return image
+    }
+
+    /// Takes the colour at `point` for the brush (nothing is chosen yet).
+    func pickCutoutColour(at point: CGPoint) async {
+        guard let lab = await cutoutColours() else { return }
+        cutoutColour = lab.sample(at: point)
+        brushColourOnly = true
+    }
+
+    /// The Colour tool: everything of the colour at `point` (within Range) joins the choice. One undo step.
+    func selectColour(at point: CGPoint) async {
+        guard let canvas = cutoutCanvas, let lab = await cutoutColours(), canvas === cutoutCanvas else { return }
+        cutoutColour = lab.sample(at: point)
+        guard let region = colourMask(), let before = canvas.image else { return }
+        recordCutoutStep()
+        canvas.add(from: region)
+        lastColourPick = before
+        commitCutout()
+    }
+
+    /// Range moved after a colour was chosen: that choice is made again with the new range, in place (still one undo step).
+    func redoColourRange() {
+        guard let before = lastColourPick, let canvas = cutoutCanvas, let region = colourMask() else { return }
+        canvas.set(from: before)
+        canvas.add(from: region)
         commitCutout()
     }
 
@@ -65,12 +128,14 @@ extension EditorModel {
     }
 
     func undoCutout() {
+        lastColourPick = nil
         guard let canvas = cutoutCanvas, let now = canvas.image, let before = cutoutHistory.undo(from: now) else { return }
         canvas.set(from: before)
         commitCutout()
     }
 
     func redoCutout() {
+        lastColourPick = nil
         guard let canvas = cutoutCanvas, let now = canvas.image, let after = cutoutHistory.redo(from: now) else { return }
         canvas.set(from: after)
         commitCutout()
@@ -78,6 +143,7 @@ extension EditorModel {
 
     private func recordCutoutStep() {
         if let now = cutoutCanvas?.image { cutoutHistory.record(now) }
+        lastColourPick = nil
     }
 
     /// The lasso: a loop drawn round a thing (0...1, top left first). MobileSAM finds the thing in the loop's box and its outline

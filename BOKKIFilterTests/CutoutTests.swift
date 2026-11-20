@@ -691,3 +691,124 @@ struct MagneticLassoTests {
         }
     }
 }
+
+struct BrushCircleTests {
+    @Test func theCircleOnScreenIsAsWideAsTheDabOnThePicture() throws {
+        let canvas = try #require(MaskCanvas(shape: CGSize(width: 400, height: 300), side: 400))
+        canvas.dab(at: CGPoint(x: 0.5, y: 0.5), radius: 0.05, erase: false)
+        let across = (0..<400).filter { canvas.value(at: CGPoint(x: (Double($0) + 0.5) / 400, y: 0.5)) > 0.5 }.count
+        // The picture fitted on screen at 200 × 150 points: the circle is the dab at that size.
+        let fitted = CGRect(x: 0, y: 0, width: 200, height: 150)
+        let onScreen = CutoutSheet.brushDiameter(0.05, fitted: fitted)
+        #expect(abs(onScreen - 15) < 0.001)
+        #expect(abs(Double(across) / 400 - onScreen / 200) < 0.01, "\(across) px of 400 vs \(onScreen) of 200")
+    }
+}
+
+struct ColourRangeTests {
+    /// Left half red (or `left`), right half blue, `width` × `height`, as RGBA bytes top row first.
+    static func halves(width: Int = 40, height: Int = 20, left: (UInt8, UInt8, UInt8) = (220, 30, 30)) -> [UInt8] {
+        var out = [UInt8](repeating: 255, count: width * height * 4)
+        for y in 0..<height {
+            for x in 0..<width {
+                let i = (y * width + x) * 4
+                let c = x < width / 2 ? left : (30, 40, 200)
+                out[i] = c.0; out[i + 1] = c.1; out[i + 2] = c.2
+            }
+        }
+        return out
+    }
+
+    @Test func labIsWhereItShouldBeAndComesBack() {
+        let white = ColourRange.lab(r: 1, g: 1, b: 1)
+        #expect(abs(white.l - 100) < 0.5 && abs(white.a) < 0.5 && abs(white.b) < 0.5)
+        let red = ColourRange.lab(r: 0.8, g: 0.2, b: 0.1)
+        #expect(red.a > 30, "red is far along a")
+        let back = ColourRange.rgb(red)
+        #expect(abs(back.r - 0.8) < 0.01 && abs(back.g - 0.2) < 0.01 && abs(back.b - 0.1) < 0.01)
+    }
+
+    @Test func thePickedColourIsChosenAndTheOtherIsNot() throws {
+        let lab = try #require(ColourRange.Lab(rgba: Self.halves(), width: 40, height: 20))
+        let red = lab.sample(at: CGPoint(x: 0.2, y: 0.5))
+        let mask = lab.mask(colour: red, range: 0.3)
+        #expect(mask[10 * 40 + 5] == 255, "red is in")
+        #expect(mask[10 * 40 + 35] == 0, "blue is out")
+    }
+
+    @Test func aWiderRangeTakesNearbyShades() throws {
+        // Left: a slightly different red from the one picked.
+        let lab = try #require(ColourRange.Lab(rgba: Self.halves(left: (200, 50, 40)), width: 40, height: 20))
+        let picked = ColourRange.lab(r: 220 / 255, g: 30 / 255, b: 30 / 255)
+        #expect(lab.mask(colour: picked, range: 0)[10 * 40 + 5] == 0, "0: that colour only")
+        #expect(lab.mask(colour: picked, range: 0.5)[10 * 40 + 5] == 255, "wider: the shade counts")
+        #expect(lab.mask(colour: picked, range: 1)[10 * 40 + 35] == 0, "but not blue, even at the widest")
+        #expect(ColourRange.limit(0) < ColourRange.limit(0.5) && ColourRange.limit(0.5) < ColourRange.limit(1))
+    }
+
+    @Test func theBrushAndEraserCanBeKeptToARegion() throws {
+        let canvas = try #require(MaskCanvas(shape: CGSize(width: 40, height: 20), side: 40))
+        let lab = try #require(ColourRange.Lab(rgba: Self.halves(), width: 40, height: 20))
+        let region = try #require(ColourRange.image(lab.mask(colour: lab.sample(at: CGPoint(x: 0.2, y: 0.5)), range: 0.3), width: 40, height: 20))
+        canvas.stroke(from: CGPoint(x: 0.05, y: 0.5), to: CGPoint(x: 0.95, y: 0.5), radius: 0.3, erase: false, within: region)
+        #expect(canvas.value(at: CGPoint(x: 0.25, y: 0.5)) > 0.9, "painted on red")
+        #expect(canvas.value(at: CGPoint(x: 0.75, y: 0.5)) < 0.1, "not on blue")
+        canvas.stroke(from: CGPoint(x: 0.05, y: 0.5), to: CGPoint(x: 0.95, y: 0.5), radius: 0.6, erase: false)
+        canvas.stroke(from: CGPoint(x: 0.05, y: 0.5), to: CGPoint(x: 0.95, y: 0.5), radius: 0.6, erase: true, within: region)
+        #expect(canvas.value(at: CGPoint(x: 0.25, y: 0.5)) < 0.1, "erased on red")
+        #expect(canvas.value(at: CGPoint(x: 0.75, y: 0.5)) > 0.9, "blue kept")
+    }
+}
+
+@MainActor @Suite(.serialized)
+struct ColourModelTests {
+    private func model() async throws -> EditorModel {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = Store(clock: { now }, floor: .memory(),
+                          entitlements: { Store.Entitlements(trialStart: nil, unlocked: true) }, trustedTime: { nil })
+        await store.refreshEntitlements()
+        let model = EditorModel(store: store, defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        // A photo: left half red, right half blue.
+        let bytes = ColourRangeTests.halves(width: 400, height: 300)
+        let provider = try #require(CGDataProvider(data: Data(bytes) as CFData))
+        let image = try #require(CGImage(width: 400, height: 300, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 1600,
+                                         space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                                         provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        let data = try #require(UIImage(cgImage: image).pngData())
+        await model.open(data)
+        model.openCutout()
+        return model
+    }
+
+    @Test func theColourToolChoosesThatColourAndRangeRedoesItInPlace() async throws {
+        let model = try await model()
+        let canvas = try #require(model.cutoutCanvas)
+        await model.selectColour(at: CGPoint(x: 0.25, y: 0.5))
+        #expect(canvas.value(at: CGPoint(x: 0.25, y: 0.5)) > 0.9 && canvas.value(at: CGPoint(x: 0.75, y: 0.5)) < 0.1)
+        #expect(model.cutoutColour != nil)
+        // The widest range still leaves the blue; then back down: the choice is the same, and one undo clears it.
+        model.colourRange = 1
+        model.redoColourRange()
+        #expect(canvas.value(at: CGPoint(x: 0.75, y: 0.5)) < 0.1)
+        model.colourRange = 0.3
+        model.redoColourRange()
+        #expect(canvas.value(at: CGPoint(x: 0.25, y: 0.5)) > 0.9)
+        model.undoCutout()
+        #expect(!model.cutoutHasPixels, "the colour choice is one step, however Range moved")
+    }
+
+    @Test func theBrushWithAPickedColourPaintsOnlyThatColour() async throws {
+        let model = try await model()
+        let canvas = try #require(model.cutoutCanvas)
+        await model.pickCutoutColour(at: CGPoint(x: 0.75, y: 0.5))
+        #expect(model.brushColourOnly)
+        #expect(!model.cutoutHasPixels, "picking a colour chooses nothing")
+        model.beginCutoutStroke()
+        model.paintCutout(from: CGPoint(x: 0.05, y: 0.5), to: CGPoint(x: 0.95, y: 0.5), radius: 0.2, erase: false)
+        #expect(canvas.value(at: CGPoint(x: 0.75, y: 0.5)) > 0.9, "blue painted")
+        #expect(canvas.value(at: CGPoint(x: 0.25, y: 0.5)) < 0.1, "red untouched")
+        model.brushColourOnly = false
+        model.paintCutout(from: CGPoint(x: 0.05, y: 0.5), to: CGPoint(x: 0.95, y: 0.5), radius: 0.2, erase: false)
+        #expect(canvas.value(at: CGPoint(x: 0.25, y: 0.5)) > 0.9, "any colour: all of it")
+    }
+}

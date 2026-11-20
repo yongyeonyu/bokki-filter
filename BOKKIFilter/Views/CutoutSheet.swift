@@ -8,10 +8,16 @@ import SwiftUI
 struct CutoutSheet: View {
     @Bindable var model: EditorModel
     @Environment(\.dismiss) private var dismiss
-    private enum Tool: String, CaseIterable { case pick = "Pick", lasso = "Lasso", brush = "Brush", erase = "Erase" }
+    private enum Tool: String, CaseIterable { case pick = "Pick", lasso = "Lasso", colour = "Colour", brush = "Brush", erase = "Erase" }
     @State private var tool = Tool.pick
     @State private var brush = 0.04
     @State private var last: CGPoint?
+    /// Where the brush or eraser is (0...1 on the picture) while a finger paints: its circle is drawn there.
+    @State private var brushAt: CGPoint?
+    /// The Brush size slider is held: the circle is shown in the middle of the picture.
+    @State private var sizingBrush = false
+    /// Brush or Erase is waiting for a tap on the photo to take its colour.
+    @State private var pickingColour = false
     @State private var loop: [CGPoint] = []
     @State private var zoom = CanvasZoom()
     @State private var working = false
@@ -58,7 +64,18 @@ struct CutoutSheet: View {
                             slider("Sensitivity", value: $model.lassoSensitivity, range: 0...1, id: "lasso-sensitivity")
                         }
                     }
-                    if tool == .brush || tool == .erase { slider("Brush", value: $brush, range: 0.01...0.12, id: "brush") }
+                    if tool == .colour {
+                        colourRow(hint: model.cutoutColour == nil ? "Tap a colour in the photo." : "Tap another colour to add it.")
+                        slider("Range", value: $model.colourRange, range: 0...1, id: "colour-range",
+                               editing: { if !$0 { model.redoColourRange() } })
+                    }
+                    if tool == .brush || tool == .erase {
+                        slider("Brush", value: $brush, range: 0.01...0.12, id: "brush", editing: { sizingBrush = $0 })
+                        brushColourMenu
+                        if model.brushColourOnly, model.cutoutColour != nil {
+                            slider("Range", value: $model.colourRange, range: 0...1, id: "brush-colour-range")
+                        }
+                    }
                     slider("Blend width", adjusts: true, value: Binding(get: { model.cutout?.feather ?? 0 }, set: { model.setBlend($0) }),
                            range: Cutout.featherRange, id: "blend")
                     slider("Selected filter", part: .inside, adjusts: true, value: strength(.inside), range: 0...1, id: "inside")
@@ -133,11 +150,32 @@ struct CutoutSheet: View {
                         .shadow(color: .black.opacity(0.6), radius: 1)
                         .allowsHitTesting(false)
                 }
+                if tool == .brush || tool == .erase, let centre = brushAt ?? (sizingBrush ? CGPoint(x: 0.5, y: 0.5) : nil) {
+                    // The brush's size on screen: the same at any zoom (the stroke is made thinner as the picture is enlarged).
+                    let diameter = CGFloat(Self.brushDiameter(brush, fitted: fitted))
+                    let at = CGPoint(x: rect.minX + centre.x * rect.width, y: rect.minY + centre.y * rect.height)
+                    ZStack {
+                        if tool == .brush { Circle().fill(Style.rose.opacity(0.18)) }
+                        Circle().stroke(Color.white, style: StrokeStyle(lineWidth: 2, dash: tool == .erase ? [5, 4] : []))
+                        Circle().stroke(Color.black.opacity(0.35), lineWidth: 1).padding(-1.5)
+                    }
+                    .frame(width: diameter, height: diameter)
+                    .position(at)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
                 CutoutTouchSurface(
                     onTap: { point in
-                        guard tool == .pick, rect.width > 0, !working else { return }
+                        guard rect.width > 0, !working else { return }
                         let at = CanvasZoom.normalized(point, in: rect)
-                        Task { working = true; await model.selectSubject(at: at); working = false }
+                        switch tool {
+                        case .pick: Task { working = true; await model.selectSubject(at: at); working = false }
+                        case .colour: Task { working = true; await model.selectColour(at: at); working = false }
+                        case .brush, .erase:
+                            guard pickingColour else { return }
+                            Task { working = true; await model.pickCutoutColour(at: at); pickingColour = false; working = false }
+                        case .lasso: return
+                        }
                     },
                     onDraw: { phase, point in draw(phase, CanvasZoom.normalized(point, in: rect)) },
                     onPinch: { factor, anchor, moved in zoom.pinch(by: factor, at: anchor, moved: moved, fitted: fitted, bounds: proxy.size) })
@@ -159,7 +197,7 @@ struct CutoutSheet: View {
     private func draw(_ phase: CutoutTouchSurface.Phase, _ point: CGPoint) {
         guard !working else { return }
         switch tool {
-        case .pick: return
+        case .pick, .colour: return
         case .lasso:
             switch phase {
             case .began: loop = [point]
@@ -171,6 +209,7 @@ struct CutoutSheet: View {
             case .cancelled: loop = []
             }
         case .brush, .erase:
+            guard !pickingColour else { return }
             switch phase {
             case .began:
                 model.beginCutoutStroke()
@@ -179,12 +218,75 @@ struct CutoutSheet: View {
             case .changed:
                 model.paintCutout(from: last ?? point, to: point, radius: brush / Double(zoom.scale), erase: tool == .erase)
                 last = point
-            case .ended: last = nil
+                brushAt = point
+            case .ended: last = nil; brushAt = nil
             case .cancelled:
                 last = nil
+                brushAt = nil
                 model.cancelCutoutStroke()
             }
         }
+    }
+
+    /// The picked colour as a small round swatch (dashed when there is none yet), with a line of help.
+    private func colourRow(hint: String) -> some View {
+        HStack(spacing: 10) {
+            swatch
+            Text(hint).font(.system(.footnote, design: .rounded)).foregroundStyle(Style.faded)
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 44)
+    }
+
+    private var swatch: some View {
+        Group {
+            if let colour = model.cutoutColour {
+                let c = ColourRange.rgb(colour)
+                Circle().fill(Color(red: c.r, green: c.g, blue: c.b)).overlay(Circle().stroke(Color.white, lineWidth: 2))
+            } else {
+                Circle().stroke(Style.rose.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+            }
+        }
+        .frame(width: 28, height: 28)
+        .shadow(color: .black.opacity(0.2), radius: 1)
+        .accessibilityHidden(true)
+    }
+
+    /// Brush and Erase on any colour, or only on the picked one; "Pick a colour" waits for a tap on the photo.
+    private var brushColourMenu: some View {
+        HStack(spacing: 10) {
+            Text("Colour").font(.system(.footnote, design: .rounded)).frame(width: 156, alignment: .leading)
+            Menu {
+                Button { model.brushColourOnly = false; pickingColour = false } label: {
+                    if model.brushColourOnly { Text("Any colour") } else { Label("Any colour", systemImage: "checkmark") }
+                }
+                Button { model.brushColourOnly = true; pickingColour = false } label: {
+                    if model.brushColourOnly { Label("Picked colour", systemImage: "checkmark") } else { Text("Picked colour") }
+                }
+                .disabled(model.cutoutColour == nil)
+                Button { pickingColour = true } label: { Label("Pick a colour from the photo", systemImage: "eyedropper") }
+            } label: {
+                HStack(spacing: 8) {
+                    if model.brushColourOnly { swatch }
+                    Text(pickingColour ? "Tap the photo" : model.brushColourOnly ? "Picked colour" : "Any colour")
+                        .font(.system(.footnote, design: .rounded, weight: .semibold))
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                }
+                .foregroundStyle(Style.ink)
+                .padding(.horizontal, 12).frame(minHeight: 44)
+                .background(Color.white.opacity(0.85), in: Capsule())
+                .overlay(Capsule().stroke(Style.rose.opacity(0.35), lineWidth: 1))
+            }
+            .accessibilityLabel("Brush colour")
+            .accessibilityValue(model.brushColourOnly ? "Picked colour" : "Any colour")
+            .accessibilityIdentifier("bokki.filter.cutout.brush-colour")
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// The circle the brush paints, in screen points: `brush` is a share of the picture's short side as it fits the screen.
+    static func brushDiameter(_ brush: Double, fitted: CGRect) -> Double {
+        2 * brush * Double(min(fitted.width, fitted.height))
     }
 
     private func strength(_ part: EditorModel.CutoutPart) -> Binding<Double> {
@@ -194,7 +296,8 @@ struct CutoutSheet: View {
     }
 
     private func slider(_ title: String, part: EditorModel.CutoutPart? = nil, adjusts: Bool = false, value: Binding<Double>,
-                        range: ClosedRange<Double>, id: String, step: Double? = nil) -> some View {
+                        range: ClosedRange<Double>, id: String, step: Double? = nil,
+                        editing: ((Bool) -> Void)? = nil) -> some View {
         HStack(spacing: 10) {
             Group {
                 if let part {
@@ -218,8 +321,8 @@ struct CutoutSheet: View {
             }
             .frame(width: 156, alignment: .leading)
             Group {
-                if let step { Slider(value: value, in: range, step: step, onEditingChanged: { if adjusts { adjusting = $0 } }) }
-                else { Slider(value: value, in: range, onEditingChanged: { if adjusts { adjusting = $0 } }) }
+                if let step { Slider(value: value, in: range, step: step, onEditingChanged: { if adjusts { adjusting = $0 }; editing?($0) }) }
+                else { Slider(value: value, in: range, onEditingChanged: { if adjusts { adjusting = $0 }; editing?($0) }) }
             }
             .accessibilityLabel(title).accessibilityIdentifier("bokki.filter.cutout.\(id)")
             Text(verbatim: String(format: "%.0f%%", (value.wrappedValue - range.lowerBound) / (range.upperBound - range.lowerBound) * 100))

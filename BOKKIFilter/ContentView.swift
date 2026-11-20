@@ -88,9 +88,7 @@ struct ContentView: View {
                        full: model.isColorEditable(look) || bundled, measure: { await model.measureTones() },
                        onSaveAs: { city, recipe, finish in model.saveCustom(city: city, recipe: recipe, finish: finish, from: look) },
                        cities: model.cityChoices(for: look),
-                       onFork: bundled ? { recipe in model.forkLook(look, recipe: recipe) } : nil,
-                       canShare: { model.canShare($0) },
-                       shareSheet: { AnyView(MarketShareSheet(model: model, look: $0)) })
+                       onFork: bundled ? { recipe in model.forkLook(look, recipe: recipe) } : nil)
                 .presentationSizing(.form)
         }
         .background { KeyboardShortcuts(model: model) }

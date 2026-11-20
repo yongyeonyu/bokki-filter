@@ -29,8 +29,20 @@ final class ProToolsUITests: XCTestCase {
         XCTAssertEqual(app.switches["bokki.filter.cutout.magnetic"].value as? String, "1")
         XCTAssertTrue(app.sliders["bokki.filter.cutout.lasso-sensitivity"].exists)
         XCTAssertFalse(app.sliders["bokki.filter.cutout.sensitivity"].exists)
+        // Colour: a tap chooses that colour; Range is there.
+        app.segmentedControls["bokki.filter.cutout.tool"].buttons["Colour"].tap()
+        XCTAssertTrue(app.sliders["bokki.filter.cutout.colour-range"].waitForExistence(timeout: 5))
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4)).tap()
+        XCTAssertTrue(app.buttons["bokki.filter.cutout.clear"].waitForExistence(timeout: 5))
+        let chosen = NSPredicate(format: "isEnabled == true")
+        expectation(for: chosen, evaluatedWith: app.buttons["bokki.filter.cutout.clear"])
+        waitForExpectations(timeout: 15)
+        attach(app, "colour")
+        app.buttons["bokki.filter.cutout.undo"].tap()
         app.segmentedControls["bokki.filter.cutout.tool"].buttons["Brush"].tap()
         XCTAssertFalse(app.sliders["bokki.filter.cutout.lasso-sensitivity"].exists)
+        // The brush's colour menu: any colour, or the picked one.
+        XCTAssertTrue(app.buttons["bokki.filter.cutout.brush-colour"].exists)
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.6)))
         let clear = app.buttons["bokki.filter.cutout.clear"]

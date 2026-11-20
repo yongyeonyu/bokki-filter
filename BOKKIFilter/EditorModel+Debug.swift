@@ -142,6 +142,7 @@ extension EditorModel {
                                 photos: .init(after: "demo:\(Double(i) / 6 + 0.05):1", before: "demo:\(Double(i) / 6 + 0.05):0"))
         }
         let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-BokkiDemoMarketEmpty") { market.filters = [] }
         if arguments.contains("-BokkiDemoMarketAccount") {
             let mine = market.filters.prefix(3).map { f in
                 "{\"id\":\"\(f.id)\",\"name\":\"\(f.name)\",\"displayName\":\"\(f.displayName)\",\"city\":\"City\",\"cityId\":1,\"cityCountry\":\"KR\",\"official\":\(f.id == "demo2"),\"creator\":{\"id\":\"me\",\"nickname\":\"U_MO_C\",\"country\":\"KR\"},\"baseId\":null,\"likes\":\(f.likes),\"uses\":\(f.uses),\"createdAt\":0,\"photos\":{\"after\":\"\(f.photos.after)\",\"before\":\"\(f.photos.before)\"}}"

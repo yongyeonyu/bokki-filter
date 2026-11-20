@@ -9,12 +9,15 @@ struct MarketView: View {
     @State private var reporting: MarketClient.Filter?
     @State private var creatorShown: MarketClient.Creator?
     @State private var registering: MarketClient.Filter?
+    @State private var choosingShare = false
+    /// The look chosen in the share list: its sheet opens once the list has gone.
+    @State private var pendingShare: FilterLook?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    SortChips(sort: $model.market.sort)
+                    SortChips(sort: $model.market.sort) { choosingShare = true }
                     if let error = model.market.error {
                         Text(error)
                             .font(.system(.footnote, design: .rounded))
@@ -41,10 +44,12 @@ struct MarketView: View {
                                 }
                         }
                     }
-                    if model.market.loading { ProgressView().padding() }
-                    if !model.market.loading, model.market.filters.isEmpty, model.market.error == nil {
-                        ContentUnavailableView("No looks yet", systemImage: "camera.filters",
-                                               description: Text("Make a look in the colour editor and share it here."))
+                    if model.market.filters.isEmpty {
+                        // Before there is anything: the shape of the page, so it is plain what will be here.
+                        MarketPlaceholder(loading: model.market.loading,
+                                          empty: !model.market.loading && model.market.error == nil)
+                    } else if model.market.loading {
+                        ProgressView().padding()
                     }
                     Text("Something wrong with a look or a person? Report or block them from the \u{2026} menu on a look, or write to support@bokkiyaw.com.")
                         .font(.system(.caption, design: .rounded))
@@ -79,6 +84,12 @@ struct MarketView: View {
             .navigationDestination(isPresented: $model.market.showsAccount) { MarketAccountView(model: model) }
             .modifier(ReportDialog(model: model, reporting: $reporting))
             .sheet(item: $creatorShown) { CreatorView(model: model, creator: $0) }
+            .sheet(isPresented: $choosingShare, onDismiss: {
+                if let look = pendingShare { pendingShare = nil; model.market.sharing = look }
+            }) {
+                MarketSharePicker(model: model) { pendingShare = $0; choosingShare = false }
+            }
+            .sheet(item: $model.market.sharing) { MarketShareSheet(model: model, look: $0) }
             .sheet(item: $registering) { filter in
                 RegistrationSheet.register(filter, model: model)
             }
@@ -94,9 +105,10 @@ struct MarketView: View {
     }
 }
 
-/// Popular and New, as two pills.
+/// Popular and New, as two pills; Share on the right.
 private struct SortChips: View {
     @Binding var sort: MarketState.Sort
+    let share: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
@@ -114,6 +126,17 @@ private struct SortChips: View {
                 .accessibilityIdentifier("bokki.filter.market.sort.\(option.rawValue)")
             }
             Spacer(minLength: 0)
+            Button(action: share) {
+                Label("Share", systemImage: "square.and.arrow.up")
+                    .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                    .foregroundStyle(Style.ink)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 44)
+                    .background(Style.yellow, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Share a look you made")
+            .accessibilityIdentifier("bokki.filter.market.share")
         }
     }
 }
@@ -136,6 +159,144 @@ enum Registering {
         if !paid { return "Registering comes with the BOKKI Filter unlock." }
         if points < cost { return "Needs \(cost) points. You have \(points)." }
         return nil
+    }
+}
+
+/// The page's frame with nothing in it yet: a wide card and four small ones, drawn as empty shapes. While loading they say so;
+/// when the market is empty a line over them says how to be the first.
+private struct MarketPlaceholder: View {
+    let loading: Bool
+    let empty: Bool
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text(loading ? "Loading" : "Most liked")
+                .font(.system(.footnote, design: .rounded).weight(.semibold))
+                .textCase(.uppercase)
+                .foregroundStyle(Style.faded)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            frame(aspect: 4.0 / 3.0, corner: 26)
+                .overlay {
+                    if empty {
+                        VStack(spacing: 6) {
+                            Image(systemName: "camera.filters").font(.system(size: 30, weight: .semibold))
+                            Text("No looks yet").font(.system(.headline, design: .rounded))
+                            Text("Be the first: tap Share and pick a look you made.")
+                                .font(.system(.subheadline, design: .rounded))
+                                .multilineTextAlignment(.center)
+                        }
+                        .foregroundStyle(Style.ink.opacity(0.75))
+                        .padding(20)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("bokki.filter.market.empty")
+                    } else if loading {
+                        ProgressView()
+                    }
+                }
+            lines(wide: true)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 16, alignment: .top)], spacing: 22) {
+                ForEach(0..<4, id: \.self) { _ in
+                    VStack(alignment: .leading, spacing: 10) {
+                        frame(aspect: 1, corner: 22)
+                        lines(wide: false)
+                    }
+                }
+            }
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func frame(aspect: CGFloat, corner: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: corner, style: .continuous)
+            .fill(Color.white.opacity(0.7))
+            .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .strokeBorder(Style.ink.opacity(0.12), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
+            .aspectRatio(aspect, contentMode: .fit)
+    }
+
+    /// Where the name, the maker and Get go.
+    private func lines(wide: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Capsule().fill(Style.track).frame(width: wide ? 160 : 100, height: 12)
+            Capsule().fill(Style.track.opacity(0.6)).frame(width: wide ? 90 : 60, height: 10)
+            Capsule().fill(Style.track.opacity(0.5)).frame(maxWidth: .infinity).frame(height: 44)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Which of the person's looks to share: the ones made here and kept under a city's name. The share sheet itself opens after.
+struct MarketSharePicker: View {
+    @Bindable var model: EditorModel
+    let choose: (FilterLook) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private var looks: [FilterLook] { model.looks.filter { model.canShare($0) } }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if model.photo == nil || model.isSampleOpen {
+                        Text(EditorModel.sampleShareMessage)
+                            .font(.system(.footnote, design: .rounded))
+                            .foregroundStyle(Style.ink)
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Style.pink.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .accessibilityIdentifier("bokki.filter.share.sample")
+                    }
+                    if looks.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "paintpalette").font(.system(size: 30, weight: .semibold))
+                            Text("No looks to share yet").font(.system(.headline, design: .rounded))
+                            Text("Change a look in the colour editor and keep it with Save as\u{2026} under a city's name. It shows up here.")
+                                .font(.system(.subheadline, design: .rounded))
+                                .multilineTextAlignment(.center)
+                        }
+                        .foregroundStyle(Style.ink.opacity(0.75))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 40)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("bokki.filter.share.none")
+                    } else {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 14, alignment: .top)], spacing: 16) {
+                            ForEach(looks) { look in
+                                Button { choose(look) } label: {
+                                    VStack(spacing: 6) {
+                                        Group {
+                                            if let image = model.thumbnails[look.id] {
+                                                Image(uiImage: image).resizable().scaledToFill()
+                                            } else {
+                                                ZStack { Style.track; Image(systemName: "camera.filters").foregroundStyle(Style.faded) }
+                                            }
+                                        }
+                                        .frame(width: 100, height: 100)
+                                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                        .shadow(color: Style.ink.opacity(0.12), radius: 6, y: 3)
+                                        Text(look.name)
+                                            .font(.system(.footnote, design: .rounded).weight(.semibold))
+                                            .foregroundStyle(Style.ink)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(model.photo == nil || model.isSampleOpen)
+                                .accessibilityIdentifier("bokki.filter.share.look.\(look.id)")
+                            }
+                        }
+                    }
+                }
+                .padding(16)
+            }
+            .background(Style.paper.ignoresSafeArea())
+            .navigationTitle("Share a look")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+        .tint(Style.ink)
     }
 }
 
@@ -504,7 +665,7 @@ struct MarketAccountView: View {
                 .listRowBackground(Color.clear)
                 if !model.store.hasPro { unlocks(me) }
                 Section("Your looks on the market") {
-                    if me.filters.isEmpty { Text("None yet. Share one from the colour editor.").foregroundStyle(Style.faded) }
+                    if me.filters.isEmpty { Text("None yet. Tap Share on the market to put one up.").foregroundStyle(Style.faded) }
                     ForEach(me.filters) { filter in
                         HStack(alignment: .top, spacing: 12) {
                             MarketImage(model: model, path: filter.photos.after)

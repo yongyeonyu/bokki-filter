@@ -255,6 +255,17 @@ final class EditorModel {
     /// The lasso follows the photo's edges (`MagneticLasso`); `lassoSensitivity` is how far and how faint an edge may pull the line.
     var magneticLasso = true
     var lassoSensitivity = 0.5
+    /// The colour picked from the photo (Colour tool, or for the brush), and how far from it still counts (Range).
+    var cutoutColour: ColourRange.Colour?
+    var colourRange = 0.3
+    /// Brush and Erase work only on the picked colour.
+    var brushColourOnly = false
+    /// The photo in Lab at the mask's size, made once per picture.
+    @ObservationIgnored var cutoutLab: (key: ObjectIdentifier, lab: ColourRange.Lab)?
+    /// The mask for the picked colour and range, kept while they stay the same (the brush uses it on every stroke).
+    @ObservationIgnored var colourMaskCache: (colour: ColourRange.Colour, range: Double, image: CGImage)?
+    /// The last colour choice and the mask as it was before it: moving Range redoes that choice in place.
+    @ObservationIgnored var lastColourPick: CGImage?
     var activeCutout: Cutout? { cutoutHasPixels ? cutout : nil }
     var strength = 10.0 {
         didSet { if oldValue != strength { syncFavorite() } }
