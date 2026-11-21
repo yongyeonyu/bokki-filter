@@ -10,8 +10,11 @@ import UIKit
 final class BackgroundExport {
     static let shared = BackgroundExport()
 
-    /// `BGTaskSchedulerPermittedIdentifiers` carries `com.bokki.filter.export.*`; each export submits its own suffix.
+    /// `BGTaskSchedulerPermittedIdentifiers` carries `com.bokki.filter.export.*`.
     nonisolated static let identifierPrefix = "com.bokki.filter.export"
+    /// The one identifier every export submits. A launch handler can't be unregistered, so a new identifier per export would
+    /// leave one registered handler behind each time; exports run one at a time, so one identifier, registered once, is enough.
+    nonisolated static let identifier = "\(identifierPrefix).run"
 
     private nonisolated static let flag = Flag()
 
@@ -26,6 +29,8 @@ final class BackgroundExport {
     nonisolated static var isRunning: Bool { flag.isOn }
 
     private var identifier: String?
+    /// The launch handler for `identifier` is in place (it is registered on the first export and stays).
+    private var registered = false
     private var task: AnyObject?
     private var background = UIBackgroundTaskIdentifier.invalid
     private var onExpire: (@MainActor () -> Void)?
@@ -46,18 +51,20 @@ final class BackgroundExport {
         self.onExpire = onExpire
         self.title = title
         fraction = 0
-        let id = "\(Self.identifierPrefix).\(UUID().uuidString)"
+        let id = Self.identifier
         identifier = id
         background = UIApplication.shared.beginBackgroundTask(withName: "BOKKI Filter export") { [weak self] in
             Task { @MainActor in self?.backgroundTimeEnded() }
         }
         guard #available(iOS 26.0, *), isPermitted else { return }
-        let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { [weak self] task in
-            guard let continued = task as? BGContinuedProcessingTask else {
-                task.setTaskCompleted(success: false)
-                return
+        if !registered {
+            registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { [weak self] task in
+                guard let continued = task as? BGContinuedProcessingTask else {
+                    task.setTaskCompleted(success: false)
+                    return
+                }
+                Task { @MainActor in self?.granted(continued) }
             }
-            Task { @MainActor in self?.granted(continued) }
         }
         guard registered else { return }
         let request = BGContinuedProcessingTaskRequest(identifier: id, title: title, subtitle: subtitle)

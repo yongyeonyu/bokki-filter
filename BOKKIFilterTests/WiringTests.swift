@@ -15,8 +15,8 @@ struct WiringTests {
         FilterEngine.loadLooks().first { $0.cube != nil && !CameraLUTPresets.isPhotoOnly($0.id) }!
     }()
 
-    private func model(saver: FakePhotoSaver, gate: ExportGate = ExportGate()) -> EditorModel {
-        let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+    private func model(saver: FakePhotoSaver, gate: ExportGate = ExportGate(), store: Store? = nil) -> EditorModel {
+        let model = EditorModel(store: store, defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
         model.looks = FilterEngine.loadLooks()
         model.exportGate = { true }
         model.processGate = gate
@@ -33,7 +33,11 @@ struct WiringTests {
     @Test func nothingIsSavedWhileAPictureIsStillComingIn() async throws {
         let saver = FakePhotoSaver()
         defer { saver.cleanUp() }
-        let model = model(saver: saver)
+        // An unlocked store, so the paywall's return would really start a save if the model let it.
+        let store = Store(floor: .memory(), entitlements: { Store.Entitlements(trialStart: nil, unlocked: true) }, trustedTime: { nil })
+        await store.refreshEntitlements()
+        #expect(store.canExport)
+        let model = model(saver: saver, store: store)
         await model.open(try PhotoFixture.make(PhotoFixture.Options()))
         model.importProgress = 0.5
         // The button, the paywall's return and a direct save all stop at the model.
@@ -42,11 +46,32 @@ struct WiringTests {
         model.exportWaitsForPaywall = true
         model.paywallDismissed()
         #expect(!model.exporting && model.exportTask == nil)
+        // The waiting save is not dropped silently.
+        #expect(model.status == EditorModel.notSavedWhileImportingText)
+        #expect(!model.exportWaitsForPaywall)
         await model.save(to: .photos)
         #expect(saver.copies.isEmpty)
         model.importProgress = nil
         await model.save(to: .photos)
         #expect(saver.copies.count == 1)
+    }
+
+    @Test func afterThePaywallLetsThePersonInTheWaitingSaveGoesAhead() async throws {
+        let saver = FakePhotoSaver()
+        defer { saver.cleanUp() }
+        let store = Store(floor: .memory(), entitlements: { Store.Entitlements(trialStart: nil, unlocked: true) }, trustedTime: { nil })
+        await store.refreshEntitlements()
+        let model = model(saver: saver, store: store)
+        await model.open(try PhotoFixture.make(PhotoFixture.Options()))
+        model.pendingDestination = .photos
+        model.exportWaitsForPaywall = true
+        model.paywallDismissed()
+        #expect(model.exporting)
+        await model.exportTask?.value
+        #expect(saver.copies.count == 1)
+        // Closing it again with nothing waiting does nothing.
+        model.paywallDismissed()
+        #expect(model.exportTask == nil)
     }
 
     @Test func aSaveWhileShortcutsHoldTheGateSaysBusyAndDoesNothing() async throws {

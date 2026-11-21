@@ -70,7 +70,8 @@
 - 한 번에 하나만 저장합니다. 저장 중에는 가져오기와 두 번째 저장을 막습니다.
 - 저장 작업은 어느 경로로 시작하든 `exportTask`에 있습니다(버튼의 `startSave`, 직접 기다리는 `save(to:)`). 그래서 저장 버튼의 중지와 시스템의 백그라운드 시간 회수(`ExportRun`)가 둘 다에 닿습니다.
 - 사진 보관함 권한(추가 전용)은 내보내기 전에 묻습니다. 거부되면 결과를 버리지 않습니다.
-- 긴 영상은 `BGContinuedProcessingTask`로 시스템 진행 표시와 함께 계속합니다. 백그라운드 GPU 권한(entitlement)은 쓰지 않으므로, 시스템이 작업을 끝내면 이유를 알려 줍니다.
+- 긴 영상은 `BGContinuedProcessingTask`로 시스템 진행 표시와 함께 계속합니다. 백그라운드 GPU 권한(entitlement)은 쓰지 않으므로, 시스템이 작업을 끝내면 이유를 알려 줍니다. 식별자는 하나(`com.bokki.filter.export.run`)를 처음 내보낼 때 한 번 등록해 계속 씁니다(등록은 해제할 수 없고 내보내기는 한 번에 하나라서).
+- 구매 화면 때문에 기다리던 저장은 화면이 닫힐 때 이어서 합니다. 그사이 새 사진을 가져오기 시작했으면 저장하지 않고 "A new picture is coming in, so nothing was saved. Tap Save again."을 띄웁니다(바뀌는 사진을 대신 저장하지 않음).
 - 앱과 단축어(`ApplyLookIntent`)는 한 프로세스에서 `ExportGate.shared`로 한 번에 하나만 내보냅니다. 저장(`perform`)이 먼저 잡고 모든 출구에서 놓습니다. 단축어가 잡고 있으면 "BOKKI Filter is busy saving…"를 보이고 아무것도 하지 않습니다. 테스트의 모델은 `processGate`를 자기 것으로 바꿉니다.
 - 단축어의 룩 목록(`LookQuery.catalog`)은 프로세스에서 한 번만 읽어 둡니다. 실행하면 이 목록으로 룩 이름부터 확인하고(`isKnown`, 없으면 바로 "This look is not available any more."), 큐브는 저장 잠금과 구매 확인을 지난 뒤에 읽습니다.
 - 단축어 결과는 `export-intent-<UUID>` 폴더에 남겨 단축어 앱이 가져가게 합니다. 다음 단축어 실행이 만든 지 1시간(`ExportFiles.intentOutputLifetime`)이 지난 폴더를 지우고, 그 전이면 앱 시작 정리(`ExportFiles.removeAll`)가 지웁니다.

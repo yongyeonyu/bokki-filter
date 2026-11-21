@@ -314,12 +314,21 @@ extension EditorModel {
         }
     }
 
-    /// After the paywall closes: if it let the person in, the save they asked for goes ahead.
+    /// Said when the purchase screen let the person in but a new picture had started coming in meanwhile.
+    static let notSavedWhileImportingText = "A new picture is coming in, so nothing was saved. Tap Save again."
+
+    /// After the paywall closes: if it let the person in, the save they asked for goes ahead. When a new picture started
+    /// coming in while the screen was up, the picture they meant to save is being replaced, so nothing is saved and they are told.
     func paywallDismissed() {
         guard exportWaitsForPaywall else { return }
         exportWaitsForPaywall = false
         let destination = pendingDestination
-        if store.canExport, !exporting { startSave(to: destination) }
+        guard store.canExport, !exporting else { return }
+        guard importProgress == nil else {
+            showStatus(Self.notSavedWhileImportingText, failed: true)
+            return
+        }
+        startSave(to: destination)
     }
 
     // MARK: Batch

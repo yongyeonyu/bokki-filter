@@ -260,3 +260,16 @@ struct FetchReuseTests {
         #expect(stopped.isEmpty, "cancelled after two files: the two copies are removed")
     }
 }
+
+/// The background cover for exports submits one identifier, and the app allows it.
+struct BackgroundExportIdentifierTests {
+    @Test func everyExportUsesOneIdentifierTheAppAllows() {
+        let id = BackgroundExport.identifier
+        #expect(id.hasPrefix(BackgroundExport.identifierPrefix + "."))
+        // A fixed string, not one per export.
+        #expect(id == BackgroundExport.identifier)
+        #expect(!id.contains("-"))
+        let allowed = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
+        #expect(allowed.contains("\(BackgroundExport.identifierPrefix).*"))
+    }
+}

@@ -4,7 +4,7 @@
 
 ## 1. 자동 테스트 현황
 
-- 단위(Swift Testing): 650개, 93 스위트 — 실패 0, 건너뜀 3(2026-11-21, `BOKKI-Filter-Test`). 건너뛴 것은 `TEST_RUNNER_BOKKI_PERF=1`일 때만 도는 계측(`photoTimings`, `movieToneTiming`)과 서버가 있어야 도는 마켓 E2E(`twoPeopleShareLikeGetBlockAndDelete`).
+- 단위(Swift Testing): 652개, 94 스위트 — 실패 0, 건너뜀 3(2026-11-21, `BOKKI-Filter-Test`). 건너뛴 것은 `TEST_RUNNER_BOKKI_PERF=1`일 때만 도는 계측(`photoTimings`, `movieToneTiming`)과 서버가 있어야 도는 마켓 E2E(`twoPeopleShareLikeGetBlockAndDelete`).
 - UI(XCTest): 37개 — 31 통과, 6 건너뜀, 실패 0(2026-11-21, 누끼 되돌리기·확대·올가미, 스와이프·즐겨찾기·PRO 도구·색 편집·불빛·프로젝트·비교선·닫기 포함)
 - 알려진 불안정: `StoreKitTests.askToBuyIsPendingNotAFailure`가 맥 부하가 높은 전체 실행에서 한 번 실패한 적이 있다(단독 3회 통과, 2026-11-18 전체 통과). 다시 떨어지면 코드 문제로 단정하지 말고 그 스위트만 다시 돌려 본다.
 - 시뮬레이터(iOS 27.0)의 재생기는 영상 합성을 그리지 않는다. 영상 룩은 `VideoPreviewTests`(프레임을 직접 읽음)나 실기기로 본다.
@@ -79,6 +79,8 @@ Scripts/dev.sh ui
 - [ ] 재생 중 전후 비교 세로선.
 - [ ] Apple Log 촬영본: 자동 인식, 중간 회색, 변환 곡선(`CIColorCurves` 513 샘플)을 기기가 받아들이는지.
 - [ ] 긴 일괄의 백그라운드 진행, 시스템이 백그라운드 시간을 거둘 때의 종료(만료 처리가 메인 액터를 한 번 거쳐 끝남).
+- [ ] 영상·일괄 저장을 여러 번 연달아(앱을 내렸다 올리며) 해도 매번 시스템 진행 표시가 뜨는지(백그라운드 작업 식별자를 하나로 바꿈, 2026-11-21).
+- [ ] 무료 상태에서 영상 저장 → 구매 화면 → 체험 시작이나 구매 → 닫으면 저장이 이어지는지. 구매 화면이 떠 있는 동안 다른 앱에서 사진을 보내 가져오기가 시작되면, 닫을 때 "A new picture is coming in, so nothing was saved. Tap Save again."이 뜨는지.
 - [ ] 4K HDR 내보내기 속도, BOKKI CAM 메타데이터 왕복.
 - [ ] 영상에 룩이 걸린 장면(스토어 스크린샷·미리보기 영상용 실기기 캡처).
 
