@@ -11,7 +11,6 @@
   - Cloudflare Access: `/admin*`과 `/v1/admin/*`은 대표 이메일만.
   - SSL/TLS에서 "Always Use HTTPS"를 켠다.
   - 앱이 출시된 뒤 `wrangler.toml`에서 `workers_dev = false`로 바꾼다.
-- [ ] **서버 배포 승인**(2026-11-21 출시 점검 수정): 마이그레이션 0004(필터마다 열린 등록 요청 하나)와 Worker. 먼저 운영 D1에 겹친 요청이 없는지 본다: `SELECT filter_id, COUNT(*) FROM registrations WHERE status IN ('pending','needs_rename','approved','shipped') GROUP BY filter_id HAVING COUNT(*) > 1`. 그다음 `npx wrangler d1 migrations apply bokki-market --remote`, `npx wrangler deploy`.
 - [ ] **App Store Connect 설명 문구**를 [store/listing.md](../store/listing.md)대로 바꾼다. 예전 문구 "No account, no sign-up, no data collected"가 개인정보 라벨과 어긋난다(FILTER MARKET 단락과 워터마크 줄 추가).
 - [ ] **TestFlight 1.0(18)로 실기기 검증**(아래 5): 먼저 볼 것부터 한다. 출시 점검 수정은 다음 빌드(1.0(19))에 들어간다.
 - [ ] **심사 제출**: 앱 1.0과 인앱 상품 2개(`trial7`, `unlock`, 둘 다 Ready to Submit)를 함께 낸다. 심사 메모는 release.md에 있다. 마켓·워터마크·+ 메뉴 Sample을 반영해 고쳐 두었으니 제출 전에 대표가 읽어 본다.
