@@ -5,7 +5,6 @@
 ## 1. 대표가 할 일 (출시를 막는 순서)
 
 - [ ] **`ASC_*` 비밀값 3개**: App Store Connect의 사용자 및 액세스 → 통합 → 인앱 구입 키에서 키를 만든다. 그 값을 `cd server && npx wrangler secret put ASC_ISSUER_ID`(`ASC_KEY_ID`, `ASC_PRIVATE_KEY`도 같은 식)로 넣는다. 키 값은 대화에 붙이지 않는다. 이 값이 없으면 마켓 등록 요청이 막힌다.
-- [ ] **웹 개인정보 처리방침**(https://bokkiyaw.com/privacy/filter/)의 Filter Market 구역에 프로필 사진(선택, 암호화 보관, 마켓에 공개, 지우면 삭제)을 넣는다. 사이트 저장소에서 고친다.
 - [ ] **App Store Connect 개인정보 라벨**을 [app-store-privacy-label.md](app-store-privacy-label.md)대로 바꾼다. 마켓이 들어간 빌드라 "수집 없음"이 아니다.
 - [ ] **Cloudflare 대시보드 설정**
   - Rate limiting: `/v1/*`에 IP당 분당 120회 정도.
@@ -13,7 +12,7 @@
   - SSL/TLS에서 "Always Use HTTPS"를 켠다.
   - 앱이 출시된 뒤 `wrangler.toml`에서 `workers_dev = false`로 바꾼다.
 - [ ] **App Store Connect 설명 문구**를 [store/listing.md](../store/listing.md)대로 바꾼다. 예전 문구 "No account, no sign-up, no data collected"가 개인정보 라벨과 어긋난다(FILTER MARKET 단락과 워터마크 줄 추가).
-- [ ] **TestFlight 1.0(18)로 실기기 검증**(아래 5): 먼저 볼 것부터 한다. 출시 점검 수정은 다음 빌드(1.0(19))에 들어간다.
+- [ ] **TestFlight 1.0(19)로 실기기 검증**(아래 5): 먼저 볼 것부터 한다.
 - [ ] **심사 제출**: 앱 1.0과 인앱 상품 2개(`trial7`, `unlock`, 둘 다 Ready to Submit)를 함께 낸다. 심사 메모는 release.md에 있다. 마켓·워터마크·+ 메뉴 Sample을 반영해 고쳐 두었으니 제출 전에 대표가 읽어 본다.
 
 ## 2. 대표 결정이 필요한 것
@@ -74,7 +73,7 @@
 - 서버(`cd server && npm test`): 37개 통과(2026-11-21, 마이그레이션 0004 포함).
 - 실행 방법과 함정은 [AGENTS.md](../AGENTS.md)의 "명령어"와 "알려진 함정"에 있다.
 
-### 5.2 실기기 검증 (TestFlight 1.0(18), 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다)
+### 5.2 실기기 검증 (TestFlight 1.0(19), 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다)
 
 **출시 점검 수정 (2026-11-21, 1.0(19) 이후 빌드에서 볼 것)**
 - [ ] 무료 사용자: 이름 아래 팔레트·올가미·반짝이·디스켓이 흐리고, 누르면 "… is part of PRO." 한 줄만 뜬다(구매 화면 없음). 체험 중에는 진하게 보이고 열린다.
