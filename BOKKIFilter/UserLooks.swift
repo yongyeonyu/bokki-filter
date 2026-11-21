@@ -13,7 +13,7 @@ enum UserLooks {
     private static let valueLimits = -1.0...4.0
 
     enum ImportError: LocalizedError {
-        case tooLarge, oneDimensional, unsupportedRange, notACube
+        case tooLarge, oneDimensional, unsupportedRange, notACube, couldNotKeep
 
         var errorDescription: String? {
             switch self {
@@ -21,6 +21,7 @@ enum UserLooks {
             case .oneDimensional: "This is a 1D LUT. BOKKI Filter takes 3D LUTs only."
             case .unsupportedRange: "This LUT uses a range of values BOKKI Filter can't apply."
             case .notACube: "This file isn't a valid .cube LUT."
+            case .couldNotKeep: "BOKKI Filter couldn't keep a copy of this LUT. Free up some storage and try again."
             }
         }
     }
@@ -30,7 +31,8 @@ enum UserLooks {
         let name: String
         /// A look made in the colour editor: no file, the recipe is the look.
         var custom: Bool?
-        /// The bundled look a custom look was made from: its cube runs under the recipe.
+        /// The bundled look a custom look was made from: its cube runs under the recipe. `slotBase` for a look kept from the
+        /// custom slot (PRO, no cube under it); nil for one made from Original.
         var base: String?
         /// A look brought from the Filter Market: who made it. Such a look is used as it is.
         var creator: String?
@@ -91,7 +93,7 @@ enum UserLooks {
     }
 
     private static var entries: [Entry] {
-        get { stored(entriesKey, empty: []) }
+        get { storedList(entriesKey) }
         set { store(newValue, entriesKey) }
     }
 
@@ -99,8 +101,24 @@ enum UserLooks {
     /// city choices, the PRO check) used to decode the JSON again.
     private static let decoded = DecodedDefaults()
 
-    private static func stored<T: Codable>(_ key: String, empty: T) -> T {
-        decoded.value(key, in: defaults) { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) } ?? empty }
+    /// One element that may not decode: a damaged entry is left out, not the whole list with it (the next write would
+    /// otherwise wipe every look).
+    private struct Lossy<Value: Decodable>: Decodable {
+        let value: Value?
+        init(from decoder: Decoder) throws { value = try? Value(from: decoder) }
+    }
+
+    private static func storedList<Element: Codable>(_ key: String) -> [Element] {
+        decoded.value(key, in: defaults) {
+            defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([Lossy<Element>].self, from: $0) }?.compactMap(\.value) ?? []
+        }
+    }
+
+    private static func storedMap<Value: Codable>(_ key: String) -> [String: Value] {
+        decoded.value(key, in: defaults) {
+            defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([String: Lossy<Value>].self, from: $0) }?
+                .compactMapValues(\.value) ?? [:]
+        }
     }
 
     private static func store<T: Codable>(_ value: T, _ key: String) {
@@ -119,7 +137,8 @@ enum UserLooks {
         guard let folder else { return [] }
         return entries.compactMap { entry in
             if entry.custom == true, isOurID(entry.id) {
-                return customFilterLook(id: entry.id, name: entry.name, base: entry.base.flatMap { id in bases.first { $0.id == id } })
+                return customFilterLook(id: entry.id, name: entry.name,
+                                        base: entry.base.flatMap { id in id == slotBase ? nil : bases.first { $0.id == id } })
             }
             guard isOurID(entry.id), let data = try? Data(contentsOf: folder.appendingPathComponent(entry.id).appendingPathExtension("cube")),
                   let cube = try? parse(data, id: entry.id, name: entry.name) else { return nil }
@@ -134,12 +153,13 @@ enum UserLooks {
         // A size that cannot be read is an error, not an empty file.
         guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize else { throw ImportError.notACube }
         guard size <= largestFile else { throw ImportError.tooLarge }
-        guard let data = try? Data(contentsOf: url), let folder else { throw ImportError.notACube }
+        guard let data = try? Data(contentsOf: url) else { throw ImportError.notACube }
+        guard let folder else { throw ImportError.couldNotKeep }
         let id = "user-\(UUID().uuidString)"
         let cube = try parse(data, id: id, name: url.deletingPathExtension().lastPathComponent)
         let name = displayName(cube.title ?? url.deletingPathExtension().lastPathComponent)
         guard (try? data.write(to: folder.appendingPathComponent(id).appendingPathExtension("cube"), options: .atomic)) != nil else {
-            throw ImportError.notACube
+            throw ImportError.couldNotKeep
         }
         entries.append(Entry(id: id, name: name))
         return FilterLook(id: id, name: name, group: groupName, cube: cube)
@@ -160,6 +180,12 @@ enum UserLooks {
     /// Custom looks the person made, and ones brought from the Filter Market (CustomAllowance counts both).
     static var madeCount: Int { entries.filter { $0.custom == true && $0.creator == nil }.count }
     static var downloadedCount: Int { entries.filter { $0.custom == true && $0.creator != nil }.count }
+    /// Every custom look, made or brought.
+    static var customCount: Int { entries.filter { $0.custom == true }.count }
+
+    /// The custom look the free version keeps (CustomAllowance): the oldest one, made here or brought from the Filter Market,
+    /// whatever it stands on. Entries are kept in the order they were made. Nil when there is none.
+    static var keptFreeID: String? { entries.first { $0.custom == true && isNamedCustom($0.id) }?.id }
 
     /// A look brought from the Filter Market.
     static func isDownloaded(_ id: String) -> Bool { entries.contains { $0.id == id && $0.creator != nil } }
@@ -180,8 +206,17 @@ enum UserLooks {
         return FilterLook(id: id, name: name, group: groupName, cube: renamed)
     }
 
-    /// The bundled look a custom look was made from.
-    static func base(of id: String) -> String? { entries.first { $0.id == id }?.base }
+    /// What a look kept from the custom slot stores as its base: it stands on no bundled look, yet it is PRO like the slot.
+    static let slotBase = CameraLUTRecipe.customIdentifier
+
+    /// The bundled look a custom look was made from (nil for one made from Original or from the custom slot).
+    static func base(of id: String) -> String? {
+        let base = entries.first { $0.id == id }?.base
+        return base == slotBase ? nil : base
+    }
+
+    /// A custom look kept from the custom slot (or from such a look): PRO, like the slot.
+    static func isFromCustomSlot(_ id: String) -> Bool { entries.first { $0.id == id }?.base == slotBase }
 
     /// Where editing a bundled look starts: its own recipe (or none), always run over its cube.
     static func startingRecipe(for look: FilterLook) -> CameraLUTRecipe {
@@ -190,10 +225,13 @@ enum UserLooks {
         return CustomRecipe.sanitized(recipe)
     }
 
-    /// The name the person typed: trimmed, at most 24 characters, never empty.
+    /// The longest name a custom look keeps: as long as a city name may be (CityNames.parse), so a city's name is kept whole.
+    static let longestCustomName = 40
+
+    /// The name the person typed: trimmed, at most `longestCustomName` characters, never empty.
     static func customName(_ text: String) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? "Custom" : String(trimmed.prefix(24))
+        return trimmed.isEmpty ? "Custom" : String(trimmed.prefix(longestCustomName))
     }
 
     /// Keeps `recipe` (and the light effects) under a name as a look of its own. How many a person may keep is the model's
@@ -202,9 +240,11 @@ enum UserLooks {
                              base: FilterLook? = nil) -> FilterLook? {
         let id = customPrefix + UUID().uuidString
         let name = customName(name)
-        // The base is a bundled look (the caller gives a custom look's own base, not the custom look).
+        // The base is a bundled look (the caller gives a custom look's own base, not the custom look). The custom slot, or a
+        // look kept from it, leaves the slot's mark instead, so the new look stays PRO.
         let root = base.flatMap { isNamedCustom($0.id) || $0.id == CameraLUTRecipe.customIdentifier ? nil : $0 }
-        entries.append(Entry(id: id, name: name, custom: true, base: root?.id))
+        let fromSlot = base.map { $0.id == CameraLUTRecipe.customIdentifier || isFromCustomSlot($0.id) } ?? false
+        entries.append(Entry(id: id, name: name, custom: true, base: fromSlot ? slotBase : root?.id))
         saveRecipe(recipe, forIdentifier: id)
         saveLight(light.isEmpty ? nil : light, forIdentifier: id)
         saveFinish(finish, forIdentifier: id)
@@ -236,7 +276,7 @@ enum UserLooks {
     private static let lightsKey = "bokki.filter.customLights.v1"
 
     private static var lights: [String: LightEffects] {
-        get { stored(lightsKey, empty: [:]) }
+        get { storedMap(lightsKey) }
         set { store(newValue, lightsKey) }
     }
 
@@ -254,7 +294,7 @@ enum UserLooks {
     private static let finishesKey = "bokki.filter.customFinishes.v1"
 
     private static var finishes: [String: UserFinish] {
-        get { stored(finishesKey, empty: [:]) }
+        get { storedMap(finishesKey) }
         set { store(newValue, finishesKey) }
     }
 
@@ -317,7 +357,7 @@ enum UserLooks {
     // MARK: Tuned values
 
     private static var recipes: [String: CameraLUTRecipe] {
-        get { stored(recipesKey, empty: [:]) }
+        get { storedMap(recipesKey) }
         set { store(newValue, recipesKey) }
     }
 

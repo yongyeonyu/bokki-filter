@@ -36,7 +36,7 @@
 
 ```text
 Filter Market (new in this build)
-BOKKI Filter now has an optional Filter Market where people share looks they tuned and use looks others shared. Nothing is required to use the rest of the app, and there is no sign-in: the app creates an anonymous account (random ID, optional nickname, country) the first time the Filter Market is used (like, get or share); nothing is asked when the app opens, and the nickname and country can be set in Profile in the settings. No demo account is needed.
+BOKKI Filter now has an optional Filter Market where people share looks they tuned and use looks others shared. Nothing is required to use the rest of the app, and there is no sign-in: the app creates an anonymous account (random ID, optional nickname, country) the first time the Filter Market is used (like, get or share); nothing is asked when the app opens, and the nickname and country can be set in Profile (the person button at the top right, or the gear options sheet). No demo account is needed.
 
 User-generated content (Guideline 1.2):
 - Shared looks come with two small preview photos made from the sharer's own photo. The photos are re-created from pixels (no EXIF or location). Before anyone can share, they accept the market rules, which forbid nudity, hate, harassment and photos of people who have not agreed.
@@ -48,16 +48,17 @@ User-generated content (Guideline 1.2):
 
 Points (Guideline 3.1.1):
 - Points are earned only when other people like or get a look you shared (10 points each per person, at most 1000 a day). They can't be bought, sold, gifted or exchanged for money, and have no use outside the app.
+- Getting a look shared by another person costs 200 points the first time (100 of them go to the person who shared it); looks shared by the BOKKI team are free, and getting a look again is free. The app asks before spending points.
 - Without the unlock, 200 points open one PRO look permanently, as an alternative to the one-time unlock; with the unlock, 200 points submit a look to be registered under a name the person chooses, which we review and may ship in a later update. A request that is turned down gives the points back. No price is shown anywhere in the app for points.
 - The unlock itself is still only sold through In-App Purchase.
 
-Network: the app talks to https://market.bokkiyaw.com only when the Filter Market is used or opened.
+Network: the app talks to https://market.bokkiyaw.com only when the Filter Market is opened or used; for a person who already has a market account it also refreshes their points when the app opens.
 ```
 
 ## 4. 순서 정리
 
 1. (끝) 웹 방침 배포.
 2. 이 문서의 1·2를 App Store Connect에 입력하고 **게시**.
-3. `project.yml`의 `BOKKI_MARKET_URL`에 `https://market.bokkiyaw.com`, 빌드 번호 올림.
-4. `ASC_*` 비밀값을 넣고(등록 요청용) 실기기에서 test.md의 Filter Market 항목 확인.
-5. TestFlight → 심사 메모(위 3) 붙여 제출.
+3. (끝) `BOKKI_MARKET_URL`은 1.0(10)부터 Release 빌드에 들어 있다.
+4. `ASC_*` 비밀값을 넣고(등록 요청용) 실기기에서 [todo.md](todo.md) 5.2의 마켓 항목 확인.
+5. 심사 메모(위 3)를 붙여 제출.

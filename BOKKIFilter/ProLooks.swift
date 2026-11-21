@@ -2,8 +2,9 @@ import CameraLUTRender
 import SwiftUI
 
 /// Which looks are PRO: the ones a plain `.cube` file cannot make. A look that is only a table is free; one that is a formula,
-/// a finish (vignette, glow, paper, stylize) or the custom slot belongs to PRO. A custom look the person made (or brought from
-/// the Filter Market) stands on a bundled look and is as PRO as that look is: editing a PRO look does not make it free.
+/// a finish (vignette, glow, paper, stylize) or the custom slot belongs to PRO. Of the person's custom looks (made here or
+/// brought from the Filter Market) the free version keeps one, the oldest (`UserLooks.keptFreeID`), whatever it stands on;
+/// every other custom look is PRO (대표 2026-11-21).
 enum ProLooks {
     static func isPro(_ look: FilterLook) -> Bool { isPro(identifier: look.id) }
 
@@ -28,9 +29,8 @@ enum ProLooks {
         if MarketUnlocks.contains(id) { return false }
         if CameraLUTRecipe.baseIdentifier(id) == CameraLUTRecipe.customIdentifier { return true }
         if UserLooks.isNamedCustom(id) {
-            // No base (made from Original): the one free custom look, as the allowance says.
-            guard let base = UserLooks.base(of: id) else { return false }
-            return isPro(identifier: base)
+            // The one the free version keeps: free, even on a PRO look or kept from the custom slot. Every other one is PRO.
+            return id != UserLooks.keptFreeID
         }
         guard id.hasPrefix("shotguide-") else { return false }
         if alsoFree.contains(id) { return false }

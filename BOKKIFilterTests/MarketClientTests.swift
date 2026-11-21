@@ -1,5 +1,6 @@
 import CameraLUTRender
 import Foundation
+import Security
 import Testing
 import UIKit
 @testable import BOKKIFilter
@@ -67,6 +68,33 @@ struct MarketClientTests {
         let request = try #require(MarketStub.sent.last)
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer \(token)")
         #expect(request.url?.absoluteString.contains(token) == false, "never in the address")
+    }
+
+    @Test func twoFirstUsesAtOnceMakeOneAccount() async throws {
+        let (client, keychain) = client()
+        defer { keychain.save(nil) }
+        let token = String(repeating: "9a", count: 32)
+        MarketStub.routes = ["POST /v1/accounts": (201, #"{"id":"x","token":"\#(token)","nickname":"CalmOtter482","country":"KR"}"#)]
+        async let first: Void = client.ensureAccount(country: "KR", nickname: nil)
+        async let second: Void = client.ensureAccount(country: "KR", nickname: nil)
+        async let third: Void = client.ensureAccount(country: "KR", nickname: nil)
+        _ = try await (first, second, third)
+        #expect(MarketStub.sent.filter { $0.url?.path == "/v1/accounts" }.count == 1, "one account, however many asked at once")
+        #expect(keychain.token() == token)
+    }
+
+    @Test func aPhoneOnlyTokenIsReadTheSameEveryTimeAndGoesWithSavingNil() throws {
+        let keychain = MarketKeychain(service: "com.bokki.filter.market.tests.\(UUID().uuidString)")
+        defer { keychain.save(nil) }
+        let token = String(repeating: "bc", count: 32)
+        let add: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: keychain.service,
+                                  kSecAttrAccount as String: "token", kSecValueData as String: Data(token.utf8),
+                                  kSecAttrSynchronizable as String: false]
+        #expect(SecItemAdd(add as CFDictionary, nil) == errSecSuccess)
+        #expect(keychain.token() == token)
+        #expect(keychain.token() == token, "moved to iCloud Keychain or kept here, the same token")
+        keychain.save(nil)
+        #expect(keychain.token() == nil)
     }
 
     @Test func theServersSentenceIsWhatThePersonReads() async throws {
@@ -186,7 +214,8 @@ struct MarketLooksTests {
         model.looks = FilterEngine.loadLooks() + [look]
         model.selected = look.id
         model.openColorEditor()
-        #expect(model.tuning == nil && model.message == CustomAllowance.marketLookMessage)
+        #expect(model.tuning == nil && model.showsPaywall, "the colour editor is PRO, before anything else")
+        #expect(!ProLooks.isPro(look), "their one custom look saves with the mark")
         #expect(!model.canShare(look), "someone else's look is not shared again")
         UserLooks.remove(look.id)
         #expect(UserLooks.downloadedCount == 0, "removing it frees the one")
@@ -204,7 +233,7 @@ struct MarketLooksTests {
         #expect(ProLooks.isPro(identifier: paris) == wasPro)
     }
 
-    @Test func aCustomLookIsAsProAsTheLookItStandsOn() throws {
+    @Test func onlyTheOldestCustomLookIsFreeAndPointsOpenOnlyBundledLooks() throws {
         let restore = try sandbox()
         defer { restore() }
         let paris = try #require(FilterEngine.loadLooks().first { $0.id == "shotguide-pirate_gold" })
@@ -213,18 +242,17 @@ struct MarketLooksTests {
         let onPro = try #require(UserLooks.createCustom(name: "Daegu", recipe: CameraLUTRecipe(warmth: 0.01), base: paris))
         let onFree = try #require(UserLooks.createCustom(name: "Suwon", recipe: CameraLUTRecipe(warmth: 0.01), base: seoul))
         let fromOriginal = try #require(UserLooks.createCustom(name: "Ulsan", recipe: CameraLUTRecipe(warmth: 0.01)))
-        #expect(ProLooks.isPro(onPro), "editing a PRO look does not make it free")
-        #expect(ProLooks.isPro(onFree) == ProLooks.isPro(seoul))
-        #expect(!ProLooks.isPro(fromOriginal), "the one free custom look")
+        #expect(!ProLooks.isPro(onPro), "the oldest is the one the free version keeps, even on a PRO look")
+        #expect(ProLooks.isPro(onFree) && ProLooks.isPro(fromOriginal), "every other custom look is PRO")
         MarketUnlocks.set([paris.id])
-        #expect(!ProLooks.isPro(onPro), "opened with points: the look and the ones made on it are free")
+        #expect(!ProLooks.isPro(paris) && ProLooks.isPro(onFree), "points open the bundled look, not a second custom one")
         MarketUnlocks.set([])
         let brought = try #require(UserLooks.createDownloaded(marketID: "m9", name: "Hwarang", creator: "U_MO_C", recipe: CameraLUTRecipe(warmth: 0.02), base: paris))
         #expect(ProLooks.isPro(brought))
         for id in [onPro.id, onFree.id, fromOriginal.id, brought.id] { UserLooks.remove(id) }
     }
 
-    @Test func aFreePersonCannotGetAMarketLookMadeOnAProLook() async throws {
+    @Test func aFreePersonWithALookAlreadyCannotGetAMarketLookMadeOnAProLook() async throws {
         let restore = try sandbox()
         defer { restore() }
         let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -233,6 +261,7 @@ struct MarketLooksTests {
         let model = EditorModel(store: store, defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
         model.looks = FilterEngine.loadLooks() + [UserLooks.customLook]
         #expect(!store.hasPro)
+        let kept = try #require(UserLooks.createCustom(name: "Busan", recipe: CameraLUTRecipe()))
         let filter = try JSONDecoder().decode(MarketClient.Filter.self, from: Data("""
         {"id":"0123456789abcdef01234567","name":"Daegu","displayName":"U_MO_C · Daegu","city":"Daegu","cityId":1835329,"cityCountry":"KR",
          "official":false,"creator":{"nickname":"U_MO_C","country":"KR"},"baseId":"shotguide-pirate_gold","likes":0,"uses":0,"hidden":false,
@@ -241,6 +270,96 @@ struct MarketLooksTests {
         await model.getMarketFilter(filter)
         #expect(model.market.error == CustomAllowance.proBaseMessage("Paris"))
         #expect(UserLooks.downloadedCount == 0)
+        UserLooks.remove(kept.id)
+    }
+
+    @Test func aFreePersonsFirstLookMayComeFromTheMarketOnAProLookAndIsTheirKeptOne() async throws {
+        let restore = try sandbox()
+        defer { restore() }
+        let model = await freeModel()
+        #expect(model.marketBaseProblem("shotguide-pirate_gold") == nil, "room for their one: a PRO base is fine")
+        #expect(model.marketBaseProblem("shotguide-from_a_newer_app") == EditorModel.newerBaseMessage, "a base this app lacks is not")
+        try model.adoptMarketDownload(try download(baseId: "shotguide-pirate_gold"))
+        let brought = try #require(model.selectedLook)
+        #expect(UserLooks.isDownloaded(brought.id) && UserLooks.keptFreeID == brought.id)
+        #expect(!ProLooks.isPro(brought), "it saves with the mark like any free look")
+        #expect(model.marketBaseProblem("shotguide-pirate_gold") == CustomAllowance.proBaseMessage("Paris"), "a second one is not")
+        UserLooks.remove(brought.id)
+    }
+
+    private func freeModel() async -> EditorModel {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = Store(clock: { now }, floor: .memory(), entitlements: { Store.Entitlements(trialStart: nil, unlocked: false) }, trustedTime: { nil })
+        await store.refreshEntitlements()
+        let model = EditorModel(store: store, defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        model.looks = FilterEngine.loadLooks() + [UserLooks.customLook]
+        return model
+    }
+
+    private func download(id: String = "0123456789abcdef01234567", baseId: String?) throws -> MarketClient.Download {
+        let base = baseId.map { #""baseId":"\#($0)","# } ?? ""
+        return try JSONDecoder().decode(MarketClient.Download.self, from: Data("""
+        {"id":"\(id)","name":"Daegu","displayName":"U_MO_C · Daegu","creator":{"nickname":"U_MO_C","country":"KR"},\(base)"recipe":{"warmth":0.03}}
+        """.utf8))
+    }
+
+    @Test func aLookOnABaseThisAppDoesNotHaveNeedsPRO() async throws {
+        let restore = try sandbox()
+        defer { restore() }
+        let model = await freeModel()
+        #expect(EditorModel.marketBaseIsPro("shotguide-from_a_newer_app", known: false, isPro: false))
+        #expect(!EditorModel.marketBaseIsPro("shotguide-summer_platform", known: true, isPro: false))
+        #expect(!EditorModel.marketBaseIsPro(nil, known: false, isPro: false), "made from Original")
+        #expect(model.marketBaseIsPro("shotguide-from_a_newer_app"), "not a free look with no base")
+        #expect(!model.marketBaseIsPro("shotguide-summer_platform"))
+        let filter = try JSONDecoder().decode(MarketClient.Filter.self, from: Data("""
+        {"id":"0123456789abcdef01234567","name":"Daegu","displayName":"U_MO_C · Daegu","city":"Daegu","cityId":1835329,"cityCountry":"KR",
+         "official":false,"creator":{"nickname":"U_MO_C","country":"KR"},"baseId":"shotguide-from_a_newer_app","likes":0,"uses":0,"hidden":false,
+         "createdAt":1795100000,"photos":{"after":"/a","before":"/b"}}
+        """.utf8))
+        await model.getMarketFilter(filter)
+        #expect(model.market.error == EditorModel.newerBaseMessage)
+        // The download's own base decides too: one that came down on such a base is not made.
+        model.market.error = nil
+        try model.adoptMarketDownload(try download(baseId: "shotguide-from_a_newer_app"))
+        #expect(model.market.error == EditorModel.newerBaseMessage)
+        #expect(UserLooks.downloadedCount == 0)
+    }
+
+    @Test func aLookAlreadyBroughtIsChosenNotMadeTwice() async throws {
+        let restore = try sandbox()
+        defer { restore() }
+        let model = await freeModel()
+        let seoul = try #require(model.looks.first { $0.name == "Seoul" })
+        let have = try #require(UserLooks.createDownloaded(marketID: "0123456789abcdef01234567", name: "Daegu", creator: "U_MO_C",
+                                                           recipe: CameraLUTRecipe(warmth: 0.03), base: seoul))
+        model.looks.append(have)
+        model.market.shows = true
+        try model.adoptMarketDownload(try download(baseId: seoul.id))
+        #expect(model.selected == have.id && !model.market.shows && model.market.error == nil)
+        #expect(UserLooks.downloadedCount == 1)
+        // Brought before but not in the list: said plainly, not dropped in silence.
+        model.looks.removeAll { $0.id == have.id }
+        model.market.shows = true
+        try model.adoptMarketDownload(try download(baseId: seoul.id))
+        #expect(model.market.error == EditorModel.downloadedHiddenMessage)
+        UserLooks.remove(have.id)
+    }
+
+    @Test func aLikeOnTheMakersPageShowsThereAndOnTheMarket() async throws {
+        let model = await freeModel()
+        let filter = try JSONDecoder().decode(MarketClient.Filter.self, from: Data("""
+        {"id":"0123456789abcdef01234567","name":"Daegu","displayName":"U_MO_C · Daegu","city":"Daegu","cityId":1835329,"cityCountry":"KR",
+         "official":false,"creator":{"id":"aaaaaaaaaaaaaaaaaaaaaaaa","nickname":"U_MO_C","country":"KR"},"likes":2,"uses":0,"hidden":false,"liked":false,
+         "createdAt":1795100000,"photos":{"after":"/a","before":"/b"}}
+        """.utf8))
+        model.market.filters = [filter]
+        model.market.creatorFilters = [filter]
+        model.updateMarketFilter(filter.id) { $0.liked = true; $0.likes = 3 }
+        #expect(model.market.creatorFilters.first?.liked == true && model.market.creatorFilters.first?.likes == 3)
+        #expect(model.currentMarketFilter(filter).liked == true, "the next tap unlikes")
+        model.removeMarketFilters { $0.id == filter.id }
+        #expect(model.market.filters.isEmpty && model.market.creatorFilters.isEmpty, "a report takes it off the maker's page too")
     }
 
     @Test func aCustomLookNamedAfterACityCanBeShared() async throws {

@@ -20,46 +20,100 @@ extension EditorModel {
             if case .failure(let error) = result { message = error.localizedDescription }
             return
         }
-        beginImport {
-            await Self.copiedIntoApp(urls).map(ImportedItem.file)
-        }
+        beginImport(reporting: {
+            let copied = await Self.copiedIntoAppReporting(urls)
+            return (copied.copies.map(ImportedItem.file), Skipped(count: copied.failed, reason: copied.firstReason))
+        })
+    }
+
+    /// Items left out before an import opens anything (Files items that could not be copied): how many, and why the first was.
+    struct Skipped: Equatable, Sendable {
+        var count = 0
+        var reason: String?
+        static let none = Skipped()
+    }
+
+    /// What copying Files items did: the copies made, how many could not be copied, and why the first could not.
+    struct CopyResult: Sendable {
+        var copies: [URL] = []
+        var failed = 0
+        var firstReason: String?
     }
 
     /// Copies Files items next to the picked ones, where `removeLeftoverVideos` finds them. Items that cannot be read are left out.
     /// Stops between files when `isCancelled` says so, and then removes the copies it made: nothing is left for nobody.
     nonisolated static func copyIntoApp(_ urls: [URL], isCancelled: () -> Bool = { false }) -> [URL] {
-        var copies: [URL] = []
+        copyIntoAppReporting(urls, isCancelled: isCancelled).copies
+    }
+
+    /// `copyIntoApp`, counting the items that could not be copied and keeping the first one's reason.
+    nonisolated static func copyIntoAppReporting(_ urls: [URL], isCancelled: () -> Bool = { false }) -> CopyResult {
+        var result = CopyResult()
         for url in urls {
             if isCancelled() {
-                copies.forEach { try? FileManager.default.removeItem(at: $0) }
-                return []
+                result.copies.forEach { try? FileManager.default.removeItem(at: $0) }
+                return CopyResult()
             }
-            if let copy = copyOne(url) { copies.append(copy) }
+            switch copyOne(url) {
+            case .success(let copy): result.copies.append(copy)
+            case .failure(let error):
+                result.failed += 1
+                if result.firstReason == nil { result.firstReason = ExportMessage.text(for: error) }
+            }
         }
-        return copies
+        return result
     }
 
     /// `copyIntoApp` off the main actor; cancelling the calling task stops it between files.
     nonisolated static func copiedIntoApp(_ urls: [URL]) async -> [URL] {
-        let flag = VideoFilter.CancelFlag()
-        let copies = await withTaskCancellationHandler {
-            await Task.detached(priority: .userInitiated) { copyIntoApp(urls, isCancelled: { flag.isCancelled }) }.value
-        } onCancel: { flag.cancel() }
-        guard Task.isCancelled else { return copies }
-        copies.forEach { try? FileManager.default.removeItem(at: $0) }
-        return []
+        await copiedIntoAppReporting(urls).copies
     }
 
-    private nonisolated static func copyOne(_ url: URL) -> URL? {
+    nonisolated static func copiedIntoAppReporting(_ urls: [URL]) async -> CopyResult {
+        let flag = VideoFilter.CancelFlag()
+        let result = await withTaskCancellationHandler {
+            await Task.detached(priority: .userInitiated) { copyIntoAppReporting(urls, isCancelled: { flag.isCancelled }) }.value
+        } onCancel: { flag.cancel() }
+        guard Task.isCancelled else { return result }
+        result.copies.forEach { try? FileManager.default.removeItem(at: $0) }
+        return CopyResult()
+    }
+
+    private nonisolated static func copyOne(_ url: URL) -> Result<URL, Error> {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent("source-\(UUID().uuidString)")
             .appendingPathExtension(url.pathExtension)
-        return (try? FileManager.default.copyItem(at: url, to: copy)) == nil ? nil : copy
+        do {
+            try FileManager.default.copyItem(at: url, to: copy)
+            return .success(copy)
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    /// The generic words for an item that could not be read; said once in the count, not again as its reason.
+    nonisolated static let unreadableText = "This photo or video could not be read."
+
+    /// "2 items could not be read and were skipped (This photo or video is no longer in your library)." The reason is the
+    /// first skipped item's, left out when it would only repeat "could not be read".
+    nonisolated static func skippedText(count: Int, reason: String?) -> String {
+        var text = count == 1 ? "1 item could not be read and was skipped" : "\(count) items could not be read and were skipped"
+        let trimmed = reason?.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        if let trimmed, !trimmed.isEmpty, trimmed != unreadableText.trimmingCharacters(in: CharacterSet(charactersIn: ". ")),
+           trimmed != "This file could not be read" {
+            text += " (\(trimmed))"
+        }
+        return text + "."
     }
 
     /// `group`: the album or day these items came from; it names the album the results go into.
     func beginImport(group: LibraryGroup? = nil, _ items: @escaping () async -> [ImportedItem]) {
+        beginImport(group: group, reporting: { (await items(), Skipped.none) })
+    }
+
+    /// The same, for a source that already left some items out (`Skipped`), so they are counted with the ones that fail to open.
+    func beginImport(group: LibraryGroup? = nil, reporting items: @escaping () async -> ([ImportedItem], Skipped)) {
         // Opening something else deletes the copies and the movie that a running export reads.
         guard !exporting else { return }
         importTask?.cancel()
@@ -72,9 +126,9 @@ extension EditorModel {
         #endif
         importProgress = 0
         importTask = Task {
-            let list = await items()
+            let (list, skipped) = await items()
             guard !Task.isCancelled else { list.forEach(removeCopy); return }
-            await open(items: list, group: group)
+            await open(items: list, group: group, skipped: skipped)
         }
     }
 
@@ -84,12 +138,15 @@ extension EditorModel {
     ///
     /// Imports can overlap (the person picks again while one is still fetching). The newest one owns the batch state; an older
     /// one that wakes up later only removes its own files and never writes the state back.
-    func open(items: [ImportedItem], group: LibraryGroup? = nil) async {
+    /// `skipped`: items the source already left out; they are counted, with their reason, in the same message.
+    func open(items: [ImportedItem], group: LibraryGroup? = nil, skipped: Skipped = .none) async {
         guard !exporting else { items.forEach(removeCopy); return }
         guard !items.isEmpty else {
-            if !Task.isCancelled { importProgress = nil; message = "Nothing could be read." }
+            if !Task.isCancelled { importProgress = nil; message = Self.nothingReadText(reason: skipped.reason) }
             return
         }
+        // Why the first item that was left out was, for the message once something opens.
+        var firstReason = skipped.reason
         importGeneration += 1
         let generation = importGeneration
         if importsInFlight == 0 { committedBatch = liveBatchState() }
@@ -126,6 +183,7 @@ extension EditorModel {
                         return
                     }
                     if items.count == 1 { message = Self.libraryText(error) }
+                    if firstReason == nil { firstReason = Self.libraryText(error) }
                     continue
                 }
             } else if exporting {
@@ -159,9 +217,8 @@ extension EditorModel {
                     restore(committed)
                 }
                 items[..<index].forEach(removeCopy)
-                if index > 0 {
-                    message = index == 1 ? "1 item could not be read and was skipped."
-                                         : "\(index) items could not be read and were skipped."
+                if index + skipped.count > 0 {
+                    message = Self.skippedText(count: index + skipped.count, reason: firstReason)
                 }
                 refreshMatch()
                 return
@@ -178,7 +235,15 @@ extension EditorModel {
         guard isCurrent() else { return }
         restore(committedBatch ?? liveBatchState())
         importProgress = nil
-        if items.count > 1 { message = "Nothing could be read." }
+        if items.count > 1 || skipped.count > 0 { message = Self.nothingReadText(reason: firstReason) }
+    }
+
+    /// "Nothing could be read.", with the first item's reason when it says more than that.
+    nonisolated static func nothingReadText(reason: String?) -> String {
+        let trimmed = reason?.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        guard let trimmed, !trimmed.isEmpty, trimmed != unreadableText.trimmingCharacters(in: CharacterSet(charactersIn: ". ")),
+              trimmed != "This file could not be read" else { return "Nothing could be read." }
+        return "Nothing could be read (\(trimmed))."
     }
 
     /// What an import replaces, kept until something has opened so that a failed or superseded import puts it back.

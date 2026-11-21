@@ -205,6 +205,108 @@ struct ExportFixTests {
         #expect(model.status == "1 saved, 1 could not be saved (This file could not be read)")
     }
 
+    // MARK: Launch fixes
+
+    @Test func nothingIsSavedWhileASwipedItemIsStillLoading() async throws {
+        #expect(EditorModel.canSave(importing: false, previewing: false))
+        #expect(!EditorModel.canSave(importing: false, previewing: true))
+        #expect(!EditorModel.canSave(importing: true, previewing: false))
+        #expect(!EditorModel.canSave(importing: true, previewing: true))
+        let saver = Saver()
+        let model = model(saver: saver)
+        await model.open(try PhotoFixture.make(PhotoFixture.Options()))
+        let loading = Task<Void, Never> { try? await Task.sleep(for: .seconds(30)) }
+        defer { loading.cancel() }
+        model.previewTask = loading
+        #expect(model.isOpeningItem)
+        await model.save(to: .photos)
+        model.shareOrCancel(to: .photos)
+        #expect(!model.exporting && model.exportTask == nil)
+        #expect(saver.saves == 0)
+        model.previewTask = nil
+        await model.save(to: .photos)
+        #expect(saver.saves == 1)
+    }
+
+    /// Every combination: only a lone photo with a free look, no light and no cut-out is saved marked without the unlock.
+    @Test func theFreeWatermarkDecisionForEveryCombination() {
+        for bits in 0..<64 {
+            let allowed = bits & 1 != 0, batchEmpty = bits & 2 != 0, isVideo = bits & 4 != 0
+            let isPro = bits & 8 != 0, lightEmpty = bits & 16 != 0, hasCutout = bits & 32 != 0
+            let expected = !allowed && batchEmpty && !isVideo && !isPro && lightEmpty && !hasCutout
+            #expect(EditorModel.freeWatermarkedSave(allowed: allowed, batchEmpty: batchEmpty, isVideo: isVideo, isProLook: isPro,
+                                                    lightEmpty: lightEmpty, hasCutout: hasCutout) == expected, "case \(bits)")
+        }
+    }
+
+    @Test func aStoppedBatchSaysHowManyWereAlreadySaved() async throws {
+        #expect(EditorModel.stoppedText("Stopped.", alreadySaved: 40) == "Stopped. 40 items were already saved to Photos.")
+        #expect(EditorModel.stoppedText("Stopped.", alreadySaved: 1) == "Stopped. 1 item was already saved to Photos.")
+        #expect(EditorModel.stoppedText(ExportRun.expiredMessage, alreadySaved: 0) == ExportRun.expiredMessage)
+        #expect(ExportRun.message(for: .timeLimit) == ExportRun.expiredMessage)
+        #expect(ExportRun.message(for: .stoppedInBackground) == "Saving was stopped in the background.")
+        // The batch's own count survives a cancel part way.
+        let files = try (0..<3).map { _ in try photoFile() }
+        defer { files.forEach { try? FileManager.default.removeItem(at: $0) } }
+        let items = files.map { url in
+            BatchItem(name: url.lastPathComponent, weight: 1, isMovie: false, fetch: { _ in url }, discardSourceAfter: false)
+        }
+        let count = DeliveredCount()
+        final class Box: @unchecked Sendable { var task: Task<BatchResult, Error>? }
+        let box = Box()
+        let task = Task {
+            try await BatchExport.run(items: items, look: plainLook, intensity: 1, usesFaces: false, engine: FilterEngine(),
+                                      sink: { _, _ in box.task?.cancel() }, deliveredSoFar: count) { _ in }
+        }
+        box.task = task
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(count.value == 1)
+    }
+
+    @Test func notesFromTheBatchReachTheSavedMessage() async throws {
+        #expect(EditorModel.noting([], after: "2 saved") == "2 saved")
+        #expect(EditorModel.noting([BatchExport.matchFailedNote], after: "2 saved, 1 warning")
+                == "2 saved, 1 warning. \(BatchExport.matchFailedNote)")
+        let saver = FakePhotoSaver()
+        defer { saver.cleanUp() }
+        let model = model(saver: Saver())
+        model.photoSaver = saver
+        // Black pictures cannot be measured, so "Match colors: the average" has nothing to go by.
+        let files = try [0.0, 0.0].map { try ToneBatchTests.scene(exposure: $0) }
+        defer { files.forEach { try? FileManager.default.removeItem(at: $0) } }
+        await model.open(items: files.map { ImportedItem.file($0) })
+        model.exportSettings.toneMatch = .average
+        await model.save(to: .photos)
+        let status = try #require(model.status)
+        #expect(status.contains(BatchExport.matchFailedNote), "\(status)")
+    }
+
+    @Test func photosTakingNothingSaysWhy() {
+        #expect(EditorModel.photosSavedNothingText(files: 1, failedToMake: 0, reason: nil)
+                == "Photos did not accept the file, so nothing was saved.")
+        #expect(EditorModel.photosSavedNothingText(files: 3, failedToMake: 2, reason: "Not enough storage.")
+                == "Photos did not accept the 3 files, so nothing was saved. 2 could not be made (Not enough storage).")
+    }
+
+    /// A Files picker that could not be shown is said as that, not taken for a cancel.
+    @Test func aSaveSheetThatCannotOpenIsSaid() async throws {
+        final class Exporter: FolderExporting {
+            var outcome = FolderExportOutcome.couldNotOpen
+            func export(_ urls: [URL]) async -> Bool { outcome == .saved }
+            func exportOutcome(_ urls: [URL]) async -> FolderExportOutcome { outcome }
+        }
+        let exporter = Exporter()
+        let model = model(saver: Saver())
+        model.folderExporter = exporter
+        await model.open(try PhotoFixture.make(PhotoFixture.Options()))
+        await model.save(to: .files)
+        #expect(model.message == SheetMessages.filesCouldNotOpen)
+        model.message = nil
+        exporter.outcome = .cancelled
+        await model.save(to: .files)
+        #expect(model.message == nil && model.status == nil)
+    }
+
     @Test func progressNeverGoesBackwards() async {
         let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
         model.exportProgress = 0
@@ -258,6 +360,33 @@ struct FetchReuseTests {
         var asked = 0
         let stopped = EditorModel.copyIntoApp(sources, isCancelled: { asked += 1; return asked > 2 })
         #expect(stopped.isEmpty, "cancelled after two files: the two copies are removed")
+    }
+
+    @Test func aFileThatCannotBeCopiedIsCountedWithItsReason() throws {
+        let sources = try (0..<2).map { _ in try file(10) }
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent("gone-\(UUID().uuidString).jpg")
+        defer { sources.forEach { try? FileManager.default.removeItem(at: $0) } }
+        let result = EditorModel.copyIntoAppReporting([sources[0], missing, sources[1]])
+        defer { result.copies.forEach { try? FileManager.default.removeItem(at: $0) } }
+        #expect(result.copies.count == 2)
+        #expect(result.failed == 1)
+        #expect(result.firstReason == "This file could not be read.")
+        #expect(EditorModel.skippedText(count: 1, reason: result.firstReason) == "1 item could not be read and was skipped.")
+        #expect(EditorModel.skippedText(count: 3, reason: "Not enough storage.") == "3 items could not be read and were skipped (Not enough storage).")
+        #expect(EditorModel.nothingReadText(reason: nil) == "Nothing could be read.")
+        #expect(EditorModel.nothingReadText(reason: "Not enough storage.") == "Nothing could be read (Not enough storage).")
+    }
+
+    @MainActor @Test func filesThatCannotBeCopiedAreNamedWhenTheRestOpen() async throws {
+        let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        let good = FileManager.default.temporaryDirectory.appendingPathComponent("good-\(UUID().uuidString).jpg")
+        try PhotoFixture.make(PhotoFixture.Options()).write(to: good)
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent("gone-\(UUID().uuidString).jpg")
+        defer { try? FileManager.default.removeItem(at: good) }
+        model.importFiles(.success([missing, good]))
+        await model.importTask?.value
+        #expect(model.photo != nil)
+        #expect(model.message == "1 item could not be read and was skipped.")
     }
 }
 

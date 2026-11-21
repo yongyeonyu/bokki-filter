@@ -29,6 +29,10 @@ enum TestClip {
         var appleLog = false
         /// BT.2020 colour with the plain BT.709 transfer and no HDR metadata: how a log camera tags its footage.
         var wideSDR = false
+        /// The picture begins this many seconds after 0:00 (an empty edit before it), as some cameras and editors write it.
+        var start = 0.0
+        /// The first video track is marked as not enabled (with `secondVideo`, the second is then the picture).
+        var firstVideoDisabled = false
     }
 
     static let customItems: [(String, String)] = [
@@ -85,6 +89,7 @@ enum TestClip {
         let videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         videoIn.transform = spec.transform
         videoIn.expectsMediaDataInRealTime = false
+        videoIn.marksOutputTrackAsEnabled = !spec.firstVideoDisabled
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: videoIn, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
             kCVPixelBufferWidthKey as String: spec.width, kCVPixelBufferHeightKey as String: spec.height,
@@ -144,7 +149,7 @@ enum TestClip {
             if spec.appleLog {
                 CVBufferSetAttachment(buffer, kCVImageBufferLogTransferFunctionKey, kCVImageBufferLogTransferFunction_AppleLog, .shouldPropagate)
             }
-            let time = CMTime(value: Int64(index), timescale: spec.fps)
+            let time = CMTime(value: Int64(index) + Int64((spec.start * Double(spec.fps)).rounded()), timescale: spec.fps)
             index += 1
             return sampleBuffer(buffer, time: time, fps: spec.fps)
         }

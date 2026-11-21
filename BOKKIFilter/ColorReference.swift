@@ -124,11 +124,27 @@ enum ColorReferences {
         return items.filter { !isReferenceItem($0) } + [item]
     }
 
-    /// What a movie export's `outputMetadata` takes: nil when the correction is not applied (the source's items stay), otherwise the
-    /// items with the reference re-written as `appliedToPixels`.
-    static func videoMetadataWriter(active: ActiveColorReference?, correctionApplied: Bool) -> (@Sendable ([AVMetadataItem]) -> [AVMetadataItem])? {
-        guard correctionApplied, active != nil else { return nil }
-        return { videoMetadata(replacing: $0, active: active, correctionApplied: true) }
+    /// What a movie export's `outputMetadata` takes: with the correction applied, the items with the reference re-written as
+    /// `appliedToPixels`. Without it, as for a photo: when the look (or a conversion or match) changes the pixels, a reference
+    /// that is not marked applied is removed, so it is never applied on top of graded pixels when the file is opened again;
+    /// when nothing changes the pixels the source's items stay (nil).
+    static func videoMetadataWriter(active: ActiveColorReference?, correctionApplied: Bool,
+                                    lookBaked: Bool = false) -> (@Sendable ([AVMetadataItem]) -> [AVMetadataItem])? {
+        if correctionApplied, active != nil {
+            return { videoMetadata(replacing: $0, active: active, correctionApplied: true) }
+        }
+        guard lookBaked else { return nil }
+        return { videoMetadata(strippingUnapplied: $0, active: active) }
+    }
+
+    /// The items without the colour reference item when it holds a reference that says it is not in the pixels; as for a photo,
+    /// an item that holds no readable reference, or one already marked applied, stays. Items read from a file may not have
+    /// their value loaded: then the reference read from that file (`active`, from `.metadata`) decides.
+    static func videoMetadata(strippingUnapplied items: [AVMetadataItem], active: ActiveColorReference?) -> [AVMetadataItem] {
+        guard items.contains(where: isReferenceItem) else { return items }
+        guard let found = CameraColorReference.reference(in: items) ?? (active?.source == .metadata ? active?.reference : nil),
+              !found.appliedToPixels else { return items }
+        return items.filter { !isReferenceItem($0) }
     }
 
     private static func isReferenceItem(_ item: AVMetadataItem) -> Bool {

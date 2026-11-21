@@ -9,6 +9,8 @@ struct MarketState {
     var showsAccount = false
     var sort: Sort = .popular
     var filters: [MarketClient.Filter] = []
+    /// The looks on the maker's page that is open: kept here, so a like or a report there shows the same as on the market.
+    var creatorFilters: [MarketClient.Filter] = []
     var next: String?
     var loading = false
     var me: MarketClient.Me?
@@ -148,16 +150,45 @@ extension EditorModel {
         }
     }
 
-    func toggleLike(_ filter: MarketClient.Filter) async {
+    /// The filter as the market or the maker's page shows it now (a card may hold an older copy).
+    func currentMarketFilter(_ filter: MarketClient.Filter) -> MarketClient.Filter {
+        market.filters.first { $0.id == filter.id } ?? market.creatorFilters.first { $0.id == filter.id } ?? filter
+    }
+
+    /// Changes `id` wherever it is shown: the market and the maker's page.
+    func updateMarketFilter(_ id: String, _ change: (inout MarketClient.Filter) -> Void) {
+        for i in market.filters.indices where market.filters[i].id == id { change(&market.filters[i]) }
+        for i in market.creatorFilters.indices where market.creatorFilters[i].id == id { change(&market.creatorFilters[i]) }
+    }
+
+    func removeMarketFilters(where gone: (MarketClient.Filter) -> Bool) {
+        market.filters.removeAll(where: gone)
+        market.creatorFilters.removeAll(where: gone)
+    }
+
+    /// Loads one maker's page into `market.creatorFilters`; what went wrong comes back as text.
+    func loadCreatorPage(_ creator: MarketClient.Creator) async -> String? {
+        market.creatorFilters = []
+        guard let id = creator.id else { return nil }
+        do {
+            let page = try await marketClient.creator(id)
+            market.creatorFilters = page.filters
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// Likes or unlikes, from the state shown now, and returns the filter as it is after.
+    @discardableResult
+    func toggleLike(_ filter: MarketClient.Filter) async -> MarketClient.Filter {
+        let on = !(currentMarketFilter(filter).liked ?? false)
         await marketAction {
             if market.me?.acceptedTerms != true { market.me = try await marketClient.update(acceptTerms: true) }
-            let on = !(filter.liked ?? false)
             let likes = try await marketClient.like(filter.id, on)
-            if let i = market.filters.firstIndex(where: { $0.id == filter.id }) {
-                market.filters[i].liked = on
-                market.filters[i].likes = likes
-            }
+            updateMarketFilter(filter.id) { $0.liked = on; $0.likes = likes }
         }
+        return currentMarketFilter(filter)
     }
 
     /// What tapping Get on `filter` takes from the points now: nothing when it is free, the person's own, got before (on the
@@ -173,6 +204,35 @@ extension EditorModel {
                      onThisPhone: UserLooks.downloaded(marketID: filter.id) != nil)
     }
 
+    nonisolated static let newerBaseMessage = "This look is made on a look from a newer version of BOKKI Filter. Update the app to use it."
+
+    /// The bundled look a market filter stands on, when this app has it.
+    func bundledBase(_ baseId: String?) -> FilterLook? {
+        baseId.flatMap { id in looks.first { $0.id == id && isBundled($0) } }
+    }
+
+    /// A market filter made on a PRO look, or on a look this app does not have (a newer version's): either needs PRO, so a
+    /// look of that kind never comes down as a free look with no base.
+    func marketBaseIsPro(_ baseId: String?) -> Bool {
+        guard let baseId else { return false }
+        return Self.marketBaseIsPro(baseId, known: bundledBase(baseId) != nil, isPro: ProLooks.isPro(identifier: baseId))
+    }
+
+    nonisolated static func marketBaseIsPro(_ baseId: String?, known: Bool, isPro: Bool) -> Bool {
+        guard baseId != nil else { return false }
+        return !known || isPro
+    }
+
+    /// Why a free person can't have a look made on `baseId`, or nil when they can.
+    /// A free person with room for their one custom look may have it on a PRO look: it becomes the one they keep, free
+    /// (ProLooks, 대표 2026-11-21). A base this app does not have is never let through.
+    func marketBaseProblem(_ baseId: String?) -> String? {
+        guard !store.hasPro, marketBaseIsPro(baseId) else { return nil }
+        guard let base = bundledBase(baseId) else { return Self.newerBaseMessage }
+        if hasCustomRoom { return nil }
+        return CustomAllowance.proBaseMessage(base.name)
+    }
+
     /// Brings a filter down as a look of the person's own ("U_MO_C · Daegu"), chosen. It counts toward the free version's one.
     func getMarketFilter(_ filter: MarketClient.Filter) async {
         if let have = UserLooks.downloaded(marketID: filter.id), let look = looks.first(where: { $0.id == have }) {
@@ -180,36 +240,49 @@ extension EditorModel {
             market.shows = false
             return
         }
-        if let baseId = filter.baseId, !store.hasPro, ProLooks.isPro(identifier: baseId) {
-            market.error = CustomAllowance.proBaseMessage(looks.first { $0.id == baseId }?.name ?? "a PRO look")
-            return
-        }
+        if let problem = marketBaseProblem(filter.baseId) { market.error = problem; return }
         guard hasCustomRoom else { market.error = CustomAllowance.fullMessage; return }
         let paid = getCost(of: filter) > 0
         await marketAction {
             let download = try await marketClient.use(filter.id)
             if paid {
-                if let index = market.filters.firstIndex(where: { $0.id == filter.id }) { market.filters[index].owned = true }
+                updateMarketFilter(filter.id) { $0.owned = true }
                 Task { await refreshMarketAccount() }
             }
-            // Light effects are not part of a look (2026-11-20): one shared with them comes down without them.
-            let (recipe, finish, _) = try Self.marketLook(from: download.recipe.data)
-            let base = download.baseId.flatMap { id in looks.first { $0.id == id && isBundled($0) } }
-            guard let made = UserLooks.createDownloaded(marketID: download.id, name: download.name, creator: download.creator.nickname,
-                                                        recipe: recipe, finish: finish, base: base) else { return }
-            UserLooks.installSavedRecipes()
-            looks.append(made)
-            choose(made)
-            market.shows = false
-            if let photo { Task { await makeThumbnails(photo) } }
+            try adoptMarketDownload(download)
         }
+    }
+
+    nonisolated static let downloadedHiddenMessage = "This look is already among your looks but can't be shown right now. Open the app again to find it."
+
+    /// Makes `download` a look of the person's own and chooses it; the base and the PRO check both go by the download's own
+    /// base. A look already brought from the same market filter is chosen instead of being made twice.
+    func adoptMarketDownload(_ download: MarketClient.Download) throws {
+        if let problem = marketBaseProblem(download.baseId) { market.error = problem; return }
+        // Light effects are not part of a look (2026-11-20): one shared with them comes down without them.
+        let (recipe, finish, _) = try Self.marketLook(from: download.recipe.data)
+        guard let made = UserLooks.createDownloaded(marketID: download.id, name: download.name, creator: download.creator.nickname,
+                                                    recipe: recipe, finish: finish, base: bundledBase(download.baseId)) else {
+            if let have = UserLooks.downloaded(marketID: download.id), let look = looks.first(where: { $0.id == have }) {
+                choose(look)
+                market.shows = false
+            } else {
+                market.error = Self.downloadedHiddenMessage
+            }
+            return
+        }
+        UserLooks.installSavedRecipes()
+        looks.append(made)
+        choose(made)
+        market.shows = false
+        if let photo { Task { await makeThumbnails(photo) } }
     }
 
     func reportMarketFilter(_ filter: MarketClient.Filter, reason: String) async {
         await marketAction {
             if market.me?.acceptedTerms != true { market.me = try await marketClient.update(acceptTerms: true) }
             try await marketClient.report(filter.id, reason: reason)
-            market.filters.removeAll { $0.id == filter.id }
+            removeMarketFilters { $0.id == filter.id }
             message = "Thanks. We'll take a look."
         }
     }
@@ -232,7 +305,7 @@ extension EditorModel {
         var blocked = Set(defaults.stringArray(forKey: Self.blockedKey) ?? [])
         blocked.insert(id)
         defaults.set(Array(blocked), forKey: Self.blockedKey)
-        market.filters.removeAll { $0.creator.id == id }
+        removeMarketFilters { $0.creator.id == id }
         Task { await marketAction { try await marketClient.block(id, true) } }
     }
 
@@ -345,12 +418,12 @@ extension EditorModel {
 
     func deleteMarketFilter(_ filter: MarketClient.Filter) async {
         #if DEBUG
-        if Self.demoMarket { market.filters.removeAll { $0.id == filter.id }; return }
+        if Self.demoMarket { removeMarketFilters { $0.id == filter.id }; return }
         #endif
         await marketAction {
             try await marketClient.delete(filter.id)
             await refreshMarketAccount()
-            market.filters.removeAll { $0.id == filter.id }
+            removeMarketFilters { $0.id == filter.id }
         }
     }
 

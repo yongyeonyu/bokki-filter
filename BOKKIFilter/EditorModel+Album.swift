@@ -111,7 +111,9 @@ extension EditorModel {
     /// item of the batch has been measured (by a save). Until then nil: nothing is measured here. "To this item" is no change
     /// for the open item, so it is nil too.
     func previewMatch() -> ToneMatch.Adjustment? {
-        guard exportSettings.toneMatch == .average, batch.count > 1, let open = batch.first else { return nil }
+        // The item on screen is the one swiping reached, not the batch's first.
+        guard exportSettings.toneMatch == .average, batch.count > 1, batch.indices.contains(batchPosition) else { return nil }
+        let open = batch[batchPosition]
         let scope = matchScope
         var all: [ToneMatch.Stats] = []
         for item in batch {

@@ -124,9 +124,9 @@ struct PaywallView: View {
 
     private var trialNote: String {
         guard let price = store.unlockProduct?.displayPrice else {
-            return "Free for 7 days. After that, saving needs a one-time unlock. Previews stay free."
+            return "Free for 7 days. After that, previews stay free and a single photo saves with a small watermark; the rest needs a one-time unlock."
         }
-        return "Free for 7 days. After that, saving needs a one-time unlock for \(price). Previews stay free."
+        return "Free for 7 days. After that, previews stay free and a single photo saves with a small watermark; the rest needs a one-time unlock for \(price)."
     }
 
     /// The price comes from the App Store in the person's currency; there is no hard-coded amount.

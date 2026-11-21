@@ -182,5 +182,140 @@ struct ProjectsTests {
         model.openProject(id)
         await model.importTask?.value
         #expect(model.photo != nil, "the item that is there opens")
+        for _ in 0..<100 where model.message == nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(model.message == "1 item of the project could not be found.")
+    }
+
+    @Test func theOpenItemStaysTheSameItemWhenOthersAreLeftOut() throws {
+        #expect(Projects.mappedPosition(2, kept: [true, true, true]) == 2)
+        #expect(Projects.mappedPosition(2, kept: [false, true, true]) == 1, "the same item, one place earlier")
+        #expect(Projects.mappedPosition(1, kept: [true, false, true]) == 1, "a missing item gives way to the next one")
+        #expect(Projects.mappedPosition(2, kept: [true, true, false]) == 1, "or the one before, at the end")
+        #expect(Projects.mappedPosition(-4, kept: [false, true]) == 0 && Projects.mappedPosition(9, kept: [true, false]) == 0)
+        #expect(Projects.mappedPosition(0, kept: [false, false]) == nil)
+        #expect(Projects.missingText(0) == nil && Projects.missingText(1) == "1 item of the project could not be found.")
+        #expect(Projects.missingText(3) == "3 items of the project could not be found.")
+
+        let items = (0..<(ProjectFile.itemLimit + 2)).map { ProjectFile.Item(kind: .file, file: "item-\($0).img", libraryID: nil, isMovie: false) }
+        var file = ProjectFile(name: "Big", savedAt: Date(), items: items, position: 5, lookID: plainLook.id, strength: 10,
+                               usesFaces: true, light: .off, recipe: nil)
+        file.items[0].file = "../x"
+        let checked = try #require(Projects.checked(file))
+        #expect(checked.dropped == 3, "one bad name and the two past the limit are counted")
+        #expect(checked.file.items.count == ProjectFile.itemLimit - 1)
+        #expect(checked.file.items[checked.file.position].file == "item-5.img", "the item that was open is still the open one")
+    }
+
+    @Test func openingStepsToTheSavedItemAfterAMissingOne() async throws {
+        let undo = sandbox()
+        defer { undo() }
+        let model = await proModel()
+        let id = UUID().uuidString
+        try FileManager.default.createDirectory(at: Projects.folder(id), withIntermediateDirectories: true)
+        for name in ["item-1.img", "item-2.img"] {
+            try PhotoFixture.make(PhotoFixture.Options()).write(to: Projects.folder(id).appendingPathComponent(name))
+        }
+        try Projects.write(ProjectFile(name: "Three", savedAt: Date(), items: [
+            .init(kind: .file, file: "item-0.img", libraryID: nil, isMovie: false),
+            .init(kind: .file, file: "item-1.img", libraryID: nil, isMovie: false),
+            .init(kind: .file, file: "item-2.img", libraryID: nil, isMovie: false)],
+            position: 2, lookID: plainLook.id, strength: 5, usesFaces: true, light: .off, recipe: nil), id: id)
+        model.openProject(id)
+        await model.importTask?.value
+        for _ in 0..<100 where model.batchPosition != 1 || model.previewTask != nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(model.batch.count == 2)
+        #expect(model.batchPosition == 1, "item-2 was open; with item-0 gone it is the second")
+        #expect(model.strength == 5)
+        #expect(model.message == "1 item of the project could not be found.")
+        model.batch.forEach(model.removeCopy)
+    }
+
+    @Test func aProjectWhoseImportIsOvertakenLeavesTheNewPictureAlone() async throws {
+        let undo = sandbox()
+        defer { undo() }
+        let model = await proModel()
+        let id = UUID().uuidString
+        try FileManager.default.createDirectory(at: Projects.folder(id), withIntermediateDirectories: true)
+        try PhotoFixture.make(PhotoFixture.Options()).write(to: Projects.folder(id).appendingPathComponent("item-0.img"))
+        try Projects.write(ProjectFile(name: "Old", savedAt: Date(), items: [.init(kind: .file, file: "item-0.img", libraryID: nil, isMovie: false)],
+                                       position: 0, lookID: "shotguide-kyoto_film", strength: 3, usesFaces: false, light: .off, recipe: nil), id: id)
+        model.openProject(id)
+        // Something else is picked before the project has opened.
+        let newer = try photoFile()
+        model.beginImport { [.file(newer)] }
+        await model.importTask?.value
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(model.photo != nil)
+        #expect(model.selected == plainLook.id && model.strength == 10 && model.usesFaces, "the project's look did not land on the new picture")
+    }
+
+    @Test func aProjectThatCannotBeOpenedAtAllSaysWhy() async throws {
+        let undo = sandbox()
+        defer { undo() }
+        let model = await proModel()
+        let id = UUID().uuidString
+        try Projects.write(ProjectFile(name: "Gone", savedAt: Date(), items: [.init(kind: .file, file: "item-0.img", libraryID: nil, isMovie: false)],
+                                       position: 0, lookID: "shotguide-kyoto_film", strength: 3, usesFaces: true, light: .off, recipe: nil), id: id)
+        model.openProject(id)
+        await model.importTask?.value
+        for _ in 0..<100 where !(model.message ?? "").contains("could not be found") { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(model.message?.hasPrefix("1 item of the project could not be found.") == true)
+        #expect(model.strength == 10, "nothing opened: nothing of the project is applied")
+    }
+
+    @Test func aMissingCutOutIsNamed() async throws {
+        let undo = sandbox()
+        defer { undo() }
+        let model = await proModel()
+        await model.open(try PhotoFixture.make(PhotoFixture.Options()))
+        let file = ProjectFile(name: "Cut", savedAt: Date(), items: [.init(kind: .file, file: "item-0.img", libraryID: nil, isMovie: false)],
+                               position: 0, lookID: plainLook.id, strength: 10, usesFaces: true, light: .off, recipe: nil,
+                               cutout: ProjectCutout(feather: 0.02, inside: 1, outside: 0, insideLookID: nil, outsideLookID: nil))
+        await model.applyProjectState(file, id: UUID().uuidString)
+        #expect(model.activeCutout == nil)
+        #expect(model.message?.contains("chosen part") == true)
+    }
+
+    @Test func aSaveKeepsAtMostTheLimitAndSaysSo() async throws {
+        let undo = sandbox()
+        defer { undo() }
+        let model = await proModel()
+        let data = try PhotoFixture.make(PhotoFixture.Options())
+        let files = try (0...ProjectFile.itemLimit).map { _ in
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("source-\(UUID().uuidString).jpg")
+            try data.write(to: url)
+            return url
+        }
+        defer { files.forEach { try? FileManager.default.removeItem(at: $0) } }
+        await model.open(items: files.map(ImportedItem.file))
+        #expect(model.batch.count == ProjectFile.itemLimit + 1)
+        model.saveProject(named: "Many")
+        await model.projectTask?.value
+        let saved = try #require(Projects.list().first)
+        #expect(saved.count == ProjectFile.itemLimit)
+        #expect(model.message == "Only the first 200 items were kept in the project.")
+        #expect(!FileManager.default.fileExists(atPath: Projects.folder(saved.id).appendingPathComponent("item-\(ProjectFile.itemLimit).jpg").path),
+                "the item past the limit is not copied")
+        model.batch.forEach(model.removeCopy)
+    }
+
+    @Test func openingAProjectStopsASaveStillCopying() async throws {
+        let undo = sandbox()
+        defer { undo() }
+        let model = await proModel()
+        let id = UUID().uuidString
+        try FileManager.default.createDirectory(at: Projects.folder(id), withIntermediateDirectories: true)
+        try PhotoFixture.make(PhotoFixture.Options()).write(to: Projects.folder(id).appendingPathComponent("item-0.img"))
+        try Projects.write(ProjectFile(name: "Kept", savedAt: Date(), items: [.init(kind: .file, file: "item-0.img", libraryID: nil, isMovie: false)],
+                                       position: 0, lookID: plainLook.id, strength: 10, usesFaces: true, light: .off, recipe: nil), id: id)
+        await model.open(try PhotoFixture.make(PhotoFixture.Options()))
+        model.saveProject(named: "Half")
+        let saving = try #require(model.projectTask)
+        model.openProject(id)
+        #expect(model.projectTask == nil)
+        await saving.value
+        await model.importTask?.value
+        #expect(Projects.list().map(\.id) == [id], "the stopped save left nothing behind")
+        #expect(model.status != "Project saved")
     }
 }

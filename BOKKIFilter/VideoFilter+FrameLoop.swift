@@ -70,6 +70,8 @@ extension VideoFilter {
 
         func start(on queue: DispatchQueue) {
             pipes.group.enter()
+            // Ended from outside on the same queue, so it never runs alongside `run`.
+            pipes.onStop { [self] in queue.async { self.finish() } }
             input.requestMediaDataWhenReady(on: queue) { [self] in run() }
         }
 

@@ -486,3 +486,55 @@ test("a look by the BOKKI team is free to get; anyone else's costs 200 points on
   assert.equal((await call("GET", "/v1/filters?sort=new", { token: buyer.token })).data.filters.find((f) => f.id === theirs.id).owned, true);
   assert.equal((await call("POST", `/v1/filters/${theirs.id}/use`, { token: maker.token })).status, 200, "the maker's own look is free");
 });
+
+test("two registrations of one filter at once: one request, 200 points taken once", async () => {
+  const a = await newAccount();
+  await db.prepare("UPDATE accounts SET paid = 1 WHERE id = ?").bind(a.id).run();
+  const f = (await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ cityId: 1838524, recipe: { warmth: 0.02 } }) })).data;
+  await give(a.id, 1000);
+  const sent = await Promise.all([0, 1, 2].map((i) => call("POST", "/v1/registrations", { token: a.token, body: { filterId: f.id, name: `Twin Name ${"abc"[i]}`, country: "KR" } })));
+  assert.equal(sent.filter((r) => r.status === 201).length, 1, JSON.stringify(sent.map((r) => r.data)));
+  assert.ok(sent.filter((r) => r.status !== 201).every((r) => r.status === 409 && r.data.error === "alreadyRequested"));
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM registrations WHERE filter_id = ?").bind(f.id).first()).n, 1);
+  assert.equal((await call("GET", "/v1/me", { token: a.token })).data.points.available, 800, "only one debit stays");
+  // The index itself: a second open request cannot be written however it gets there.
+  await assert.rejects(db.prepare(
+    "INSERT INTO registrations (id, account_id, filter_id, name, country, status, created_at, updated_at) VALUES ('x1', ?, ?, 'X', 'KR', 'needs_rename', 0, 0)",
+  ).bind(a.id, f.id).run());
+  // Turned down, the filter can be sent again.
+  const r = sent.find((x) => x.status === 201).data;
+  await call("POST", `/v1/admin/registrations/${r.id}`, { token: ADMIN, body: { action: "reject" } });
+  assert.equal((await call("POST", "/v1/registrations", { token: a.token, body: { filterId: f.id, name: "Second Try", country: "KR" } })).status, 201);
+});
+
+test("an upload whose meta is not an object, or that is too large, is refused before anything is written", async () => {
+  const a = await newAccount();
+  for (const meta of ["null", "[]", "3", "\"text\""]) {
+    const form = uploadForm();
+    form.set("meta", meta);
+    const r = await call("POST", "/v1/filters", { token: a.token, form });
+    assert.equal(r.status, 400, `${meta}: ${JSON.stringify(r.data)}`);
+    assert.equal(r.data.error, "badRequest");
+  }
+  const big = uploadForm({ after: new Uint8Array(1_400_000) });
+  const r = await call("POST", "/v1/filters", { token: a.token, form: big });
+  assert.equal(r.status, 413, JSON.stringify(r.data));
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM filters WHERE account_id = ?").bind(a.id).first()).n, 0);
+  const json = await call("PUT", "/v1/me", { token: a.token, body: { nickname: "x".repeat(20_000) } });
+  assert.equal(json.status, 413);
+});
+
+test("one purchase confirmed on four accounts at once opens three at most", async () => {
+  const claim = `h.${btoa(JSON.stringify({ productId: "com.bokki.filter.unlock", bundleId: "com.bokki.filter", transactionId: "2000000888" }))}.s`;
+  const owners = [];
+  for (let i = 0; i < 4; i++) owners.push(await newAccount());
+  const results = await Promise.all(owners.map((a) => call("POST", "/v1/me/paid", { token: a.token, body: { signedTransaction: claim } })));
+  assert.ok(results.filter((r) => r.status === 200).length <= 3, JSON.stringify(results.map((r) => r.status)));
+  assert.ok(results.every((r) => r.status === 200 || (r.status === 409 && r.data.error === "purchaseUsed")));
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE paid_transaction = ?").bind("2000000888").first()).n,
+    results.filter((r) => r.status === 200).length);
+  assert.ok((await db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE paid_transaction = ?").bind("2000000888").first()).n <= 3);
+  // The same account confirming again still works.
+  const first = owners[results.findIndex((r) => r.status === 200)];
+  assert.equal((await call("POST", "/v1/me/paid", { token: first.token, body: { signedTransaction: claim } })).status, 200);
+});

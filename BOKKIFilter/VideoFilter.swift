@@ -40,7 +40,7 @@ enum VideoFilter {
 
     static func info(_ url: URL) async throws -> Info {
         let asset = AVURLAsset(url: url)
-        guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw CocoaError(.fileReadCorruptFile) }
+        guard let track = try await mainVideoTrack(asset) else { throw CocoaError(.fileReadCorruptFile) }
         let (natural, transform) = try await track.load(.naturalSize, .preferredTransform)
         let turned = natural.applying(transform)
         return Info(size: CGSize(width: abs(turned.width), height: abs(turned.height)),
@@ -49,15 +49,20 @@ enum VideoFilter {
 
     private static let posterContext = CIContext(options: [.cacheIntermediates: false])
 
-    /// The first frame, as a still file the photo path can read for the thumbnails.
+    /// The first frame, as a still file the photo path can read for the thumbnails. A movie whose picture starts after
+    /// 0:00 is black before that, so the still is taken where it starts, as the player and the export do.
     static func poster(_ url: URL, side: CGFloat = 1800) async throws -> Data {
         #if DEBUG
         defer { FilterBench.importMark("poster") }
         #endif
-        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        let asset = AVURLAsset(url: url)
+        let start = await firstFrameTime(asset)
+        let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: side, height: side)
-        let frame = try await generator.image(at: .zero).image
+        // Never a moment before the picture starts; any frame after it is fine.
+        generator.requestedTimeToleranceBefore = .zero
+        let frame = try await generator.image(at: start).image
         guard let data = posterContext.jpegRepresentation(of: CIImage(cgImage: frame),
                                                         colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) else {
             throw CocoaError(.fileReadCorruptFile)
@@ -248,7 +253,7 @@ enum VideoFilter {
             facts.size = info.size
             facts.duration = info.duration
         }
-        if let track = try? await asset.loadTracks(withMediaType: .video).first,
+        if let track = try? await mainVideoTrack(asset),
            let description = (try? await track.load(.formatDescriptions))?.first {
             let color = SourceColor(description)
             let code = SourceFacts(description).subType

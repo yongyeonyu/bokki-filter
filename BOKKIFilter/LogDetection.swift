@@ -30,9 +30,9 @@ enum LogDetection {
         return nil
     }
 
-    /// The first video track's Log flavour, or nil.
+    /// The Log flavour of the movie's picture (`VideoFilter.mainVideoTrack`, the track the export reads), or nil.
     static func kind(of asset: AVAsset) async -> LogKind? {
-        guard let track = try? await asset.loadTracks(withMediaType: .video).first,
+        guard let track = try? await VideoFilter.mainVideoTrack(asset),
               let descriptions = try? await track.load(.formatDescriptions) else { return nil }
         return kind(ofFormatDescriptions: descriptions)
     }

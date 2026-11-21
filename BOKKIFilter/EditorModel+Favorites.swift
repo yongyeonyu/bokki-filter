@@ -10,7 +10,12 @@ extension EditorModel {
         if selectedFavorite != nil {
             favorites = Favorites.removing(selected, from: favorites)
         } else {
-            favorites = Favorites.upserting(currentFavorite(), into: favorites)
+            // A full list says so instead of dropping one.
+            guard let next = Favorites.adding(currentFavorite(), into: favorites, knownIDs: Set(looks.map(\.id))) else {
+                message = Favorites.fullText
+                return
+            }
+            favorites = next
         }
         Favorites.store(favorites, in: defaults)
     }
@@ -72,11 +77,12 @@ extension EditorModel {
         look.id == CameraLUTRecipe.customIdentifier || UserLooks.isNamedCustom(look.id)
     }
 
-    /// The colour editor. A custom look of the person's own is edited as it is (free too: that is their one). A bundled one is
-    /// opened as it is, and the first change makes a custom look of it named after a city ("Busan" from Seoul), so the bundled
-    /// look stays as it was; that needs room for one more (CustomAllowance). The custom slot is PRO. A look from the Filter
+    /// The colour editor, PRO on every path (대표 2026-11-21): without the trial or the unlock the purchase screen comes up.
+    /// A custom look of the person's own is edited as it is. A bundled one is opened as it is, and the first change makes a
+    /// custom look of it named after a city ("Busan" from Seoul), so the bundled look stays as it was. A look from the Filter
     /// Market is used as it is.
     func openColorEditor() {
+        guard requirePro() else { return }
         if let look = selectedLook, look.id != plainLook.id, look.id != CameraLUTRecipe.customIdentifier {
             if UserLooks.isDownloaded(look.id) { message = CustomAllowance.marketLookMessage; return }
             if UserLooks.isNamedCustom(look.id) { tuning = look; return }
@@ -85,7 +91,6 @@ extension EditorModel {
             tuning = look
             return
         }
-        guard requirePro() else { return }
         guard let slot = looks.first(where: { $0.id == CameraLUTRecipe.customIdentifier }) else { return }
         // No look chosen (Original): editing starts from nothing, not from what the slot held last time.
         if selected != slot.id {
@@ -131,6 +136,7 @@ extension EditorModel {
     /// The first change to a bundled look in the colour editor: a custom look of its own, named after the first city it may
     /// take, chosen, that takes the change.
     func forkLook(_ look: FilterLook, recipe: CameraLUTRecipe) -> FilterLook? {
+        guard requirePro() else { return nil }
         guard hasCustomRoom else { message = CustomAllowance.fullMessage; return nil }
         guard let city = cityChoices(for: look).first else { message = CustomAllowance.noCityMessage; return nil }
         guard let made = UserLooks.createCustom(name: city.name, recipe: recipe, base: look) else { return nil }
@@ -147,10 +153,15 @@ extension EditorModel {
 
     /// The save button by the name: the recipe kept as a look of its own named after `city`, and chosen.
     func saveCustom(city: City, recipe: CameraLUTRecipe, finish: UserFinish? = nil, from source: FilterLook? = nil) {
+        // Making a custom look is PRO, like the colour editor.
+        guard requirePro() else { return }
         guard hasCustomRoom else { message = CustomAllowance.fullMessage; return }
         guard cityChoices(for: source).contains(city) else { message = CustomAllowance.noCityMessage; return }
+        // A look kept from the custom slot (or from a look kept from it) stands on no bundled look but stays PRO: the slot goes
+        // in as the base so that UserLooks marks it.
+        let fromSlot = source.map { $0.id == CameraLUTRecipe.customIdentifier || UserLooks.isFromCustomSlot($0.id) } ?? false
         guard let look = UserLooks.createCustom(name: city.name, recipe: recipe, finish: finish,
-                                                base: source.flatMap(baseLook(of:))) else { return }
+                                                base: fromSlot ? UserLooks.customLook : source.flatMap(baseLook(of:))) else { return }
         looks.append(look)
         selected = look.id
         group = nil
@@ -183,6 +194,7 @@ extension EditorModel {
             message = CustomAllowance.nothingToSaveMessage
             return
         }
+        guard requirePro() else { return }
         guard hasCustomRoom else { message = CustomAllowance.fullMessage; return }
         guard !cityChoices(for: look).isEmpty else { message = CustomAllowance.noCityMessage; return }
         savingAs = look

@@ -83,6 +83,29 @@ struct UserLooksTests {
         try "LUT_1D_SIZE 4\n0 0 0".write(to: file, atomically: true, encoding: .utf8)
         #expect(throws: UserLooks.ImportError.self) { try UserLooks.importCube(from: file) }
     }
+
+    @Test func aCubeThatCannotBeWrittenSaysSoNotThatItIsBroken() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("looks-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let suite = "bokki.filter.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let savedBase = UserLooks.baseDirectory, savedDefaults = UserLooks.defaults
+        UserLooks.baseDirectory = root
+        UserLooks.defaults = defaults
+        defer {
+            UserLooks.baseDirectory = savedBase
+            UserLooks.defaults = savedDefaults
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        // A file where the looks folder should be: the copy cannot be written.
+        try Data().write(to: root.appendingPathComponent("ImportedLooks"))
+        let file = root.appendingPathComponent("round.cube")
+        try Self.cube.write(to: file, atomically: true, encoding: .utf8)
+        #expect(throws: UserLooks.ImportError.couldNotKeep) { try UserLooks.importCube(from: file) }
+        #expect(UserLooks.ImportError.couldNotKeep.errorDescription?.contains("storage") == true)
+        #expect(UserLooks.loadImported().isEmpty)
+    }
 }
 
 struct DecodedDefaultsTests {

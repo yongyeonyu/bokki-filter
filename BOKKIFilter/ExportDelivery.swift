@@ -183,31 +183,55 @@ struct PhotoLibrarySaver: PhotoSaving {
     }
 }
 
+/// How a "save to Files" went: saved, cancelled by the person, or the picker could not be shown at all.
+enum FolderExportOutcome: Sendable, Equatable {
+    case saved, cancelled, couldNotOpen
+}
+
 protocol FolderExporting {
     /// Lets the person choose a folder in Files and copies the files there. False when they cancel.
     @MainActor func export(_ urls: [URL]) async -> Bool
+    /// The same, telling a picker that never showed apart from a person who cancelled.
+    @MainActor func exportOutcome(_ urls: [URL]) async -> FolderExportOutcome
+}
+
+extension FolderExporting {
+    /// An exporter that cannot tell the two apart answers saved or cancelled.
+    @MainActor func exportOutcome(_ urls: [URL]) async -> FolderExportOutcome {
+        await export(urls) ? .saved : .cancelled
+    }
+}
+
+/// Said when the system's Files or share sheet could not be shown, so nothing was saved and nothing was cancelled.
+enum SheetMessages {
+    static let filesCouldNotOpen = "The save sheet could not open. Try again."
+    static let shareCouldNotOpen = "The share sheet could not open. Try again."
 }
 
 /// The system's own "save to Files" picker, copying the files to the chosen place.
 final class FilesExporter: NSObject, FolderExporting, UIDocumentPickerDelegate {
-    private var continuation: CheckedContinuation<Bool, Never>?
+    private var continuation: CheckedContinuation<FolderExportOutcome, Never>?
     private weak var anchor: UIView?
 
     @MainActor func export(_ urls: [URL]) async -> Bool {
+        await exportOutcome(urls) == .saved
+    }
+
+    @MainActor func exportOutcome(_ urls: [URL]) async -> FolderExportOutcome {
         let picker = UIDocumentPickerViewController(forExporting: urls, asCopy: true)
         picker.delegate = self
         // A picker still waiting is answered before another takes its place, so no save waits for ever.
-        finish(false)
+        finish(.cancelled)
         return await withCheckedContinuation { continuation in
             self.continuation = continuation
-            guard Presenter.present(picker, anchor: Presenter.shareAnchor) else { finish(false); return }
+            guard Presenter.present(picker, anchor: Presenter.shareAnchor) else { finish(.couldNotOpen); return }
         }
     }
 
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { finish(true) }
-    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { finish(false) }
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { finish(.saved) }
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { finish(.cancelled) }
 
-    private func finish(_ saved: Bool) {
+    private func finish(_ saved: FolderExportOutcome) {
         let waiting = continuation
         continuation = nil
         waiting?.resume(returning: saved)
@@ -250,11 +274,24 @@ enum Presenter {
         return controller.presentingViewController != nil
     }
 
-    /// The share sheet for finished files, as a popover at the button on an iPad. `finished` runs when it is dismissed.
+    /// The share sheet for finished files, as a popover at the button on an iPad. `finished` runs when it is dismissed, and
+    /// also when it could not be shown at all; `shareCouldNotOpen` then says so until `takeShareCouldNotOpen()` reads it.
     static func share(_ urls: [URL], anchor: UIView?, finished: @escaping @MainActor () -> Void) {
         let controller = UIActivityViewController(activityItems: urls, applicationActivities: nil)
         controller.completionWithItemsHandler = { _, _, _, _ in Task { @MainActor in finished() } }
-        if !present(controller, anchor: anchor) { finished() }
+        shareCouldNotOpen = false
+        if !present(controller, anchor: anchor) {
+            shareCouldNotOpen = true
+            finished()
+        }
+    }
+
+    private(set) static var shareCouldNotOpen = false
+
+    /// Whether the last share sheet never showed; reading it clears it.
+    static func takeShareCouldNotOpen() -> Bool {
+        defer { shareCouldNotOpen = false }
+        return shareCouldNotOpen
     }
 }
 

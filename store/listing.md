@@ -46,9 +46,14 @@ SAVE YOUR WAY
 • Shortcuts: the "Apply Look" action filters files in your own automations.
 • Works on iPhone and iPad, in portrait and landscape.
 
-Everything runs on your device. No account, no sign-up, no data collected.
+FILTER MARKET
+• Share a look you tuned, with two preview photos, and get looks other people shared.
+• Earn points when people like or get your looks, and use them to get looks or open a PRO look.
+• No sign-in: an anonymous market account is made only when you first use the market. Report and block are on every look.
 
-Try every feature free for 7 days. After that, previews stay free and a one-time unlock keeps saving and sharing. No subscription.
+Photos and videos are filtered on your device. Only what you share to the Filter Market leaves it.
+
+Try every feature free for 7 days. After that, previews stay free, a single photo saves with a small watermark, and a one-time unlock keeps everything else. No subscription.
 
 ## Keywords (100)
 filter,photo,video,LUT,film,look,color,grade,batch,HDR,camera,preset,edit,travel,city,cinematic
@@ -71,7 +76,7 @@ https://bokkiyaw.com/privacy/filter/
 5. Every city has its own light / Seoul, Jeju, Tokyo, Paris and more — Jeju
 6. Make any look your own / contrast, warmth, tint, shadows, highlights — Tokyo 조정
 7. Same as source, by default / or smaller, when you want it — 내보내기 옵션
-추가할 장면(실기기 캡처 뒤)은 docs/todo.md 4.
+추가할 장면(실기기 캡처 뒤)은 docs/todo.md 5.4.
 
 ## 미리보기 영상 (iPhone 6.9", 886×1920, 30초 이내)
 사진 구간(룩 넘기기) + 전후 비교 세로선 + 앨범 선택.

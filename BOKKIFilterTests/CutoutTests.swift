@@ -819,6 +819,26 @@ struct ColourModelTests {
         #expect(!model.cutoutHasPixels, "the colour choice is one step, however Range moved")
     }
 
+    @Test func aLassoThatChoosesNothingSaysSo() async throws {
+        let model = try await model()
+        model.magneticLasso = true
+        // A loop with no inside: three points on one line.
+        await model.selectInLoop([CGPoint(x: 0.5, y: 0.5), CGPoint(x: 0.5005, y: 0.5), CGPoint(x: 0.501, y: 0.5)])
+        #expect(!model.cutoutHasPixels)
+        #expect(model.message == EditorModel.nothingSelectedText)
+    }
+
+    @Test func theColourToolSaysWhenItCannotReadTheColour() async throws {
+        let model = try await model()
+        // The photo's colours cannot be made without a canvas of the right kind: closing the cut-out's photo leaves none.
+        model.cutoutLab = nil
+        model.photo = nil
+        model.cutoutCanvas = MaskCanvas(shape: CGSize(width: 40, height: 30))
+        await model.selectColour(at: CGPoint(x: 0.25, y: 0.5))
+        #expect(model.message == EditorModel.colourNotReadText)
+        #expect(!model.cutoutHasPixels)
+    }
+
     @Test func theBrushWithAPickedColourPaintsOnlyThatColour() async throws {
         let model = try await model()
         let canvas = try #require(model.cutoutCanvas)
@@ -891,5 +911,22 @@ struct CutoutSpeedTests {
         #expect(EditorModel.isEmptyMask(empty))
         blank.fill(loop: [CGPoint(x: 0.2, y: 0.2), CGPoint(x: 0.8, y: 0.2), CGPoint(x: 0.5, y: 0.8)], grow: 0)
         #expect(!EditorModel.isEmptyMask(try #require(blank.image)))
+        // A broken answer: logits all around −3 make a faint grey wash (2 of 255) over the whole picture.
+        #expect(EditorModel.isEmptyMask(try Self.uniform(grey: 2)), "a faint wash is no answer")
+        // On everywhere: no thing was picked out either.
+        #expect(EditorModel.isEmptyMask(try Self.uniform(grey: 255)), "everything chosen is no answer")
+        #expect(!EditorModel.isEmptyMask(try Self.uniform(grey: 255, blackRows: 4)), "a large subject with a little left over is kept")
+        #expect(EditorModel.isUnusableShare(0) && EditorModel.isUnusableShare(0.0005) && EditorModel.isUnusableShare(0.996))
+        #expect(!EditorModel.isUnusableShare(0.001) && !EditorModel.isUnusableShare(0.99) && EditorModel.isUnusableShare(.nan))
+    }
+
+    /// A 64×48 grey mask of one value; `blackRows` rows at the top are left black.
+    private static func uniform(grey: UInt8, blackRows: Int = 0) throws -> CGImage {
+        var bytes = [UInt8](repeating: grey, count: 64 * 48)
+        for i in 0..<(blackRows * 64) { bytes[i] = 0 }
+        let provider = try #require(CGDataProvider(data: Data(bytes) as CFData))
+        return try #require(CGImage(width: 64, height: 48, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: 64,
+                                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                                    provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
     }
 }

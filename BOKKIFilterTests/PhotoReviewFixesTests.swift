@@ -295,6 +295,20 @@ struct PhotoSizeLimitTests {
         #expect(FilterEngine.isTooLarge(extent: .infinite, deep: false))
     }
 
+    @Test func exactlyAtTheLimitIsAllowedAndOnePixelOverIsNot() {
+        // 10,000 × 12,000 = 120,000,000 and 10,000 × 6,000 = 60,000,000; one more pixel wide is over.
+        #expect(!FilterEngine.isTooLarge(extent: CGRect(x: 0, y: 0, width: 10_000, height: 12_000), deep: false))
+        #expect(FilterEngine.isTooLarge(extent: CGRect(x: 0, y: 0, width: 120_000_001, height: 1), deep: false))
+        #expect(!FilterEngine.isTooLarge(extent: CGRect(x: 0, y: 0, width: 10_000, height: 6_000), deep: true))
+        #expect(FilterEngine.isTooLarge(extent: CGRect(x: 0, y: 0, width: 60_000_001, height: 1), deep: true))
+        #expect(FilterEngine.isTooLarge(extent: CGRect(x: 0, y: 0, width: 10_000, height: 12_000), deep: true))
+    }
+
+    @Test func aPhotoTooLargeIsSaidAsThatNotAsUnreadable() {
+        #expect(ExportMessage.text(for: FilterEngine.PhotoError.tooLarge) == "This photo is too large to filter on this device.")
+        #expect(ExportMessage.text(for: CocoaError(.fileReadCorruptFile)) == "This file could not be read.")
+    }
+
     @Test func aHugePhotoThrowsAUserFacingErrorInsteadOfRendering() async throws {
         let engine = FilterEngine()
         let small = try #require(await engine.load(PhotoFixture.make(PhotoFixture.Options())))

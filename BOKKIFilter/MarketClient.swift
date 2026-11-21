@@ -149,12 +149,23 @@ actor MarketClient {
 
     // MARK: Account
 
+    /// The account being made now, if one is: a second caller waits for it instead of making another account.
+    private var creating: Task<Void, Error>?
+
     /// The account, made now if there is none: with the country and nickname chosen on the first launch (nil: the server's
-    /// default name).
+    /// default name). Callers at the same time share one request (the actor lets a second one in while the first waits).
     func ensureAccount(country: String, nickname: String?) async throws {
+        if let creating { return try await creating.value }
         guard keychain.token() == nil else { return }
         var body: [String: Any] = ["country": country]
         if let nickname, !nickname.isEmpty { body["nickname"] = nickname }
+        let task = Task { try await self.createAccount(body) }
+        creating = task
+        defer { creating = nil }
+        try await task.value
+    }
+
+    private func createAccount(_ body: [String: Any]) async throws {
         let created: Created = try await send("POST", "/v1/accounts", json: body, signed: false)
         guard created.token.count == 64, created.token.allSatisfy(\.isHexDigit) else { throw Failure(code: "server", message: "Something went wrong. Try again.") }
         keychain.save(created.token)
@@ -345,13 +356,37 @@ struct MarketKeychain: Sendable {
          kSecAttrSynchronizable as String: kSecAttrSynchronizableAny]
     }
 
-    func token() -> String? {
-        var query = match
+    private func query(synced: Bool) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "token",
+         kSecAttrSynchronizable as String: synced]
+    }
+
+    private func read(synced: Bool) -> String? {
+        var query = query(synced: synced)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
         return String(data: data, encoding: .utf8)
+    }
+
+    /// Always the same answer when both kinds are there: the iCloud item first. A phone-only item with the same token is a
+    /// leftover and goes; one with another token is kept (it is never the only copy of an account that is lost). A phone-only
+    /// item alone is moved to iCloud Keychain when that works, and stays as it is when it does not.
+    func token() -> String? {
+        let local = read(synced: false)
+        if let synced = read(synced: true) {
+            if local == synced { SecItemDelete(query(synced: false) as CFDictionary) }
+            return synced
+        }
+        guard let local else { return nil }
+        var add = query(synced: true)
+        add[kSecValueData as String] = Data(local.utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        if SecItemAdd(add as CFDictionary, nil) == errSecSuccess, read(synced: true) == local {
+            SecItemDelete(query(synced: false) as CFDictionary)
+        }
+        return local
     }
 
     func save(_ token: String?) {

@@ -106,9 +106,19 @@ extension EditorModel {
 
     /// The Colour tool: everything of the colour at `point` (within Range) joins the choice. One undo step.
     func selectColour(at point: CGPoint) async {
-        guard let canvas = cutoutCanvas, let lab = await cutoutColours(), canvas === cutoutCanvas else { return }
+        guard let canvas = cutoutCanvas else { return }
+        let lab = await cutoutColours()
+        // Another picture or a reset meanwhile: this tap is not wanted any more.
+        guard canvas === cutoutCanvas, !Task.isCancelled else { return }
+        guard let lab else {
+            message = Self.colourNotReadText
+            return
+        }
         cutoutColour = lab.sample(at: point)
-        guard let region = colourMask(), let before = canvas.image else { return }
+        guard let region = colourMask(), let before = canvas.image else {
+            message = Self.colourNotReadText
+            return
+        }
         recordCutoutStep()
         canvas.add(from: region)
         lastColourPick = before
@@ -176,7 +186,10 @@ extension EditorModel {
             let snapped = await Task.detached(priority: .userInitiated) { MagneticLasso.snap(drawn, in: image, sensitivity: sensitivity) }.value
             guard self.photo?.source === photo.source, canvas === cutoutCanvas, let tight = canvas.blank() else { return }
             tight.fill(loop: snapped, grow: 0)
-            guard tight.coverage > 0.0005, let result = tight.image else { return }
+            guard tight.coverage > 0.0005, let result = tight.image else {
+                message = Self.nothingSelectedText
+                return
+            }
             recordCutoutStep()
             canvas.add(from: result)
             commitCutout()
@@ -210,6 +223,9 @@ extension EditorModel {
         commitCutout()
     }
 
+    nonisolated static let nothingSelectedText = "Nothing was selected. Try drawing around the subject again."
+    nonisolated static let colourNotReadText = "That colour could not be selected. Try again, or paint the part with the brush."
+
     enum LassoChoice: Equatable { case found, loop }
 
     /// What the lasso keeps: the thing the model found, unless it is a small speck of the loop (under a tenth of it).
@@ -217,11 +233,28 @@ extension EditorModel {
         loop > 0 && found >= loop * 0.1 ? .found : .loop
     }
 
-    /// A mask with nothing chosen in it.
+    /// A mask that is no answer: next to nothing in it is chosen, or next to everything. A broken model output (logits all
+    /// around −3) is a faint wash over the whole picture with no pixel past half; one that is on everywhere chose no thing.
+    /// Measured as the share of pixels at least half on, at no more than 256 px on the long side.
     nonisolated static func isEmptyMask(_ mask: CGImage) -> Bool {
-        guard let grey = MaskCanvas(shape: CGSize(width: mask.width, height: mask.height), side: max(mask.width, mask.height)) else { return true }
-        grey.set(from: mask)
-        return grey.coverage <= 0
+        let scale = min(1, 256 / Double(max(mask.width, mask.height, 1)))
+        let width = max(1, Int(Double(mask.width) * scale)), height = max(1, Int(Double(mask.height) * scale))
+        var bytes = [UInt8](repeating: 0, count: width * height)
+        let drawn = bytes.withUnsafeMutableBytes { raw -> Bool in
+            guard let context = CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                                          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.interpolationQuality = .low
+            context.draw(mask, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return true }
+        return isUnusableShare(Double(bytes.reduce(0) { $0 + ($1 >= 128 ? 1 : 0) }) / Double(bytes.count))
+    }
+
+    /// The share of the picture a mask chooses, as `isEmptyMask` judges it: below the share that counts as a choice at all
+    /// (`cutoutHasPixels`), or above 99.5 %.
+    nonisolated static func isUnusableShare(_ share: Double) -> Bool {
+        !share.isFinite || share <= 0.0005 || share > 0.995
     }
 
     /// Everything that stands out, or the one thing under `tap`, joins the cut-out (with no tap the cut-out is replaced).

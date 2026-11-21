@@ -1,4 +1,5 @@
 import AVFoundation
+import CameraLUTRender
 import SwiftUI
 
 extension EditorModel {
@@ -20,12 +21,19 @@ extension EditorModel {
             if video == url { closeVideo() }
             return .superseded
         }
+        /// Still this movie's open: nothing newer took its place and nobody cancelled it. Checked after every wait and
+        /// before anything read during it is written, so a slower first movie never writes over the one opened after it.
+        func isCurrent(_ sameOpen: Bool) -> Bool {
+            video == url && (!sameOpen || token == openingSerial) && !Task.isCancelled
+        }
         let player = AVPlayer(playerItem: AVPlayerItem(url: url))
         player.isMuted = true
         player.actionAtItemEnd = .none
-        firstFrame = await Self.firstFrameTime(url)
-        await player.seek(to: firstFrame, toleranceBefore: .zero, toleranceAfter: .zero)
-        guard video == url, token == openingSerial else { return supersededOutcome() }
+        let start = await VideoFilter.firstFrameTime(AVURLAsset(url: url))
+        guard isCurrent(true) else { return supersededOutcome() }
+        firstFrame = start
+        await player.seek(to: start, toleranceBefore: .zero, toleranceAfter: .zero)
+        guard isCurrent(true) else { return supersededOutcome() }
         self.player = player
         photo = nil
         graded = nil
@@ -35,14 +43,15 @@ extension EditorModel {
         selected = plainLook.id
         convertsLog = false
         // The reference in the movie's own metadata; without one, the batch's reference shot.
-        setReference(own: await ColorReferences.read(videoAsset: AVURLAsset(url: url)))
-        usesColorReference = true
+        let ownReference = await readReference(url)
         // From here the movie is the open one: only another picture taking its place ends this (a newer open that could not be
         // read leaves it where it is).
-        guard video == url else { return .superseded }
+        guard isCurrent(false) else { return supersededOutcome() }
+        setReference(own: ownReference)
+        usesColorReference = true
         // Apple Log is read from the file before the first picture is drawn, so it is never shown unconverted.
         let kind = await LogDetection.kind(of: AVURLAsset(url: url))
-        guard video == url else { return .superseded }
+        guard isCurrent(false) else { return supersededOutcome() }
         detectedLog = kind
         await apply(lookID: plainLook.id)
         player.play()
@@ -53,10 +62,11 @@ extension EditorModel {
         }
         #endif
         let measured = try? await VideoFilter.info(url)
-        guard video == url else { return .superseded }
+        guard isCurrent(false) else { return supersededOutcome() }
         guard let info = measured else {
             // It plays but its size cannot be read: not a movie this app can work with.
             closeVideo()
+            importProgress = nil
             if reportsFailure { message = "This video could not be read." }
             return .failed
         }
@@ -65,10 +75,12 @@ extension EditorModel {
         #endif
         facts = "MOV \(Int(info.size.width))×\(Int(info.size.height))"
         videoSize = info.size
-        importProgress = nil
-        guard let poster = await still.value, let loaded = await engine.load(poster), video == url else {
-            guard video == url else { return .superseded }
+        // "Opening" stays until the still is in place (`show` ends it): until then there is no photo, and a save would
+        // stop without a word.
+        guard let poster = await still.value, let loaded = await engine.load(poster), isCurrent(false) else {
+            guard isCurrent(false) else { return supersededOutcome() }
             closeVideo()
+            importProgress = nil
             if reportsFailure { message = "This video could not be read." }
             return .failed
         }
@@ -82,13 +94,18 @@ extension EditorModel {
         return video == url ? .opened : .superseded
     }
 
-    /// Where the picture starts. A movie's video can begin after 0:00, and before that a composition draws black.
-    static func firstFrameTime(_ url: URL) async -> CMTime {
-        guard let track = try? await AVURLAsset(url: url).loadTracks(withMediaType: .video).first,
-              let segments = try? await track.load(.segments),
-              let first = segments.first(where: { !$0.isEmpty }) else { return .zero }
-        return first.timeMapping.target.start
+    /// The colour reference in a movie's own metadata.
+    private func readReference(_ url: URL) async -> CameraColorReference? {
+        #if DEBUG
+        if let slow = Self.slowReferenceRead, slow.url == url { try? await Task.sleep(for: slow.delay) }
+        #endif
+        return await ColorReferences.read(videoAsset: AVURLAsset(url: url))
     }
+
+    #if DEBUG
+    /// Tests: the reference read of this movie takes this long, so another movie can be opened while it waits.
+    static var slowReferenceRead: (url: URL, delay: Duration)?
+    #endif
 
     func closeVideo() {
         videoSession.close()

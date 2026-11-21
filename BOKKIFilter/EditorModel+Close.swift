@@ -11,6 +11,9 @@ extension EditorModel {
         previewTask = nil
         scanTask?.cancel()
         holding?.cancel()
+        // A project still being saved belongs to the items that are closing now.
+        projectTask?.cancel()
+        projectTask = nil
         importGeneration += 1
         openingSerial += 1
         importProgress = nil

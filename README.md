@@ -3,7 +3,7 @@
 이미 찍은 사진과 영상에 BOKKI CAM의 도시 필터를 입히는 iPhone·iPad 앱입니다. 원본 화질(해상도, 프레임 수, 비트레이트, 형식, 비트 심도, HDR, 메타데이터)을 그대로 지키고, BOKKI Chart 기준 컷이나 BOKKI CAM 색 정보가 있으면 필터 전에 색을 보정합니다.
 
 - 판매: 무료 다운로드 + 7일 무료 체험(0원 비소모성 `com.bokki.filter.trial7`) + 1회 구매(`com.bokki.filter.unlock`). 출시가 $9.99, 나중에 $14.99로 인상 예정. 가격은 App Store Connect에서만 정하고 앱은 `Product.displayPrice`만 보여 줍니다.
-- 체험이 끝나면 미리보기는 계속 되고, 저장·공유할 때만 구매 화면이 뜹니다.
+- 체험이 끝나면 미리보기는 계속 되고, 사진 한 장은 워터마크로 저장됩니다. PRO 룩·도구, 영상, 여러 장은 구매 화면이 뜹니다. 무료 사용자에게는 실행할 때마다 구매 화면이 뜹니다. 그룹마다 룩의 20% 이상이 무료입니다.
 - 기기: iPhone, iPad(모든 방향, 분할 화면), iPhone Duo(접힘·펼침). iOS / iPadOS 26 이상. 앱 문구는 영어만.
 
 ## 기능
@@ -22,7 +22,7 @@
 | 샘플 | 앱에 포함된 사진 2장(거리 인물, 비 오는 밤)과 영상 1개 — 첫 화면 + 메뉴의 "Sample" |
 | Apple Log | 자동 인식해 변환한 뒤 룩 적용 |
 | 단축어 | "Apply Look" 한 가지(App Intents) |
-| Filter Market | 직접 만든 룩(이름은 도시)을 올리고 남의 룩을 내려받기, 좋아요·포인트·등록 요청([docs/community.md](docs/community.md)). 서버는 아직 배포 전 |
+| Filter Market | 직접 만든 룩(이름은 도시)을 올리고 남의 룩을 내려받기, 좋아요·포인트(받기 200포인트, BOKKI 룩 무료)·등록 요청([docs/community.md](docs/community.md)). 서버 `https://market.bokkiyaw.com` |
 | D-Log | DJI Osmo Action 6 D-Log 변환(눈으로 맞춘 임시값, [docs/dlog-action6.md](docs/dlog-action6.md)) |
 
 ## 저장소 구조
@@ -41,7 +41,7 @@ BOKKIFilterUITests/     UI 테스트 (XCTest)
 Scripts/                dev.sh(빌드·테스트·정리), TestFlight 파이프라인(BOKKI CAM 것을 옮김), make_*.py(Shared/ 데이터 만들기)
 Shared/                 앱과 서버가 같이 읽는 규칙 데이터(이름 규칙, 도시, 레시피 범위, 번들 룩)
 server/                 Filter Market 서버 (Cloudflare Workers + D1 + R2, `npm test`)
-docs/                   todo.md(남은 일), community.md(마켓 설계), test.md(실기기 확인·테스트 현황), architecture.md, release.md, idea.md, handoff.md, dlog-action6.md
+docs/                   next-prompt.md(지금 상태·다음 프롬프트), todo.md(할 일·검증), approvals.md(승인된 컨트롤), architecture.md, community.md(마켓 설계), release.md, idea.md, dlog-action6.md
 store/                  스토어 소재 (source/, qa-layout/은 git에 넣지 않음)
 tools/dlog_fit.py       D-Log 짝 영상 맞춤 스크립트
 ```
@@ -71,11 +71,11 @@ Scripts/dev.sh unit
 Scripts/dev.sh ui
 ```
 
-`Scripts/dev.sh`가 외장 볼륨 확인, 한 번에 하나 잠금, 시뮬레이터 고정(`BOKKI-Filter-Test`)을 처리하고 통과/실패/건너뜀을 요약합니다. 스위트 하나만: `Scripts/dev.sh unit -only-testing:BOKKIFilterTests/<스위트>`. 다 쓰면 `Scripts/dev.sh clean`. 결과와 실기기 확인 항목은 [docs/test.md](docs/test.md).
+`Scripts/dev.sh`가 외장 볼륨 확인, 한 번에 하나 잠금, 시뮬레이터 고정(`BOKKI-Filter-Test`)을 처리하고 통과/실패/건너뜀을 요약합니다. 스위트 하나만: `Scripts/dev.sh unit -only-testing:BOKKIFilterTests/<스위트>`. 다 쓰면 `Scripts/dev.sh clean`. 테스트 현황과 실기기 검증은 [docs/todo.md](docs/todo.md) 5.
 
 ## 남은 일과 시험
 
-코드·문서로 남은 일은 [docs/todo.md](docs/todo.md), 실기기 확인 항목과 테스트 현황은 [docs/test.md](docs/test.md). 끝낸 항목은 지웁니다.
+남은 일, 대표 결정 대기, 실기기 검증, 테스트 현황은 [docs/todo.md](docs/todo.md) 하나에 있습니다. 지금 상태와 다음 세션에 붙일 프롬프트는 [docs/next-prompt.md](docs/next-prompt.md).
 
 ## 출시
 

@@ -169,7 +169,7 @@ struct AlbumBatchTests {
         await model.importTask?.value
         #expect(model.photo != nil)
         #expect(model.batch.count == 2, "the item that could not be read is not in the batch")
-        #expect(model.message == "1 item could not be read and was skipped.")
+        #expect(model.message == "1 item could not be read and was skipped (This photo or video is no longer in your library).")
         #expect(model.batchAlbumTitle == "Holiday · BOKKI")
     }
 
@@ -410,6 +410,15 @@ struct AlbumBatchTests {
         let adjustment = try #require(model.matchAdjustment, "the darkest item is now shown brightened")
         #expect(adjustment.gains.x > 1)
         #expect(model.renderKey.contains("match-"))
+        // Swiped to the brightest item: the preview uses that item's own measurement, not the first item's.
+        model.stepItem(2)
+        await model.previewTask?.value
+        #expect(model.batchPosition == 2)
+        let brightest = try #require(model.matchAdjustment, "the brightest item is moved toward the average too")
+        #expect(brightest.gains.x < 1, "the open item is darkened, as its own stats say")
+        model.stepItem(-2)
+        await model.previewTask?.value
+        #expect(model.batchPosition == 0 && (model.matchAdjustment?.gains.x ?? 0) > 1)
         // Switching it off, or to the open item (no change for it), goes back to the plain picture.
         model.exportSettings.toneMatch = .openItem
         #expect(model.matchAdjustment == nil)

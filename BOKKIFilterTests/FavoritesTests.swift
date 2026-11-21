@@ -34,6 +34,26 @@ struct FavoritesTests {
         #expect(Favorites.removing("a", from: list).map(\.id) == ["b"])
     }
 
+    @Test func aFullListRefusesTheNextOneUnlessAGoneLookFreesAPlace() throws {
+        let full = (0..<Favorites.limit).map { Favorite(id: "look-\($0)", strength: 5, usesFaces: true, recipe: nil) }
+        let extra = Favorite(id: "new", strength: 5, usesFaces: true, recipe: nil)
+        #expect(Favorites.adding(extra, into: full) == nil, "the 201st is refused, not dropped without a word")
+        #expect(Favorites.upserting(extra, into: full) == full, "the list is left as it was")
+        #expect(Favorites.fullText == "Favorites are full (200). Remove one to add another.")
+        // A look already kept is still updated in place.
+        var changed = full[3]; changed.strength = 2
+        #expect(try #require(Favorites.adding(changed, into: full))[3].strength == 2)
+        // Two looks of the list are gone (removed cubes): they are let go, and the new one fits.
+        let known = Set(full.map(\.id)).subtracting(["look-0", "look-7"]).union(["new"])
+        let made = try #require(Favorites.adding(extra, into: full, knownIDs: known))
+        #expect(made.count == Favorites.limit - 1 && made.last?.id == "new" && !made.contains { $0.id == "look-0" })
+        // Every look still there: still full.
+        #expect(Favorites.adding(extra, into: full, knownIDs: Set(full.map(\.id))) == nil)
+        // Not full: nothing is let go, even with knownIDs.
+        let few = Array(full.prefix(3))
+        #expect(Favorites.adding(extra, into: few, knownIDs: ["new"])?.map(\.id) == ["look-0", "look-1", "look-2", "new"])
+    }
+
     @Test func theTabShowsOnlyKeptLooksInTheListOrder() {
         let all = looks(["x", "y", "z"])
         let kept = [Favorite(id: "z", strength: 5, usesFaces: true, recipe: nil), Favorite(id: "x", strength: 5, usesFaces: true, recipe: nil),

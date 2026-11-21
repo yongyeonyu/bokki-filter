@@ -73,18 +73,53 @@ enum Watermark {
 
     private static let context = CIContext(options: [.cacheIntermediates: false])
 
+    /// The smallest text the mark is drawn in when the picture is small: any picture carries it (대표 2026-11-21).
+    static let smallestText: CGFloat = 6
+
+    /// What the mark says on a picture of `extent` and how big: the text size, and the lines (title, camera) at that size.
+    /// On a small picture the camera line goes first, then the look's name, then the text shrinks down to `smallestText`
+    /// (and, on a very small one, below it to whatever still fits); what still does not fit is cut.
+    static func layout(_ spec: Spec, in extent: CGRect) -> (size: CGFloat, edge: CGFloat, lines: [(String, UIFont)]) {
+        let short = min(extent.width, extent.height)
+        let edge = max(1, short * margin)
+        let room = CGSize(width: max(extent.width - 2 * edge, 1), height: max(extent.height - 2 * edge, 1))
+        func fonts(_ size: CGFloat) -> (UIFont, UIFont) {
+            (UIFont.systemFont(ofSize: size, weight: .bold), UIFont.systemFont(ofSize: size * 0.82, weight: .medium))
+        }
+        func lines(_ title: String, camera: String?, _ size: CGFloat) -> [(String, UIFont)] {
+            let (titleFont, lineFont) = fonts(size)
+            return [(title, titleFont)] + (camera.map { [($0, lineFont)] } ?? [])
+        }
+        func fits(_ lines: [(String, UIFont)]) -> Bool {
+            let widest = lines.map { ($0.0 as NSString).size(withAttributes: [.font: $0.1]).width }.max() ?? 0
+            let height = lines.map { ceil($0.1.lineHeight) }.reduce(0, +)
+            return widest + 2 <= room.width && height <= room.height
+        }
+        let size = max(10, short * textSize)
+        let full = lines(spec.title, camera: spec.camera, size)
+        if fits(full) || short >= 120 { return (size, edge, full) }
+        // A small picture: the app's name alone, as large as fits, down to the smallest text (below it only when even that
+        // does not fit; then it is cut).
+        var shrunk = size
+        while shrunk > 1 {
+            let candidate = lines(spec.title, camera: nil, shrunk)
+            if fits(candidate) { return (shrunk, edge, candidate) }
+            let name = lines("BOKKI Filter", camera: nil, shrunk)
+            if fits(name) { return (shrunk, edge, name) }
+            if shrunk <= smallestText, ceil(name[0].1.lineHeight) <= room.height { return (shrunk, edge, name) }
+            shrunk -= 0.5
+        }
+        return (1, edge, lines("BOKKI Filter", camera: nil, 1))
+    }
+
     /// `image` with the mark laid on its bottom right corner, raised above `avoiding` (a date stamp's box) when they would
-    /// touch. A picture too small to carry text comes back as it was.
+    /// touch. Every picture carries it; a small one gets smaller, shorter text (`layout`).
     static func apply(_ spec: Spec, to image: CIImage, avoiding: CGRect? = nil) -> CIImage {
         let extent = image.extent
-        let short = min(extent.width, extent.height)
-        guard !extent.isInfinite, short >= 120 else { return image }
-        let size = max(10, short * textSize), edge = short * margin
-        let titleFont = UIFont.systemFont(ofSize: size, weight: .bold)
-        let lineFont = UIFont.systemFont(ofSize: size * 0.82, weight: .medium)
-        let lines: [(String, UIFont)] = [(spec.title, titleFont)] + (spec.camera.map { [($0, lineFont)] } ?? [])
+        guard !extent.isInfinite, !extent.isEmpty else { return image }
+        let (size, edge, lines) = layout(spec, in: extent)
         let widest = lines.map { ($0.0 as NSString).size(withAttributes: [.font: $0.1]).width }.max() ?? 0
-        let maxWidth = extent.width - 2 * edge
+        let maxWidth = max(extent.width - 2 * edge, 1)
         let width = min(widest.rounded(.up) + 2, maxWidth)
         let heights = lines.map { ceil($0.1.lineHeight) }
         let height = heights.reduce(0, +)

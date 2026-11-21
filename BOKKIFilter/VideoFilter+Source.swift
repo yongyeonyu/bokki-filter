@@ -18,14 +18,21 @@ extension VideoFilter {
         var masteringDisplay: Data?
         var contentLight: Data?
         var hasDolbyVisionAtom = false
+        /// H.264 names its depth and chroma format in its header (avcC) for the High profiles.
+        var avccDepth: Int?
+        var avccChroma: Int?
+        /// Two eyes in one track (MV-HEVC, as an iPhone or Vision Pro records spatial video). The reader decodes only the first.
+        var isSpatial = false
 
         init(subType: FourCharCode? = nil, primaries: String? = nil, transfer: String? = nil, matrix: String? = nil,
              hvccDepth: Int? = nil, hvccChroma: Int? = nil, bitsPerComponent: Int? = nil, isFullRange: Bool = false,
-             masteringDisplay: Data? = nil, contentLight: Data? = nil, hasDolbyVisionAtom: Bool = false) {
+             masteringDisplay: Data? = nil, contentLight: Data? = nil, hasDolbyVisionAtom: Bool = false,
+             avccDepth: Int? = nil, avccChroma: Int? = nil, isSpatial: Bool = false) {
             self.subType = subType; self.primaries = primaries; self.transfer = transfer; self.matrix = matrix
             self.hvccDepth = hvccDepth; self.hvccChroma = hvccChroma; self.bitsPerComponent = bitsPerComponent
             self.isFullRange = isFullRange; self.masteringDisplay = masteringDisplay; self.contentLight = contentLight
             self.hasDolbyVisionAtom = hasDolbyVisionAtom
+            self.avccDepth = avccDepth; self.avccChroma = avccChroma; self.isSpatial = isSpatial
         }
 
         init(_ description: CMFormatDescription?) {
@@ -46,6 +53,13 @@ extension VideoFilter {
             masteringDisplay = extra(kCMFormatDescriptionExtension_MasteringDisplayColorVolume) as? Data
             contentLight = extra(kCMFormatDescriptionExtension_ContentLightLevelInfo) as? Data
             hasDolbyVisionAtom = ["dvcC", "dvvC", "dvwC"].contains { atoms?[$0] != nil }
+            let avc = (atoms?["avcC"] as? Data).map(CodecChoice.avcc)
+            avccDepth = avc?.depth
+            avccChroma = avc?.chroma
+            // A spatial movie says it holds both eyes, or carries the multi-layer header (lhvC) and the eye box (vexu).
+            let left = extra(kCMFormatDescriptionExtension_HasLeftStereoEyeView) as? Bool ?? false
+            let right = extra(kCMFormatDescriptionExtension_HasRightStereoEyeView) as? Bool ?? false
+            isSpatial = (left && right) || atoms?["lhvC"] != nil || atoms?["vexu"] != nil
         }
     }
 
@@ -115,7 +129,31 @@ extension VideoFilter {
         /// 1 = 4:2:0, 2 = 4:2:2, 3 = 4:4:4; nil when nothing says.
         static func chroma(_ facts: SourceFacts) -> Int? {
             if let name = name(facts.subType), proRes.contains(name) { return proRes4444.contains(name) ? 3 : 2 }
-            return facts.hvccChroma.map { $0 == 0 ? 1 : $0 }
+            return (facts.hvccChroma ?? facts.avccChroma).map { $0 == 0 ? 1 : $0 }
+        }
+
+        /// Depth and chroma format (0 = monochrome, 1 = 4:2:0, 2 = 4:2:2, 3 = 4:4:4) from an H.264 header (avcC). The High
+        /// profiles carry both after the parameter sets; without them only the 4:2:2 and 4:4:4 profiles say their chroma.
+        /// Nil for what the header does not say. Never reads past the data.
+        static func avcc(_ header: Data) -> (depth: Int?, chroma: Int?) {
+            let bytes = [UInt8](header)
+            guard bytes.count >= 6 else { return (nil, nil) }
+            let profile = bytes[1]
+            let byProfile: (depth: Int?, chroma: Int?) = profile == 122 ? (nil, 2) : profile == 244 ? (nil, 3) : (nil, nil)
+            var at = 6
+            // The SPS count is the low 5 bits of byte 5; each set, and then each PPS, is a 2-byte length and its bytes.
+            func skipSets(_ count: Int) -> Bool {
+                for _ in 0..<count {
+                    guard at + 2 <= bytes.count else { return false }
+                    at += 2 + (Int(bytes[at]) << 8 | Int(bytes[at + 1]))
+                }
+                return at <= bytes.count
+            }
+            guard skipSets(Int(bytes[5] & 0x1F)), at < bytes.count else { return byProfile }
+            let pps = Int(bytes[at])
+            at += 1
+            guard skipSets(pps), [100, 110, 122, 144].contains(profile), at + 3 <= bytes.count else { return byProfile }
+            return (Int(bytes[at + 1] & 7) + 8, Int(bytes[at] & 3))
         }
 
         /// H.264 stays H.264 (8-bit); everything else (HEVC, ProRes, anything unknown) is saved as HEVC, in 10 bits when the
@@ -158,6 +196,10 @@ extension VideoFilter {
         /// HDR static metadata the encoder writes again: mastering display colour volume and content light level.
         let masteringDisplay: Data?
         let contentLight: Data?
+        /// Both eyes in the source; the save keeps only the first.
+        let isSpatial: Bool
+        /// Said when the save is shallower than the source (H.264 stays 8-bit H.264); nil when nothing is lost.
+        let depthWarning: String?
 
         init(_ description: CMFormatDescription?) { self.init(facts: SourceFacts(description)) }
 
@@ -178,12 +220,26 @@ extension VideoFilter {
             chroma = CodecChoice.chroma(facts)
             masteringDisplay = facts.masteringDisplay
             contentLight = facts.contentLight
+            isSpatial = facts.isSpatial
+            depthWarning = Self.depthWarning(facts, isTenBit: choice.tenBit, isHDR: tags.isHDR)
+        }
+
+        /// An 8-bit save of a deeper source. Only H.264 does this (it stays H.264); an HDR H.264 file that does not say its
+        /// depth is taken as deeper than 8 bits, since HDR in 8 bits is rare.
+        static func depthWarning(_ facts: SourceFacts, isTenBit: Bool, isHDR: Bool) -> String? {
+            guard !isTenBit, facts.subType == kCMVideoCodecType_H264 else { return nil }
+            if let depth = facts.avccDepth ?? facts.bitsPerComponent {
+                return depth > 8 ? "This \(depth)-bit H.264 video is saved as 8-bit." : nil
+            }
+            return isHDR ? "This HDR H.264 video is saved as 8-bit." : nil
         }
 
         /// What of the source does not survive the save, in words for the person.
         var warnings: [String] {
             var found: [String] = []
+            if isSpatial { found.append("Spatial video is saved as a regular 2D video.") }
             if isDolbyVision { found.append("Dolby Vision was saved as standard HDR.") }
+            if let depthWarning { found.append(depthWarning) }
             if let chroma, chroma >= 2 { found.append("The \(chroma == 2 ? "4:2:2" : "4:4:4") colour detail was reduced to 4:2:0.") }
             return found
         }
@@ -218,6 +274,8 @@ extension VideoFilter {
             chroma = base.chroma
             masteringDisplay = nil
             contentLight = nil
+            isSpatial = base.isSpatial
+            depthWarning = base.depthWarning
         }
 
         /// The colour of a picture that a Log conversion has turned into normal colour: SDR Rec.709 in all three tags, with no
@@ -266,6 +324,30 @@ extension VideoFilter {
             }
             associations = found
         }
+    }
+
+    /// The picture of a movie: its first enabled video track, else its first video track. The export, the player's start,
+    /// the poster, the size, the Log check and the facts all read this one, so they never describe different tracks.
+    static func mainVideoTrack(_ asset: AVAsset) async throws -> AVAssetTrack? {
+        try await mainVideoTrack(among: asset.loadTracks(withMediaType: .video))
+    }
+
+    static func mainVideoTrack(among videos: [AVAssetTrack]) async -> AVAssetTrack? {
+        var enabled: [Bool] = []
+        for video in videos { enabled.append((try? await video.load(.isEnabled)) ?? false) }
+        return mainTrackIndex(enabled: enabled).map { videos[$0] }
+    }
+
+    /// The pure choice: the first enabled one, else the first; nil when there is none.
+    static func mainTrackIndex(enabled: [Bool]) -> Int? {
+        enabled.firstIndex(of: true) ?? (enabled.isEmpty ? nil : 0)
+    }
+
+    /// Where the picture starts. A movie's video can begin after 0:00, and before that a composition draws black.
+    static func firstFrameTime(_ asset: AVAsset) async -> CMTime {
+        guard let track = try? await mainVideoTrack(asset), let segments = try? await track.load(.segments),
+              let first = segments.first(where: { !$0.isEmpty }) else { return .zero }
+        return first.timeMapping.target.start
     }
 
     /// Everything an export reads from the source before it starts.
@@ -317,11 +399,7 @@ extension VideoFilter {
         static func make(asset: AVURLAsset, settings: ExportSettings, convertsToRec709: Bool = false) async throws -> Plan {
             let tracks = try await asset.load(.tracks)
             let videos = tracks.filter { $0.mediaType == .video }
-            var chosen: AVAssetTrack?
-            for candidate in videos where chosen == nil {
-                if try await candidate.load(.isEnabled) { chosen = candidate }
-            }
-            guard let track = chosen ?? videos.first else { throw CocoaError(.fileReadCorruptFile) }
+            guard let track = await mainVideoTrack(among: videos) else { throw CocoaError(.fileReadCorruptFile) }
             var warnings = videos.filter { $0.trackID != track.trackID }.map { "Video track \($0.trackID) was left out." }
 
             let (size, transform, rate, frameRate) = try await track.load(.naturalSize, .preferredTransform, .estimatedDataRate, .nominalFrameRate)

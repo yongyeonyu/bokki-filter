@@ -146,6 +146,52 @@ struct ColorReferenceTests {
         #expect(CameraColorReference.reference(in: added)?.appliedToPixels == true)
     }
 
+    /// A movie made with a look but without the correction must not keep a reference that says "not applied"; one that
+    /// says applied, or a movie whose pixels did not change, keeps it.
+    @Test func aBakedMovieDropsAReferenceThatWasNotApplied() throws {
+        let old = try Self.reference().quickTimeMetadataItem()
+        let other = AVMutableMetadataItem()
+        other.identifier = .quickTimeMetadataModel
+        other.value = "Phone" as NSString
+        other.dataType = kCMMetadataBaseDataType_UTF8 as String
+        let active = ActiveColorReference(Self.reference())
+
+        // The look is baked and the correction was not applied: the reference item goes, the rest stays.
+        let baked = try #require(ColorReferences.videoMetadataWriter(active: active, correctionApplied: false, lookBaked: true))
+        let written = baked([other, old])
+        #expect(written.count == 1)
+        #expect(written.contains { $0.identifier == .quickTimeMetadataModel })
+        #expect(CameraColorReference.reference(in: written) == nil)
+        // Nothing changes the pixels (Original): the source's items stay, reference included.
+        #expect(ColorReferences.videoMetadataWriter(active: active, correctionApplied: false, lookBaked: false) == nil)
+        #expect(ColorReferences.videoMetadataWriter(active: nil, correctionApplied: false) == nil)
+        // A reference already marked applied is true of the pixels after a look as well: it stays.
+        let applied = try Self.reference(applied: true).quickTimeMetadataItem()
+        #expect(CameraColorReference.reference(in: baked([other, applied]))?.appliedToPixels == true)
+        // An item whose value is not loaded: the reference read from the file decides.
+        #expect(ColorReferences.videoMetadata(strippingUnapplied: [other, old], active: nil).count == 1)
+        // An item that holds no readable reference is left alone, as a photo's is.
+        let unreadable = AVMutableMetadataItem()
+        unreadable.identifier = CameraColorReference.quickTimeIdentifier
+        unreadable.value = "reference-chart-v1" as NSString
+        unreadable.dataType = kCMMetadataBaseDataType_UTF8 as String
+        let noReference = try #require(ColorReferences.videoMetadataWriter(active: nil, correctionApplied: false, lookBaked: true))
+        #expect(noReference([other, unreadable]).count == 2)
+        // With the correction applied the reference is re-written as applied, as before.
+        let corrected = try #require(ColorReferences.videoMetadataWriter(active: active, correctionApplied: true, lookBaked: true))
+        #expect(CameraColorReference.reference(in: corrected([other, old]))?.appliedToPixels == true)
+    }
+
+    @Test func whatChangesAMoviesPixels() throws {
+        let original = try #require(FilterEngine.loadLooks().first { $0.cube == nil })
+        let look = try #require(FilterEngine.loadLooks().first { $0.cube != nil })
+        #expect(!BatchExport.changesMoviePixels(look: original, intensity: 1, conversion: nil, match: nil))
+        #expect(!BatchExport.changesMoviePixels(look: look, intensity: 0, conversion: nil, match: nil))
+        #expect(BatchExport.changesMoviePixels(look: look, intensity: 1, conversion: nil, match: nil))
+        #expect(BatchExport.changesMoviePixels(look: original, intensity: 1, conversion: DLogConversion.action6, match: nil))
+        #expect(!BatchExport.changesMoviePixels(look: original, intensity: 1, conversion: nil, match: .identity))
+    }
+
     @Test func readsAReferenceFromAMovieAsset() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("ref-\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: url) }

@@ -7,18 +7,23 @@ import Security
 /// floor has to survive one too, and a keychain item is not wiped with the app's data or edited by a backup restore.
 /// Only the clock is defended here; someone who rewrites the system can still do it, and that is not worth more code.
 ///
-/// The floor follows the clock freely, so a rollback never extends a trial. The one repair: a floor that a wrong clock pushed
-/// far ahead (say to 2030) is lowered when the caller has a *fresh* time from the App Store that proves it is ahead.
-/// The caller must only pass a time it has just fetched from the App Store; a cached, old one would undo the protection.
+/// The floor follows the clock freely, so a rollback never extends a trial. Two things need a time the App Store has just
+/// signed (`trusted`), and only a fresh one: a cached, old time would undo the protection.
+/// - A floor that a wrong clock pushed ahead (say to 2030) is lowered to the trusted time when it is ahead of it.
+/// - A clock set back is not believed: the decision is the latest of the floor, the clock and the trusted time, and while
+///   the clock looks set back (`clockIsSuspect`) and no trusted time is at hand, a running trial counts as over.
 struct TimeFloor {
-    /// How far ahead of the trusted time the floor may be before it counts as pushed by a wrong clock.
-    static let tolerance: TimeInterval = 2 * 24 * 60 * 60
+    /// How far the clock may be behind the floor (or the trial's start), or the floor ahead of a trusted time, before it counts
+    /// as a clock that was changed. Small: a clock that is right only drifts by seconds, and a bigger allowance would let
+    /// someone gain that much at every rollback.
+    static let tolerance: TimeInterval = 10 * 60
 
     var load: () -> Date?
     /// True when the value was stored.
     var save: (Date) -> Bool
 
-    /// The time to decide with: `now`, or the remembered floor when the clock has gone backwards. Remembers the later of the two.
+    /// The time to decide with: the latest of the remembered floor, `now` and a fresh `trusted` time (after a floor that
+    /// was ahead of the trusted time has come down to it). Remembers it.
     @discardableResult
     func advance(_ now: Date, trusted: Date? = nil) -> Date {
         var seen = load()
@@ -26,9 +31,17 @@ struct TimeFloor {
             seen = trusted
             _ = save(trusted)
         }
-        if let seen, seen >= now { return seen }
-        _ = save(now)
-        return now
+        let latest = max(seen ?? now, now, trusted ?? now)
+        if latest != seen { _ = save(latest) }
+        return latest
+    }
+
+    /// The clock is behind what has been seen already, or behind the trial's start that the App Store gave: it was set
+    /// back (or was once set forward). Only a fresh trusted time can say which; until then a running trial counts as over.
+    static func clockIsSuspect(clock: Date, floor: Date?, trialStart: Date?) -> Bool {
+        if let floor, clock.addingTimeInterval(tolerance) < floor { return true }
+        if let trialStart, clock.addingTimeInterval(tolerance) < trialStart { return true }
+        return false
     }
 
     static let keychainService = "com.bokki.filter.clock"

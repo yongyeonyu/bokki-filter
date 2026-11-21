@@ -41,8 +41,18 @@ final class ProgressRelay: @unchecked Sendable {
 /// export (and its delivery) takes, and the word that the system took that time back.
 @MainActor
 final class ExportRun {
+    /// Why the background time ended before the export was done; nil while it has not.
+    enum Expiry: Equatable {
+        /// The ordinary background time ran out.
+        case timeLimit
+        /// The system's progress view ended the continued task: the person stopped it there, or the system needed the time.
+        /// The two cannot be told apart, so the words fit both.
+        case stoppedInBackground
+    }
+
+    private(set) var expiry: Expiry?
     /// The system ended the background time before the export was done.
-    private(set) var expired = false
+    var expired: Bool { expiry != nil }
     let relay: ProgressRelay
     private let cancel: @MainActor () -> Void
     private var coversWithTask = false
@@ -59,16 +69,18 @@ final class ExportRun {
         keepsAwake = true
         UIApplication.shared.isIdleTimerDisabled = true
         coversWithTask = true
-        BackgroundExport.shared.begin(title: title, subtitle: subtitle) { [weak self] in
-            self?.expire()
+        BackgroundExport.shared.begin(title: title, subtitle: subtitle) { [weak self] reason in
+            self?.expire(reason)
         }
     }
 
     /// A photo: a short ordinary background task is enough.
     func beginShort() {
+        // The system calls this on the main thread and wants the task ended before it returns: it is ended right here, and the
+        // save is cancelled (it then ends through its normal path).
         shortTask = UIApplication.shared.beginBackgroundTask(withName: "BOKKI Filter save") { [weak self] in
-            Task { @MainActor in
-                self?.expire()
+            MainActor.assumeIsolated {
+                self?.expire(.timeLimit)
                 self?.endShort()
             }
         }
@@ -80,8 +92,8 @@ final class ExportRun {
         shortTask = .invalid
     }
 
-    private func expire() {
-        expired = true
+    private func expire(_ reason: Expiry) {
+        if expiry == nil { expiry = reason }
         cancel()
     }
 
@@ -94,4 +106,13 @@ final class ExportRun {
     }
 
     static let expiredMessage = "Saving stopped because BOKKI Filter was in the background too long."
+    static let stoppedInBackgroundMessage = "Saving was stopped in the background."
+
+    /// The words for why the background time ended.
+    static func message(for expiry: Expiry) -> String {
+        switch expiry {
+        case .timeLimit: expiredMessage
+        case .stoppedInBackground: stoppedInBackgroundMessage
+        }
+    }
 }

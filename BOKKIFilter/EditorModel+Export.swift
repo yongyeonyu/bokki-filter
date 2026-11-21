@@ -22,6 +22,8 @@ extension EditorModel {
         /// A sink took each file as it was made (Photos): `delivered` is how many, and there is nothing left to deliver.
         var delivered = 0
         var wasDelivered = false
+        /// What is to be said that is not about one item ("Colors could not be matched, …").
+        var notes: [String] = []
     }
 
     /// Added to the end status when the results could not be put into the album.
@@ -45,13 +47,13 @@ extension EditorModel {
     /// `exporting` is set before anything is awaited, so a second tap or shortcut sees the first save.
     /// Nothing is saved while a picture is still coming in: the views disable the button, and this holds for every other way here.
     private func startSave(to destination: SaveDestination) {
-        guard importProgress == nil else { return }
+        guard !isOpeningItem else { return }
         exporting = true
         exportTask = Task { await perform(destination) }
     }
 
     func save(to destination: SaveDestination) async {
-        guard !exporting, importProgress == nil else { return }
+        guard !exporting, !isOpeningItem else { return }
         exporting = true
         // The work is the model's own task here too, so that everything that stops a save (the button, the system taking
         // back its background time) reaches it; a caller that is cancelled stops it as well.
@@ -94,6 +96,9 @@ extension EditorModel {
             exportTask = nil
         }
         guard photo != nil, let look = selectedLook else { return }
+        // What the watermark decision depends on is read once, here: the same light and cut-out are then made into the file,
+        // even if they change on screen during the awaits below.
+        let light = light, cutout = activeCutout
         var allowed = false
         #if DEBUG
         if let gate = exportGate { allowed = await gate() } else { allowed = await store.allowsExport() }
@@ -102,7 +107,8 @@ extension EditorModel {
         #endif
         guard !Task.isCancelled else { return }
         // Without an unlock a single photo is still saved, with the mark; movies and batches ask for the unlock.
-        let watermarked = !allowed && batch.isEmpty && video == nil && !ProLooks.isPro(look) && light.isEmpty && activeCutout == nil
+        let watermarked = Self.freeWatermarkedSave(allowed: allowed, batchEmpty: batch.isEmpty, isVideo: video != nil,
+                                                   isProLook: ProLooks.isPro(look), lightEmpty: light.isEmpty, hasCutout: cutout != nil)
         guard allowed || watermarked else {
             pendingDestination = destination
             exportWaitsForPaywall = true
@@ -135,8 +141,11 @@ extension EditorModel {
             self?.advanceProgress(to: value)
         })
         run = current
+        // How many files a batch has already put into Photos, known even when the batch is stopped part way.
+        let deliveredSoFar = DeliveredCount()
         do {
-            let made = try await produce(look: look, run: current, destination: destination, watermarked: watermarked)
+            let made = try await produce(look: look, run: current, destination: destination, watermarked: watermarked,
+                                         light: light, cutout: cutout, deliveredSoFar: deliveredSoFar)
             produced = made
             try Task.checkCancellation()
             try await deliver(made, to: destination)
@@ -144,15 +153,54 @@ extension EditorModel {
             succeeded = true
         } catch {
             discard(produced)
+            let already = deliveredSoFar.value
             if let denied = error as? PhotoLibrarySaver.Failure {
                 // Access was taken away part way: what was already added stays, and the person is told where to change it.
-                photosAccessMessage = denied.localizedDescription
-            } else if current.expired {
-                message = ExportRun.expiredMessage
-            } else if !(error is CancellationError) {
-                message = ExportMessage.text(for: error)
+                photosAccessMessage = Self.stoppedText(denied.localizedDescription, alreadySaved: already)
+            } else if let expiry = current.expiry {
+                message = Self.stoppedText(ExportRun.message(for: expiry), alreadySaved: already)
+            } else if error is CancellationError || Task.isCancelled {
+                // Stopped by the person: nothing to explain, unless part of the batch is already in Photos.
+                if already > 0 { showStatus(Self.stoppedText("Stopped.", alreadySaved: already), failed: true) }
+            } else {
+                message = Self.stoppedText(ExportMessage.text(for: error), alreadySaved: already)
             }
         }
+    }
+
+    /// The reason a save stopped, and how many of the batch were already put into Photos before it did:
+    /// "Stopped. 40 items were already saved to Photos."
+    nonisolated static func stoppedText(_ reason: String, alreadySaved: Int) -> String {
+        guard alreadySaved > 0 else { return reason }
+        let saved = alreadySaved == 1 ? "1 item was already saved to Photos." : "\(alreadySaved) items were already saved to Photos."
+        return "\(reason) \(saved)"
+    }
+
+    /// The status text with the batch's notes after it: "12 saved, 1 warning. Colors could not be matched, …".
+    nonisolated static func noting(_ notes: [String], after text: String) -> String {
+        let said = notes.filter { !$0.isEmpty }
+        guard !said.isEmpty else { return text }
+        let head = text.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        return "\(head). \(said.joined(separator: " "))"
+    }
+
+    /// Said when Photos took none of the files. `failedToMake` items were not made at all, for `reason`.
+    nonisolated static func photosSavedNothingText(files: Int, failedToMake: Int, reason: String?) -> String {
+        var text = files == 1 ? "Photos did not accept the file, so nothing was saved."
+                              : "Photos did not accept the \(files) files, so nothing was saved."
+        if failedToMake > 0 {
+            text += " \(failedToMake) could not be made"
+            if let reason, !reason.isEmpty { text += " (\(reason.trimmingCharacters(in: CharacterSet(charactersIn: ". "))))" }
+            text += "."
+        }
+        return text
+    }
+
+    /// Whether a save without an unlock goes ahead as a watermarked single photo: only a photo on its own, with a free look and
+    /// no light effects or cut-out. False when the person has the unlock (nothing is marked) and for everything that asks for it.
+    nonisolated static func freeWatermarkedSave(allowed: Bool, batchEmpty: Bool, isVideo: Bool, isProLook: Bool,
+                                                lightEmpty: Bool, hasCutout: Bool) -> Bool {
+        !allowed && batchEmpty && !isVideo && !isProLook && lightEmpty && !hasCutout
     }
 
     /// The bar only moves forward.
@@ -193,11 +241,12 @@ extension EditorModel {
     }
 
     /// The files for the open item, or for the whole batch. A single export is a batch of one: the same per-item work.
-    private func produce(look: FilterLook, run: ExportRun, destination: SaveDestination, watermarked: Bool = false) async throws -> Produced {
+    private func produce(look: FilterLook, run: ExportRun, destination: SaveDestination, watermarked: Bool = false,
+                         light: LightEffects, cutout: Cutout?, deliveredSoFar: DeliveredCount) async throws -> Produced {
         guard let photo else { throw CancellationError() }
         if !batch.isEmpty {
             run.beginLong(title: "Filtering \(batch.count) items", subtitle: look.name)
-            return try await produceBatch(look: look, run: run, destination: destination)
+            return try await produceBatch(look: look, run: run, destination: destination, light: light, deliveredSoFar: deliveredSoFar)
         }
         // A single item ignores Match colors: there is nothing to match it to. A movie that says it is Apple Log is converted
         // by `makeMovie` itself; only the manual D-Log setting is passed.
@@ -207,7 +256,7 @@ extension EditorModel {
                                               usesReference: usesColorReference, conversion: manualLogConversion)
         options.watermarked = watermarked
         options.light = light
-        options.cutout = activeCutout
+        options.cutout = cutout
         if let video {
             // The look on a movie takes real time; the phone stays awake for it.
             run.beginLong(title: "Filtering video", subtitle: look.name)
@@ -229,24 +278,27 @@ extension EditorModel {
             // Each file was added to Photos as it was made.
             if made.delivered == 0 {
                 if made.failed > 0 {
-                    message = "\(made.failed) of \(made.failed) items could not be saved." + (made.firstFailure.map { " \($0)" } ?? "")
+                    message = Self.noting(made.notes, after: "\(made.failed) of \(made.failed) items could not be saved." + (made.firstFailure.map { " \($0)" } ?? ""))
                 }
                 return
             }
             let text = Self.summary(saved: made.delivered, failed: made.failed, warnings: made.warnings, reason: made.firstFailure)
-            showStatus(Self.adding(Self.factsLine(made), to: text + albumNote), failed: made.failed > 0 || albumSkipped)
+            showStatus(Self.noting(made.notes, after: Self.adding(Self.factsLine(made), to: text + albumNote)),
+                       failed: made.failed > 0 || albumSkipped || !made.notes.isEmpty)
             return
         }
-        let summary = Self.summary(saved: made.urls.count, failed: made.failed, warnings: made.warnings, reason: made.firstFailure)
+        let summary = Self.noting(made.notes, after: Self.summary(saved: made.urls.count, failed: made.failed, warnings: made.warnings,
+                                                                  reason: made.firstFailure))
         if made.urls.isEmpty {
             if made.failed > 0 {
-                message = "\(made.failed) of \(made.failed) items could not be saved." + (made.firstFailure.map { " \($0)" } ?? "")
+                message = Self.noting(made.notes, after: "\(made.failed) of \(made.failed) items could not be saved." + (made.firstFailure.map { " \($0)" } ?? ""))
             }
             return
         }
         switch destination {
         case .share:
-            let files = SharedFiles(urls: made.urls, temporary: !made.owned.isEmpty, note: made.failed > 0 || made.warnings > 0 ? summary : nil)
+            let files = SharedFiles(urls: made.urls, temporary: !made.owned.isEmpty,
+                                    note: made.failed > 0 || made.warnings > 0 || !made.notes.isEmpty ? summary : nil)
             lastShared = files
             shared = files
         case .photos:
@@ -254,14 +306,18 @@ extension EditorModel {
                 let outcome = try await photoSaver.save(made.urls, toAlbum: albumSkipped ? nil : batchAlbumTitle)
                 discard(made)
                 if outcome.saved == 0 {
-                    message = "The photos could not be saved."
+                    message = Self.noting(made.notes, after: Self.photosSavedNothingText(files: made.urls.count, failedToMake: made.failed,
+                                                                                         reason: made.firstFailure))
                     return
                 }
                 let failed = made.failed + outcome.failed
+                // Files Photos refused have their own reason; the first item that failed to be made says why it did.
+                let reason = made.firstFailure ?? (outcome.failed > 0 ? ExportMessage.text(for: PhotosNotSaved()) : nil)
                 let text = made.isBatch || failed > 0 || made.warnings > 0
-                    ? Self.summary(saved: outcome.saved, failed: failed, warnings: made.warnings, reason: made.firstFailure)
+                    ? Self.summary(saved: outcome.saved, failed: failed, warnings: made.warnings, reason: reason)
                     : "Saved to Photos"
-                showStatus(Self.adding(Self.factsLine(made), to: text + albumNote), failed: failed > 0 || albumSkipped)
+                showStatus(Self.noting(made.notes, after: Self.adding(Self.factsLine(made), to: text + albumNote)),
+                           failed: failed > 0 || albumSkipped || !made.notes.isEmpty)
             } catch let denied as PhotoLibrarySaver.Failure {
                 // Access was taken away while the files were made: they are not thrown away. The share sheet offers Files,
                 // and the reason is said when it closes.
@@ -270,11 +326,19 @@ extension EditorModel {
                 shared = files
             }
         case .files:
-            let saved = await folderExporter.export(made.urls)
+            let outcome = await folderExporter.exportOutcome(made.urls)
             discard(made)
-            guard saved else { return }
-            showStatus(Self.adding(Self.factsLine(made), to: made.isBatch || made.failed > 0 || made.warnings > 0 ? summary : "Saved to Files"),
-                       failed: made.failed > 0)
+            switch outcome {
+            case .saved: break
+            case .cancelled: return
+            case .couldNotOpen:
+                // The picker never showed: that is no cancel, and the person is told to try again.
+                message = SheetMessages.filesCouldNotOpen
+                return
+            }
+            showStatus(Self.adding(Self.factsLine(made), to: made.isBatch || made.failed > 0 || made.warnings > 0 || !made.notes.isEmpty
+                                   ? summary : "Saved to Files"),
+                       failed: made.failed > 0 || !made.notes.isEmpty)
         }
     }
 
@@ -324,7 +388,7 @@ extension EditorModel {
         exportWaitsForPaywall = false
         let destination = pendingDestination
         guard store.canExport, !exporting else { return }
-        guard importProgress == nil else {
+        guard !isOpeningItem else {
             showStatus(Self.notSavedWhileImportingText, failed: true)
             return
         }
@@ -352,7 +416,8 @@ extension EditorModel {
     /// corrected with the reference in its own file; an item without one uses the reference shot, if one was chosen.
     /// To Photos, each file is added as it is made and then deleted, so the batch needs room for one item at a time. For
     /// Files and Share the files are kept until the end, so the room for all of them is checked first.
-    private func produceBatch(look: FilterLook, run: ExportRun, destination: SaveDestination) async throws -> Produced {
+    private func produceBatch(look: FilterLook, run: ExportRun, destination: SaveDestination, light: LightEffects,
+                              deliveredSoFar: DeliveredCount) async throws -> Produced {
         exportProgress = 0
         batchStarted = Date()
         batchTotal = batch.count
@@ -391,10 +456,10 @@ extension EditorModel {
                     self?.batchDone = done
                     self?.refreshProgressText()
                 }
-            }) { value in relay.report(value) }
+            }, deliveredSoFar: deliveredSoFar) { value in relay.report(value) }
         return Produced(urls: result.saved, owned: result.saved, failed: result.failed, warnings: result.warnings,
                         facts: result.facts, isBatch: true, firstFailure: result.failures.first?.reason,
-                        delivered: result.delivered, wasDelivered: toPhotos)
+                        delivered: result.delivered, wasDelivered: toPhotos, notes: result.notes)
     }
 
     /// The batch's items as `BatchItem`s. A file's own copy stays (the batch can be saved again); a pick is fetched into
@@ -482,6 +547,11 @@ extension EditorModel {
         guard let files = lastShared else { return }
         lastShared = nil
         if files.temporary { files.urls.forEach { ExportFiles.discard($0) } }
+        // A share sheet that never showed is said as that, not as a share that happened.
+        if Presenter.takeShareCouldNotOpen() {
+            message = SheetMessages.shareCouldNotOpen
+            return
+        }
         if let note = files.note { showStatus(note, failed: true) }
     }
 }

@@ -18,11 +18,38 @@ enum Access: Equatable, Sendable {
 
     /// The whole decision. An unlock beats everything; otherwise the trial runs from its start to the second it is
     /// seven days old, at which point it is over. A clock earlier than the start never stretches the trial.
-    static func resolve(trialStartedAt: Date?, unlocked: Bool, now: Date) -> Access {
+    /// `clockIsSuspect`: the clock looks set back and no fresh App Store time says otherwise, so a trial counts as over.
+    static func resolve(trialStartedAt: Date?, unlocked: Bool, now: Date, clockIsSuspect: Bool = false) -> Access {
         if unlocked { return .unlocked }
         guard let start = trialStartedAt else { return .notStarted }
+        if clockIsSuspect { return .expired }
         let end = start.addingTimeInterval(trialLength)
         return max(now, start) < end ? .trial(endsAt: end) : .expired
+    }
+
+    /// The decision for the clock as it reads now: the floor moves on (with a fresh App Store time, if there is one) and a
+    /// clock that looks set back ends a running trial until a fresh App Store time is at hand. `now` is the time decided with.
+    static func decide(trialStartedAt: Date?, unlocked: Bool, clock: Date, trusted: Date?, floor: TimeFloor) -> (access: Access, now: Date) {
+        let suspect = trusted == nil && TimeFloor.clockIsSuspect(clock: clock, floor: floor.load(), trialStart: trialStartedAt)
+        let now = floor.advance(clock, trusted: trusted)
+        return (resolve(trialStartedAt: trialStartedAt, unlocked: unlocked, now: now, clockIsSuspect: suspect), now)
+    }
+}
+
+/// A time the App Store signed, kept with the moment it came in on a clock nobody can set (it counts while the phone sleeps).
+/// It is moved on by the time gone since, and used only for `lifetime` after it came: never an old time taken for a fresh one.
+struct TrustedTime: Equatable, Sendable {
+    static let lifetime: TimeInterval = 15 * 60
+
+    let signed: Date
+    /// `Store.monotonicSeconds` when it came.
+    let receivedAt: TimeInterval
+
+    /// The signed time moved on to `uptime`; nil once it is older than `lifetime` (or the monotonic clock went backwards).
+    func now(at uptime: TimeInterval) -> Date? {
+        let gone = uptime - receivedAt
+        guard gone >= 0, gone <= Self.lifetime else { return nil }
+        return signed.addingTimeInterval(gone)
     }
 }
 
@@ -43,10 +70,10 @@ final class Store {
     private(set) var loadingProducts = true
     /// A short sentence for the person, or nil.
     var errorMessage: String?
-    /// Said once, outside the purchase screen, when an unlock that was there is gone (the App Store took the purchase back).
+    /// Said once, outside the purchase screen, when an unlock that was there is gone (a refund, or another Apple Account).
     /// The editor shows it and clears it. Nothing the person made is deleted; PRO is locked again.
     var accessNotice: String?
-    static let refundedNotice = "Your purchase was refunded. PRO features are locked again."
+    static let refundedNotice = "The unlock is no longer on this Apple Account. PRO features are locked again."
 
     /// PRO features (a PRO look's saving, light effects, colour editing, projects, cutout): the trial or the unlock.
     var hasPro: Bool { canExport }
@@ -62,10 +89,15 @@ final class Store {
     private var unlocked = false
     private let clock: () -> Date
     private let floor: TimeFloor
-    /// The App Store's signing date from a fetch made this run, used only to repair a floor pushed far ahead by a wrong clock.
-    private var trustedAt: Date?
-    /// Asking for a signed time can bring up an Apple Account prompt, so it happens once per run, never at every refresh.
-    private var askedForTrustedTime = false
+    /// The App Store's signing date from a recent fetch; used only while it is fresh (`TrustedTime.lifetime`).
+    private var trustedAt: TrustedTime?
+    /// Asking for a signed time can bring up an Apple Account prompt, so it happens only when the clock looks wrong, and
+    /// then at most once per `trustedAskInterval` (monotonic seconds of the last ask), never at every refresh.
+    private var lastTrustedAsk: TimeInterval?
+    private var askingForTrustedTime = false
+    static let trustedAskInterval: TimeInterval = 15 * 60
+    /// Seconds on a clock that only goes forward and counts sleep (not the settable clock); tests give their own.
+    private let uptime: () -> TimeInterval
     /// Counts the entitlement reads; a slower, older read that finishes after a newer one has started is dropped.
     private var refreshSerial = 0
     /// The newest read whose answer is in use.
@@ -88,8 +120,10 @@ final class Store {
 
     init(clock: @escaping () -> Date = Date.init, floor: TimeFloor = .keychain,
          entitlements: @escaping () async -> Entitlements = Store.currentEntitlements,
-         trustedTime: @escaping () async -> Date? = Store.signedAppStoreTime) {
+         trustedTime: @escaping () async -> Date? = Store.signedAppStoreTime,
+         uptime: @escaping () -> TimeInterval = Store.monotonicSeconds) {
         self.clock = clock
+        self.uptime = uptime
         self.floor = floor
         self.readEntitlements = entitlements
         self.fetchTrustedTime = trustedTime
@@ -137,7 +171,7 @@ final class Store {
         refreshSerial += 1
         let serial = refreshSerial
         let found = await readEntitlements()
-        await repairFloorIfNeeded()
+        await askForTrustedTimeIfNeeded(trialStart: found.trialStart, unlocked: found.unlocked)
         // A read that began later and has already answered is the newer answer (a refund or a purchase may have come in
         // between): this one is stale. One that began later and is still reading does not hold this one back: whoever waits
         // for this call (Restore) must find its answer applied, and the later read replaces it when it comes.
@@ -185,13 +219,26 @@ final class Store {
         return nil
     }
 
-    /// A floor far ahead of the clock is either a rolled-back clock or one that was once set too far forward. Only a time
-    /// freshly signed by the App Store can tell them apart, so ask for one (this is rare, and only then, and once per run).
-    private func repairFloorIfNeeded() async {
-        guard trustedAt == nil, !askedForTrustedTime,
-              let seen = floor.load(), seen > clock().addingTimeInterval(TimeFloor.tolerance) else { return }
-        askedForTrustedTime = true
-        trustedAt = await fetchTrustedTime()
+    nonisolated static func monotonicSeconds() -> TimeInterval {
+        Double(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1_000_000_000
+    }
+
+    /// The trusted time while it is fresh, moved on to now.
+    private var freshTrustedTime: Date? { trustedAt?.now(at: uptime()) }
+
+    /// A clock behind the floor or behind the trial's start is either set back or was once set too far forward. Only a time
+    /// freshly signed by the App Store can tell them apart, so ask for one: only then, never for an unlocked buyer, and at
+    /// most once per `trustedAskInterval`.
+    private func askForTrustedTimeIfNeeded(trialStart: Date?, unlocked: Bool) async {
+        guard !unlocked, !askingForTrustedTime, freshTrustedTime == nil,
+              TimeFloor.clockIsSuspect(clock: clock(), floor: floor.load(), trialStart: trialStart) else { return }
+        let started = uptime()
+        if let last = lastTrustedAsk, started - last < Self.trustedAskInterval, started >= last { return }
+        lastTrustedAsk = started
+        askingForTrustedTime = true
+        defer { askingForTrustedTime = false }
+        // Counted from when it was asked for: a slow answer only puts the time a little later, never earlier, than it is.
+        if let signed = await fetchTrustedTime() { trustedAt = TrustedTime(signed: signed, receivedAt: started) }
     }
 
     /// The state for the clock as it is now. Cheap; the export gate calls it so that a trial ends on time.
@@ -199,8 +246,10 @@ final class Store {
         #if DEBUG
         if let forced { access = forced; return }
         #endif
-        let now = floor.advance(clock(), trusted: trustedAt)
-        let next = Access.resolve(trialStartedAt: trialStartedAt, unlocked: unlocked, now: now)
+        let decision = Access.decide(trialStartedAt: trialStartedAt, unlocked: unlocked, clock: clock(), trusted: freshTrustedTime,
+                                     floor: floor)
+        let now = decision.now
+        let next = decision.access
         if next != access { access = next }
         tasks.expiry?.cancel()
         tasks.expiry = nil
@@ -216,6 +265,7 @@ final class Store {
     /// For the export gate: answers from a fresh clock, asking the App Store first if nothing is known yet.
     func allowsExport() async -> Bool {
         if access == .unknown { await refreshEntitlements() }
+        await askForTrustedTimeIfNeeded(trialStart: trialStartedAt, unlocked: unlocked)
         recompute()
         return canExport
     }

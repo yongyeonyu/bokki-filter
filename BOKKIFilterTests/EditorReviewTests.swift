@@ -112,7 +112,7 @@ struct EditorReviewTests {
         #expect(model.batch.isEmpty, "one readable item is not a batch")
         #expect(model.batchGroupTitle == nil)
         #expect(model.batchAlbumTitle == group.resultAlbumTitle)
-        #expect(model.message == "400 items could not be read and were skipped.")
+        #expect(model.message == "400 items could not be read and were skipped (This photo or video is no longer in your library).")
     }
 
     /// Reports the listed ids as gone from the library.
@@ -173,6 +173,48 @@ struct EditorReviewTests {
         #expect(model.player != nil)
         #expect(await model.open(Data("not a picture".utf8), reportsFailure: false) == .failed)
         #expect(model.video == copy && model.player != nil, "a failed open changes nothing that was open")
+        model.closeVideo()
+    }
+
+    private func sourceCopy(_ spec: TestClip.Spec) async throws -> URL {
+        let url = try await TestClip.make(spec)
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("source-\(UUID().uuidString).mov")
+        try FileManager.default.moveItem(at: url, to: copy)
+        return copy
+    }
+
+    @Test func aSlowFirstMovieDoesNotPutItsReferenceOnTheSecond() async throws {
+        let model = model()
+        let first = try await sourceCopy(TestClip.Spec(seconds: 1, reference: PhotoFixture.sample))
+        let second = try await sourceCopy(TestClip.Spec(seconds: 1))
+        defer { [first, second].forEach { try? FileManager.default.removeItem(at: $0) } }
+        EditorModel.slowReferenceRead = (first, .milliseconds(1500))
+        defer { EditorModel.slowReferenceRead = nil }
+        let opening = Task { await model.open(video: first) }
+        // The first movie is playing and reading its reference when the second is opened.
+        await waitUntil("the first movie has its player") { model.video == first && model.player != nil }
+        #expect(await model.open(video: second) == .opened)
+        #expect(await opening.value == .superseded)
+        #expect(model.video == second)
+        #expect(model.ownReference == nil, "the first movie's reference must not land on the second")
+        model.closeVideo()
+    }
+
+    @Test func theOpeningBadgeStaysUntilTheMoviesStillIsIn() async throws {
+        let model = model()
+        let url = try await sourceCopy(TestClip.Spec(seconds: 1))
+        defer { try? FileManager.default.removeItem(at: url) }
+        model.importProgress = 0
+        let opening = Task { await model.open(video: url) }
+        var sawSaveWithoutPicture = false
+        while model.importProgress != nil, model.original == nil || model.photo == nil {
+            try await Task.sleep(nanoseconds: 2_000_000)
+            if model.importProgress == nil, model.photo == nil { sawSaveWithoutPicture = true }
+        }
+        if model.importProgress == nil, model.photo == nil { sawSaveWithoutPicture = true }
+        #expect(await opening.value == .opened)
+        #expect(!sawSaveWithoutPicture, "saving is possible only once the movie's still is the photo")
+        #expect(model.photo != nil && model.importProgress == nil)
         model.closeVideo()
     }
 

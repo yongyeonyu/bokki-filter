@@ -329,7 +329,8 @@ struct CreatorView: View {
     @Bindable var model: EditorModel
     let creator: MarketClient.Creator
     @Environment(\.dismiss) private var dismiss
-    @State private var filters: [MarketClient.Filter] = []
+    /// Kept in the model, so a like or a report here changes the same copy the market shows.
+    private var filters: [MarketClient.Filter] { model.market.creatorFilters.filter { $0.creator.id == creator.id } }
     @State private var loading = true
     @State private var error: String?
     @State private var reporting: MarketClient.Filter?
@@ -360,8 +361,7 @@ struct CreatorView: View {
         }
         .accessibilityIdentifier("bokki.filter.creator")
         .task {
-            guard let id = creator.id else { loading = false; return }
-            do { filters = try await model.marketClient.creator(id).filters } catch { self.error = error.localizedDescription }
+            error = await model.loadCreatorPage(creator)
             loading = false
         }
         .tint(Style.ink)
@@ -386,6 +386,8 @@ private struct MarketCard: View {
     @State private var showsBefore = false
     @State private var confirmingDelete = false
     @State private var confirmingGet = false
+    /// A like on its way: the heart waits, so a second tap can't send the same like again.
+    @State private var liking = false
 
     private var isOwn: Bool { filter.creator.id != nil && filter.creator.id == model.market.me?.id }
     private var got: Bool { UserLooks.downloaded(marketID: filter.id) != nil }
@@ -422,7 +424,7 @@ private struct MarketCard: View {
                             .foregroundStyle(Style.ink)
                             .lineLimit(2)
                         // Made on a PRO look: needs PRO, or that look opened with points.
-                        if let baseId = filter.baseId, ProLooks.isPro(identifier: baseId) { ProBadge(size: 10) }
+                        if model.marketBaseIsPro(filter.baseId) { ProBadge(size: 10) }
                     }
                     Text("\(CityNames.flag(for: filter.creator.country)) \(filter.creator.nickname)")
                         .font(.system(.footnote, design: .rounded))
@@ -433,8 +435,10 @@ private struct MarketCard: View {
                 Menu {
                     menuItems
                 } label: {
-                    Image(systemName: "ellipsis").foregroundStyle(Style.ink).frame(width: 36, height: 44)
+                    // 44 by 44 to tap, laid out as the 36 it was: the extra 4 on each side reaches past the row.
+                    Image(systemName: "ellipsis").foregroundStyle(Style.ink).frame(width: 44, height: 44).contentShape(Rectangle())
                 }
+                .padding(.horizontal, -4)
                 .accessibilityLabel("More")
             }
             HStack(spacing: 8) {
@@ -470,7 +474,11 @@ private struct MarketCard: View {
     }
 
     private var likeButton: some View {
-        Button { Task { await model.toggleLike(filter) } } label: {
+        Button {
+            guard !liking else { return }
+            liking = true
+            Task { await model.toggleLike(filter); liking = false }
+        } label: {
             Label("\(filter.likes)", systemImage: filter.liked == true ? "heart.fill" : "heart")
                 .font(.system(.footnote, design: .rounded).weight(.semibold))
                 .foregroundStyle(filter.liked == true ? Color(red: 0.86, green: 0.25, blue: 0.45) : Style.ink)
@@ -482,7 +490,7 @@ private struct MarketCard: View {
         .padding(2)
         .accessibilityLabel(filter.liked == true ? "Liked, \(filter.likes)" : "Like, \(filter.likes)")
         .accessibilityAddTraits(filter.liked == true ? .isSelected : [])
-        .disabled(isOwn)
+        .disabled(isOwn || liking)
         .accessibilityIdentifier("bokki.filter.market.like.\(filter.id)")
     }
 
@@ -858,6 +866,8 @@ private struct RegistrationSheet: View {
     let note: String
     let send: (String, String) async -> Void
     @State private var name = ""
+    /// Sent and not answered yet: Send waits, so one tap is one request (and one 200 points).
+    @State private var sending = false
     @Environment(\.dismiss) private var dismiss
 
     private var problem: NameRules.Problem? { name.isEmpty ? nil : NameRules.registrationProblem(name) }
@@ -883,8 +893,12 @@ private struct RegistrationSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Send") { Task { await send(name, country); dismiss() } }
-                        .disabled(name.isEmpty || problem != nil)
+                    Button("Send") {
+                        guard !sending else { return }
+                        sending = true
+                        Task { await send(name, country); sending = false; dismiss() }
+                    }
+                    .disabled(name.isEmpty || problem != nil || sending)
                 }
             }
         }
@@ -925,7 +939,7 @@ struct MarketDetailView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(filter.displayName).font(.system(.title3, design: .rounded).weight(.bold)).foregroundStyle(Style.ink)
-                        if let baseId = filter.baseId, ProLooks.isPro(identifier: baseId) { ProBadge(size: 10) }
+                        if model.marketBaseIsPro(filter.baseId) { ProBadge(size: 10) }
                     }
                     Text("\(CityNames.flag(for: filter.creator.country)) \(filter.creator.nickname)")
                         .font(.system(.footnote, design: .rounded)).foregroundStyle(Style.faded)

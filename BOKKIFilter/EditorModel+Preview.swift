@@ -12,6 +12,13 @@ extension EditorModel {
     /// Nothing else is opening or saving, and no earlier swipe is still loading its item.
     private var canPreviewNow: Bool { !exporting && importsInFlight == 0 && importProgress == nil && previewTask == nil }
 
+    /// A picture is still coming in: an import, or a swiped batch item that has not opened yet. `open` shows the untouched
+    /// picture (Original) before the swipe puts the look back, so a save then would go through the batch with Original.
+    var isOpeningItem: Bool { !Self.canSave(importing: importProgress != nil, previewing: previewTask != nil) }
+
+    /// Nothing is saved while a picture is coming in or a swiped item is still loading.
+    nonisolated static func canSave(importing: Bool, previewing: Bool) -> Bool { !importing && !previewing }
+
     nonisolated static func canStep(position: Int, by: Int, count: Int) -> Bool {
         count > 1 && position + by >= 0 && position + by < count
     }

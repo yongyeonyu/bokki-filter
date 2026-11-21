@@ -51,9 +51,45 @@ struct WatermarkTests {
         #expect(average(marked, away) == average(base, away), "nothing elsewhere")
     }
 
-    @Test func aTinyPictureIsLeftAlone() {
-        let tiny = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: 60, height: 60))
-        #expect(Watermark.apply(Watermark.Spec(lookName: "x", camera: nil), to: tiny).extent == tiny.extent)
+    private func changedPixels(_ before: CIImage, _ after: CIImage) -> Int {
+        let context = CIContext()
+        let extent = before.extent
+        let width = Int(extent.width), height = Int(extent.height)
+        func pixels(_ image: CIImage) -> [UInt8] {
+            var data = [UInt8](repeating: 0, count: width * height * 4)
+            context.render(image, toBitmap: &data, rowBytes: width * 4, bounds: extent, format: .RGBA8,
+                           colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            return data
+        }
+        let a = pixels(before), b = pixels(after)
+        return stride(from: 0, to: a.count, by: 4).filter { a[$0] != b[$0] || a[$0 + 1] != b[$0 + 1] || a[$0 + 2] != b[$0 + 2] }.count
+    }
+
+    @Test func aTinyPictureIsMarkedToo() {
+        let spec = Watermark.Spec(lookName: "Seoul", camera: "iPhone 15 Pro · 24mm")
+        let tiny = CIImage(color: CIColor(red: 0.1, green: 0.2, blue: 0.4)).cropped(to: CGRect(x: 0, y: 0, width: 60, height: 60))
+        let marked = Watermark.apply(spec, to: tiny)
+        #expect(marked.extent == tiny.extent)
+        #expect(changedPixels(tiny, marked) > 20, "a 60×60 picture carries the mark")
+        let layout = Watermark.layout(spec, in: tiny.extent)
+        #expect(layout.lines.count == 1 && layout.size >= Watermark.smallestText, "the app's name alone, still readable")
+    }
+
+    @Test func aThinPictureIsMarkedWithTheWholeMark() {
+        let spec = Watermark.Spec(lookName: "Seoul", camera: "iPhone 15 Pro · 24mm")
+        let thin = CIImage(color: CIColor(red: 0.8, green: 0.7, blue: 0.5)).cropped(to: CGRect(x: 0, y: 0, width: 4000, height: 110))
+        let marked = Watermark.apply(spec, to: thin)
+        #expect(marked.extent == thin.extent)
+        #expect(changedPixels(thin, marked) > 100, "a 4000×110 picture carries the mark")
+        let layout = Watermark.layout(spec, in: thin.extent)
+        #expect(layout.lines.map(\.0) == [spec.title, "iPhone 15 Pro · 24mm"], "room enough for both lines")
+        #expect(layout.size >= 10)
+    }
+
+    @Test func aLargePictureKeepsTheMarkAsItWas() {
+        let spec = Watermark.Spec(lookName: "Seoul", camera: "iPhone 15 Pro")
+        let layout = Watermark.layout(spec, in: CGRect(x: 0, y: 0, width: 4000, height: 3000))
+        #expect(layout.size == 3000 * Watermark.textSize && layout.lines.count == 2)
     }
 
     @Test func aWatermarkedExportDiffersFromAPlainOneAndStillOpens() async throws {

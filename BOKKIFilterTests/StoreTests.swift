@@ -69,9 +69,100 @@ struct AccessResolveTests {
         let floor = TimeFloor.memory()
         let late = start.addingTimeInterval(week + 3_600)
         _ = floor.advance(late)
-        // A trusted time within two days of the floor (or after it) is no reason to lower it.
-        #expect(floor.advance(start, trusted: late.addingTimeInterval(-86_400)) == late)
+        // A trusted time within the tolerance of the floor (or at it) is no reason to lower it.
+        #expect(floor.advance(start, trusted: late.addingTimeInterval(-TimeFloor.tolerance / 2)) == late)
         #expect(floor.advance(start, trusted: late) == late)
+    }
+
+    // MARK: Clock changes over time (Access.decide = TimeFloor.advance + Access.resolve)
+
+    private func decide(_ floor: TimeFloor, clock: Date, trusted: Date? = nil, unlocked: Bool = false) -> Access {
+        Access.decide(trialStartedAt: start, unlocked: unlocked, clock: clock, trusted: trusted, floor: floor).access
+    }
+
+    @Test func aClockSetBackMidTrialDoesNotFreezeTheTrial() {
+        let floor = TimeFloor.memory()
+        let day = 86_400.0, year = 365 * day
+        let end = start.addingTimeInterval(week)
+        #expect(decide(floor, clock: start.addingTimeInterval(6 * day)) == .trial(endsAt: end))
+        // Set back a year on day six: without a fresh App Store time the trial counts as over.
+        let back = start.addingTimeInterval(6 * day - year)
+        #expect(decide(floor, clock: back) == .expired)
+        // Thirty real days later the clock is still behind: still over, never day six again.
+        #expect(decide(floor, clock: back.addingTimeInterval(30 * day)) == .expired)
+        // A fresh App Store time thirty days on: over by the real time.
+        #expect(decide(floor, clock: back.addingTimeInterval(30 * day), trusted: start.addingTimeInterval(36 * day)) == .expired)
+    }
+
+    @Test func aSmallRollbackMidTrialIsNotBelievedEither() {
+        let floor = TimeFloor.memory()
+        let day = 86_400.0
+        _ = decide(floor, clock: start.addingTimeInterval(6 * day))
+        // A day back (inside the old two-day allowance) used to hold the trial at day six for a day, again and again.
+        #expect(decide(floor, clock: start.addingTimeInterval(5 * day)) == .expired)
+        // A fresh App Store time still at day six keeps it running until the real end.
+        let end = start.addingTimeInterval(week)
+        #expect(decide(floor, clock: start.addingTimeInterval(5 * day), trusted: start.addingTimeInterval(6 * day)) == .trial(endsAt: end))
+    }
+
+    @Test func startingTheTrialWithTheClockAYearBehindLastsSevenRealDays() {
+        let floor = TimeFloor.memory()
+        let day = 86_400.0, year = 365 * day
+        let end = start.addingTimeInterval(week)
+        let clock = start.addingTimeInterval(-year)
+        // No App Store time: the clock is behind the start the App Store gave, so the trial is not believed.
+        #expect(decide(floor, clock: clock) == .expired)
+        // With one, the trial runs from the real time...
+        #expect(decide(floor, clock: clock, trusted: start.addingTimeInterval(60)) == .trial(endsAt: end))
+        // ...and is over seven real days later, whatever the clock says.
+        #expect(decide(floor, clock: clock.addingTimeInterval(week), trusted: start.addingTimeInterval(week)) == .expired)
+        // Without a fresh time then, still over (the floor is now ahead of the clock).
+        #expect(decide(floor, clock: clock.addingTimeInterval(week)) == .expired)
+    }
+
+    @Test func aFreshTrustedTimeRaisesTheFloor() {
+        let floor = TimeFloor.memory()
+        let clock = start.addingTimeInterval(-86_400 * 100)
+        let trusted = start.addingTimeInterval(3_600)
+        #expect(floor.advance(clock, trusted: trusted) == trusted)
+        #expect(floor.load() == trusted)
+        // Later, without a trusted time, the floor holds and the set-back clock is suspect.
+        #expect(floor.advance(clock.addingTimeInterval(60)) == trusted)
+        #expect(TimeFloor.clockIsSuspect(clock: clock.addingTimeInterval(60), floor: floor.load(), trialStart: nil))
+    }
+
+    @Test func aClockOnceSetForwardThenCorrectedIsRepairedByATrustedTime() {
+        let floor = TimeFloor.memory()
+        let year2030 = Date(timeIntervalSince1970: 1_893_456_000)
+        let real = start.addingTimeInterval(2 * 86_400)
+        let end = start.addingTimeInterval(week)
+        #expect(decide(floor, clock: year2030) == .expired)
+        // Corrected, offline: the clock is behind the floor, so the trial is held as over...
+        #expect(decide(floor, clock: real) == .expired)
+        // ...until a fresh App Store time brings the floor down and the trial runs again.
+        #expect(decide(floor, clock: real, trusted: real) == .trial(endsAt: end))
+        #expect(floor.load() == real)
+        #expect(decide(floor, clock: real.addingTimeInterval(60)) == .trial(endsAt: end), "repaired: the clock is believed again")
+    }
+
+    @Test func anUnlockedBuyerIsNeverAffectedByTheClock() {
+        let floor = TimeFloor.memory(start.addingTimeInterval(86_400 * 400))
+        #expect(decide(floor, clock: start.addingTimeInterval(-86_400 * 365), unlocked: true) == .unlocked)
+    }
+
+    @Test func aRightClockIsNeverSuspect() {
+        #expect(!TimeFloor.clockIsSuspect(clock: start, floor: nil, trialStart: nil))
+        #expect(!TimeFloor.clockIsSuspect(clock: start, floor: start.addingTimeInterval(60), trialStart: start.addingTimeInterval(60)),
+                "a clock seconds slow is drift, not a rollback")
+        #expect(TimeFloor.clockIsSuspect(clock: start, floor: nil, trialStart: start.addingTimeInterval(TimeFloor.tolerance + 1)))
+    }
+
+    @Test func aTrustedTimeIsUsedOnlyWhileFresh() {
+        let signed = TrustedTime(signed: start, receivedAt: 1_000)
+        #expect(signed.now(at: 1_000) == start)
+        #expect(signed.now(at: 1_060) == start.addingTimeInterval(60), "moved on by the time gone since")
+        #expect(signed.now(at: 1_000 + TrustedTime.lifetime + 1) == nil)
+        #expect(signed.now(at: 999) == nil)
     }
 
     @Test(.enabled(if: TimeFloor.keychainIsAvailable(), "The keychain needs a signed build; unsigned simulator builds get errSecMissingEntitlement. The floor logic is covered with the memory store above."))
@@ -90,6 +181,66 @@ struct AccessResolveTests {
     @Test func accessAllowsExportOnlyInTrialOrUnlocked() async {
         let store = await MainActor.run { Store(floor: .memory()) }
         #expect(await store.canExport == false)
+    }
+}
+
+@MainActor
+struct StoreClockTests {
+    actor Counter {
+        private(set) var value = 0
+        func next() -> Int { value += 1; return value }
+    }
+
+    final class Box<Value>: @unchecked Sendable {
+        var value: Value
+        init(_ value: Value) { self.value = value }
+    }
+
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test func aClockSetBackMidTrialAsksForATrustedTimeAndEndsWhenThereIsNone() async {
+        let clock = Box(start.addingTimeInterval(6 * 86_400))
+        let asked = Counter()
+        let start = self.start
+        let store = Store(clock: { clock.value }, floor: .memory(),
+                          entitlements: { Store.Entitlements(trialStart: start, unlocked: false) },
+                          trustedTime: { _ = await asked.next(); return nil }, uptime: { 0 })
+        await store.refreshEntitlements()
+        #expect(store.access == .trial(endsAt: start.addingTimeInterval(Access.trialLength)))
+        #expect(await asked.value == 0, "a right clock never asks the App Store")
+        clock.value = start.addingTimeInterval(6 * 86_400 - 365 * 86_400)
+        #expect(await store.allowsExport() == false)
+        #expect(store.access == .expired)
+        #expect(await asked.value == 1)
+        _ = await store.allowsExport()
+        #expect(await asked.value == 1, "asked once, not at every save")
+    }
+
+    @Test func aStaleTrustedTimeIsNotUsedAndIsAskedForAgainLater() async {
+        let clock = Box(start.addingTimeInterval(-365 * 86_400))
+        let uptime = Box<TimeInterval>(100)
+        let asked = Counter()
+        let start = self.start
+        let store = Store(clock: { clock.value }, floor: .memory(),
+                          entitlements: { Store.Entitlements(trialStart: start, unlocked: false) },
+                          trustedTime: { await asked.next() == 1 ? start.addingTimeInterval(60) : nil }, uptime: { uptime.value })
+        await store.refreshEntitlements()
+        #expect(store.access == .trial(endsAt: start.addingTimeInterval(Access.trialLength)), "the App Store's time decides")
+        // Past the lifetime the time is not used; the next ask (allowed again) finds none, so the trial is held as over.
+        uptime.value += TrustedTime.lifetime + 1
+        #expect(await store.allowsExport() == false)
+        #expect(await asked.value == 2)
+    }
+
+    @Test func anUnlockedBuyerNeverTriggersAnAsk() async {
+        let asked = Counter()
+        let start = self.start
+        let store = Store(clock: { start.addingTimeInterval(-365 * 86_400) }, floor: .memory(start),
+                          entitlements: { Store.Entitlements(trialStart: start, unlocked: true) },
+                          trustedTime: { _ = await asked.next(); return nil })
+        await store.refreshEntitlements()
+        #expect(store.access == .unlocked)
+        #expect(await asked.value == 0)
     }
 }
 
@@ -121,7 +272,9 @@ struct StoreKitTests {
             try? await Task.sleep(for: .milliseconds(100))
         }
         let clock = self.clock
-        return Store(clock: { clock.now }, floor: .memory())
+        // These tests move a fake clock; the test session's signed time would be the real one and contradict it (and
+        // correctly "repair" a simulated rollback). No App Store time here: the clock logic is covered by AccessResolveTests.
+        return Store(clock: { clock.now }, floor: .memory(), trustedTime: { nil })
     }
 
     /// Updates come in on their own; give them a moment, then ask once.

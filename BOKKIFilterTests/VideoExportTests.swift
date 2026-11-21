@@ -231,6 +231,44 @@ struct VideoExportTests {
         #expect(after.audioBytes == before.audioBytes)
     }
 
+    @Test func theEnabledVideoTrackIsReadEverywhere() async throws {
+        var spec = TestClip.Spec()
+        spec.secondVideo = true
+        spec.firstVideoDisabled = true
+        spec.seconds = 1
+        let source = try await clip(spec)
+        defer { try? FileManager.default.removeItem(at: source) }
+        let asset = AVURLAsset(url: source)
+        let videos = try await asset.loadTracks(withMediaType: .video)
+        try #require(videos.count == 2)
+        #expect(try await videos[0].load(.isEnabled) == false)
+        let main = try #require(try await VideoFilter.mainVideoTrack(asset))
+        #expect(main.trackID == videos[1].trackID, "the first enabled track, not the first track")
+        #expect(try await VideoFilter.info(source).size == CGSize(width: 320, height: 180))
+        let plan = try await VideoFilter.Plan.make(asset: asset, settings: ExportSettings())
+        #expect(plan.video.id == main.trackID)
+        #expect(plan.warnings == ["Video track \(videos[0].trackID) was left out."])
+    }
+
+    @Test func aMovieThatStartsLateHasItsFirstFrameAsThePoster() async throws {
+        var spec = TestClip.Spec()
+        spec.seconds = 1
+        spec.start = 0.5
+        spec.flat = 200
+        spec.audio = false
+        let source = try await clip(spec)
+        defer { try? FileManager.default.removeItem(at: source) }
+        let start = await VideoFilter.firstFrameTime(AVURLAsset(url: source))
+        #expect(abs(start.seconds - 0.5) < 0.05, "the test clip has an empty edit before its picture, at \(start.seconds)")
+        let poster = try await VideoFilter.poster(source, side: 64)
+        let image = try #require(CIImage(data: poster))
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let average = image.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: image.extent)])
+        CIContext().render(average, toBitmap: &pixel, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                           format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        #expect(pixel[0] > 150 && pixel[1] > 150, "the grey picture, not the black before it: \(pixel)")
+    }
+
     @Test func cancellingLeavesNothingBehind() async throws {
         var spec = TestClip.Spec()
         spec.seconds = 4

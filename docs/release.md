@@ -16,14 +16,16 @@
 | 상품 ID | 종류 | 가격 | 표시 이름 |
 |---|---|---|---|
 | `com.bokki.filter.trial7` | 비소모성 | 무료(0) | 7-day Trial |
-| `com.bokki.filter.unlock` | 비소모성 | 출시 $9.99 (나중에 $14.99) | BOKKI Filter Unlock |
+| `com.bokki.filter.unlock` | 비소모성 | App Store Connect에서 정함(출시 가격과 나중 가격) | BOKKI Filter Unlock |
 
 - 0원 비소모성 체험은 App Review 지침 3.1.1의 "Non-Consumable IAP at Price Tier 0, named like '14-day Trial'" 방식입니다. 심사 메모에 이 설명을 적습니다.
 - 두 상품 모두 가족 공유 끔. 로컬 시험용 값은 `BOKKIFilter/Products.storekit`(앱 타깃에서 제외, 스킴과 테스트에서만 사용).
 
 ### 심사 메모
 
-> BOKKI Filter is free to download. The 7-day trial is the free non-consumable "7-day Trial" (com.bokki.filter.trial7), as described in App Review Guideline 3.1.1. After the trial, previews stay free, a single photo can still be saved or shared with a small BOKKI Filter watermark, and videos and batches ask for the one-time unlock (com.bokki.filter.unlock). Restore Purchases is on the unlock screen. To try it, tap "Try a sample" on the start screen, pick a look, then tap Save. All processing happens on the device; the app has no account and no server.
+아래 글 뒤에 [app-store-privacy-label.md](app-store-privacy-label.md) 3의 Filter Market 설명(사용자 생성 콘텐츠·포인트)을 붙인다. 2026-11-21에 마켓·워터마크·+ 메뉴 Sample을 반영해 고쳤고, 제출 전에 대표가 읽어 본다.
+
+> BOKKI Filter is free to download. The 7-day trial is the free non-consumable "7-day Trial" (com.bokki.filter.trial7), as described in App Review Guideline 3.1.1. After the trial, previews stay free, a single photo can still be saved or shared with a small BOKKI Filter watermark, and PRO looks, PRO tools (colour editing, light effects, cut-out, projects), videos and batches ask for the one-time unlock (com.bokki.filter.unlock). Purchases, purchase history and Restore Purchases are behind the bag button left of the app name. To try it, tap + in the middle of the screen and choose "Sample" (two photos and a video); Save then offers the free trial. To see the watermark save without the trial, pick one photo from Photos with + instead, keep a look without a PRO badge, and tap Save. Photo and video processing happens on the device. The optional Filter Market (user-shared looks, points) is explained in the notes below.
 
 ## TestFlight
 
@@ -41,7 +43,7 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 - 완료 판정: 업로드 성공 + `processingState == VALID` + 내부 그룹 빌드 목록에 해당 빌드 + 영수증. 넷 중 하나라도 없으면 완료가 아닙니다.
 - 산출물: `/Volumes/BOKKIFilterWork/testflight/<시각>/`(외장 볼륨). 다 쓰면 지웁니다.
 - 서명 키: `~/.appstoreconnect/private_keys/AuthKey_AGB82JKGT3.p8`(저장소 밖, 권한 600). 앱 레코드 만들기만 API로 안 됩니다(403) — 웹에서 만들었습니다.
-- 빌드 번호를 올린 `project.yml`은 커밋합니다.
+- 빌드 번호를 올린 `project.yml`은 커밋하고, 아래 "TestFlight 기록"에 한 줄을 더합니다.
 
 ## 개인정보와 심사 필수 항목
 
@@ -100,13 +102,38 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 - 인앱 상품 2개: Ready to Submit(심사용 스크린샷 포함). 첫 심사 때 앱 버전과 함께 제출합니다.
 - 스토어: en-US 문구·부제·URL, 스크린샷 iPhone 6.9" 7장 + iPad 13" 7장, 미리보기 영상 1개(29.5초). 원본은 `store/final/`(git 제외), 문구는 `store/listing.md`.
 - 웹사이트: Filter 제품·지원 페이지와 개인정보 방침(시행일 2026-11-17).
-- TestFlight: 1.0(18), 내부 그룹(Filter Market 주소 포함, Release 빌드만; 2026-11-21, Delivery c2724fb3-6aab-42b9-bd9e-6ee3602e9875). 기록은 [handoff.md](handoff.md), 실기기 확인은 [test.md](test.md).
+- TestFlight: 1.0(18), 내부 그룹(Filter Market 주소 포함). 아래 "TestFlight 기록".
 
 ## 남은 일
 
-코드·문서로 남은 일은 [todo.md](todo.md), 실기기 확인은 [test.md](test.md)에만 적습니다.
+남은 일과 실기기 검증은 [todo.md](todo.md)에만 적습니다.
 
 
 ## 제3자 모델
 
 - MobileSAM(Core ML 변환, Apache-2.0)이 앱 번들에 들어 있다. 저작자 표시는 `BOKKIFilter/Models/MobileSAM/NOTICE.md`. 사진은 기기 밖으로 나가지 않는다(개인정보 방침 변경 없음). 앱 용량이 약 24MB 늘었다.
+
+## TestFlight 기록
+
+모두 VALID, 내부 그룹 "BOKKI Filter Team"(`3bd82c77-4056-4dea-818f-e7321088391d`). 영수증은 `/Volumes/BOKKIFilterWork/testflight/<시각>/verification.json`. 새 빌드는 맨 위에 한 줄 추가한다.
+
+| 빌드 | 날짜 | 커밋 | Delivery | 주요 변경 |
+|---|---|---|---|---|
+| 1.0(18) | 2026-11-21 | 5fe0d00 | c2724fb3-6aab-42b9-bd9e-6ee3602e9875 | 프로필·포인트 시트, 그룹별 20% 무료(Miami·Prague·Nice·Brussels·Rio), 마켓 Get 가격과 확인 창, 단축어 룩 확인, 마켓 사진 캐시, GeoNames 출처 |
+| 1.0(17) | 2026-11-21 | c497e3c | 67620089-ad38-49d9-a320-d2da1359e350 | 가방 버튼 구매 창, 실행 때 구매 화면, 무료 룩 6개, 사진 정보 아랫줄, Pick CPU(아이폰 11), 포인트 10점, 최적화 2차 |
+| 1.0(16) | 2026-11-20 | e3c9881 앞 | 5774ae40-21a1-48b1-a0ab-ac6d681c287c | 색 편집기 전체 화면, 디스켓·휴지통, 곡선 7점, 마켓 크게 보기·내 카드 삭제, 커스텀 룩 빛 효과 제외, 누끼 두 칸, 비교선 가운데 시작 |
+| 1.0(15) | 2026-11-20 | 5b74e73 | a94c9be0-f018-4365-851b-9829a65e8895 | 마켓 Share 버튼, 빈 마켓 틀, 붓 원, Colour 도구·Range, 붓 색 메뉴 |
+| 1.0(14) | 2026-11-20 | a0182a6 | d0c1911f-9bf0-4bce-9d43-ad16be54e093 | 마켓 새 디자인, 등록 요청 메뉴, Blend width 테두리, Pick·Lasso Sensitivity·Magnetic |
+| 1.0(13) | 2026-11-20 | 2dd21b4 | a2a1f714-89c5-400b-95a0-f8a620f0bdbf | 편집 화면이 첫 화면, Profile, Market 칩 맨 왼쪽, 누끼 Selected 룩, Light·Lens·Film 탭 |
+| 1.0(12) | 2026-11-20 | | a9bea548-c7d3-4ac3-80c1-76b4365113aa | 올가미 부분 룩이 Original 위에서도 적용 |
+| 1.0(11) | 2026-11-20 | 24ed60b | 8577778a-5adf-4493-adab-734df6f303a0 | |
+| 1.0(10) | 2026-11-20 | | 43a106af-afcd-48c0-8f01-7b3244af4c69 | Filter Market 주소가 들어간 첫 빌드 |
+| 1.0(9) | 2026-11-19 | | 07cd8619-a92f-4343-b214-0c677c92dcd2 | |
+| 1.0(8) | 2026-11-19 | | 81dc36dc-2c03-4785-a3f5-f5f2f8a8b63f | |
+| 1.0(7) | 2026-11-19 | | b8c7aa28-d7d5-4ed4-8920-0277f3974407 | |
+| 1.0(6) | 2026-11-19 | | 3526266a-2d12-4937-b3c3-91e59b4a3f15 | |
+| 1.0(5) | 2026-11-17 | | e0e10bc3-f09f-4a7c-bae8-38d0a7be2c4d | |
+| 1.0(4) | 2026-11-17 | | 95aa0f06-d691-4fcd-a516-e05b8295565e | |
+| 1.0(3) | 2026-11-17 | | 8e5dc1ab-d2ed-45cc-b523-ad6aa0472425 | |
+
+2026-11-19: 예전 "BOKKI Filter Internal" 그룹은 이름만 내부이고 실제로는 외부 그룹(테스터 0명)이어서, 진짜 내부 그룹 "BOKKI Filter Team"을 만들었다. 예전 그룹은 그대로 두었다(`Scripts/testflight.env`의 그룹 ID는 새 것).

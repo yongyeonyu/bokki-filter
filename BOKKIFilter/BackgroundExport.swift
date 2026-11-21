@@ -33,7 +33,7 @@ final class BackgroundExport {
     private var registered = false
     private var task: AnyObject?
     private var background = UIBackgroundTaskIdentifier.invalid
-    private var onExpire: (@MainActor () -> Void)?
+    private var onExpire: (@MainActor (ExportRun.Expiry) -> Void)?
     private var fraction = 0.0
     private var title = ""
 
@@ -46,15 +46,16 @@ final class BackgroundExport {
     }
 
     /// Starts the background cover for one export. `onExpire` runs when the system takes the time away.
-    func begin(title: String, subtitle: String, onExpire: @escaping @MainActor () -> Void) {
+    func begin(title: String, subtitle: String, onExpire: @escaping @MainActor (ExportRun.Expiry) -> Void) {
         guard identifier == nil else { return }
         self.onExpire = onExpire
         self.title = title
         fraction = 0
         let id = Self.identifier
         identifier = id
+        // Called on the main thread; the task is given back before the handler returns, or the system ends the app.
         background = UIApplication.shared.beginBackgroundTask(withName: "BOKKI Filter export") { [weak self] in
-            Task { @MainActor in self?.backgroundTimeEnded() }
+            MainActor.assumeIsolated { self?.backgroundTimeEnded() }
         }
         guard #available(iOS 26.0, *), isPermitted else { return }
         if !registered {
@@ -84,8 +85,15 @@ final class BackgroundExport {
         Self.flag.set(true)
         continued.progress.totalUnitCount = 1000
         continued.progress.completedUnitCount = Int64((fraction * 1000).rounded())
-        continued.expirationHandler = { [weak self] in
-            Task { @MainActor in self?.expire() }
+        // Ends the continued task: the person stopped it in the system's progress view, or the system took the time back.
+        // The task is marked done before the handler returns, and the save is cancelled.
+        continued.expirationHandler = { [weak self, weak continued] in
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { self?.continuedTaskEnded() }
+            } else {
+                continued?.setTaskCompleted(success: false)
+                Task { @MainActor in self?.continuedTaskEnded(alreadyCompleted: true) }
+            }
         }
     }
 
@@ -110,13 +118,24 @@ final class BackgroundExport {
             UIApplication.shared.endBackgroundTask(background)
             background = .invalid
         }
-        if task == nil { expire() }
+        if task == nil { expire(.timeLimit) }
+    }
+
+    /// The continued task was ended from outside: it is completed now, so `end` does not complete it a second time.
+    @available(iOS 26.0, *)
+    private func continuedTaskEnded(alreadyCompleted: Bool = false) {
+        if let continued = task as? BGContinuedProcessingTask {
+            if !alreadyCompleted { continued.setTaskCompleted(success: false) }
+            task = nil
+            Self.flag.set(false)
+        }
+        expire(.stoppedInBackground)
     }
 
     /// The system wants the time back: the export is cancelled, and ends through the normal path.
-    private func expire() {
+    private func expire(_ reason: ExportRun.Expiry) {
         let handler = onExpire
-        handler?()
+        handler?(reason)
     }
 
     /// The export is over (finished, failed or cancelled).

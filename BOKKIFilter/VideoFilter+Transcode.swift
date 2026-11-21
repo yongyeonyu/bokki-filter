@@ -123,9 +123,12 @@ extension VideoFilter {
                                                                                           plan.size.width * plan.size.height)),
                              flag: flag, pipes: pipes, failures: failures, progress: progress)
         loop.start(on: DispatchQueue(label: "bokki.filter.frames"))
+        // A writer that fails on its own, or a cancel while the encoder has no room, calls no pipe back: this ends them.
+        let watch = pipes.watch(writer, flag: flag)
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             pipes.group.notify(queue: .global()) { done.resume() }
         }
+        watch.cancel()
 
         // Every pipe has stopped appending, so the writer can be told to stop.
         if flag.isCancelled || pipes.error != nil || reader.status != .completed {

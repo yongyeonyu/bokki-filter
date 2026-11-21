@@ -41,10 +41,26 @@ enum Favorites {
         if let data = try? JSONEncoder().encode(list) { defaults.set(data, forKey: key) }
     }
 
-    /// Adds `item`, or replaces the one of the same look where it stands.
+    /// What the heart says when the list is full and nothing could be let go to make room.
+    static let fullText = "Favorites are full (\(limit)). Remove one to add another."
+
+    /// Adds `item`, or replaces the one of the same look where it stands. A full list is left as it is (see `adding`).
     static func upserting(_ item: Favorite, into list: [Favorite]) -> [Favorite] {
-        var next = list
-        if let index = next.firstIndex(where: { $0.id == item.id }) { next[index] = item } else { next.append(item) }
+        adding(item, into: list) ?? sanitized(list)
+    }
+
+    /// Adds `item`, or replaces the one of the same look where it stands. With `knownIDs` (the looks there are now), favorites
+    /// whose look is gone are let go first, so a removed cube does not keep a place. Nil when the list is still full: nothing
+    /// was added, and the caller says `fullText`.
+    static func adding(_ item: Favorite, into list: [Favorite], knownIDs: Set<String>? = nil) -> [Favorite]? {
+        var next = sanitized(list)
+        if let index = next.firstIndex(where: { $0.id == item.id }) {
+            next[index] = item
+            return sanitized(next)
+        }
+        if next.count >= limit, let knownIDs { next.removeAll { !knownIDs.contains($0.id) } }
+        guard next.count < limit else { return nil }
+        next.append(item)
         return sanitized(next)
     }
 

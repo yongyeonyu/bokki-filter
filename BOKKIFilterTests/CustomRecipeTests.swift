@@ -150,7 +150,76 @@ struct CustomLooksStoreTests {
 
     @Test func aBlankNameBecomesCustomAndALongOneIsCut() {
         #expect(UserLooks.customName("   ") == "Custom")
-        #expect(UserLooks.customName(String(repeating: "x", count: 40)).count == 24)
+        #expect(UserLooks.customName(String(repeating: "x", count: 40)).count == 40, "as long as a city name may be")
+        #expect(UserLooks.customName(String(repeating: "x", count: 60)).count == 40)
+    }
+
+    @Test func aLongCityNameRoundTripsAndIsNotOfferedAgain() throws {
+        let box = try sandbox()
+        defer { box.restore() }
+        let name = "San Sebastián de los Reyes"
+        #expect(name.count == 26)
+        let city = City(id: 1, name: name, country: "ES", population: 1)
+        let made = try #require(UserLooks.createCustom(name: city.name, recipe: CameraLUTRecipe()))
+        #expect(made.name == name, "kept whole, so the market's exact name match finds the city")
+        #expect(UserLooks.loadImported().first { $0.id == made.id }?.name == name)
+        #expect(CityNames.choices(country: "ES", taken: [made.name], in: [city]).isEmpty, "the city is not offered for a second look")
+        // A name only as long as a city may be (CityNames.parse) is never cut.
+        let longest = String(repeating: "a", count: 40)
+        #expect(UserLooks.createCustom(name: longest, recipe: CameraLUTRecipe())?.name == longest)
+    }
+
+    @Test func onlyTheOldestCustomLookIsFreeWhateverItStandsOn() throws {
+        let box = try sandbox()
+        defer { box.restore() }
+        let proBase = try #require(FilterEngine.loadLooks().first { $0.id.hasPrefix("shotguide-") && ProLooks.isPro($0) })
+        let freeBase = try #require(FilterEngine.loadLooks().first { $0.id.hasPrefix("shotguide-") && !ProLooks.isPro($0) })
+        // The oldest is from the custom slot: the free one anyway.
+        let fromSlot = try #require(UserLooks.createCustom(name: "Daegu", recipe: CameraLUTRecipe(baseChroma: 1.2), base: UserLooks.customLook))
+        let onPro = try #require(UserLooks.createCustom(name: "Incheon", recipe: CameraLUTRecipe(), base: proBase))
+        let onFree = try #require(UserLooks.createCustom(name: "Suwon", recipe: CameraLUTRecipe(), base: freeBase))
+        let plain = try #require(UserLooks.createCustom(name: "Seoul", recipe: CameraLUTRecipe()))
+        let brought = try #require(UserLooks.createDownloaded(marketID: "m1", name: "Ulsan", creator: "U_MO_C", recipe: CameraLUTRecipe(), base: nil))
+        #expect(UserLooks.keptFreeID == fromSlot.id)
+        #expect(!ProLooks.isPro(identifier: fromSlot.id), "the one the free version keeps")
+        for other in [onPro, onFree, plain, brought] { #expect(ProLooks.isPro(other), "every other custom look is PRO: \(other.name)") }
+        #expect(UserLooks.isFromCustomSlot(fromSlot.id) && UserLooks.base(of: fromSlot.id) == nil, "the slot's mark, no bundled base")
+        // Removing the oldest makes the next oldest the free one.
+        UserLooks.remove(fromSlot.id)
+        #expect(UserLooks.keptFreeID == onPro.id && !ProLooks.isPro(onPro))
+        #expect(ProLooks.isPro(plain))
+        // A cube brought in is not a custom look and stays free; it never takes the custom one's place.
+        #expect(!ProLooks.isPro(identifier: "user-\(UUID().uuidString)"))
+        for id in [onPro.id, onFree.id, plain.id, brought.id] { UserLooks.remove(id) }
+        #expect(UserLooks.keptFreeID == nil)
+    }
+
+    @Test func aMarketLookMadeFirstIsTheFreeOne() throws {
+        let box = try sandbox()
+        defer { box.restore() }
+        let proBase = try #require(FilterEngine.loadLooks().first { $0.id.hasPrefix("shotguide-") && ProLooks.isPro($0) })
+        let brought = try #require(UserLooks.createDownloaded(marketID: "m2", name: "Hwarang", creator: "U_MO_C", recipe: CameraLUTRecipe(), base: proBase))
+        let made = try #require(UserLooks.createCustom(name: "Busan", recipe: CameraLUTRecipe()))
+        #expect(!ProLooks.isPro(brought), "first in, kept free, even on a PRO look")
+        #expect(ProLooks.isPro(made))
+        UserLooks.remove(brought.id); UserLooks.remove(made.id)
+    }
+
+    @Test func oneDamagedStoredEntryKeepsTheOthers() throws {
+        let box = try sandbox()
+        defer { box.restore() }
+        let one = "user-custom-\(UUID().uuidString)", two = "user-custom-\(UUID().uuidString)"
+        let recipe = try JSONSerialization.jsonObject(with: JSONEncoder().encode(CameraLUTRecipe(baseChroma: 1.3)))
+        let entries: [Any] = [["id": one, "name": "Daegu", "custom": true], ["id": 5, "name": ["broken"]], ["id": two, "name": "Busan", "custom": true]]
+        box.defaults.set(try JSONSerialization.data(withJSONObject: entries), forKey: "bokki.filter.imported.v1")
+        box.defaults.set(try JSONSerialization.data(withJSONObject: [one: recipe, two: "not a recipe"]), forKey: "bokki.filter.recipes.v1")
+        #expect(UserLooks.loadImported().map(\.id) == [one, two], "the damaged entry is left out, not every look")
+        UserLooks.installSavedRecipes()
+        #expect(CameraLUTRecipe.recipe(forIdentifier: one)?.baseChroma == 1.3)
+        // The next write keeps the good ones.
+        let three = try #require(UserLooks.createCustom(name: "Seoul", recipe: CameraLUTRecipe()))
+        #expect(UserLooks.loadImported().map(\.id) == [one, two, three.id])
+        UserLooks.remove(one); UserLooks.remove(two); UserLooks.remove(three.id)
     }
 
     @Test func theFreeVersionKeepsOneCustomLookMadeOrBroughtAndPROAsManyAsItLikes() throws {
@@ -171,5 +240,54 @@ struct CustomLooksStoreTests {
         #expect(imported.baseChroma == 1.2 && imported.shadowWarmth == 0 && imported.lightnessTwist == 0 && imported.exposure == 0)
         let custom = UserLooks.sanitized(recipe, for: CameraLUTRecipe.customIdentifier)
         #expect(custom.shadowWarmth == 0.05 && custom.lightnessTwist == 60 && custom.exposure == 1)
+    }
+}
+
+@MainActor @Suite(.serialized)
+struct CustomSlotSaveTests {
+    final class Box: @unchecked Sendable { var unlocked = false; var trialStart: Date? }
+
+    @Test func looksMadeInTheTrialKeepOnlyTheFirstFreeAfterIt() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("slot-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let suite = "bokki.filter.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let savedBase = UserLooks.baseDirectory, savedDefaults = UserLooks.defaults
+        UserLooks.baseDirectory = root
+        UserLooks.defaults = defaults
+        defer {
+            UserLooks.baseDirectory = savedBase
+            UserLooks.defaults = savedDefaults
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let owned = Box()
+        owned.trialStart = now.addingTimeInterval(-86_400)
+        let store = Store(clock: { now }, floor: .memory(),
+                          entitlements: { Store.Entitlements(trialStart: owned.trialStart, unlocked: owned.unlocked) }, trustedTime: { nil })
+        await store.refreshEntitlements()
+        #expect(store.hasPro)
+        let model = EditorModel(store: store, defaults: try #require(UserDefaults(suiteName: "test-\(UUID().uuidString)")))
+        model.looks = FilterEngine.loadLooks() + [UserLooks.customLook]
+        let slot = UserLooks.customLook
+        // During the trial: one from the custom slot, then one from it, then one from Original.
+        model.saveCustom(city: try #require(model.cityChoices(for: slot).first), recipe: CameraLUTRecipe(baseChroma: 1.3), from: slot)
+        let first = try #require(model.selectedLook)
+        model.saveCustom(city: try #require(model.cityChoices(for: first).first), recipe: CameraLUTRecipe(baseChroma: 1.1), from: first)
+        let second = try #require(model.selectedLook)
+        model.saveCustom(city: try #require(model.cityChoices(for: nil).first), recipe: CameraLUTRecipe(baseChroma: 1.2))
+        let third = try #require(model.selectedLook)
+        #expect(Set([first.id, second.id, third.id]).count == 3 && !model.showsPaywall)
+        // The trial over (no trial on this account any more): the first is the one kept free, the others are PRO.
+        owned.trialStart = nil
+        await store.refreshEntitlements()
+        #expect(!store.hasPro)
+        #expect(!ProLooks.isPro(first), "the oldest saves with the mark, though it came from the PRO slot")
+        #expect(ProLooks.isPro(second) && ProLooks.isPro(third))
+        // An unlock: nothing changes for saving (all open).
+        owned.unlocked = true
+        await store.refreshEntitlements()
+        #expect(store.hasPro)
     }
 }

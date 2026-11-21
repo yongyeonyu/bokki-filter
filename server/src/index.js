@@ -5,7 +5,7 @@ import baseFile from "../../Shared/base-looks.json" with { type: "json" };
 import adminPage from "./admin.html";
 import { MESSAGES, nicknameKey, nicknameProblem, registrationProblem, tidied } from "./names.js";
 import { cleanRecipe, isIdentity, needsHighPerformance } from "./recipe.js";
-import { photoProblem } from "./photo.js";
+import { MAX_BYTES as MAX_PHOTO_BYTES, photoProblem } from "./photo.js";
 import { checkTransaction, confirmUnlock } from "./apple.js";
 
 export const RULES = {
@@ -31,6 +31,9 @@ export const RULES = {
   reportsPerDay: 20,
   pageSize: 20,
   maxJSON: 16 * 1024,
+  // A share: the meta JSON and two preview photos at most, with room for the multipart headers. Anything bigger is refused
+  // before it is read.
+  maxUpload: 2 * MAX_PHOTO_BYTES + 16 * 1024 + 32 * 1024,
 };
 
 const REPORT_REASONS = new Set(["offensive", "sexual", "personal", "spam", "other"]);
@@ -58,6 +61,7 @@ const sha256 = async (text) => hex(await crypto.subtle.digest("SHA-256", new Tex
 const randomHex = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
 
 async function body(request) {
+  if (Number(request.headers.get("content-length")) > RULES.maxJSON) fail(413, "tooLarge", "That request is too large.");
   const text = await request.text();
   if (text.length > RULES.maxJSON) fail(413, "tooLarge", "That request is too large.");
   if (!text) return {};
@@ -68,6 +72,32 @@ async function body(request) {
   } catch {
     fail(400, "badRequest", "That request could not be read.");
   }
+}
+
+/** The request's bytes, never more than `limit` kept. A body a little too large is read to its end and dropped, so the app
+ *  gets the answer rather than a cut connection; one that says it is far too large, or keeps going, is refused at once. */
+async function cappedBytes(request, limit) {
+  const tooLarge = () => fail(413, "tooLarge", "That upload is too large.");
+  if (Number(request.headers.get("content-length")) > 4 * limit) tooLarge();
+  if (!request.body) return new Uint8Array();
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > 4 * limit) {
+      reader.cancel().catch(() => {});
+      tooLarge();
+    }
+    if (size <= limit) chunks.push(value);
+  }
+  if (size > limit) tooLarge();
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) { bytes.set(chunk, at); at += chunk.byteLength; }
+  return bytes;
 }
 
 function constantTimeEqual(a, b) {
@@ -268,10 +298,13 @@ async function confirmPaid(request, env) {
   const input = await body(request);
   const result = await confirmUnlock(env, input.signedTransaction);
   if (!result.ok) fail(result.reason === "not configured" ? 503 : 403, "notPaid", "The unlock could not be confirmed with the App Store.");
-  // One purchase opens a few accounts (a reinstall, a new phone), not any number.
-  const others = await env.DB.prepare("SELECT COUNT(*) AS n FROM accounts WHERE paid_transaction = ? AND id != ?").bind(result.transactionId, a.id).first();
-  if (others.n >= RULES.accountsPerPurchase) fail(409, "purchaseUsed", "That purchase is already used on other accounts.");
-  await env.DB.prepare("UPDATE accounts SET paid = 1, paid_transaction = ? WHERE id = ?").bind(result.transactionId, a.id).run();
+  // One purchase opens a few accounts (a reinstall, a new phone), not any number. One statement counts and writes, so
+  // several at once cannot all pass the count.
+  const marked = await env.DB.prepare(
+    `UPDATE accounts SET paid = 1, paid_transaction = ?1
+     WHERE id = ?2 AND (SELECT COUNT(*) FROM accounts WHERE paid_transaction = ?1 AND id != ?2) < ?3`,
+  ).bind(result.transactionId, a.id, RULES.accountsPerPurchase).run();
+  if (!marked.meta.changes) fail(409, "purchaseUsed", "That purchase is already used on other accounts.");
   return json({ paid: true });
 }
 
@@ -445,11 +478,14 @@ function checkCity(cityId, baseId, accountCountry) {
 async function upload(request, env) {
   const a = await account(request, env, { write: true });
   if (!a.terms_at) fail(403, "terms", "Accept the Filter Market terms first.");
-  const form = await request.formData().catch(() => fail(400, "badRequest", "That upload could not be read."));
+  const bytes = await cappedBytes(request, RULES.maxUpload);
+  const form = await new Response(bytes, { headers: { "content-type": request.headers.get("content-type") ?? "" } }).formData()
+    .catch(() => fail(400, "badRequest", "That upload could not be read."));
   const metaText = form.get("meta");
   if (typeof metaText !== "string" || metaText.length > RULES.maxJSON) fail(400, "badRequest", "That upload could not be read.");
   let meta;
   try { meta = JSON.parse(metaText); } catch { fail(400, "badRequest", "That upload could not be read."); }
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) fail(400, "badRequest", "That upload could not be read.");
   const city = checkCity(meta.cityId, meta.baseId ?? null, a.country);
   const recipe = cleanRecipe(meta.recipe);
   if (!recipe || isIdentity(recipe)) fail(400, "recipe", "Change the look a little before sharing it.");
@@ -675,14 +711,20 @@ async function register(request, env) {
   if (open) fail(409, "alreadyRequested", "That filter has a request already.");
   const id = randomHex(12);
   const t = now();
-  // The points and the request go in together; the request is written only where its debit is.
-  await env.DB.batch([
-    spend(env, a.id, "registration", id),
-    env.DB.prepare(
-      `INSERT INTO registrations (id, account_id, filter_id, name, country, status, created_at, updated_at, creator, city, base_id, recipe)
-       SELECT ?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?6, ?7, ?8, ?9, ?10 WHERE EXISTS (SELECT 1 FROM points WHERE kind = 'registration' AND ref = ?1)`,
-    ).bind(id, a.id, f.id, name, country, t, a.nickname, f.city, f.base_id, f.recipe),
-  ]);
+  // The points and the request go in together; the request is written only where its debit is. Two requests at once both
+  // pass the check above: the index of one open request per filter (0004) fails the second batch, which takes its debit back.
+  try {
+    await env.DB.batch([
+      spend(env, a.id, "registration", id),
+      env.DB.prepare(
+        `INSERT INTO registrations (id, account_id, filter_id, name, country, status, created_at, updated_at, creator, city, base_id, recipe)
+         SELECT ?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?6, ?7, ?8, ?9, ?10 WHERE EXISTS (SELECT 1 FROM points WHERE kind = 'registration' AND ref = ?1)`,
+      ).bind(id, a.id, f.id, name, country, t, a.nickname, f.city, f.base_id, f.recipe),
+    ]);
+  } catch (e) {
+    if (String(e).includes("UNIQUE")) fail(409, "alreadyRequested", "That filter has a request already.");
+    throw e;
+  }
   if (!(await env.DB.prepare("SELECT 1 FROM registrations WHERE id = ?").bind(id).first())) fail(402, "points", `You need ${RULES.pointsToSpend} points.`);
   return json(registrationOut(await env.DB.prepare("SELECT * FROM registrations WHERE id = ?").bind(id).first()), 201);
 }

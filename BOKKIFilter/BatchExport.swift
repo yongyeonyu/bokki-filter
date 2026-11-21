@@ -82,6 +82,7 @@ enum BatchExport {
                     sink: (@Sendable (URL, ExportFacts) async throws -> Void)? = nil,
                     groupSink: (@Sendable ([URL]) async throws -> [Bool])? = nil,
                     itemFinished: (@Sendable (_ done: Int, _ total: Int) -> Void)? = nil,
+                    deliveredSoFar: DeliveredCount? = nil,
                     roomLeft: @Sendable () -> Bool = BatchExport.diskHasRoom,
                     progress: @escaping @Sendable (Double) -> Void) async throws -> BatchResult {
         removeEarlierBatches()
@@ -130,6 +131,7 @@ enum BatchExport {
                 try? FileManager.default.removeItem(at: file.url)
                 if number < results.count, results[number] {
                     delivered += 1
+                    deliveredSoFar?.add(1)
                     warnings += file.warnings
                     allFacts.append(file.facts)
                 } else {
@@ -199,6 +201,7 @@ enum BatchExport {
                             }
                             try? FileManager.default.removeItem(at: kept)
                             delivered += 1
+                            deliveredSoFar?.add(1)
                         } else {
                             saved.append(kept)
                         }
@@ -430,6 +433,7 @@ enum BatchExport {
         if CameraLUTPresets.isPhotoOnly(options.look.id) { throw VideoFilter.ExportError.photoOnlyLook(options.look.name) }
         let correction = active?.correction(enabled: options.usesReference)
         let conversion = await effectiveConversion(for: source, manual: options.conversion)
+        let baked = changesMoviePixels(look: options.look, intensity: options.intensity, conversion: conversion, match: match)
         for attempt in 1...attempts {
             // A movie started in the foreground goes on in the background while the continued task is granted; any retry waits.
             await waitUntilActive(allowBackground: attempt == 1 && BackgroundExport.isRunning)
@@ -438,7 +442,8 @@ enum BatchExport {
                 let exported = try await VideoFilter.export(
                     source, look: options.look, intensity: options.intensity, usesFaces: options.usesFaces, conversion: conversion,
                     settings: options.settings, preCorrection: correction, match: match,
-                    outputMetadata: ColorReferences.videoMetadataWriter(active: active, correctionApplied: correction != nil),
+                    outputMetadata: ColorReferences.videoMetadataWriter(active: active, correctionApplied: correction != nil,
+                                                                        lookBaked: baked),
                     progress: progress)
                 return Made(url: exported.url, isSource: exported.isOriginal, warnings: exported.warnings.count,
                             facts: exported.facts)
@@ -447,6 +452,12 @@ enum BatchExport {
             }
         }
         throw CancellationError()
+    }
+
+    /// Whether a movie's colours are changed by what is put on it: a look at some strength, a Log conversion, or a colour match
+    /// that is not the identity. A resize or re-encode alone leaves them as they were.
+    static func changesMoviePixels(look: FilterLook, intensity: Double, conversion: DLogConversion?, match: ToneMatch.Adjustment?) -> Bool {
+        (look.cube != nil && intensity > 0) || conversion != nil || (match.map { !$0.isIdentity } ?? false)
     }
 
     /// The exports name files after the look alone, so each one moves out before the next begins.
@@ -566,6 +577,8 @@ enum ExportMessage {
         }
         if let known = error as? PhotoLibrarySaver.Failure { return known.localizedDescription }
         if let known = error as? PhotosNotSaved { return known.localizedDescription }
+        // What the engine refuses (a photo too large for this device) has its own words; it is not a file that could not be read.
+        if let known = error as? FilterEngine.PhotoError { return known.errorDescription ?? known.localizedDescription }
         let error = error as NSError
         if error.domain == NSCocoaErrorDomain {
             switch error.code {
@@ -584,6 +597,15 @@ enum ExportMessage {
 /// The Photos library did not take a file.
 struct PhotosNotSaved: LocalizedError {
     var errorDescription: String? { "The photos could not be saved." }
+}
+
+/// How many files a batch's sink has taken so far; read after the batch stopped part way (a cancel, lost access), when
+/// `BatchResult` is never returned.
+final class DeliveredCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    func add(_ more: Int) { lock.withLock { count += more } }
+    var value: Int { lock.withLock { count } }
 }
 
 /// Fetched sources held between measuring and making, up to `budget` bytes on disk; whatever is not taken is deleted.

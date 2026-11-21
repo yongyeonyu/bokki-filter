@@ -91,25 +91,49 @@ enum Projects {
     static func folder(_ id: String) -> URL { root.appendingPathComponent(id, isDirectory: true) }
 
     /// What a project file read from disk is allowed to say: it is not trusted.
-    static func sanitized(_ file: ProjectFile) -> ProjectFile? {
+    static func sanitized(_ file: ProjectFile) -> ProjectFile? { checked(file)?.file }
+
+    /// `sanitized`, and how many of the file's items were left out (past `itemLimit`, or naming something this app does not
+    /// write), so that opening can say so. The open item stays the same item, or the nearest one that is left.
+    static func checked(_ file: ProjectFile) -> (file: ProjectFile, dropped: Int)? {
         guard file.version == ProjectFile.currentVersion, !file.items.isEmpty else { return nil }
         var clean = file
         clean.name = cleanName(file.name)
-        clean.items = file.items.prefix(ProjectFile.itemLimit).filter { item in
+        let kept = file.items.enumerated().map { index, item in
+            guard index < ProjectFile.itemLimit else { return false }
             switch item.kind {
-            case .file: item.file.map(isItemFile) ?? false
-            case .library: !(item.libraryID ?? "").isEmpty && (item.libraryID?.count ?? 0) <= 256
+            case .file: return item.file.map(isItemFile) ?? false
+            case .library: return !(item.libraryID ?? "").isEmpty && (item.libraryID?.count ?? 0) <= 256
             }
         }
-        guard !clean.items.isEmpty else { return nil }
-        clean.position = min(max(file.position, 0), clean.items.count - 1)
+        clean.items = zip(file.items, kept).filter(\.1).map(\.0)
+        guard !clean.items.isEmpty, let position = mappedPosition(file.position, kept: kept) else { return nil }
+        clean.position = position
         clean.strength = file.strength.isFinite ? min(max(file.strength, 1), 10) : 10
         clean.light = file.light.sanitized
         clean.recipe = file.recipe.map(CustomRecipe.sanitized)
         clean.cutout = file.cutout?.sanitized
         if clean.lookID.count > 80 { clean.lookID = plainLook.id }
-        return clean
+        return (clean, kept.filter { !$0 }.count)
     }
+
+    /// Where item `position` of a list is once only the `kept` ones are left: the same item, or when it was left out the next
+    /// one that is kept, or else the last kept one before it. Nil when nothing is kept.
+    static func mappedPosition(_ position: Int, kept: [Bool]) -> Int? {
+        guard kept.contains(true) else { return nil }
+        let target = min(max(position, 0), kept.count - 1)
+        let index = kept[target...].firstIndex(of: true) ?? kept[..<target].lastIndex(of: true)!
+        return kept[..<index].filter { $0 }.count
+    }
+
+    /// What a project that could not be opened whole says: how many of its items are missing.
+    static func missingText(_ count: Int) -> String? {
+        guard count > 0 else { return nil }
+        return count == 1 ? "1 item of the project could not be found." : "\(count) items of the project could not be found."
+    }
+
+    /// What a save that met more than `ProjectFile.itemLimit` items says.
+    static let cappedText = "Only the first \(ProjectFile.itemLimit) items were kept in the project."
 
     static func write(_ file: ProjectFile, id: String) throws {
         let encoder = JSONEncoder()
@@ -119,12 +143,15 @@ enum Projects {
         try encoder.encode(file).write(to: folder(id).appendingPathComponent(fileName), options: .atomic)
     }
 
-    static func read(_ id: String) -> ProjectFile? {
+    static func read(_ id: String) -> ProjectFile? { readChecked(id)?.file }
+
+    /// `read`, with the number of items the file named that were left out.
+    static func readChecked(_ id: String) -> (file: ProjectFile, dropped: Int)? {
         guard isProjectID(id), let data = try? Data(contentsOf: folder(id).appendingPathComponent(fileName)) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         guard let file = try? decoder.decode(ProjectFile.self, from: data) else { return nil }
-        return sanitized(file)
+        return checked(file)
     }
 
     /// Newest first. A folder that does not read is left out.

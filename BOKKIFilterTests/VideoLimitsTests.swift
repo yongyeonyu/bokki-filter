@@ -50,6 +50,114 @@ struct VideoLimitsTests {
         #expect(!VideoFilter.SourceColor(facts: Facts(subType: kCMVideoCodecType_HEVC)).isDolbyVision)
     }
 
+    private func description(_ codec: CMVideoCodecType, _ extensions: [String: Any]) throws -> CMFormatDescription {
+        var made: CMFormatDescription?
+        CMVideoFormatDescriptionCreate(allocator: nil, codecType: codec, width: 64, height: 64,
+                                       extensions: extensions as CFDictionary, formatDescriptionOut: &made)
+        return try #require(made)
+    }
+
+    private let spatialWarning = "Spatial video is saved as a regular 2D video."
+
+    @Test func spatialVideoIsFoundAndNamedInAWarning() throws {
+        let color = VideoFilter.SourceColor(facts: Facts(subType: kCMVideoCodecType_HEVC, hvccDepth: 10, hvccChroma: 1, isSpatial: true))
+        #expect(color.warnings == [spatialWarning])
+        #expect(color.convertedToRec709.warnings == [spatialWarning], "a Log conversion still keeps only one eye")
+        let eyes = try description(kCMVideoCodecType_HEVC, [
+            kCMFormatDescriptionExtension_HasLeftStereoEyeView as String: true,
+            kCMFormatDescriptionExtension_HasRightStereoEyeView as String: true,
+        ])
+        #expect(VideoFilter.SourceFacts(eyes).isSpatial)
+        let layered = try description(kCMVideoCodecType_HEVC, [
+            kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms as String: ["lhvC": Data([1, 2, 3])],
+        ])
+        #expect(VideoFilter.SourceFacts(layered).isSpatial)
+        let oneEye = try description(kCMVideoCodecType_HEVC, [kCMFormatDescriptionExtension_HasLeftStereoEyeView as String: true])
+        #expect(!VideoFilter.SourceFacts(oneEye).isSpatial)
+        #expect(!VideoFilter.SourceColor(facts: Facts(subType: kCMVideoCodecType_HEVC)).warnings.contains(spatialWarning))
+    }
+
+    /// An avcC header: one SPS and one PPS, then the High profiles' chroma and depth bytes when `tail` is given.
+    private func avcc(profile: UInt8, chroma: UInt8? = nil, depth: UInt8? = nil) -> Data {
+        var bytes: [UInt8] = [1, profile, 0, 40, 0xFF, 0xE1, 0, 4, 0x67, profile, 0, 40, 1, 0, 2, 0x68, 0xCE]
+        if let chroma, let depth { bytes += [0xFC | chroma, 0xF8 | (depth - 8), 0xF8 | (depth - 8), 0] }
+        return Data(bytes)
+    }
+
+    @Test func anH264HeaderSaysItsDepthAndChroma() {
+        let high10 = VideoFilter.CodecChoice.avcc(avcc(profile: 110, chroma: 1, depth: 10))
+        #expect(high10.depth == 10 && high10.chroma == 1)
+        let high422 = VideoFilter.CodecChoice.avcc(avcc(profile: 122, chroma: 2, depth: 10))
+        #expect(high422.depth == 10 && high422.chroma == 2)
+        let high8 = VideoFilter.CodecChoice.avcc(avcc(profile: 100, chroma: 1, depth: 8))
+        #expect(high8.depth == 8 && high8.chroma == 1)
+        // Without the tail only the 4:2:2 and 4:4:4 profiles say anything.
+        #expect(VideoFilter.CodecChoice.avcc(avcc(profile: 122)).chroma == 2)
+        #expect(VideoFilter.CodecChoice.avcc(avcc(profile: 122)).depth == nil)
+        #expect(VideoFilter.CodecChoice.avcc(avcc(profile: 77)).chroma == nil)
+        // Short or lying headers are read no further than they go.
+        #expect(VideoFilter.CodecChoice.avcc(Data([1, 100])).depth == nil)
+        #expect(VideoFilter.CodecChoice.avcc(Data([1, 100, 0, 40, 0xFF, 0xE1, 0xFF, 0xFF, 1])).depth == nil)
+        #expect(VideoFilter.CodecChoice.avcc(Data()).chroma == nil)
+    }
+
+    @Test func aDeeperOr422H264StaysH264AndSaysWhatIsLost() throws {
+        let ten = VideoFilter.SourceColor(facts: Facts(subType: kCMVideoCodecType_H264, avccDepth: 10, avccChroma: 1))
+        #expect(ten.codec == .h264 && !ten.isTenBit)
+        #expect(ten.warnings == ["This 10-bit H.264 video is saved as 8-bit."])
+        let eight = VideoFilter.SourceColor(facts: Facts(subType: kCMVideoCodecType_H264, avccDepth: 8, avccChroma: 1))
+        #expect(eight.warnings.isEmpty)
+        let byComponent = VideoFilter.SourceColor(facts: Facts(subType: kCMVideoCodecType_H264, bitsPerComponent: 10))
+        #expect(byComponent.warnings == ["This 10-bit H.264 video is saved as 8-bit."])
+        let hlg = VideoFilter.SourceColor(facts: Facts(subType: kCMVideoCodecType_H264,
+                                                      transfer: kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String))
+        #expect(hlg.warnings == ["This HDR H.264 video is saved as 8-bit."])
+        #expect(hlg.convertedToRec709.warnings == ["This HDR H.264 video is saved as 8-bit."])
+        // HEVC keeps its depth: nothing to say.
+        #expect(VideoFilter.SourceColor(facts: Facts(subType: kCMVideoCodecType_HEVC, hvccDepth: 10, hvccChroma: 1)).warnings.isEmpty)
+        // 4:2:2 read from the H.264 header in a real format description.
+        let atoms = [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms as String: ["avcC": avcc(profile: 122, chroma: 2, depth: 10)]]
+        let color = VideoFilter.SourceColor(try description(kCMVideoCodecType_H264, atoms))
+        #expect(color.chroma == 2 && color.codec == .h264)
+        #expect(color.warnings.contains("The 4:2:2 colour detail was reduced to 4:2:0."))
+        #expect(color.warnings.contains("This 10-bit H.264 video is saved as 8-bit."))
+    }
+
+    @Test func theEnabledVideoTrackIsThePicture() {
+        #expect(VideoFilter.mainTrackIndex(enabled: []) == nil)
+        #expect(VideoFilter.mainTrackIndex(enabled: [false, false]) == 0)
+        #expect(VideoFilter.mainTrackIndex(enabled: [false, true, true]) == 1)
+        #expect(VideoFilter.mainTrackIndex(enabled: [true, false]) == 0)
+    }
+
+    // MARK: Pipes
+
+    @Test func stoppingThePipesEndsEachOnceAndOnlyWhenTheWriterFailedOrWasCancelled() {
+        let pipes = VideoFilter.Pipes()
+        let ended = Counter()
+        for _ in 0..<2 {
+            pipes.group.enter()
+            nonisolated(unsafe) var finished = false
+            let queue = DispatchQueue(label: "test.pipe")
+            pipes.onStop {
+                queue.async {
+                    guard !finished else { return }
+                    finished = true
+                    ended.bump()
+                    pipes.group.leave()
+                }
+            }
+        }
+        pipes.stopAll()
+        pipes.stopAll()
+        #expect(pipes.group.wait(timeout: .now() + 2) == .success, "every pipe ended, so the export stops waiting")
+        #expect(ended.value == 2)
+        #expect(VideoFilter.Pipes.shouldStop(writer: .failed, cancelled: false))
+        #expect(VideoFilter.Pipes.shouldStop(writer: .writing, cancelled: true))
+        #expect(!VideoFilter.Pipes.shouldStop(writer: .writing, cancelled: false))
+        #expect(!VideoFilter.Pipes.shouldStop(writer: .completed, cancelled: false))
+    }
+
     // MARK: Bit rate
 
     private func rate(_ settings: ExportSettings = ExportSettings(), source: Double, delivery: Bool, size: CGSize? = nil) -> Int {
