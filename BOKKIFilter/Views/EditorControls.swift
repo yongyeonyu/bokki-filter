@@ -338,6 +338,32 @@ struct StrengthControl: View {
     }
 }
 
+/// How a DNG / RAW is developed before the look: the boost from flat light toward a camera-style contrast. Shown for RAW only.
+struct RawControl: View {
+    @Bindable var model: EditorModel
+
+    var body: some View {
+        if model.photo?.rawDevelop != nil {
+            HStack(spacing: 10) {
+                Text("RAW")
+                    .font(Style.mono(12))
+                    .foregroundStyle(Style.faded)
+                    .frame(width: 34, alignment: .leading)
+                Slider(value: $model.rawBoostDraft, in: RawDevelopParams.boostRange,
+                       onEditingChanged: { editing in if !editing { model.commitRawBoost() } })
+                    .tint(Style.rose)
+                    .accessibilityLabel("RAW boost")
+                    .accessibilityIdentifier("bokki.filter.raw.boost")
+                Text(verbatim: "\(Int((model.rawBoostDraft / RawDevelopParams.boostRange.upperBound * 100).rounded()))")
+                    .font(Style.mono(14))
+                    .foregroundStyle(Style.ink)
+                    .frame(width: 30, alignment: .trailing)
+            }
+            .frame(height: 32)
+        }
+    }
+}
+
 /// Marks the looks that recognize faces and the ones that add a soft glow to them.
 struct LookIcons: View {
     let look: FilterLook

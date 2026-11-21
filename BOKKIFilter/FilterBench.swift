@@ -39,8 +39,75 @@ enum FilterBench {
         if parts.contains("preview") { await previewMatch(looks: looks, log: log) }
         if parts.contains("batch") { await batch(looks: looks, engine: engine, log: log) }
         if parts.contains("sam") { await sam(engine: engine, log: log) }
+        if parts.contains("raw") { await raw(engine: engine, log: log) }
         log.add("left_foreground", watcher.count)
         log.add("done", true)
+    }
+
+    // MARK: RAW develop
+
+    /// `bench-raw.dng` in Documents developed by both engines at several boosts: time, memory, and the mean level and share of
+    /// near-white pixels of the preview, against the picture the camera put inside the file (`raw_reference_*`).
+    private static func raw(engine: FilterEngine, log: Log) async {
+        guard let documents, let data = try? Data(contentsOf: documents.appendingPathComponent("bench-raw.dng")) else {
+            log.add("raw_error", "no bench-raw.dng")
+            return
+        }
+        let context = CIContext(options: [.cacheIntermediates: false])
+        func stats(_ image: CIImage) -> (mean: Double, clipped: Double)? {
+            let extent = image.extent.integral
+            let k = min(1, 256 / max(extent.width, extent.height))
+            let small = image.transformed(by: CGAffineTransform(scaleX: k, y: k))
+            let bounds = small.extent.integral
+            let w = Int(bounds.width), h = Int(bounds.height)
+            guard w > 0, h > 0 else { return nil }
+            var bytes = [UInt8](repeating: 0, count: w * h * 4)
+            context.render(small, toBitmap: &bytes, rowBytes: w * 4, bounds: bounds, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            var sum = 0.0, clipped = 0.0
+            for i in stride(from: 0, to: bytes.count, by: 4) {
+                let y = 0.2126 * Double(bytes[i]) + 0.7152 * Double(bytes[i + 1]) + 0.0722 * Double(bytes[i + 2])
+                sum += y
+                if y >= 250 { clipped += 1 }
+            }
+            return (sum / Double(w * h), clipped / Double(w * h))
+        }
+        if let reference = CIRAWFilter(imageData: data, identifierHint: nil)?.previewImage, let r = stats(reference) {
+            log.add("raw_reference_mean", r.mean)
+            log.add("raw_reference_clipped", r.clipped)
+        } else {
+            log.add("raw_reference_mean", "none")
+        }
+        log.add("raw_bayer_available", BayerRawImage(dngData: data) != nil)
+        for (name, kind) in [("apple", RawDevelopEngine.appleCIRAW), ("own", RawDevelopEngine.bokkiMetalZero)] {
+            for boost in [Float(0), 0.1, 0.2, 0.35] {
+                var params = RawDevelopParams.standard
+                params.engine = kind
+                params.boostAmount = boost
+                var loaded: FilterEngine.Photo?
+                let ms = await timedAsync { loaded = await engine.load(data, rawDevelop: params) }
+                guard let photo = loaded else { log.add("raw_\(name)_\(boost)_error", "load failed"); continue }
+                let tag = "raw_\(name)_b\(Int(boost * 100))"
+                log.add(tag + "_engine", photo.rawEngine?.rawValue ?? "none")
+                log.add(tag + "_load_ms", ms)
+                log.add(tag + "_footprint_mb", footprintMB())
+                if let s = stats(photo.preview) {
+                    log.add(tag + "_mean", s.mean)
+                    log.add(tag + "_clipped", s.clipped)
+                }
+            }
+        }
+        let look = FilterEngine.loadLooks().dropFirst().first
+        if let look {
+            var photo: FilterEngine.Photo?
+            photo = await engine.load(data)
+            if let photo {
+                var url: URL?
+                let ms = await timedAsync { url = try? await engine.export(photo, look: look) }
+                log.add("raw_export_ms", ms)
+                log.add("raw_export_footprint_mb", footprintMB())
+                if let url { log.add("raw_export_bytes", (try? Data(contentsOf: url).count) ?? 0); ExportFiles.discard(url) }
+            }
+        }
     }
 
     // MARK: Cut-out Pick

@@ -163,3 +163,7 @@
 - 사진첩에서 고른 사진은 메인 액터 밖에서 파일로 씁니다(`fetchPicked`). Files 복사에서 못 읽은 파일은 개수와 첫 이유로 알립니다(`copyIntoAppReporting`, `skippedText`). Files·샘플 복사(`copiedIntoApp`)는 취소되면 파일 사이에서 멈추고 만든 복사본을 지웁니다.
 - 영상: 차트 찾기는 열린 영상의 첫 장면(이미 디코드된 `photo.preview`)을 씁니다(`ChartReference.fit(frame:ofVideoAt:)`). 첫 장면 만들기는 정적 `CIContext` 하나(`posterContext`). 미리보기 합성은 룩·강도마다 새로 만들지만, 크기·길이는 파일과 수정 날짜로 한 번만 읽습니다(`VideoFilter.previewInfo`). 사진첩 영상 진행률은 1% 단위로만 메인에 알립니다(`ProgressStep`).
 
+
+## RAW(DNG) 현상
+
+`FilterEngine.load`는 RAW를 `loadRaw`로 연다. 자체 Metal 엔진(`BayerDeveloper`, 원본은 BOKKI CAM `CameraBayerDebayer`) → 못 읽으면 Apple `CIRAWFilter`(`RawDeveloper`) → 그것도 못 읽으면 ImageIO 순서다. 자체 엔진은 디모자이크 뒤 파일 속 미리보기의 로그 평균 밝기에 노출을 맞추고(-1~+2.5 EV) 하이라이트 롤오프를 건다. 미리보기는 1800px로 줄여 half-float 픽셀로 한 번 구워 두고, 원본 크기 현상은 내보낼 때만 한다(`exportBase`). 값은 `RawDevelopParams`(Codable), 화면은 "RAW" 슬라이더 하나(`RawControl`, Boost 0~0.35 = 롤오프 0~1)이고 프로젝트 파일의 `rawBoost`에 저장된다.

@@ -46,7 +46,8 @@ extension EditorModel {
                 guard !Task.isCancelled else { throw CancellationError() }
                 try Projects.write(ProjectFile(name: Projects.cleanName(name), savedAt: Date(), items: items, position: min(position, items.count - 1),
                                                lookID: state.lookID, strength: state.strength, usesFaces: state.usesFaces,
-                                               light: state.light, recipe: state.recipe, cutout: cutout), id: id)
+                                               light: state.light, recipe: state.recipe, cutout: cutout,
+                                               rawBoost: state.rawBoost), id: id)
                 self.projects = Projects.list()
                 self.showStatus("Project saved")
                 if capped { self.message = Projects.cappedText }
@@ -57,11 +58,12 @@ extension EditorModel {
         }
     }
 
-    private struct ProjectState { var lookID: String; var strength: Double; var usesFaces: Bool; var light: LightEffects; var recipe: CameraLUTRecipe? }
+    private struct ProjectState { var lookID: String; var strength: Double; var usesFaces: Bool; var light: LightEffects; var recipe: CameraLUTRecipe?; var rawBoost: Float? }
 
     private func currentProjectState() -> ProjectState {
         ProjectState(lookID: selected, strength: strength, usesFaces: usesFaces, light: light,
-                     recipe: selectedLook.flatMap { isColorEditable($0) ? CameraLUTRecipe.recipe(forIdentifier: $0.id) : nil })
+                     recipe: selectedLook.flatMap { isColorEditable($0) ? CameraLUTRecipe.recipe(forIdentifier: $0.id) : nil },
+                     rawBoost: photo?.rawDevelop?.boostAmount)
     }
 
     /// What is open, as things to keep: the batch's items, or the one open item.
@@ -201,6 +203,10 @@ extension EditorModel {
         strength = file.strength
         usesFaces = file.usesFaces
         light = file.light
+        if let boost = file.rawBoost, batch.count <= 1, video == nil {
+            rawBoostDraft = boost
+            commitRawBoost()
+        }
         let position = openID.map { target in batch.firstIndex { $0.id == target } ?? 0 } ?? file.position
         if position != batchPosition, batch.indices.contains(position) { stepItem(position - batchPosition) }
         // The chosen part comes back with its looks (a photo only).

@@ -51,6 +51,7 @@ struct EditorView: View {
             }
             LookSign(model: model).padding(.horizontal, 20).padding(.bottom, 2)
             StrengthControl(model: model).padding(.horizontal, 20)
+            RawControl(model: model).padding(.horizontal, 20)
             GroupChips(model: model).padding(.bottom, 6)
             LookCarousel(model: model, metrics: metrics).padding(.bottom, 6)
         }
@@ -90,6 +91,7 @@ struct EditorView: View {
             LookSign(model: model).padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 2)
             ScopesPanel(model: model).padding(.horizontal, 20).padding(.vertical, 8)
             StrengthControl(model: model).padding(.horizontal, 20)
+            RawControl(model: model).padding(.horizontal, 20)
             GroupChips(model: model).padding(.bottom, 4)
         }
     }

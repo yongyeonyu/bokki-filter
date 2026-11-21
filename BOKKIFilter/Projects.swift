@@ -32,6 +32,8 @@ struct ProjectFile: Codable, Equatable, Sendable {
     var recipe: CameraLUTRecipe?
     /// The part of the photo that was chosen (Cut out): where it is and how much look each part takes. Photos only.
     var cutout: ProjectCutout?
+    /// The RAW slider's boost when the open photo was a DNG / RAW; nil otherwise and in older projects.
+    var rawBoost: Float?
 }
 
 /// A project's cut-out: the mask is a picture kept in the project's folder, the rest is numbers and look names.

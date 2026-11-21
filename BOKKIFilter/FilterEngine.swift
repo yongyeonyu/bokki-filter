@@ -83,6 +83,10 @@ actor FilterEngine {
         let faces: [CGRect]
         let previewColors: CameraLUTFaceColors?
         let info: SourceInfo
+        /// How a DNG / RAW was developed (nil for every other file); `FilterEngine.redeveloped` makes the photo again with new values.
+        var rawDevelop: RawDevelopParams?
+        /// Which develop path made the preview (and makes the export): nil for a file that is not RAW.
+        var rawEngine: RawDevelopEngine?
 
         /// The same photo drawn smaller (long edge `side`), for the picture while a slider is dragged: the preview, thumbnail and
         /// faces shrink together, so everything that works in the preview's coordinates still lines up.
@@ -92,7 +96,7 @@ actor FilterEngine {
             let k = side / long
             let scale = CGAffineTransform(scaleX: k, y: k)
             return Photo(source: source, preview: preview.transformed(by: scale), thumbnail: thumbnail, faces: faces.map { $0.applying(scale) },
-                         previewColors: previewColors, info: info)
+                         previewColors: previewColors, info: info, rawDevelop: rawDevelop, rawEngine: rawEngine)
         }
 
         var isHEIF: Bool { info.format == .heic }
@@ -149,7 +153,14 @@ actor FilterEngine {
         CameraLUTRecipe.warmUpKernels()
     }
 
-    func load(_ data: Data, fileDate: Date? = nil) -> Photo? {
+    /// A DNG / RAW file, by its type. These go through `CIRAWFilter` (`loadRaw`); everything else through ImageIO.
+    static func isRawFile(_ data: Data) -> Bool {
+        guard let imageSource = CGImageSourceCreateWithData(data as CFData, nil), let uti = CGImageSourceGetType(imageSource) as String? else { return false }
+        return uti == "com.adobe.raw-image" || UTType(uti)?.conforms(to: .rawImage) == true
+    }
+
+    func load(_ data: Data, fileDate: Date? = nil, rawDevelop: RawDevelopParams = .standard) -> Photo? {
+        if Self.isRawFile(data), let raw = loadRaw(data, fileDate: fileDate, params: rawDevelop) { return raw }
         guard let source = CIImage(data: data, options: [.applyOrientationProperty: true]) else { return nil }
         var info = Self.sourceInfo(data: data, image: source)
         info.fileDate = fileDate
@@ -174,6 +185,61 @@ actor FilterEngine {
         let faces = CameraFaceRegionDetector.detect(in: preview)
         return Photo(source: source, preview: preview, thumbnail: scaled(thumbnailSource, Self.thumbnailSide), faces: faces,
                      previewColors: CameraFaceRegionDetector.colors(in: preview, faces: faces), info: info)
+    }
+
+    /// A RAW developed to linear light by `CIRAWFilter`: the full-size picture stays lazy (it is only drawn at export), and the
+    /// preview is decoded at its own size (`scaleFactor`) rather than decoded whole and shrunk. nil when the decoder cannot read
+    /// the file; the caller then falls back to ImageIO.
+    private func loadRaw(_ data: Data, fileDate: Date?, params: RawDevelopParams) -> Photo? {
+        let params = params.clamped
+        // The own engine first (Bayer DNG); Apple's decoder is the fallback and the lazy full-size picture.
+        let own = BayerDeveloper.develop(data, params: params)
+        let apple = RawDeveloper.develop(data, params: params)
+        guard let source = apple?.image ?? own else { return nil }
+        var info = Self.sourceInfo(data: data, image: source)
+        info.fileDate = fileDate
+        let long = max(source.extent.width, source.extent.height)
+        let draftScale = Float(min(1, Self.previewSide / max(long, 1)))
+        let shown: CIImage
+        if let own {
+            shown = own
+        } else if draftScale < 0.95 {
+            shown = RawDeveloper.develop(data, params: params, scale: draftScale)?.image ?? source
+        } else {
+            shown = source
+        }
+        func scaled(_ image: CIImage, _ side: CGFloat) -> CIImage {
+            let extent = image.extent
+            let k = min(1, side / max(extent.width, extent.height))
+            guard k < 1 else { return image }
+            return image.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
+                .applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: k, kCIInputAspectRatioKey: 1])
+        }
+        // The preview is drawn once as half-float pixels (linear Display P3), so every slider move does not decode the RAW again.
+        var preview = scaled(shown, Self.previewSide)
+        if let linear = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3),
+           let baked = readback.createCGImage(preview, from: preview.extent.integral, format: .RGBAh, colorSpace: linear) {
+            preview = CIImage(cgImage: baked)
+        }
+        let faces = CameraFaceRegionDetector.detect(in: preview)
+        return Photo(source: source, preview: preview, thumbnail: scaled(preview, Self.thumbnailSide), faces: faces,
+                     previewColors: CameraFaceRegionDetector.colors(in: preview, faces: faces), info: info, rawDevelop: params,
+                     rawEngine: own == nil ? .appleCIRAW : .bokkiMetalZero)
+    }
+
+    /// What an export draws from: the own engine's full-size picture for a RAW it developed, else the photo's own source. Made at
+    /// export time and dropped after it, so a 48 MP frame is not held while the person edits.
+    private func exportBase(_ photo: Photo) -> CIImage {
+        guard photo.rawEngine == .bokkiMetalZero, let params = photo.rawDevelop,
+              let own = BayerDeveloper.develop(photo.info.data, params: params) else { return photo.source }
+        return own
+    }
+
+    /// The same RAW developed again with other values; any other photo comes back unchanged.
+    func redeveloped(_ photo: Photo, params: RawDevelopParams) -> Photo {
+        guard photo.rawDevelop != nil, photo.rawDevelop != params.clamped,
+              let again = loadRaw(photo.info.data, fileDate: photo.info.fileDate, params: params) else { return photo }
+        return again
     }
 
     static let previewSide: CGFloat = 1800
@@ -404,10 +470,11 @@ actor FilterEngine {
             guard !Self.isTooLarge(extent: photo.source.extent, deep: info.isDeep || info.isHDR) else { throw PhotoError.tooLarge }
             // A picture with transparency (PNG) is laid on white first: neither JPEG nor the 10-bit encoder keeps it, and
             // transparent pixels are black underneath.
-            let base = info.hasAlpha ? Self.flattenedOnWhite(photo.source) : photo.source
+            let developed = exportBase(photo)
+            let base = info.hasAlpha ? Self.flattenedOnWhite(developed) : developed
             let graded = try graded(base, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
                                     preCorrection: preCorrection, match: match, light: light, cutout: cutout)
-            let resized = Self.resized(graded.cropped(to: photo.source.extent), maxLongEdge: maxLongEdge)
+            let resized = Self.resized(graded.cropped(to: developed.extent), maxLongEdge: maxLongEdge)
             // The mark goes on after the size is final, so it is the same share of every picture.
             // It keeps clear of a date stamp (same short-side share, so the box is found on the final size).
             let stamp = light.stampBox(canvas: resized.extent, date: info.stampDate)

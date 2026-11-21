@@ -301,6 +301,11 @@ final class EditorModel {
     /// The last colour choice and the mask as it was before it: moving Range redoes that choice in place.
     @ObservationIgnored var lastColourPick: CGImage?
     var activeCutout: Cutout? { cutoutHasPixels ? cutout : nil }
+    /// The RAW slider's value while it moves; the photo is developed again when it is let go (`commitRawBoost`).
+    var rawBoostDraft = RawDevelopParams.defaultBoost
+    /// Counts RAW developments, so the picture is drawn again after one.
+    var rawRevision = 0
+    @ObservationIgnored var rawTask: Task<Void, Never>?
     var strength = 10.0 {
         didSet { if oldValue != strength { syncFavorite() } }
     }
@@ -428,7 +433,7 @@ final class EditorModel {
 
     /// Changes whenever the picture or its graphs have to be drawn again.
     var renderKey: String {
-        "\(opened)|\(looks.count)|\(selected)|\(strength)|\(usesFaces)|\(logKey)|\(recipeRevision)|\(referenceKey)|\(matchKey)|\(light.key)|\(activeCutout?.key ?? "-")|\(dragging)"
+        "\(opened)|\(looks.count)|\(selected)|\(strength)|\(usesFaces)|\(logKey)|\(recipeRevision)|\(referenceKey)|\(matchKey)|\(light.key)|\(activeCutout?.key ?? "-")|\(dragging)|\(rawRevision)"
     }
 
     var showsEditor: Bool { photo != nil || player != nil }
@@ -632,6 +637,8 @@ final class EditorModel {
         let token = token ?? openingSerial
         guard token == openingSerial else { return }
         photo = loaded
+        rawBoostDraft = loaded.rawDevelop?.boostAmount ?? RawDevelopParams.defaultBoost
+        rawTask?.cancel()
         opened += 1
         resetCutout()
         thumbnails = [:]
