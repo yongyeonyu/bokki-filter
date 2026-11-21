@@ -7,6 +7,7 @@ import { MESSAGES, nicknameKey, nicknameProblem, registrationProblem, tidied } f
 import { cleanRecipe, isIdentity, needsHighPerformance } from "./recipe.js";
 import { MAX_BYTES as MAX_PHOTO_BYTES, photoProblem } from "./photo.js";
 import { checkTransaction, confirmUnlock } from "./apple.js";
+import { AVATAR_MAX_BYTES, avatarKey, avatarObject, avatarPath, avatarProblem, openAvatar, sealAvatar } from "./avatar.js";
 
 export const RULES = {
   pointsToSpend: 200,
@@ -29,6 +30,7 @@ export const RULES = {
   recentWeight: 3,
   uploadsPerDay: 10,
   reportsPerDay: 20,
+  avatarChangesPerDay: 10,
   pageSize: 20,
   maxJSON: 16 * 1024,
   // A share: the meta JSON and two preview photos at most, with room for the multipart headers. Anything bigger is refused
@@ -223,6 +225,9 @@ async function me(request, env) {
     nicknameIsDefault: !!a.nickname_is_default,
     nicknameChangeableAt: a.nickname_is_default || !a.nickname_changed_at ? 0 : a.nickname_changed_at + RULES.nicknameEvery,
     country: a.country,
+    // The owner sees their own photo even while moderation has it hidden from everyone else.
+    avatar: avatarPath(a.id, a.avatar_version, false),
+    avatarHidden: a.avatar_version != null && a.avatar_hidden !== 0,
     acceptedTerms: !!a.terms_at,
     paid: !!a.paid,
     banned: !!a.banned,
@@ -275,6 +280,7 @@ async function deleteMe(request, env) {
   const a = await account(request, env);
   const filters = await env.DB.prepare("SELECT id FROM filters WHERE account_id = ?").bind(a.id).all();
   for (const f of filters.results) await deletePhotos(env, f.id);
+  await env.PHOTOS.delete(avatarObject(a.id));
   // Other people's filters this account liked, used or reported lose those counts.
   const touched = await env.DB.prepare(
     `SELECT filter_id FROM likes WHERE account_id = ?1 UNION SELECT filter_id FROM uses WHERE account_id = ?1 UNION SELECT filter_id FROM reports WHERE account_id = ?1`,
@@ -285,6 +291,7 @@ async function deleteMe(request, env) {
     // A request still open ends with the account; one the admin approved or shipped stays, without the nickname.
     env.DB.prepare("DELETE FROM registrations WHERE account_id = ? AND status NOT IN ('approved', 'shipped')").bind(a.id),
     env.DB.prepare("UPDATE registrations SET account_id = NULL, creator = NULL WHERE account_id = ?").bind(a.id),
+    env.DB.prepare("DELETE FROM avatar_reports WHERE owner_id = ?1 OR account_id = ?1").bind(a.id),
     env.DB.prepare("DELETE FROM points WHERE account_id = ?").bind(a.id),
     env.DB.prepare("DELETE FROM unlocks WHERE account_id = ?").bind(a.id),
     env.DB.prepare("DELETE FROM filters WHERE account_id = ?").bind(a.id),
@@ -323,7 +330,14 @@ function recount(env, filterId) {
   ).bind(filterId);
 }
 
-const creatorOf = (f) => ({ id: f.account_id, nickname: f.nickname, country: f.creator_country });
+const creatorOf = (f) => ({
+  id: f.account_id, nickname: f.nickname, country: f.creator_country,
+  avatar: avatarPath(f.account_id, f.creator_avatar, f.creator_avatar_hidden),
+});
+
+/** A creator's shown avatar: given by `creatorOf`, or worked out from an account row. */
+const creatorAvatar = (creator) => creator.avatar !== undefined
+  ? creator.avatar : avatarPath(creator.id, creator.avatar_version, creator.avatar_hidden);
 
 /** What getting `f` costs: nothing for a look by the BOKKI team, `RULES.getPrice` for anyone else's. */
 function priceOf(f, creator) {
@@ -342,7 +356,7 @@ function summary(f, creator) {
     cityId: f.city_id,
     cityCountry: f.country,
     official: f.official_name != null,
-    creator: { id: creator.id, nickname: creator.nickname, country: creator.country },
+    creator: { id: creator.id, nickname: creator.nickname, country: creator.country, avatar: creatorAvatar(creator) },
     baseId: f.base_id,
     likes: f.likes,
     uses: f.uses,
@@ -371,7 +385,7 @@ async function listFilters(request, env, url) {
   // A person's blocks hold on every list, whatever nickname the blocked account takes.
   const blocked = viewer ? "AND f.account_id NOT IN (SELECT blocked_id FROM blocks WHERE account_id = ?)" : "";
   const rows = await env.DB.prepare(
-    `SELECT f.*, a.nickname, a.country AS creator_country, a.staff AS creator_staff FROM filters f JOIN accounts a ON a.id = f.account_id
+    `SELECT f.*, a.nickname, a.country AS creator_country, a.staff AS creator_staff, a.avatar_version AS creator_avatar, a.avatar_hidden AS creator_avatar_hidden FROM filters f JOIN accounts a ON a.id = f.account_id
      WHERE f.hidden = 0 AND a.banned = 0 ${blocked} ORDER BY ${order} LIMIT ? OFFSET ?`,
   ).bind(...(viewer ? [viewer.id] : []), ...binds, RULES.pageSize + 1, offset).all();
   const page = rows.results.slice(0, RULES.pageSize);
@@ -399,10 +413,10 @@ async function ownedOf(env, viewer, filters) {
 /** One maker's shown filters (the page behind a nickname on a card). */
 async function creatorPage(request, env, id) {
   if (!/^[0-9a-f]{24}$/.test(id)) fail(404, "notFound", "That person is gone.");
-  const maker = await env.DB.prepare("SELECT id, nickname, country, banned FROM accounts WHERE id = ?").bind(id).first();
+  const maker = await env.DB.prepare("SELECT id, nickname, country, banned, avatar_version, avatar_hidden FROM accounts WHERE id = ?").bind(id).first();
   if (!maker || maker.banned) fail(404, "notFound", "That person is gone.");
   const rows = await env.DB.prepare(
-    `SELECT f.*, a.nickname, a.country AS creator_country, a.staff AS creator_staff FROM filters f JOIN accounts a ON a.id = f.account_id
+    `SELECT f.*, a.nickname, a.country AS creator_country, a.staff AS creator_staff, a.avatar_version AS creator_avatar, a.avatar_hidden AS creator_avatar_hidden FROM filters f JOIN accounts a ON a.id = f.account_id
      WHERE f.account_id = ? AND f.hidden = 0 ORDER BY f.created_at DESC LIMIT 60`,
   ).bind(id).all();
   const token = bearer(request);
@@ -416,7 +430,7 @@ async function creatorPage(request, env, id) {
   }
   const owned = await ownedOf(env, viewer, rows.results);
   return json({
-    creator: { id: maker.id, nickname: maker.nickname, country: maker.country },
+    creator: { id: maker.id, nickname: maker.nickname, country: maker.country, avatar: creatorAvatar(maker) },
     filters: rows.results.map((f) => ({ ...summary(f, creatorOf(f)), liked: liked.has(f.id), owned: owned.has(f.id) })),
   });
 }
@@ -437,7 +451,7 @@ async function setBlock(request, env, id, on) {
 async function shownFilter(env, id) {
   if (!/^[0-9a-f]{24}$/.test(id)) fail(404, "notFound", "That filter is gone.");
   const f = await env.DB.prepare(
-    `SELECT f.*, a.nickname, a.country AS creator_country, a.staff AS creator_staff, a.banned FROM filters f JOIN accounts a ON a.id = f.account_id WHERE f.id = ?`,
+    `SELECT f.*, a.nickname, a.country AS creator_country, a.staff AS creator_staff, a.avatar_version AS creator_avatar, a.avatar_hidden AS creator_avatar_hidden, a.banned FROM filters f JOIN accounts a ON a.id = f.account_id WHERE f.id = ?`,
   ).bind(id).first();
   if (!f || f.hidden || f.banned) fail(404, "notFound", "That filter is gone.");
   return f;
@@ -639,6 +653,90 @@ async function report(request, env, id) {
   return json({ reported: true });
 }
 
+// MARK: Profile photos (src/avatar.js)
+
+async function needAvatarKey(env) {
+  const key = await avatarKey(env);
+  if (!key) fail(503, "avatarOff", "Profile photos aren't available right now.");
+  return key;
+}
+
+/** Sets the person's photo: checked like a preview photo (smaller), sealed with the Worker's key, then stored. A new photo
+ *  starts shown, with its reports cleared; it is a new address (`v`), so no one keeps seeing the old one. */
+async function setAvatar(request, env) {
+  const a = await writer(request, env);
+  const key = await needAvatarKey(env);
+  const bytes = await cappedBytes(request, AVATAR_MAX_BYTES);
+  const problem = avatarProblem(bytes);
+  if (problem) fail(400, "photo", `That photo can't be used (${problem}).`);
+  if (!(await underLimit(env, `avatar:${a.id}`, RULES.avatarChangesPerDay))) fail(429, "tooMany", "That's enough photo changes for today. Try again tomorrow.");
+  // Always a newer version than the last, even within the same second.
+  const version = Math.max(now(), (a.avatar_version ?? 0) + 1);
+  await env.PHOTOS.put(avatarObject(a.id), await sealAvatar(key, a.id, version, bytes),
+    { httpMetadata: { contentType: "application/octet-stream" } });
+  await env.DB.batch([
+    env.DB.prepare("UPDATE accounts SET avatar_version = ?, avatar_hidden = 0, avatar_reports = 0 WHERE id = ?").bind(version, a.id),
+    env.DB.prepare("DELETE FROM avatar_reports WHERE owner_id = ?").bind(a.id),
+  ]);
+  return me(request, env);
+}
+
+async function removeAvatar(request, env) {
+  const a = await account(request, env);
+  await env.PHOTOS.delete(avatarObject(a.id));
+  await env.DB.batch([
+    env.DB.prepare("UPDATE accounts SET avatar_version = NULL, avatar_hidden = 0, avatar_reports = 0 WHERE id = ?").bind(a.id),
+    env.DB.prepare("DELETE FROM avatar_reports WHERE owner_id = ?").bind(a.id),
+  ]);
+  return me(request, env);
+}
+
+/** The photo, opened. Not for a banned account or one moderation hid, except on the admin page and for its owner. */
+async function avatarImage(request, env, id, { admin = false } = {}) {
+  if (!/^[0-9a-f]{24}$/.test(id)) fail(404, "notFound", "No such photo.");
+  const row = await env.DB.prepare("SELECT id, banned, avatar_version, avatar_hidden, token_hash FROM accounts WHERE id = ?").bind(id).first();
+  if (!row || row.avatar_version == null) fail(404, "notFound", "No such photo.");
+  let mine = false;
+  if (!admin && (row.banned || row.avatar_hidden)) {
+    const token = bearer(request);
+    mine = /^[0-9a-f]{64}$/.test(token) && (await sha256(token)) === row.token_hash;
+    if (!mine) fail(404, "notFound", "No such photo.");
+  }
+  const key = await needAvatarKey(env);
+  const object = await env.PHOTOS.get(avatarObject(id));
+  if (!object) fail(404, "notFound", "No such photo.");
+  const bytes = await openAvatar(key, id, row.avatar_version, new Uint8Array(await object.arrayBuffer()));
+  if (!bytes) fail(404, "notFound", "No such photo.");
+  // Opened here for each viewer: kept only in their own cache, never in a shared one.
+  return new Response(bytes, {
+    headers: { "content-type": "image/jpeg", "cache-control": admin || mine ? "no-store" : "private, max-age=86400", "x-content-type-options": "nosniff" },
+  });
+}
+
+async function reportAvatar(request, env, id) {
+  const a = await writer(request, env);
+  const input = await body(request);
+  const reason = REPORT_REASONS.has(input.reason) ? input.reason : "other";
+  if (id === a.id) fail(400, "self", "You can't report your own photo.");
+  const owner = /^[0-9a-f]{24}$/.test(id)
+    ? await env.DB.prepare("SELECT id, avatar_version, avatar_hidden, banned FROM accounts WHERE id = ?").bind(id).first() : null;
+  if (!owner || owner.avatar_version == null || owner.avatar_hidden || owner.banned) fail(404, "notFound", "No such photo.");
+  if (!(await underLimit(env, `report:${a.id}`, RULES.reportsPerDay))) fail(429, "tooMany", "Too many reports today.");
+  const added = await env.DB.prepare("INSERT OR IGNORE INTO avatar_reports (owner_id, account_id, reason, created_at) VALUES (?, ?, ?, ?)")
+    .bind(id, a.id, reason, now()).run();
+  if (added.meta.changes) {
+    // The same rule as a look: only reports from accounts a day old that accepted the terms count toward hiding.
+    await env.DB.prepare(
+      `UPDATE accounts SET avatar_reports = avatar_reports + 1,
+         avatar_hidden = CASE WHEN avatar_hidden = 0 AND (SELECT COUNT(*) FROM avatar_reports r JOIN accounts x ON x.id = r.account_id
+                                                   WHERE r.owner_id = accounts.id AND x.terms_at IS NOT NULL AND x.created_at <= r.created_at - ?1) >= ?2
+                              THEN 1 ELSE avatar_hidden END
+       WHERE id = ?3`,
+    ).bind(RULES.reportMinAge, RULES.hideAfterReports, id).run();
+  }
+  return json({ reported: true });
+}
+
 // MARK: Spending points
 
 /** One statement: the points come off only when the balance covers them (D1 runs writes one at a time). Run in a batch with
@@ -811,7 +909,7 @@ async function adminRoute(request, env, url, parts) {
     const where = url.searchParams.get("recent") ? "1 = 1" : "f.reports > 0 OR f.hidden != 0";
     const order = url.searchParams.get("recent") ? "f.created_at DESC" : "f.reports DESC, f.created_at DESC";
     const rows = await env.DB.prepare(
-      `SELECT f.*, a.nickname, a.country AS creator_country, a.staff AS creator_staff, a.id AS creator_id, a.banned,
+      `SELECT f.*, a.nickname, a.country AS creator_country, a.staff AS creator_staff, a.avatar_version AS creator_avatar, a.avatar_hidden AS creator_avatar_hidden, a.id AS creator_id, a.banned,
               (SELECT GROUP_CONCAT(reason) FROM reports WHERE filter_id = f.id) AS reasons
        FROM filters f JOIN accounts a ON a.id = f.account_id WHERE ${where} ORDER BY ${order} LIMIT ${url.searchParams.get("recent") ? 50 : 200}`,
     ).all();
@@ -828,6 +926,31 @@ async function adminRoute(request, env, url, parts) {
     const input = await body(request);
     if (!["ban", "unban"].includes(input.action)) fail(400, "action", "ban or unban");
     await env.DB.prepare("UPDATE accounts SET banned = ? WHERE id = ?").bind(input.action === "ban" ? 1 : 0, id).run();
+    return json({ ok: true });
+  }
+  if (what === "avatars" && method === "GET" && !id) {
+    // The newest 50 (every photo is looked at by someone), or the reported and hidden ones.
+    const recent = url.searchParams.get("recent");
+    const rows = await env.DB.prepare(
+      `SELECT a.id, a.nickname, a.avatar_version, a.avatar_hidden, a.avatar_reports, a.banned,
+              (SELECT GROUP_CONCAT(reason) FROM avatar_reports WHERE owner_id = a.id) AS reasons
+       FROM accounts a WHERE a.avatar_version IS NOT NULL AND ${recent ? "1 = 1" : "(a.avatar_reports > 0 OR a.avatar_hidden != 0)"}
+       ORDER BY ${recent ? "a.avatar_version DESC" : "a.avatar_reports DESC, a.avatar_version DESC"} LIMIT ${recent ? 50 : 200}`,
+    ).all();
+    return json({ avatars: rows.results.map((r) => ({ id: r.id, nickname: r.nickname, version: r.avatar_version, hidden: r.avatar_hidden !== 0, reports: r.avatar_reports, reasons: r.reasons, banned: !!r.banned })) });
+  }
+  if (what === "avatars" && id && method === "GET") return avatarImage(request, env, id, { admin: true });
+  if (what === "avatars" && id && method === "POST") {
+    const input = await body(request);
+    if (input.action === "remove") {
+      await env.PHOTOS.delete(avatarObject(id));
+      await env.DB.batch([
+        env.DB.prepare("UPDATE accounts SET avatar_version = NULL, avatar_hidden = 0, avatar_reports = 0 WHERE id = ?").bind(id),
+        env.DB.prepare("DELETE FROM avatar_reports WHERE owner_id = ?").bind(id),
+      ]);
+    } else if (["hide", "show"].includes(input.action)) {
+      await env.DB.prepare("UPDATE accounts SET avatar_hidden = ? WHERE id = ?").bind(input.action === "hide" ? 2 : 0, id).run();
+    } else fail(400, "action", "hide, show or remove");
     return json({ ok: true });
   }
   if (what === "points" && method === "GET") {
@@ -869,6 +992,10 @@ async function route(request, env) {
     if (method === "DELETE") return deleteMe(request, env);
   }
   if (what === "me" && id === "paid" && method === "POST") return confirmPaid(request, env);
+  if (what === "me" && id === "avatar" && !sub) {
+    if (method === "PUT") return setAvatar(request, env);
+    if (method === "DELETE") return removeAvatar(request, env);
+  }
   if (what === "filters" && !id) {
     if (method === "GET") return listFilters(request, env, url);
     if (method === "POST") return upload(request, env);
@@ -883,6 +1010,8 @@ async function route(request, env) {
     if (sub === "report" && method === "POST") return report(request, env, id);
   }
   if (what === "creators" && id && !sub && method === "GET") return creatorPage(request, env, id);
+  if (what === "creators" && id && sub === "avatar" && !which && method === "GET") return avatarImage(request, env, id);
+  if (what === "creators" && id && sub === "avatar" && which === "report" && method === "POST") return reportAvatar(request, env, id);
   if (what === "blocks" && id && method === "PUT") return setBlock(request, env, id, true);
   if (what === "blocks" && id && method === "DELETE") return setBlock(request, env, id, false);
   if (what === "unlocks" && method === "POST") return unlock(request, env);

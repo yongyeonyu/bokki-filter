@@ -44,6 +44,9 @@ final class EditorModel {
     var showsPaywall = false
     /// The bag left of the app's name: the plan, buying PRO and the purchase history (`PurchasesView`).
     var showsPurchases = false
+    /// At launch the editor stays covered until it is known whether the purchase screen comes first, so the free version
+    /// sees that screen before the home screen (대표 2026-11-21).
+    var launchCover = true
     /// The profile button (top right): nickname, points and their history.
     var showsPoints = false
     /// The bundled sample, for the purchase screen's picture while nothing is open.
@@ -439,20 +442,36 @@ final class EditorModel {
     }
 
     func offerAtLaunch() {
+        var offer = Self.offersAtLaunch(store.access) && !showsPaywall
         #if DEBUG
         // UI tests choose the access themselves; the screen comes up only when one asks for it.
         let arguments = ProcessInfo.processInfo.arguments
-        if arguments.contains("-BokkiAccess"), !arguments.contains("-BokkiLaunchOffer") { return }
+        if arguments.contains("-BokkiAccess"), !arguments.contains("-BokkiLaunchOffer") { offer = false }
         #endif
-        guard Self.offersAtLaunch(store.access), !showsPaywall else { return }
-        showsPurchases = true
+        guard offer else {
+            launchCover = false
+            return
+        }
+        // No slide-up: the purchase screen is simply there, over the cover.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { showsPurchases = true }
+    }
+
+    /// The purchase screen that came up at launch has closed (or never will): the editor shows.
+    func launchOfferClosed() {
+        launchCover = false
     }
 
     func start() async {
         projects = Projects.list()
         Task {
-            await store.load()
-            offerAtLaunch()
+            await store.load(accessKnown: { offerAtLaunch() })
+        }
+        // A slow entitlement read (it may ask Apple for the time) never keeps the editor hidden for long.
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            if launchCover, !showsPurchases { launchCover = false }
         }
         // Folders of earlier runs go on a background thread (the first screen does not wait for the disk); nothing is opened
         // before this is done, since `start()` waits for it.

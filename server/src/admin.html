@@ -38,6 +38,7 @@
   <button data-tab="approved">Approved</button>
   <button data-tab="new">New</button>
   <button data-tab="reported">Reported</button>
+  <button data-tab="avatars">Profile photos</button>
   <button data-tab="points">Points</button>
   <button id="out">Sign out</button>
 </header>
@@ -121,6 +122,33 @@ async function reported(recent = false) {
   }));
 }
 
+async function avatarImage(id) {
+  const img = el("img", { alt: "Profile photo", style: "max-width: 240px" });
+  try {
+    const response = await fetch(`/v1/admin/avatars/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (response.ok) img.src = URL.createObjectURL(await response.blob());
+  } catch {}
+  return img;
+}
+
+async function avatars() {
+  const [reportedList, recentList] = await Promise.all([api("/v1/admin/avatars"), api("/v1/admin/avatars?recent=1")]);
+  const seen = new Set();
+  const all = [...reportedList.avatars, ...recentList.avatars].filter((a) => !seen.has(a.id) && seen.add(a.id));
+  if (!all.length) return [el("p", { class: "meta" }, "No profile photos.")];
+  return Promise.all(all.map(async (a) => {
+    const act = async (path, action) => { await api(path, { method: "POST", body: JSON.stringify({ action }) }); render(); };
+    return el("div", { class: "card" },
+      el("div", { class: "name" }, a.nickname),
+      el("div", { class: "meta" }, `${new Date(a.version * 1000).toLocaleString()} · ${a.reports} reports (${a.reasons || ""}) · ${a.hidden ? "hidden" : "shown"}${a.banned ? " · account banned" : ""}`),
+      await avatarImage(a.id),
+      el("div", { class: "row" },
+        a.hidden ? el("button", { class: "good", onclick: () => act(`/v1/admin/avatars/${a.id}`, "show") }, "Show again") : el("button", { class: "bad", onclick: () => act(`/v1/admin/avatars/${a.id}`, "hide") }, "Hide"),
+        el("button", { class: "bad", onclick: () => confirm(`Delete ${a.nickname}'s profile photo?`) && act(`/v1/admin/avatars/${a.id}`, "remove") }, "Delete photo"),
+        a.banned ? el("button", { onclick: () => act(`/v1/admin/accounts/${a.id}`, "unban") }, "Unban") : el("button", { class: "bad", onclick: () => confirm(`Ban ${a.nickname}?`) && act(`/v1/admin/accounts/${a.id}`, "ban") }, "Ban")));
+  }));
+}
+
 async function points() {
   const { earners } = await api("/v1/admin/points");
   return [el("div", { class: "card" }, el("p", { class: "meta" }, "Points earned in the last 7 days. A young account with many points is worth a look."),
@@ -133,7 +161,7 @@ async function render() {
   if (!token) return login();
   main.replaceChildren(el("p", { class: "meta" }, "Loading…"));
   try {
-    const content = tab === "reported" ? await reported() : tab === "new" ? await reported(true) : tab === "points" ? await points() : await requests(tab);
+    const content = tab === "reported" ? await reported() : tab === "new" ? await reported(true) : tab === "points" ? await points() : tab === "avatars" ? await avatars() : await requests(tab);
     main.replaceChildren(...content);
   } catch (e) {
     if (token) main.replaceChildren(el("p", { class: "meta" }, `Could not load: ${e.message}`));

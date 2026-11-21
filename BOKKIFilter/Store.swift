@@ -147,9 +147,12 @@ final class Store {
     // MARK: Loading
 
     /// Products and entitlements, and from now on the App Store's changes (Ask to Buy approvals, refunds, other devices).
-    func load() async {
+    /// `accessKnown` runs as soon as the entitlements are read, before the products load (the launch purchase screen
+    /// must not wait for the network; it loads the products itself).
+    func load(accessKnown: () -> Void = {}) async {
         listenForUpdates()
         await refreshEntitlements()
+        accessKnown()
         await loadProducts()
     }
 
@@ -346,6 +349,10 @@ final class Store {
             // The person backed out; nothing to say.
         } catch {
             errorMessage = "The purchase did not go through. Please try again."
+            #if DEBUG
+            // Device testing: the App Store's own reason, so a sandbox failure can be told apart from a bug.
+            errorMessage = "The purchase did not go through. Please try again. [\(product.id): \(String(reflecting: error))]"
+            #endif
         }
     }
 

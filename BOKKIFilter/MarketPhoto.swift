@@ -56,8 +56,9 @@ enum MarketPhoto {
         return nil
     }
 
-    /// Why the server would refuse this JPEG, or nil: the same rules as server/src/photo.js.
-    static func problem(_ data: Data) -> String? {
+    /// Why the server would refuse this JPEG, or nil: the same rules as server/src/photo.js. A profile photo has smaller
+    /// limits (AvatarPhoto).
+    static func problem(_ data: Data, maxSide: Int = Int(MarketPhoto.maxSide), maxBytes: Int = MarketPhoto.maxBytes) -> String? {
         let b = [UInt8](data)
         guard b.count >= 4 else { return "missing" }
         guard b.count <= maxBytes else { return "too large" }
@@ -80,6 +81,6 @@ enum MarketPhoto {
             i += 2 + length
         }
         guard let size, size.0 > 0, size.1 > 0 else { return "broken" }
-        return max(size.0, size.1) > Int(maxSide) ? "too large" : nil
+        return max(size.0, size.1) > maxSide ? "too large" : nil
     }
 }

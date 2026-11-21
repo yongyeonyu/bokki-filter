@@ -26,7 +26,14 @@ struct ContentView: View {
                 }
                 .transition(.opacity)
             }
+            if model.launchCover {
+                // The purchase screen's own colour, so it seems to be there from the first frame.
+                PurchasesView.night.ignoresSafeArea()
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
+            }
         }
+        .animation(.easeOut(duration: 0.25), value: model.launchCover)
         .animation(.easeInOut(duration: 0.2), value: model.status)
         // The badge goes away after a few seconds; VoiceOver hears it once when it appears.
         .onChange(of: model.store.accessNotice) { _, text in
@@ -74,7 +81,7 @@ struct ContentView: View {
             PaywallView(store: model.store)
                 .presentationSizing(.form)
         }
-        .sheet(isPresented: $model.showsPurchases) {
+        .sheet(isPresented: $model.showsPurchases, onDismiss: model.launchOfferClosed) {
             PurchasesView(store: model.store, hero: model.graded ?? model.original ?? model.purchasesHero)
                 .presentationSizing(.form)
         }

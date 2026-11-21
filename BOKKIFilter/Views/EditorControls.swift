@@ -189,9 +189,11 @@ struct LookSign: View {
     /// Under the name, so a long name is never cut short by them: the tools for the look and the picture.
     private func toolRow(_ mainLook: FilterLook?) -> some View {
         let selectedLook = shownPart == .outside ? model.cutoutLook(.outside) : mainLook
+        // Without PRO these tools are dimmed; a tap says they are PRO.
+        let locked = !model.store.hasPro
         return HStack(spacing: 0) {
             if model.photo != nil, model.selectedLook.map({ !model.isColorEditable($0) }) ?? true {
-                Button { model.openColorEditor() } label: {
+                Button { if model.proTool(.colour) { model.openColorEditor() } } label: {
                     Image(systemName: "paintpalette")
                         .font(.system(size: 17))
                         .foregroundStyle(Style.ink)
@@ -199,11 +201,13 @@ struct LookSign: View {
                         .contentShape(MinimumHitShape())
                 }
                 .hoverEffect(.highlight)
+                .opacity(locked ? 0.35 : 1)
                 .accessibilityLabel("Edit colours")
+                .accessibilityHint(locked ? "Part of PRO" : "")
                 .accessibilityIdentifier("bokki.filter.color")
             }
             if model.video == nil, model.photo != nil {
-                Button { model.openCutout() } label: {
+                Button { if model.proTool(.cutout) { model.openCutout() } } label: {
                     Image(systemName: "lasso")
                         .font(.system(size: 17))
                         .foregroundStyle(model.activeCutout == nil ? Style.ink : Style.rose)
@@ -211,9 +215,11 @@ struct LookSign: View {
                         .contentShape(MinimumHitShape())
                 }
                 .hoverEffect(.highlight)
+                .opacity(locked ? 0.35 : 1)
                 .accessibilityLabel("Cut out")
+                .accessibilityHint(locked ? "Part of PRO" : "")
                 .accessibilityIdentifier("bokki.filter.cutout")
-                Button { model.openLight() } label: {
+                Button { if model.proTool(.light) { model.openLight() } } label: {
                     Image(systemName: model.light.isEmpty ? "sparkle" : "sparkles")
                         .font(.system(size: 17))
                         .foregroundStyle(model.light.isEmpty ? Style.ink : Style.rose)
@@ -221,7 +227,9 @@ struct LookSign: View {
                         .contentShape(MinimumHitShape())
                 }
                 .hoverEffect(.highlight)
+                .opacity(locked ? 0.35 : 1)
                 .accessibilityLabel("Light effects")
+                .accessibilityHint(locked ? "Part of PRO" : "")
                 .accessibilityIdentifier("bokki.filter.light")
             }
             if selectedLook != nil, selectedLook?.id != plainLook.id {
@@ -239,7 +247,7 @@ struct LookSign: View {
                 .accessibilityIdentifier("bokki.filter.favorite")
             }
             if shownPart == .inside, let selectedLook, model.canSaveAs(selectedLook) {
-                Button { model.startSaveAs() } label: {
+                Button { if model.proTool(.saveLook) { model.startSaveAs() } } label: {
                     FloppyIcon()
                         .frame(width: 18, height: 18)
                         .foregroundStyle(Style.ink)
@@ -247,7 +255,9 @@ struct LookSign: View {
                         .contentShape(MinimumHitShape())
                 }
                 .hoverEffect(.highlight)
+                .opacity(locked ? 0.35 : 1)
                 .accessibilityLabel("Save as a new look")
+                .accessibilityHint(locked ? "Part of PRO" : "")
                 .accessibilityIdentifier("bokki.filter.save-look")
             }
             if shownPart == .inside, let selectedLook, model.canDelete(selectedLook) {

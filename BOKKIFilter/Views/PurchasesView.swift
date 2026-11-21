@@ -39,6 +39,19 @@ extension Store {
     }
 }
 
+/// The buttons on the purchase screens that start an App Store request.
+enum PurchaseButton: String, Sendable {
+    case unlock, trial, retry
+
+    /// Only the pressed button spins; the others are just disabled while the request runs.
+    func spins(pressed: PurchaseButton?, busy: Bool) -> Bool {
+        busy && pressed == self
+    }
+
+    /// The trial is a free App Store item, so Apple shows its own confirmation; say so before it surprises anyone.
+    static let trialConfirmNote = "Apple will ask you to confirm. It's free, and nothing is charged."
+}
+
 /// The bag left of the app's name: what this account has, buying PRO, and the purchase history. Laid out like the
 /// purchase screens of paid photo apps: the picture large on top, what PRO opens, one price card, one button.
 struct PurchasesView: View {
@@ -47,6 +60,8 @@ struct PurchasesView: View {
     var hero: UIImage?
     @Environment(\.dismiss) private var dismiss
     @State private var history: [PurchaseRecord]?
+    /// The button the person pressed; only it shows the spinner while the App Store works.
+    @State private var pressed: PurchaseButton?
 
     static let night = Color(red: 0.06, green: 0.07, blue: 0.11)
     static let card = Color.white.opacity(0.06)
@@ -193,10 +208,14 @@ struct PurchasesView: View {
                 .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Self.gold, lineWidth: 1.5))
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("bokki.filter.purchases.status")
-                Button { Task { await store.buyUnlock() } } label: {
+                let unlockSpins = PurchaseButton.unlock.spins(pressed: pressed, busy: store.busy)
+                Button {
+                    pressed = .unlock
+                    Task { await store.buyUnlock() }
+                } label: {
                     ZStack {
-                        Text("Unlock PRO").opacity(store.busy ? 0 : 1)
-                        if store.busy { ProgressView().tint(Self.night) }
+                        Text("Unlock PRO").opacity(unlockSpins ? 0 : 1)
+                        if unlockSpins { ProgressView().tint(Self.night) }
                     }
                     .font(.system(.headline, design: .rounded))
                     .foregroundStyle(Self.night)
@@ -207,8 +226,15 @@ struct PurchasesView: View {
                 .disabled(store.busy)
                 .accessibilityIdentifier("bokki.filter.purchases.unlock")
                 if store.access == .notStarted {
-                    Button { Task { await store.startTrial() } } label: {
-                        Text("Try it free for 7 days")
+                    let trialSpins = PurchaseButton.trial.spins(pressed: pressed, busy: store.busy)
+                    Button {
+                        pressed = .trial
+                        Task { await store.startTrial() }
+                    } label: {
+                        ZStack {
+                            Text("Try it free for 7 days").opacity(trialSpins ? 0 : 1)
+                            if trialSpins { ProgressView().tint(.white) }
+                        }
                             .font(.system(.subheadline, design: .rounded, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity, minHeight: 48)
@@ -216,6 +242,12 @@ struct PurchasesView: View {
                     }
                     .disabled(store.busy)
                     .accessibilityIdentifier("bokki.filter.purchases.trial")
+                    Text(PurchaseButton.trialConfirmNote)
+                        .font(.system(.footnote, design: .rounded))
+                        .foregroundStyle(Self.soft)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityIdentifier("bokki.filter.purchases.trialconfirm")
                 } else if store.access == .expired {
                     Text("Your free trial has ended.").font(.footnote).foregroundStyle(Self.soft)
                 }
@@ -289,7 +321,10 @@ struct PurchasesView: View {
     private var footer: some View {
         VStack(spacing: 10) {
             HStack(spacing: 22) {
-                Button("Restore Purchases") { Task { await store.restore(); await reload() } }
+                Button("Restore Purchases") {
+                    pressed = nil
+                    Task { await store.restore(); await reload() }
+                }
                     .disabled(store.busy)
                     .accessibilityIdentifier("bokki.filter.purchases.restore")
                 Link("Manage", destination: URL(string: "https://apps.apple.com/account/billing")!)

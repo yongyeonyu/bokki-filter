@@ -6,9 +6,9 @@ export const MAX_BYTES = 600 * 1024;
 export const MAX_SIDE = 1080;
 
 /** Null when the photo is acceptable, else a short reason. */
-export function photoProblem(bytes) {
+export function photoProblem(bytes, { maxBytes = MAX_BYTES, maxSide = MAX_SIDE } = {}) {
   if (!(bytes instanceof Uint8Array) || bytes.length < 4) return "missing";
-  if (bytes.length > MAX_BYTES) return "too large";
+  if (bytes.length > maxBytes) return "too large";
   if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return "not a JPEG";
   let i = 2;
   let size = null;
@@ -30,6 +30,6 @@ export function photoProblem(bytes) {
     i += 2 + length;
   }
   if (!size || size.width === 0 || size.height === 0) return "broken";
-  if (Math.max(size.width, size.height) > MAX_SIDE) return "too large";
+  if (Math.max(size.width, size.height) > maxSide) return "too large";
   return null;
 }

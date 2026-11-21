@@ -19,6 +19,9 @@ actor MarketClient {
         let id: String?
         let nickname: String
         let country: String
+        /// The maker's profile photo, as a path on the market (`/v1/creators/<id>/avatar?v=<n>`): nil when there is none, when
+        /// it was hidden, or from an older server. Kept changeable so a photo the person reported goes from their screen at once.
+        var avatar: String? = nil
     }
 
     struct Filter: Codable, Sendable, Identifiable, Hashable {
@@ -29,7 +32,7 @@ actor MarketClient {
         let cityId: Int
         let cityCountry: String
         let official: Bool
-        let creator: Creator
+        var creator: Creator
         let baseId: String?
         /// Colour steps, folds or local tone: drawn only by iPhones with high performance on.
         let advanced: Bool?
@@ -98,6 +101,8 @@ actor MarketClient {
         let blocked: [String]?
         /// The newest points earned and spent, newest first. Nil from a server older than the history.
         let history: [PointsEntry]?
+        /// The person's own profile photo, as a path on the market; nil when there is none (or from an older server).
+        let avatar: String?
     }
 
     /// One line of the points history.
@@ -185,6 +190,49 @@ actor MarketClient {
         struct Done: Decodable { let deleted: Bool }
         let _: Done = try await send("DELETE", "/v1/me")
         keychain.save(nil)
+    }
+
+    /// Sets the profile photo: `jpeg` as AvatarPhoto makes it (square, 512 px at most, no metadata). The account comes back.
+    func setAvatar(jpeg: Data) async throws -> Me {
+        try await send("PUT", "/v1/me/avatar", body: jpeg, contentType: "image/jpeg")
+    }
+
+    func removeAvatar() async throws -> Me { try await send("DELETE", "/v1/me/avatar") }
+
+    /// Reports a maker's profile photo, for the same reasons as a look.
+    func reportAvatar(creatorID: String, reason: String) async throws {
+        struct Done: Decodable { let reported: Bool }
+        let _: Done = try await send("POST", "/v1/creators/\(safe(creatorID))/avatar/report", json: ["reason": reason])
+    }
+
+    /// The full address of a profile photo the server named, or nil for anything that is not one (another host, another page).
+    nonisolated func avatarURL(_ path: String?) -> URL? {
+        guard let base, let path else { return nil }
+        return Self.avatarURL(path: path, base: base)
+    }
+
+    nonisolated static func avatarURL(path: String, base: URL) -> URL? {
+        guard path.hasPrefix("/v1/creators/"), let parts = URLComponents(string: path), parts.scheme == nil, parts.host == nil else { return nil }
+        let segments = parts.path.split(separator: "/", omittingEmptySubsequences: false)
+        guard segments.count == 5, segments[0].isEmpty, segments[1] == "v1", segments[2] == "creators", !segments[3].isEmpty,
+              segments[3].allSatisfy(\.isHexDigit), segments[4] == "avatar" else { return nil }
+        let versionOK = (parts.queryItems ?? []).allSatisfy { item in
+            item.name == "v" && (item.value ?? "").allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+        }
+        guard versionOK, parts.fragment == nil else { return nil }
+        return URL(string: path, relativeTo: base)?.absoluteURL
+    }
+
+    /// A profile photo's bytes. Kept with the card photos, so a list scrolled again does not download them again.
+    func avatar(_ path: String) async throws -> Data {
+        guard let url = avatarURL(path) else { throw Failure(code: "photo", message: "The photo can't be shown.") }
+        if let kept = photos.value(for: path) { return kept }
+        let (data, response) = try await load(URLRequest(url: url))
+        guard (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty, data.count <= AvatarPhoto.maxBytes * 2 else {
+            throw Failure(code: "photo", message: "The photo can't be shown.")
+        }
+        photos.store(data, for: path)
+        return data
     }
 
     func confirmPaid(signedTransaction: String) async throws {

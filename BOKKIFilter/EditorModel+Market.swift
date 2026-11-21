@@ -21,6 +21,12 @@ struct MarketState {
     var busy = false
     /// Points arrived since the market was last open: a dot on the Market chip.
     var hasNews = false
+    /// The open maker's page as the server has it now (its profile photo may be newer than the card's).
+    var creatorPage: MarketClient.Creator?
+    /// A profile photo going up or being taken away: the circle shows a spinner and waits.
+    var avatarBusy = false
+    /// What went wrong with the profile photo last, in the server's words; shown under the circle.
+    var avatarError: String?
 }
 
 extension EditorModel {
@@ -169,10 +175,12 @@ extension EditorModel {
     /// Loads one maker's page into `market.creatorFilters`; what went wrong comes back as text.
     func loadCreatorPage(_ creator: MarketClient.Creator) async -> String? {
         market.creatorFilters = []
+        market.creatorPage = nil
         guard let id = creator.id else { return nil }
         do {
             let page = try await marketClient.creator(id)
             market.creatorFilters = page.filters
+            market.creatorPage = page.creator
             return nil
         } catch {
             return error.localizedDescription
@@ -285,6 +293,71 @@ extension EditorModel {
             removeMarketFilters { $0.id == filter.id }
             message = "Thanks. We'll take a look."
         }
+    }
+
+    // MARK: Profile photo
+
+    /// Makes the profile photo from the picked file and puts it on the account (made first when there is none, with the terms
+    /// accepted the way a like accepts them). A problem comes back as text and is kept in `market.avatarError`.
+    @discardableResult
+    func setAvatar(fromFile data: Data) async -> String? {
+        guard !market.avatarBusy else { return nil }
+        market.avatarBusy = true
+        market.avatarError = nil
+        defer { market.avatarBusy = false }
+        let jpeg = await Task.detached(priority: .userInitiated) { AvatarPhoto.jpeg(fromFile: data) }.value
+        guard let jpeg else {
+            market.avatarError = Self.avatarPhotoMessage
+            return market.avatarError
+        }
+        return await avatarChange { try await self.marketClient.setAvatar(jpeg: jpeg) }
+    }
+
+    nonisolated static let avatarPhotoMessage = "This photo can't be used. Try another one."
+
+    /// Takes the profile photo away. A problem comes back as text, as for setting one.
+    @discardableResult
+    func removeAvatar() async -> String? {
+        guard !market.avatarBusy else { return nil }
+        market.avatarBusy = true
+        market.avatarError = nil
+        defer { market.avatarBusy = false }
+        return await avatarChange { try await self.marketClient.removeAvatar() }
+    }
+
+    /// Runs one profile photo change with the account ready. The answer is kept only while it is still the same account
+    /// (deleting it meanwhile wins).
+    private func avatarChange(_ work: @escaping () async throws -> MarketClient.Me) async -> String? {
+        do {
+            try await connectMarket()
+            if market.me?.acceptedTerms != true { market.me = try await marketClient.update(acceptTerms: true) }
+            let account = market.me?.id
+            let me = try await work()
+            guard await marketClient.hasAccount, account == nil || market.me?.id == account else { return nil }
+            market.me = me
+            return nil
+        } catch {
+            market.avatarError = error.localizedDescription
+            return market.avatarError
+        }
+    }
+
+    /// Reports a maker's profile photo; it goes from this person's screen at once, like a reported look.
+    func reportAvatar(of creator: MarketClient.Creator, reason: String) async {
+        guard let id = creator.id else { return }
+        await marketAction {
+            if market.me?.acceptedTerms != true { market.me = try await marketClient.update(acceptTerms: true) }
+            try await marketClient.reportAvatar(creatorID: id, reason: reason)
+            hideAvatar(of: id)
+            message = "Thanks. We'll take a look."
+        }
+    }
+
+    /// Shows the person symbol instead of `id`'s photo everywhere it is on screen now.
+    func hideAvatar(of id: String) {
+        for i in market.filters.indices where market.filters[i].creator.id == id { market.filters[i].creator.avatar = nil }
+        for i in market.creatorFilters.indices where market.creatorFilters[i].creator.id == id { market.creatorFilters[i].creator.avatar = nil }
+        if market.creatorPage?.id == id { market.creatorPage?.avatar = nil }
     }
 
     // MARK: Blocking (kept on this device)

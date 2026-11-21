@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// What the points history says, kept apart from the view so it can be tested.
@@ -41,6 +42,13 @@ struct PointsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var loading = true
     @State private var hasAccount = true
+    @State private var picking = false
+    @State private var picked: PhotosPickerItem?
+    @State private var choosingAvatar = false
+    /// The market rules, shown once before a first photo goes up (a profile photo is public, like a shared look).
+    @State private var showingRules = false
+    /// The picked photo is being read from the library (before it goes up).
+    @State private var reading = false
 
     var body: some View {
         NavigationStack {
@@ -85,6 +93,7 @@ struct PointsView: View {
         }
         .accessibilityIdentifier("bokki.filter.points")
         .task {
+            model.market.avatarError = nil
             hasAccount = await model.marketClient.hasAccount
             if hasAccount { await model.refreshMarketAccount() }
             loading = false
@@ -94,10 +103,14 @@ struct PointsView: View {
     private var header: some View {
         Section {
             VStack(spacing: 8) {
-                Image(systemName: "person.crop.circle.fill")
-                    .font(.system(size: 56))
-                    .foregroundStyle(Style.ink)
-                    .accessibilityHidden(true)
+                avatarButton
+                if let error = model.market.avatarError {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(Style.rose)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("bokki.filter.profile.avatar.error")
+                }
                 let name = model.profileNickname
                 Text(name.isEmpty ? "No nickname yet" : name)
                     .font(.system(.title2, design: .rounded).weight(.bold))
@@ -112,6 +125,64 @@ struct PointsView: View {
             .padding(.vertical, 6)
         }
         .listRowBackground(Color.clear)
+    }
+
+    /// The profile photo: tap to choose one; with one set, Choose Photo or Remove Photo. A spinner while it goes up.
+    private var avatarButton: some View {
+        let path = model.market.me?.avatar
+        let busy = reading || model.market.avatarBusy
+        return Button {
+            if path != nil { choosingAvatar = true } else { choosePhoto() }
+        } label: {
+            MarketAvatar(model: model, path: path, size: 72, symbolColor: Style.ink)
+                .opacity(busy ? 0.4 : 1)
+                .overlay { if busy { ProgressView() } }
+                .frame(width: 76, height: 76)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(busy)
+        .accessibilityLabel("Profile photo")
+        .accessibilityValue(busy ? "Uploading" : (path == nil ? "None" : "Set"))
+        .accessibilityHint("Shown with your looks on the Filter Market")
+        .accessibilityIdentifier("bokki.filter.profile.avatar")
+        .confirmationDialog("Profile photo", isPresented: $choosingAvatar, titleVisibility: .hidden) {
+            Button("Choose Photo") { choosePhoto() }
+            Button("Remove Photo", role: .destructive) { Task { await model.removeAvatar() } }
+        }
+        .alert("Your photo is public", isPresented: $showingRules) {
+            Button("Choose Photo") { picking = true }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(Self.rulesText)
+        }
+        .photosPicker(isPresented: $picking, selection: $picked, matching: .images)
+        .onChange(of: picked) {
+            guard let item = picked else { return }
+            picked = nil
+            reading = true
+            model.market.avatarError = nil
+            Task {
+                defer { reading = false }
+                do {
+                    guard let data = try await item.loadTransferable(type: Data.self) else {
+                        model.market.avatarError = EditorModel.avatarPhotoMessage
+                        return
+                    }
+                    reading = false
+                    await model.setAvatar(fromFile: data)
+                } catch {
+                    model.market.avatarError = "The photo can't be opened. Try another one."
+                }
+            }
+        }
+    }
+
+    static let rulesText = "Your profile photo is shown with your looks on the Filter Market. No nudity, hate, harassment, or photos of people who didn't agree to be shared. Photos that break these rules are removed and the account can be blocked."
+
+    /// The picker, after the rules the first time.
+    private func choosePhoto() {
+        if model.market.me?.acceptedTerms == true { picking = true } else { showingRules = true }
     }
 
     private func section(_ title: String, _ entries: [MarketClient.PointsEntry], empty: String) -> some View {

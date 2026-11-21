@@ -100,6 +100,22 @@ struct RefundNoticeTests {
         #expect(PurchaseRecord.sorted([old, new]) == [new, old])
     }
 
+    @Test func everyLockedToolSaysItIsPRO() {
+        for tool in EditorModel.ProTool.allCases {
+            #expect(tool.notice.hasSuffix("part of PRO."))
+        }
+        #expect(Set(EditorModel.ProTool.allCases.map(\.notice)).count == EditorModel.ProTool.allCases.count)
+    }
+
+    @Test func onlyThePressedPurchaseButtonSpins() {
+        #expect(PurchaseButton.trial.spins(pressed: .trial, busy: true))
+        #expect(!PurchaseButton.unlock.spins(pressed: .trial, busy: true))
+        #expect(!PurchaseButton.trial.spins(pressed: .trial, busy: false))
+        // Restore clears the pressed button, so neither purchase button spins for it.
+        #expect(!PurchaseButton.unlock.spins(pressed: nil, busy: true))
+        #expect(!PurchaseButton.trial.spins(pressed: nil, busy: true))
+    }
+
     @Test func thePlanRowSaysWhereThePersonIs() {
         #expect(PurchasesView.status(for: .unlocked).title == "PRO is unlocked")
         #expect(PurchasesView.status(for: .expired).detail == "Your free trial has ended.")

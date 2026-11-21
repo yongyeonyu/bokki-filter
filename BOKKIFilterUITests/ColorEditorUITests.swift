@@ -163,13 +163,24 @@ final class ColorEditorUITests: XCTestCase {
         XCTAssertEqual(app.switches["bokki.filter.light.trails"].value as? String, "1")
     }
 
-    func testWithoutPROTheEditorOpensThePurchaseScreen() {
+    /// Without PRO the tools are dimmed; a tap says they are PRO in one line and opens nothing (대표 2026-11-21).
+    func testWithoutPROTheToolsSayTheyArePRO() {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "expired", "-BokkiDemoPhoto"]
         app.launch()
-        let palette = app.buttons["bokki.filter.color"]
-        XCTAssertTrue(palette.waitForExistence(timeout: 60))
-        palette.tap()
-        XCTAssertTrue(app.otherElements["bokki.filter.paywall"].waitForExistence(timeout: 10))
+        let light = app.buttons["bokki.filter.light"]
+        XCTAssertTrue(light.waitForExistence(timeout: 60))
+        light.tap()
+        let status = app.descendants(matching: .any)["bokki.filter.status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue(status.label.contains("part of PRO"), status.label)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "proToolsLocked"
+        shot.lifetime = .keepAlways
+        add(shot)
+        XCTAssertFalse(app.otherElements["bokki.filter.paywall"].exists)
+        XCTAssertFalse(app.switches["bokki.filter.light.trails"].exists)
+        app.buttons["bokki.filter.color"].tap()
+        XCTAssertFalse(app.otherElements["bokki.filter.paywall"].waitForExistence(timeout: 2))
     }
 }

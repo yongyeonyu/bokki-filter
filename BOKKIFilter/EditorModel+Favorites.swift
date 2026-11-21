@@ -65,6 +65,28 @@ extension EditorModel {
         return false
     }
 
+    /// The tool buttons under the look's name that are PRO. Without PRO they are dimmed, and a tap says so in one line
+    /// instead of opening the purchase screen (대표 2026-11-21).
+    enum ProTool: CaseIterable {
+        case light, cutout, colour, saveLook
+
+        var notice: String {
+            switch self {
+            case .light: "Light effects are part of PRO."
+            case .cutout: "Cut-out is part of PRO."
+            case .colour: "Colour editing is part of PRO."
+            case .saveLook: "Saving new looks is part of PRO."
+            }
+        }
+    }
+
+    /// True when the tool may open; otherwise the one-line notice shows.
+    func proTool(_ tool: ProTool) -> Bool {
+        guard !store.hasPro else { return true }
+        showStatus(tool.notice)
+        return false
+    }
+
     func openLight() {
         guard requirePro() else { return }
         showsLight = true

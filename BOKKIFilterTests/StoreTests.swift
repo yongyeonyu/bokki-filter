@@ -293,6 +293,17 @@ struct StoreKitTests {
         #expect(store.canExport == false)
     }
 
+    /// The launch purchase screen is decided from the entitlements alone, before the products come from the network.
+    @Test func accessIsKnownBeforeTheProductsLoad() async {
+        let store = await makeStore()
+        var seen: [(Access, Bool)] = []
+        await store.load(accessKnown: { seen.append((store.access, store.unlockProduct != nil)) })
+        #expect(seen.count == 1)
+        #expect(seen.first?.0 == .notStarted)
+        #expect(seen.first?.1 == false)
+        #expect(store.unlockProduct != nil)
+    }
+
     @Test func startingTheTrialThenRunningOut() async {
         let store = await makeStore()
         await store.load()

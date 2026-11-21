@@ -5,6 +5,8 @@ import SwiftUI
 struct PaywallView: View {
     let store: Store
     @Environment(\.dismiss) private var dismiss
+    /// The button the person pressed; only it shows the spinner while the App Store works.
+    @State private var pressed: PurchaseButton?
 
     private var starting: Bool { store.access != .expired }
 
@@ -78,21 +80,22 @@ struct PaywallView: View {
                 ProgressView().tint(Style.ink).frame(minHeight: 58)
                     .accessibilityIdentifier("bokki.filter.paywall.loading")
             } else if store.unlockProduct == nil && store.trialProduct == nil {
-                action("Try Again", primary: true, id: "retry") { await store.loadProducts() }
+                action("Try Again", primary: true, id: .retry) { await store.loadProducts() }
             } else {
                 if starting {
-                    action("Start 7-Day Free Trial", primary: true, id: "trial") { await store.startTrial() }
+                    action("Start 7-Day Free Trial", primary: true, id: .trial) { await store.startTrial() }
                     Text(trialNote)
                         .font(.system(.footnote, design: .rounded))
                         .foregroundStyle(Style.faded)
                         .multilineTextAlignment(.center)
                         .accessibilityIdentifier("bokki.filter.paywall.trialnote")
-                    action(unlockTitle, primary: false, id: "unlock") { await store.buyUnlock() }
+                    action(unlockTitle, primary: false, id: .unlock) { await store.buyUnlock() }
                 } else {
-                    action(unlockTitle, primary: true, id: "unlock") { await store.buyUnlock() }
+                    action(unlockTitle, primary: true, id: .unlock) { await store.buyUnlock() }
                 }
             }
             Button {
+                pressed = nil
                 Task { await store.restore() }
             } label: {
                 Text("Restore Purchases")
@@ -123,6 +126,10 @@ struct PaywallView: View {
     }
 
     private var trialNote: String {
+        "\(PurchaseButton.trialConfirmNote) \(afterTrialNote)"
+    }
+
+    private var afterTrialNote: String {
         guard let price = store.unlockProduct?.displayPrice else {
             return "Free for 7 days. After that, previews stay free and a single photo saves with a small watermark; the rest needs a one-time unlock."
         }
@@ -135,13 +142,15 @@ struct PaywallView: View {
         return "Unlock for \(price)"
     }
 
-    private func action(_ title: String, primary: Bool, id: String, run: @escaping () async -> Void) -> some View {
-        Button {
+    private func action(_ title: String, primary: Bool, id: PurchaseButton, run: @escaping () async -> Void) -> some View {
+        let spins = id.spins(pressed: pressed, busy: store.busy)
+        return Button {
+            pressed = id
             Task { await run() }
         } label: {
             ZStack {
-                Text(title).opacity(store.busy ? 0 : 1)
-                if store.busy { ProgressView().tint(primary ? .white : Style.ink) }
+                Text(title).opacity(spins ? 0 : 1)
+                if spins { ProgressView().tint(primary ? .white : Style.ink) }
             }
             .font(.system(.headline, design: .rounded))
             .foregroundStyle(primary ? Color.white : Style.ink)
@@ -153,7 +162,7 @@ struct PaywallView: View {
         }
         .disabled(store.busy)
         .hoverEffect(.lift)
-        .accessibilityIdentifier("bokki.filter.paywall.\(id)")
+        .accessibilityIdentifier("bokki.filter.paywall.\(id.rawValue)")
     }
 }
 

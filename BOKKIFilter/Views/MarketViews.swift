@@ -7,6 +7,7 @@ struct MarketView: View {
     @Bindable var model: EditorModel
     @Environment(\.dismiss) private var dismiss
     @State private var reporting: MarketClient.Filter?
+    @State private var reportingAvatar: MarketClient.Creator?
     @State private var creatorShown: MarketClient.Creator?
     @State private var registering: MarketClient.Filter?
     @State private var choosingShare = false
@@ -85,6 +86,7 @@ struct MarketView: View {
             }
             .navigationDestination(isPresented: $model.market.showsAccount) { MarketAccountView(model: model) }
             .modifier(ReportDialog(model: model, reporting: $reporting))
+            .modifier(AvatarReportDialog(model: model, reporting: $reportingAvatar))
             .sheet(item: $creatorShown) { CreatorView(model: model, creator: $0) }
             .sheet(item: $detail) { MarketDetailView(model: model, filter: $0) }
             .sheet(isPresented: $choosingShare, onDismiss: {
@@ -104,7 +106,8 @@ struct MarketView: View {
     private func card(_ filter: MarketClient.Filter, featured: Bool) -> some View {
         MarketCard(model: model, filter: filter, featured: featured, report: { reporting = filter },
                    openCreator: { creatorShown = filter.creator }, block: { model.block(filter.creator) },
-                   register: { registering = filter }, open: { detail = filter })
+                   register: { registering = filter }, open: { detail = filter },
+                   reportAvatar: { reportingAvatar = filter.creator })
     }
 }
 
@@ -316,10 +319,54 @@ private struct ReportDialog: ViewModifier {
     func body(content: Content) -> some View {
         content.confirmationDialog("Report this look", isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } }),
                                    titleVisibility: .visible, presenting: reporting) { filter in
-            ForEach([("offensive", "Hateful or offensive"), ("sexual", "Sexual"), ("personal", "Shows someone without their consent"),
-                     ("spam", "Spam"), ("other", "Something else")], id: \.0) { reason in
+            ForEach(Self.reasons, id: \.0) { reason in
                 Button(reason.1, role: .destructive) { Task { await model.reportMarketFilter(filter, reason: reason.0) } }
             }
+        }
+    }
+
+    static let reasons = [("offensive", "Hateful or offensive"), ("sexual", "Sexual"), ("personal", "Shows someone without their consent"),
+                          ("spam", "Spam"), ("other", "Something else")]
+}
+
+/// Reporting a maker's profile photo: the same reasons as a look.
+private struct AvatarReportDialog: ViewModifier {
+    let model: EditorModel
+    @Binding var reporting: MarketClient.Creator?
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Report this profile photo", isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } }),
+                                   titleVisibility: .visible, presenting: reporting) { creator in
+            ForEach(ReportDialog.reasons, id: \.0) { reason in
+                Button(reason.1, role: .destructive) { Task { await model.reportAvatar(of: creator, reason: reason.0) } }
+            }
+        }
+    }
+}
+
+/// A maker's round profile photo, or the person symbol when there is none (or it can't be loaded).
+struct MarketAvatar: View {
+    let model: EditorModel
+    let path: String?
+    let size: CGFloat
+    var symbolColor: Color = Style.faded
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Image(systemName: "person.crop.circle.fill").resizable().scaledToFit().foregroundStyle(symbolColor)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
+        .task(id: path) {
+            image = nil
+            guard let path, let data = try? await model.marketClient.avatar(path), !Task.isCancelled else { return }
+            image = UIImage(data: data)
         }
     }
 }
@@ -334,17 +381,30 @@ struct CreatorView: View {
     @State private var loading = true
     @State private var error: String?
     @State private var reporting: MarketClient.Filter?
+    @State private var reportingAvatar: MarketClient.Creator?
     @State private var detail: MarketClient.Filter?
+    /// The maker as the server has them now: the card's copy until the page loads.
+    private var shown: MarketClient.Creator { model.market.creatorPage.flatMap { $0.id == creator.id ? $0 : nil } ?? creator }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
+                    VStack(spacing: 8) {
+                        MarketAvatar(model: model, path: shown.avatar, size: 72, symbolColor: Style.ink)
+                        Text("\(CityNames.flag(for: shown.country)) \(shown.nickname)")
+                            .font(.system(.title3, design: .rounded).weight(.bold))
+                            .foregroundStyle(Style.ink)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("bokki.filter.creator.header")
                     if let error { Text(error).font(.system(.footnote, design: .rounded)).frame(maxWidth: .infinity, alignment: .leading) }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 16, alignment: .top)], spacing: 22) {
                         ForEach(filters) { filter in
                             MarketCard(model: model, filter: filter, featured: false, report: { reporting = filter }, openCreator: nil,
-                                       block: { model.block(creator); dismiss() }, register: nil, open: { detail = filter })
+                                       block: { model.block(creator); dismiss() }, register: nil, open: { detail = filter },
+                                       reportAvatar: { reportingAvatar = filter.creator })
                         }
                     }
                     if loading { ProgressView().padding() }
@@ -357,6 +417,7 @@ struct CreatorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.accessibilityIdentifier("bokki.filter.creator.done") } }
             .modifier(ReportDialog(model: model, reporting: $reporting))
+            .modifier(AvatarReportDialog(model: model, reporting: $reportingAvatar))
             .sheet(item: $detail) { MarketDetailView(model: model, filter: $0) }
         }
         .accessibilityIdentifier("bokki.filter.creator")
@@ -383,6 +444,8 @@ private struct MarketCard: View {
     let register: (() -> Void)?
     /// Opens the big preview (strength and the before/after line).
     var open: (() -> Void)?
+    /// Reports the maker's profile photo; nil where that isn't offered.
+    var reportAvatar: (() -> Void)?
     @State private var showsBefore = false
     @State private var confirmingDelete = false
     @State private var confirmingGet = false
@@ -426,10 +489,13 @@ private struct MarketCard: View {
                         // Made on a PRO look: needs PRO, or that look opened with points.
                         if model.marketBaseIsPro(filter.baseId) { ProBadge(size: 10) }
                     }
-                    Text("\(CityNames.flag(for: filter.creator.country)) \(filter.creator.nickname)")
-                        .font(.system(.footnote, design: .rounded))
-                        .foregroundStyle(Style.faded)
-                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        MarketAvatar(model: model, path: filter.creator.avatar, size: featured ? 22 : 18)
+                        Text("\(CityNames.flag(for: filter.creator.country)) \(filter.creator.nickname)")
+                            .font(.system(.footnote, design: .rounded))
+                            .foregroundStyle(Style.faded)
+                            .lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 0)
                 Menu {
@@ -513,6 +579,10 @@ private struct MarketCard: View {
         }
         if !isOwn {
             Button(role: .destructive, action: report) { Label("Report", systemImage: "flag") }
+            if let reportAvatar, filter.creator.avatar != nil, filter.creator.id != nil {
+                Button(role: .destructive, action: reportAvatar) { Label("Report Profile Photo", systemImage: "person.crop.circle.badge.exclamationmark") }
+                    .accessibilityIdentifier("bokki.filter.market.reportAvatar.\(filter.id)")
+            }
             Button(role: .destructive, action: block) { Label("Block \(filter.creator.nickname)", systemImage: "hand.raised") }
         }
     }

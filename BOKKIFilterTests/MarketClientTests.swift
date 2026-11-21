@@ -174,6 +174,92 @@ struct MarketClientTests {
         #expect(clean?.count == exif.count - 10, "only the 10-byte APP1 segment")
     }
 
+    private static let meJSON = #"{"id":"aaaaaaaaaaaaaaaaaaaaaaaa","nickname":"N","nicknameIsDefault":false,"nicknameChangeableAt":0,"country":"KR","acceptedTerms":true,"paid":false,"banned":false,"points":{"available":0,"pending":0},"unlocks":[],"filters":[],"registrations":[]"#
+
+    @Test func aProfilePhotoIsReadWhenThereAndMissingFromAnOlderServer() throws {
+        let old = try JSONDecoder().decode(MarketClient.Me.self, from: Data((Self.meJSON + "}").utf8))
+        #expect(old.avatar == nil)
+        let set = try JSONDecoder().decode(MarketClient.Me.self, from: Data((Self.meJSON + #","avatar":"/v1/creators/aaaaaaaaaaaaaaaaaaaaaaaa/avatar?v=3"}"#).utf8))
+        #expect(set.avatar == "/v1/creators/aaaaaaaaaaaaaaaaaaaaaaaa/avatar?v=3")
+        let hidden = try JSONDecoder().decode(MarketClient.Me.self, from: Data((Self.meJSON + #","avatar":null}"#).utf8))
+        #expect(hidden.avatar == nil)
+        let card = try JSONDecoder().decode(MarketClient.Filter.self, from: Data(Self.filterJSON.utf8))
+        #expect(card.creator.avatar == nil, "a card from an older server")
+        let withPhoto = Self.filterJSON.replacingOccurrences(of: #""country":"KR"}"#, with: #""country":"KR","avatar":"/v1/creators/aaaaaaaaaaaaaaaaaaaaaaaa/avatar?v=1"}"#)
+        #expect(try JSONDecoder().decode(MarketClient.Filter.self, from: Data(withPhoto.utf8)).creator.avatar == "/v1/creators/aaaaaaaaaaaaaaaaaaaaaaaa/avatar?v=1")
+        let page = try JSONDecoder().decode(MarketClient.CreatorPage.self, from: Data(#"{"creator":{"id":"aa","nickname":"U","country":"KR","avatar":"/v1/creators/aa/avatar?v=2"},"filters":[]}"#.utf8))
+        #expect(page.creator.avatar == "/v1/creators/aa/avatar?v=2")
+    }
+
+    @Test func aProfilePhotoGoesUpAsJPEGBytesAndComesOffAgain() async throws {
+        let (client, keychain) = client()
+        defer { keychain.save(nil) }
+        let token = String(repeating: "5a", count: 32)
+        keychain.save(token)
+        MarketStub.routes = ["PUT /v1/me/avatar": (200, Self.meJSON + #","avatar":"/v1/creators/aaaaaaaaaaaaaaaaaaaaaaaa/avatar?v=4"}"#),
+                             "DELETE /v1/me/avatar": (200, Self.meJSON + #","avatar":null}"#)]
+        let jpeg = Data([0xFF, 0xD8, 0xFF, 0xD9])
+        let me = try await client.setAvatar(jpeg: jpeg)
+        #expect(me.avatar == "/v1/creators/aaaaaaaaaaaaaaaaaaaaaaaa/avatar?v=4")
+        let request = try #require(MarketStub.sent.last)
+        #expect(request.httpMethod == "PUT" && request.url?.path == "/v1/me/avatar")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "image/jpeg")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer \(token)")
+        #expect(MarketStub.bodies.last == jpeg, "the bytes as they are, no form around them")
+        let gone = try await client.removeAvatar()
+        #expect(gone.avatar == nil && MarketStub.sent.last?.httpMethod == "DELETE" && MarketStub.sent.last?.url?.path == "/v1/me/avatar")
+    }
+
+    @Test func aRefusedProfilePhotoSaysWhyInTheServersWords() async throws {
+        let (client, keychain) = client()
+        defer { keychain.save(nil) }
+        keychain.save(String(repeating: "6b", count: 32))
+        MarketStub.routes = ["PUT /v1/me/avatar": (429, #"{"error":"tooMany","message":"You can change your photo 10 times a day."}"#)]
+        await #expect(throws: MarketClient.Failure(code: "tooMany", message: "You can change your photo 10 times a day.")) {
+            _ = try await client.setAvatar(jpeg: Data([0xFF, 0xD8]))
+        }
+    }
+
+    @Test func aProfilePhotoIsReportedByTheMakersAccountWithAReason() async throws {
+        let (client, keychain) = client()
+        defer { keychain.save(nil) }
+        keychain.save(String(repeating: "7c", count: 32))
+        let id = "bbbbbbbbbbbbbbbbbbbbbbbb"
+        MarketStub.routes = ["POST /v1/creators/\(id)/avatar/report": (200, #"{"reported":true}"#)]
+        try await client.reportAvatar(creatorID: id, reason: "sexual")
+        let request = try #require(MarketStub.sent.last)
+        #expect(request.httpMethod == "POST" && request.url?.path == "/v1/creators/\(id)/avatar/report")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        let body = try #require(MarketStub.bodies.last)
+        #expect((try JSONSerialization.jsonObject(with: body) as? [String: String]) == ["reason": "sexual"])
+        MarketStub.routes = ["POST /v1/creators/\(id)/avatar/report": (400, #"{"error":"self","message":"That's your own photo."}"#)]
+        await #expect(throws: MarketClient.Failure(code: "self", message: "That's your own photo.")) {
+            try await client.reportAvatar(creatorID: id, reason: "spam")
+        }
+    }
+
+    @Test func onlyAProfilePhotoPathOnTheMarketBecomesAnAddress() {
+        let base = URL(string: "https://market.test")!
+        #expect(MarketClient.avatarURL(path: "/v1/creators/abc123/avatar?v=7", base: base)?.absoluteString == "https://market.test/v1/creators/abc123/avatar?v=7")
+        #expect(MarketClient.avatarURL(path: "/v1/creators/abc123/avatar", base: base) != nil)
+        #expect(MarketClient.avatarURL(path: "https://elsewhere.test/v1/creators/abc/avatar", base: base) == nil, "another host")
+        #expect(MarketClient.avatarURL(path: "//elsewhere.test/v1/creators/abc/avatar", base: base) == nil)
+        #expect(MarketClient.avatarURL(path: "/v1/creators/../me/avatar", base: base) == nil)
+        #expect(MarketClient.avatarURL(path: "/v1/filters/abc/photo/after", base: base) == nil, "a card photo is not a profile photo")
+        #expect(MarketClient.avatarURL(path: "/v1/creators/abc/avatar?token=x", base: base) == nil)
+        #expect(MarketClient(base: nil).avatarURL("/v1/creators/abc/avatar") == nil, "no market, no address")
+    }
+
+    @Test func aProfilePhotoIsFetchedOnceAndAMissingOneIsAnError() async throws {
+        let (client, _) = client()
+        MarketStub.routes = ["GET /v1/creators/abc/avatar": (200, "JPEGBYTES")]
+        let data = try await client.avatar("/v1/creators/abc/avatar?v=1")
+        #expect(data == Data("JPEGBYTES".utf8))
+        _ = try await client.avatar("/v1/creators/abc/avatar?v=1")
+        #expect(MarketStub.sent.count == 1, "kept in memory")
+        await #expect(throws: MarketClient.Failure.self) { _ = try await client.avatar("/v1/creators/def/avatar?v=1") }
+    }
+
     @Test func aMarketWithNoServerSaysItOpensSoon() async {
         let closed = MarketClient(base: nil)
         await #expect(throws: MarketClient.Failure.closed) { _ = try await closed.filters(sort: "new", cursor: nil) }

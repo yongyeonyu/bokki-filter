@@ -19,7 +19,7 @@ before(async () => {
   mf = createTestHarness({ root: fileURLToPath(new URL("..", import.meta.url)), workers: [{
     configPath: "wrangler.toml",
     prebuiltWorkerDir: join(dir, "dist"),
-    secrets: { ADMIN_TOKEN: ADMIN, IP_SALT: "test", ALLOW_UNVERIFIED_UNLOCK: "1" },
+    secrets: { ADMIN_TOKEN: ADMIN, IP_SALT: "test", ALLOW_UNVERIFIED_UNLOCK: "1", AVATAR_KEY: btoa(String.fromCharCode(...Array.from({ length: 32 }, (_, i) => i * 7 + 3))) },
   }] });
   await mf.listen();
   env = await mf.getWorker().getEnv();
@@ -36,7 +36,7 @@ after(async () => {
 });
 
 let ipCounter = 0;
-async function call(method, path, { token, body, form, ip } = {}) {
+async function call(method, path, { token, body, form, raw, ip } = {}) {
   const headers = { "cf-connecting-ip": ip ?? `10.0.0.${++ipCounter % 250}` };
   if (token) headers.authorization = `Bearer ${token}`;
   let payload;
@@ -46,6 +46,7 @@ async function call(method, path, { token, body, form, ip } = {}) {
     headers["content-type"] = encoded.headers.get("content-type");
     payload = new Uint8Array(await encoded.arrayBuffer());
   }
+  else if (raw) { payload = raw; headers["content-type"] = "image/jpeg"; }
   else if (body !== undefined) { payload = JSON.stringify(body); headers["content-type"] = "application/json"; }
   const response = await mf.fetch(path, { method, headers, body: payload });
   const type = response.headers.get("content-type") ?? "";
@@ -537,4 +538,113 @@ test("one purchase confirmed on four accounts at once opens three at most", asyn
   // The same account confirming again still works.
   const first = owners[results.findIndex((r) => r.status === 200)];
   assert.equal((await call("POST", "/v1/me/paid", { token: first.token, body: { signedTransaction: claim } })).status, 200);
+});
+
+// MARK: Profile photos
+
+const bytesOf = async (response) => new Uint8Array(await response.arrayBuffer());
+
+test("a profile photo is stored encrypted, served back as the same JPEG, and shown next to the maker", async () => {
+  const a = await newAccount();
+  await staff(a.id);
+  const photo = jpeg(512, 512);
+  const set = await call("PUT", "/v1/me/avatar", { token: a.token, raw: photo });
+  assert.equal(set.status, 200, JSON.stringify(set.data));
+  assert.match(set.data.avatar, new RegExp(`^/v1/creators/${a.id}/avatar\\?v=\\d+$`));
+  assert.equal(set.data.avatarHidden, false);
+  // What R2 holds is not the photo: no JPEG start, and longer by the IV and the tag.
+  const stored = await bytesOf(await env.PHOTOS.get(`avatars/${a.id}.bin`));
+  assert.notDeepEqual(stored.slice(0, 2), new Uint8Array([0xff, 0xd8]));
+  assert.equal(stored.length, photo.length + 12 + 16);
+  const served = await mf.fetch(set.data.avatar);
+  assert.equal(served.status, 200);
+  assert.equal(served.headers.get("content-type"), "image/jpeg");
+  assert.match(served.headers.get("cache-control"), /^private/);
+  assert.deepEqual(await bytesOf(served), photo);
+  // On the market: lists, one look, the maker's page.
+  const made = await call("POST", "/v1/filters", { token: a.token, form: uploadForm() });
+  assert.equal(made.data.creator.avatar, set.data.avatar);
+  const list = await call("GET", "/v1/filters?sort=new");
+  assert.equal(list.data.filters.find((f) => f.id === made.data.id).creator.avatar, set.data.avatar);
+  assert.equal((await call("GET", `/v1/filters/${made.data.id}`)).data.creator.avatar, set.data.avatar);
+  assert.equal((await call("GET", `/v1/creators/${a.id}`)).data.creator.avatar, set.data.avatar);
+  // A new photo is a new address.
+  const again = await call("PUT", "/v1/me/avatar", { token: a.token, raw: jpeg(400, 400) });
+  assert.notEqual(again.data.avatar, set.data.avatar);
+  assert.deepEqual(await bytesOf(await mf.fetch(again.data.avatar)), jpeg(400, 400));
+});
+
+test("profile photos: clean, small JPEGs only, from someone who accepted the terms", async () => {
+  const noTerms = await newAccount({ acceptTerms: false });
+  assert.equal((await call("PUT", "/v1/me/avatar", { token: noTerms.token, raw: jpeg(512, 512) })).data.error, "terms");
+  const a = await newAccount();
+  assert.equal((await call("PUT", "/v1/me/avatar", { token: a.token, raw: jpeg(512, 512, { exif: true }) })).data.error, "photo");
+  assert.equal((await call("PUT", "/v1/me/avatar", { token: a.token, raw: jpeg(1080, 1080) })).data.error, "photo");
+  assert.equal((await call("PUT", "/v1/me/avatar", { token: a.token, raw: new Uint8Array([1, 2, 3, 4, 5]) })).data.error, "photo");
+  assert.equal((await call("PUT", "/v1/me/avatar", { token: a.token, raw: new Uint8Array(400 * 1024) })).status, 413);
+  assert.equal((await call("PUT", "/v1/me/avatar", { raw: jpeg(512, 512) })).status, 401);
+  await db.prepare("UPDATE accounts SET banned = 1 WHERE id = ?").bind(a.id).run();
+  assert.equal((await call("PUT", "/v1/me/avatar", { token: a.token, raw: jpeg(512, 512) })).data.error, "banned");
+  assert.equal((await call("GET", "/v1/me", { token: a.token })).data.avatar, null);
+});
+
+test("one person's sealed photo can't be passed off as another's", async () => {
+  const a = await newAccount();
+  const b = await newAccount();
+  await call("PUT", "/v1/me/avatar", { token: a.token, raw: jpeg(300, 300) });
+  const bSet = await call("PUT", "/v1/me/avatar", { token: b.token, raw: jpeg(200, 200) });
+  await env.PHOTOS.put(`avatars/${b.id}.bin`, await bytesOf(await env.PHOTOS.get(`avatars/${a.id}.bin`)));
+  assert.equal((await mf.fetch(bSet.data.avatar)).status, 404);
+});
+
+test("three reports from settled accounts hide a profile photo from everyone but its owner; a new photo starts shown", async () => {
+  const owner = await newAccount();
+  const set = await call("PUT", "/v1/me/avatar", { token: owner.token, raw: jpeg(512, 512) });
+  assert.equal((await call("POST", `/v1/creators/${owner.id}/avatar/report`, { token: owner.token, body: { reason: "spam" } })).data.error, "self");
+  const fresh = await newAccount();
+  await call("POST", `/v1/creators/${owner.id}/avatar/report`, { token: fresh.token, body: { reason: "sexual" } });
+  for (let i = 0; i < 3; i++) {
+    const r = await newAccount();
+    await age(r.id, 2);
+    assert.equal((await call("POST", `/v1/creators/${owner.id}/avatar/report`, { token: r.token, body: { reason: "offensive" } })).status, 200);
+  }
+  assert.equal((await mf.fetch(set.data.avatar)).status, 404);
+  const ownView = await mf.fetch(set.data.avatar, { headers: { authorization: `Bearer ${owner.token}` } });
+  assert.equal(ownView.status, 200);
+  assert.equal(ownView.headers.get("cache-control"), "no-store");
+  const me = await call("GET", "/v1/me", { token: owner.token });
+  assert.equal(me.data.avatar, set.data.avatar);
+  assert.equal(me.data.avatarHidden, true);
+  assert.equal((await call("GET", `/v1/creators/${owner.id}`)).data.creator.avatar, null);
+  // The admin sees it with its reports, and decides.
+  const listed = await call("GET", "/v1/admin/avatars", { token: ADMIN });
+  const row = listed.data.avatars.find((x) => x.id === owner.id);
+  assert.equal(row.reports, 4);
+  assert.equal(row.hidden, true);
+  assert.equal((await mf.fetch(`/v1/admin/avatars/${owner.id}`, { headers: { authorization: `Bearer ${ADMIN}` } })).status, 200);
+  assert.equal((await call("POST", `/v1/admin/avatars/${owner.id}`, { token: ADMIN, body: { action: "show" } })).status, 200);
+  assert.equal((await mf.fetch(set.data.avatar)).status, 200);
+  assert.equal((await call("POST", `/v1/admin/avatars/${owner.id}`, { token: ADMIN, body: { action: "hide" } })).status, 200);
+  assert.equal((await mf.fetch(set.data.avatar)).status, 404);
+  const replaced = await call("PUT", "/v1/me/avatar", { token: owner.token, raw: jpeg(256, 256) });
+  assert.equal(replaced.data.avatarHidden, false);
+  assert.equal((await mf.fetch(replaced.data.avatar)).status, 200);
+  assert.equal((await call("POST", `/v1/admin/avatars/${owner.id}`, { token: ADMIN, body: { action: "remove" } })).status, 200);
+  assert.equal((await call("GET", "/v1/me", { token: owner.token })).data.avatar, null);
+  assert.equal(await env.PHOTOS.get(`avatars/${owner.id}.bin`), null);
+  assert.equal((await call("GET", "/v1/admin/avatars", { token: "b".repeat(40) })).status, 401);
+});
+
+test("removing the photo, or the whole account, takes the stored photo away", async () => {
+  const a = await newAccount();
+  const set = await call("PUT", "/v1/me/avatar", { token: a.token, raw: jpeg(512, 512) });
+  const removed = await call("DELETE", "/v1/me/avatar", { token: a.token });
+  assert.equal(removed.data.avatar, null);
+  assert.equal((await mf.fetch(set.data.avatar)).status, 404);
+  assert.equal(await env.PHOTOS.get(`avatars/${a.id}.bin`), null);
+  const b = await newAccount();
+  await call("PUT", "/v1/me/avatar", { token: b.token, raw: jpeg(512, 512) });
+  assert.notEqual(await env.PHOTOS.get(`avatars/${b.id}.bin`), null);
+  assert.equal((await call("DELETE", "/v1/me", { token: b.token })).status, 200);
+  assert.equal(await env.PHOTOS.get(`avatars/${b.id}.bin`), null);
 });

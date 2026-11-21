@@ -11,7 +11,7 @@
 | App Store Connect의 분류 | 항목 | 우리가 보내는 것 | 서버에 있는 곳 |
 |---|---|---|---|
 | 식별자 (Identifiers) | **사용자 ID (User ID)** | 마켓 계정의 무작위 ID, 토큰(해시만 보관), 닉네임(화면 이름). 닉네임은 Apple 정의의 "화면 이름·핸들"이라 이 항목이다 | `accounts` |
-| 사용자 콘텐츠 (User Content) | **사진 또는 비디오 (Photos or Videos)** | 공유한 룩의 미리보기 사진 2장(메타데이터 없이 새로 만든 사본) | R2 `bokki-market-photos` |
+| 사용자 콘텐츠 (User Content) | **사진 또는 비디오 (Photos or Videos)** | 공유한 룩의 미리보기 사진 2장과 프로필 사진(고른 경우, 512px 정사각형). 모두 메타데이터 없이 새로 만든 사본이고, 프로필 사진은 서버 키로 암호화해 둔다 | R2 `bokki-market-photos` |
 | 사용자 콘텐츠 | **기타 사용자 콘텐츠 (Other User Content)** | 공유한 룩(도시 이름, 색·효과 설정, 기본 룩), 좋아요, 받아 간 기록, 신고, 차단, 포인트, 등록 요청(고른 이름·국가) | `filters`, `likes`, `uses`, `reports`, `blocks`, `points`, `registrations` |
 | 구매 (Purchases) | **구매 내역 (Purchase History)** | 잠금 해제 구매의 거래 번호(서명된 구매 기록을 보내 서버가 Apple에 확인, 결제 정보는 받지 않음) | `accounts.paid_transaction` |
 
@@ -41,6 +41,7 @@ BOKKI Filter now has an optional Filter Market where people share looks they tun
 User-generated content (Guideline 1.2):
 - Shared looks come with two small preview photos made from the sharer's own photo. The photos are re-created from pixels (no EXIF or location). Before anyone can share, they accept the market rules, which forbid nudity, hate, harassment and photos of people who have not agreed.
 - Reporting: every look has a "…" menu with Report (reasons: hateful or offensive, sexual, shows someone without consent, spam, other).
+- Profile photos (optional): a person may pick one photo for their market profile; it is cropped and re-encoded on the device (no metadata) and shown next to their nickname. The same "…" menu has Report Profile Photo; three reports hide it, and the admin page lists every new profile photo.
 - Blocking: the same menu has Block <nickname>. Blocked people disappear from every list, on every device of that account.
 - A look reported by three accounts that are at least a day old and have accepted the rules is hidden automatically; the market operator has an admin page that lists every newly shared look with its photos and every report, and can hide a look or ban an account.
 - Contact: support@bokkiyaw.com, shown on the market screen.

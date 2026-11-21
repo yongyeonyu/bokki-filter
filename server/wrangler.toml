@@ -33,4 +33,6 @@ UNLOCK_PRODUCT_ID = "com.bokki.filter.unlock"
 #   ADMIN_TOKEN           the admin page's password, 32+ random characters
 #   IP_SALT               random; hashes IPs for the account-creation limit
 #   ASC_ISSUER_ID, ASC_KEY_ID, ASC_PRIVATE_KEY   App Store Server API key, to confirm the unlock with Apple
+#   AVATAR_KEY            32 random bytes, base64; encrypts profile photos in R2 (without it they are off). Never change it
+#                         once photos exist: the stored ones would no longer open.
 # Local runs read them from server/.dev.vars (not committed).
