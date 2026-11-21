@@ -10,10 +10,17 @@ enum ProLooks {
     /// FREE1120 (대표 2026-11-20): one look of each group free besides the plain tables, so the free version has a look of
     /// every kind: Rome (Warm), Los Angeles (Cinematic), Maldives (Cool), Berlin (Mono), Singapore (Art), Porto (Styles).
     /// Clean already has two free.
+    /// FREE20 (대표 2026-11-21): at least a fifth of each group free, rounded up — Miami and Prague (Cinematic), Nice (Cool),
+    /// Brussels and Rio (Styles) join them, the first ones of their group.
     static let alsoFree: Set<String> = [
         "shotguide-golden_years_film", "shotguide-hero_cinema", "shotguide-maldives_vivid",
         "shotguide-berlin_gray", "shotguide-singapore_neon", "shotguide-porto_film",
+        "shotguide-miami_neon", "shotguide-prague_dusk", "shotguide-nice_azure",
+        "shotguide-brussels_comic", "shotguide-rio_animation",
     ]
+
+    /// How many looks of a group of `count` are free at least: a fifth, rounded up.
+    static func freeShare(of count: Int) -> Int { (count + 4) / 5 }
 
     static func isPro(identifier id: String) -> Bool {
         if id == plainLook.id { return false }

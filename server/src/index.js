@@ -12,6 +12,12 @@ export const RULES = {
   pointsToSpend: 200,
   // 2026-11-20 (대표): ten points for a like and ten for a get; the day's cap stays at a hundred of them.
   pointsPerAction: 10,
+  // 2026-11-21 (대표): getting a look someone shared costs this many points (a look by the BOKKI team is free), once per
+  // person and look; the maker gets makerShare of them.
+  getPrice: 200,
+  makerShare: 100,
+  // The newest lines of the points history that /v1/me gives.
+  historyLength: 100,
   dailyEarnCap: 1000,
   newAccountHold: 24 * 60 * 60,
   hideAfterReports: 3,
@@ -167,12 +173,19 @@ async function balance(env, accountId) {
 
 async function me(request, env) {
   const a = await account(request, env);
-  const [points, unlocks, filters, registrations, blocks] = await Promise.all([
+  const [points, unlocks, filters, registrations, blocks, history] = await Promise.all([
     balance(env, a.id),
     env.DB.prepare("SELECT look_id FROM unlocks WHERE account_id = ?").bind(a.id).all(),
     env.DB.prepare("SELECT * FROM filters WHERE account_id = ? ORDER BY created_at DESC").bind(a.id).all(),
     env.DB.prepare("SELECT * FROM registrations WHERE account_id = ? ORDER BY created_at DESC").bind(a.id).all(),
     env.DB.prepare("SELECT blocked_id FROM blocks WHERE account_id = ?").bind(a.id).all(),
+    env.DB.prepare(
+      `SELECT p.delta, p.kind, p.ref, p.available_at, p.created_at, r.name AS registration_name,
+              COALESCE(fl.official_name, fl.city) AS filter_name
+       FROM points p LEFT JOIN registrations r ON r.id = p.ref AND p.kind IN ('registration', 'refund')
+       LEFT JOIN filters fl ON fl.id = substr(p.ref, 1, 24) AND p.kind IN ('purchase', 'sale')
+       WHERE p.account_id = ? ORDER BY p.created_at DESC, p.id DESC LIMIT ?`,
+    ).bind(a.id, RULES.historyLength).all(),
   ]);
   return json({
     id: a.id,
@@ -188,7 +201,17 @@ async function me(request, env) {
     filters: filters.results.map((f) => summary(f, a)),
     registrations: registrations.results.map(registrationOut),
     blocked: blocks.results.map((b) => b.blocked_id),
+    history: history.results.map(historyOut),
   });
+}
+
+/** One line of the points history: what earned or spent the points. Never who liked or got the look. */
+function historyOut(row) {
+  const out = { kind: row.kind, points: row.delta, at: row.created_at, availableAt: row.available_at };
+  if (row.kind === "unlock") out.look = row.ref.split(":").slice(1).join(":");
+  if (row.registration_name) out.name = row.registration_name;
+  if (row.filter_name) out.name = row.filter_name;
+  return out;
 }
 
 async function updateMe(request, env) {
@@ -269,6 +292,11 @@ function recount(env, filterId) {
 
 const creatorOf = (f) => ({ id: f.account_id, nickname: f.nickname, country: f.creator_country });
 
+/** What getting `f` costs: nothing for a look by the BOKKI team, `RULES.getPrice` for anyone else's. */
+function priceOf(f, creator) {
+  return (f.creator_staff ?? creator?.staff) ? 0 : RULES.getPrice;
+}
+
 function summary(f, creator) {
   let advanced = false;
   if (typeof f.recipe === "string") { try { advanced = needsHighPerformance(JSON.parse(f.recipe)); } catch {} }
@@ -285,6 +313,7 @@ function summary(f, creator) {
     baseId: f.base_id,
     likes: f.likes,
     uses: f.uses,
+    price: priceOf(f, creator),
     hidden: f.hidden !== 0,
     createdAt: f.created_at,
     photos: { after: `/v1/filters/${f.id}/photo/after`, before: `/v1/filters/${f.id}/photo/before` },
@@ -309,7 +338,7 @@ async function listFilters(request, env, url) {
   // A person's blocks hold on every list, whatever nickname the blocked account takes.
   const blocked = viewer ? "AND f.account_id NOT IN (SELECT blocked_id FROM blocks WHERE account_id = ?)" : "";
   const rows = await env.DB.prepare(
-    `SELECT f.*, a.nickname, a.country AS creator_country FROM filters f JOIN accounts a ON a.id = f.account_id
+    `SELECT f.*, a.nickname, a.country AS creator_country, a.staff AS creator_staff FROM filters f JOIN accounts a ON a.id = f.account_id
      WHERE f.hidden = 0 AND a.banned = 0 ${blocked} ORDER BY ${order} LIMIT ? OFFSET ?`,
   ).bind(...(viewer ? [viewer.id] : []), ...binds, RULES.pageSize + 1, offset).all();
   const page = rows.results.slice(0, RULES.pageSize);
@@ -319,10 +348,19 @@ async function listFilters(request, env, url) {
       .bind(viewer.id, ...page.map((f) => f.id)).all();
     liked = new Set(marks.results.map((m) => m.filter_id));
   }
+  const owned = await ownedOf(env, viewer, page);
   return json({
-    filters: page.map((f) => ({ ...summary(f, creatorOf(f)), liked: liked.has(f.id) })),
+    filters: page.map((f) => ({ ...summary(f, creatorOf(f)), liked: liked.has(f.id), owned: owned.has(f.id) })),
     next: rows.results.length > RULES.pageSize ? String(offset + RULES.pageSize) : null,
   });
+}
+
+/** The looks among `filters` the viewer can get again without paying: their own, and the ones they got before. */
+async function ownedOf(env, viewer, filters) {
+  if (!viewer || !filters.length) return new Set();
+  const rows = await env.DB.prepare(`SELECT filter_id FROM uses WHERE account_id = ? AND filter_id IN (${filters.map(() => "?").join(",")})`)
+    .bind(viewer.id, ...filters.map((f) => f.id)).all();
+  return new Set([...rows.results.map((r) => r.filter_id), ...filters.filter((f) => f.account_id === viewer.id).map((f) => f.id)]);
 }
 
 /** One maker's shown filters (the page behind a nickname on a card). */
@@ -331,7 +369,7 @@ async function creatorPage(request, env, id) {
   const maker = await env.DB.prepare("SELECT id, nickname, country, banned FROM accounts WHERE id = ?").bind(id).first();
   if (!maker || maker.banned) fail(404, "notFound", "That person is gone.");
   const rows = await env.DB.prepare(
-    `SELECT f.*, a.nickname, a.country AS creator_country FROM filters f JOIN accounts a ON a.id = f.account_id
+    `SELECT f.*, a.nickname, a.country AS creator_country, a.staff AS creator_staff FROM filters f JOIN accounts a ON a.id = f.account_id
      WHERE f.account_id = ? AND f.hidden = 0 ORDER BY f.created_at DESC LIMIT 60`,
   ).bind(id).all();
   const token = bearer(request);
@@ -343,9 +381,10 @@ async function creatorPage(request, env, id) {
       .bind(viewer.id, ...rows.results.map((f) => f.id)).all();
     liked = new Set(marks.results.map((m) => m.filter_id));
   }
+  const owned = await ownedOf(env, viewer, rows.results);
   return json({
     creator: { id: maker.id, nickname: maker.nickname, country: maker.country },
-    filters: rows.results.map((f) => ({ ...summary(f, creatorOf(f)), liked: liked.has(f.id) })),
+    filters: rows.results.map((f) => ({ ...summary(f, creatorOf(f)), liked: liked.has(f.id), owned: owned.has(f.id) })),
   });
 }
 
@@ -365,15 +404,17 @@ async function setBlock(request, env, id, on) {
 async function shownFilter(env, id) {
   if (!/^[0-9a-f]{24}$/.test(id)) fail(404, "notFound", "That filter is gone.");
   const f = await env.DB.prepare(
-    `SELECT f.*, a.nickname, a.country AS creator_country, a.banned FROM filters f JOIN accounts a ON a.id = f.account_id WHERE f.id = ?`,
+    `SELECT f.*, a.nickname, a.country AS creator_country, a.staff AS creator_staff, a.banned FROM filters f JOIN accounts a ON a.id = f.account_id WHERE f.id = ?`,
   ).bind(id).first();
   if (!f || f.hidden || f.banned) fail(404, "notFound", "That filter is gone.");
   return f;
 }
 
+/** One filter. The recipe comes only with a free look: a priced one is had through Get (`use`), which takes the points. */
 async function getFilter(env, id) {
   const f = await shownFilter(env, id);
-  return json({ ...summary(f, creatorOf(f)), recipe: JSON.parse(f.recipe) });
+  const out = summary(f, creatorOf(f));
+  return json(out.price > 0 ? out : { ...out, recipe: JSON.parse(f.recipe) });
 }
 
 async function photo(env, id, which, { admin = false } = {}) {
@@ -504,13 +545,38 @@ async function like(request, env, id, on) {
   return json({ liked: on, likes: row.likes });
 }
 
+/** Get: brings the recipe. A look by the BOKKI team, the person's own look and one they got before cost nothing; any other
+ *  look costs `RULES.getPrice` points the first time, `RULES.makerShare` of which go to its maker. The debit, the record of
+ *  the get and the maker's share are written together, and only when the balance covers the price. */
 async function use(request, env, id) {
   const a = await account(request, env, { write: true });
   const f = await shownFilter(env, id);
-  const added = await env.DB.prepare("INSERT OR IGNORE INTO uses (filter_id, account_id, created_at) VALUES (?, ?, ?)").bind(id, a.id, now()).run();
-  if (added.meta.changes) {
-    await env.DB.prepare("UPDATE filters SET uses = uses + 1 WHERE id = ?").bind(id).run();
-    await earn(env, f, a, "use");
+  const price = priceOf(f, creatorOf(f));
+  const own = f.account_id === a.id;
+  const had = await env.DB.prepare("SELECT 1 FROM uses WHERE filter_id = ? AND account_id = ?").bind(id, a.id).first();
+  if (price > 0 && !own && !had) {
+    const ref = `${id}:${a.id}`;
+    const t = now();
+    const [, added] = await env.DB.batch([
+      spend(env, a.id, "purchase", ref, price),
+      env.DB.prepare(
+        "INSERT OR IGNORE INTO uses (filter_id, account_id, created_at) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM points WHERE kind = 'purchase' AND ref = ?4)",
+      ).bind(id, a.id, t, ref),
+      env.DB.prepare(
+        `INSERT OR IGNORE INTO points (account_id, delta, kind, ref, available_at, created_at)
+         SELECT ?1, ?2, 'sale', ?3, ?4, ?4 WHERE EXISTS (SELECT 1 FROM points WHERE kind = 'purchase' AND ref = ?3)`,
+      ).bind(f.account_id, RULES.makerShare, ref, t),
+    ]);
+    if (!(await env.DB.prepare("SELECT 1 FROM uses WHERE filter_id = ? AND account_id = ?").bind(id, a.id).first())) {
+      fail(402, "points", `You need ${price} points to get this look.`);
+    }
+    if (added.meta.changes) await env.DB.prepare("UPDATE filters SET uses = uses + 1 WHERE id = ?").bind(id).run();
+  } else {
+    const added = await env.DB.prepare("INSERT OR IGNORE INTO uses (filter_id, account_id, created_at) VALUES (?, ?, ?)").bind(id, a.id, now()).run();
+    if (added.meta.changes) {
+      await env.DB.prepare("UPDATE filters SET uses = uses + 1 WHERE id = ?").bind(id).run();
+      await earn(env, f, a, "use");
+    }
   }
   return json({ ...summary(f, creatorOf(f)), recipe: JSON.parse(f.recipe) });
 }
@@ -542,13 +608,13 @@ async function report(request, env, id) {
 /** One statement: the points come off only when the balance covers them (D1 runs writes one at a time). Run in a batch with
  *  the record they pay for, so either both are written or neither. A debit that is already there (an earlier try that was cut
  *  short) is not taken twice. */
-function spend(env, accountId, kind, ref) {
+function spend(env, accountId, kind, ref, amount = RULES.pointsToSpend) {
   const t = now();
   return env.DB.prepare(
     `INSERT OR IGNORE INTO points (account_id, delta, kind, ref, available_at, created_at)
      SELECT ?1, ?2, ?3, ?4, ?5, ?5
      WHERE (SELECT COALESCE(SUM(delta), 0) FROM points WHERE account_id = ?1 AND available_at <= ?5) >= ?6`,
-  ).bind(accountId, -RULES.pointsToSpend, kind, ref, t, RULES.pointsToSpend);
+  ).bind(accountId, -amount, kind, ref, t, amount);
 }
 
 function refund(env, accountId, registrationId) {
@@ -703,7 +769,7 @@ async function adminRoute(request, env, url, parts) {
     const where = url.searchParams.get("recent") ? "1 = 1" : "f.reports > 0 OR f.hidden != 0";
     const order = url.searchParams.get("recent") ? "f.created_at DESC" : "f.reports DESC, f.created_at DESC";
     const rows = await env.DB.prepare(
-      `SELECT f.*, a.nickname, a.country AS creator_country, a.id AS creator_id, a.banned,
+      `SELECT f.*, a.nickname, a.country AS creator_country, a.staff AS creator_staff, a.id AS creator_id, a.banned,
               (SELECT GROUP_CONCAT(reason) FROM reports WHERE filter_id = f.id) AS reasons
        FROM filters f JOIN accounts a ON a.id = f.account_id WHERE ${where} ORDER BY ${order} LIMIT ${url.searchParams.get("recent") ? 50 : 200}`,
     ).all();

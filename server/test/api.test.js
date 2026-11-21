@@ -78,6 +78,8 @@ async function newAccount(extra = {}) {
 }
 
 const age = (id, days) => db.prepare("UPDATE accounts SET created_at = created_at - ? WHERE id = ?").bind(days * 86400, id).run();
+// A BOKKI team account: its looks are free to get, so a test about likes, gets or a recipe's contents reads them without points.
+const staff = (id) => db.prepare("UPDATE accounts SET staff = 1 WHERE id = ?").bind(id).run();
 const give = (id, points) => db.prepare("INSERT INTO points (account_id, delta, kind, ref, available_at, created_at) VALUES (?, ?, 'test', ?, 0, 0)").bind(id, points, crypto.randomUUID()).run();
 
 test("an account without a nickname gets a default one that keeps the rules", async () => {
@@ -112,6 +114,7 @@ test("too many accounts from one place in a day are turned away", async () => {
 
 test("uploading: a city of the base look's country with no look in the app, once per person, clean photos only", async () => {
   const a = await newAccount();
+  await staff(a.id);
   const noTerms = await newAccount({ acceptTerms: false });
   assert.equal((await call("POST", "/v1/filters", { token: noTerms.token, form: uploadForm() })).data.error, "terms");
   assert.equal((await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ baseId: PARIS_LOOK }) })).data.error, "city", "Daegu is not in France");
@@ -140,6 +143,7 @@ test("uploading: a city of the base look's country with no look in the app, once
 
 test("likes and downloads pay the maker once each, held a day for a new account, never for their own", async () => {
   const maker = await newAccount();
+  await staff(maker.id);
   const f = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: BUSAN }) })).data;
   const fan = await newAccount();
   await age(fan.id, 2);
@@ -154,6 +158,8 @@ test("likes and downloads pay the maker once each, held a day for a new account,
   assert.equal((await call("PUT", `/v1/filters/${f.id}/like`, { token: maker.token })).status, 403, "not their own");
   const me = (await call("GET", "/v1/me", { token: maker.token })).data;
   assert.deepEqual(me.points, { available: 20, pending: 10 }, "fan: like + download; the new account's like waits");
+  assert.deepEqual(me.history.map((h) => [h.kind, h.points]).sort(), [["like", 10], ["like", 10], ["use", 10]]);
+  assert.ok(me.history.every((h) => !("ref" in h)), "the history never says who liked or got the look");
   const listed = (await call("GET", "/v1/filters?sort=popular", { token: fan.token })).data.filters.find((x) => x.id === f.id);
   assert.equal(listed.likes, 2);
   assert.equal(listed.uses, 1);
@@ -162,6 +168,7 @@ test("likes and downloads pay the maker once each, held a day for a new account,
 
 test("a pair of people pays once, however many looks: a second look, or the same look shared again, earns nothing more", async () => {
   const maker = await newAccount();
+  await staff(maker.id);
   const fan = await newAccount();
   await age(fan.id, 2);
   const points = async () => (await call("GET", "/v1/me", { token: maker.token })).data.points.available;
@@ -187,6 +194,7 @@ test("a pair of people pays once, however many looks: a second look, or the same
 
 test("points come only from accounts that accepted the terms and are not banned", async () => {
   const maker = await newAccount();
+  await staff(maker.id);
   const f = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: 1843564 }) })).data;
   const noTerms = await newAccount({ acceptTerms: false });
   await age(noTerms.id, 2);
@@ -208,6 +216,8 @@ test("opening a look and registering take the points and write their record toge
   assert.equal(opened.status, 200, JSON.stringify(opened.data));
   assert.deepEqual(opened.data.unlocks, [PARIS_LOOK]);
   assert.equal(opened.data.points.available, 0, "paid once");
+  assert.deepEqual(opened.data.history.map((h) => [h.kind, h.points, h.look]), [["unlock", -200, PARIS_LOOK], ["test", 200, undefined]],
+    "newest first; an opened look names the look");
   // No points: nothing written, no debit left behind.
   const b = await newAccount();
   assert.equal((await call("POST", "/v1/unlocks", { token: b.token, body: { lookId: PARIS_LOOK } })).status, 402);
@@ -363,6 +373,7 @@ test("a refunded purchase is found when Apple is asked again", async () => {
 
 test("the likes, uses and reports of a deleted account leave the counts of other filters", async () => {
   const maker = await newAccount();
+  await staff(maker.id);
   const f = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: 1835329, recipe: { warmth: 0.04 } }) })).data;
   const fan = await newAccount();
   await age(fan.id, 2);
@@ -435,8 +446,43 @@ test("an approved request outlives the filter and the account; a filter's detail
 
 test("light effects travel with a look, inside their bounds", async () => {
   const a = await newAccount();
+  await staff(a.id);
   const made = await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ cityId: 1835329, recipe: { light: { streak: { angleDegrees: 400, length: 9, intensity: 0.5 }, star: { points: 7, angleDegrees: 10, length: 0.3, intensity: 0 } } } }) });
   assert.equal(made.status, 201, JSON.stringify(made.data));
   const detail = (await call("GET", `/v1/filters/${made.data.id}`)).data;
   assert.deepEqual(detail.recipe.light, { streak: { angleDegrees: 360, length: 1.5, intensity: 0.5, tint: 0, hue: 0 } }, "clamped; a star with no brightness is not kept");
+});
+
+test("a look by the BOKKI team is free to get; anyone else's costs 200 points once, and its maker gets 100", async () => {
+  const staff = await newAccount();
+  await db.prepare("UPDATE accounts SET staff = 1 WHERE id = ?").bind(staff.id).run();
+  const maker = await newAccount();
+  const buyer = await newAccount();
+  const ours = (await call("POST", "/v1/filters", { token: staff.token, form: uploadForm({ cityId: DAEGU }) })).data;
+  const theirs = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: BUSAN }) })).data;
+  assert.equal(ours.price, 0);
+  assert.equal(theirs.price, 200);
+  const listed = (await call("GET", "/v1/filters?sort=new", { token: buyer.token })).data.filters;
+  assert.equal(listed.find((f) => f.id === theirs.id).owned, false);
+  assert.equal((await call("GET", `/v1/filters/${theirs.id}`)).data.recipe, undefined, "a priced recipe only comes through Get");
+  assert.ok((await call("GET", `/v1/filters/${ours.id}`)).data.recipe);
+
+  assert.equal((await call("POST", `/v1/filters/${ours.id}/use`, { token: buyer.token })).status, 200, "free with no points");
+  const poor = await call("POST", `/v1/filters/${theirs.id}/use`, { token: buyer.token });
+  assert.equal(poor.status, 402);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM uses WHERE filter_id = ? AND account_id = ?").bind(theirs.id, buyer.id).first()).n, 0);
+
+  await give(buyer.id, 250);
+  const got = await call("POST", `/v1/filters/${theirs.id}/use`, { token: buyer.token });
+  assert.equal(got.status, 200, JSON.stringify(got.data));
+  assert.ok(got.data.recipe);
+  assert.equal((await call("POST", `/v1/filters/${theirs.id}/use`, { token: buyer.token })).status, 200, "a second Get is free");
+  const buyerMe = (await call("GET", "/v1/me", { token: buyer.token })).data;
+  assert.equal(buyerMe.points.available, 50, "paid once");
+  assert.deepEqual(buyerMe.history.filter((h) => h.kind === "purchase").map((h) => [h.points, h.name]), [[-200, "Busan"]]);
+  const makerMe = (await call("GET", "/v1/me", { token: maker.token })).data;
+  assert.equal(makerMe.points.available, 100);
+  assert.equal(makerMe.history[0].kind, "sale");
+  assert.equal((await call("GET", "/v1/filters?sort=new", { token: buyer.token })).data.filters.find((f) => f.id === theirs.id).owned, true);
+  assert.equal((await call("POST", `/v1/filters/${theirs.id}/use`, { token: maker.token })).status, 200, "the maker's own look is free");
 });

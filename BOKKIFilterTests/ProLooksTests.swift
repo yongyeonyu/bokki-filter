@@ -35,6 +35,11 @@ struct ProLooksTests {
             let inGroup = looks.filter { $0.group == group }
             #expect(inGroup.contains { !ProLooks.isPro($0) }, "\(group) has a free look")
         }
+        for group in CameraLUTPresets.groupNames {
+            let inGroup = looks.filter { $0.group == group }
+            let free = inGroup.filter { !ProLooks.isPro($0) }.count
+            #expect(free >= ProLooks.freeShare(of: inGroup.count), "\(group): \(free) of \(inGroup.count) free")
+        }
         for id in ProLooks.alsoFree {
             #expect(!ProLooks.isPro(identifier: id))
             #expect(looks.contains { $0.id == id }, "\(id) is a look the app has")
@@ -107,5 +112,14 @@ struct RefundNoticeTests {
         #expect(!EditorModel.offersAtLaunch(.trial(endsAt: .distantFuture)))
         #expect(!EditorModel.offersAtLaunch(.unlocked))
         #expect(!EditorModel.offersAtLaunch(.unknown))
+    }
+}
+
+struct FreeShareTests {
+    @Test func aFifthRoundedUp() {
+        #expect(ProLooks.freeShare(of: 4) == 1)
+        #expect(ProLooks.freeShare(of: 5) == 1)
+        #expect(ProLooks.freeShare(of: 6) == 2)
+        #expect(ProLooks.freeShare(of: 11) == 3)
     }
 }

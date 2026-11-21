@@ -77,13 +77,13 @@
    "id": "shotguide-miami_neon",
    "name": "Miami",
    "country": "US",
-   "pro": true
+   "pro": false
   },
   {
    "id": "shotguide-prague_dusk",
    "name": "Prague",
    "country": "CZ",
-   "pro": true
+   "pro": false
   },
   {
    "id": "shotguide-hong_kong_street",
@@ -143,7 +143,7 @@
    "id": "shotguide-nice_azure",
    "name": "Nice",
    "country": "FR",
-   "pro": true
+   "pro": false
   },
   {
    "id": "shotguide-oslo_fjord",
@@ -257,13 +257,13 @@
    "id": "shotguide-brussels_comic",
    "name": "Brussels",
    "country": "BE",
-   "pro": true
+   "pro": false
   },
   {
    "id": "shotguide-rio_animation",
    "name": "Rio",
    "country": "BR",
-   "pro": true
+   "pro": false
   },
   {
    "id": "shotguide-florence_sketch",

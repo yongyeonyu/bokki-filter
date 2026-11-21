@@ -87,6 +87,16 @@ struct EditorToolbar: View {
             .accessibilityLabel("Export options")
             .accessibilityIdentifier("bokki.filter.options")
             ShareButton(model: model)
+            Button { model.showsPoints = true } label: {
+                Image(systemName: "person.crop.circle")
+                    .font(.system(size: 21))
+                    .foregroundStyle(Style.ink)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .hoverEffect(.highlight)
+            .accessibilityLabel("Profile and points")
+            .accessibilityIdentifier("bokki.filter.points.open")
         }
     }
 }

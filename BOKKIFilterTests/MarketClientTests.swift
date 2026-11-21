@@ -287,3 +287,98 @@ struct RegisteringTests {
         #expect(Registering.block(official: false, requested: false, paid: true, points: 12) == "Needs \(Registering.cost) points. You have 12.")
     }
 }
+
+struct PhotoMemoTests {
+    @Test func theOneUsedLongestAgoGoesWhenTheBudgetIsFull() {
+        var memo = PhotoMemo(budget: 10)
+        memo.store(Data(count: 4), for: "a")
+        memo.store(Data(count: 4), for: "b")
+        #expect(memo.value(for: "a") != nil)  // a is now the newest
+        memo.store(Data(count: 4), for: "c")
+        #expect(memo.value(for: "b") == nil)
+        #expect(memo.value(for: "a") != nil)
+        #expect(memo.value(for: "c") != nil)
+        #expect(memo.bytes == 8)
+    }
+
+    @Test func aPhotoBiggerThanTheBudgetIsNotKeptAndAReplacedOneIsCountedOnce() {
+        var memo = PhotoMemo(budget: 10)
+        memo.store(Data(count: 11), for: "big")
+        #expect(memo.count == 0)
+        memo.store(Data(count: 3), for: "a")
+        memo.store(Data(count: 5), for: "a")
+        #expect(memo.count == 1)
+        #expect(memo.bytes == 5)
+    }
+}
+
+struct PointsHistoryTests {
+    private func entry(_ kind: String, _ points: Int, at: Int, ready: Int? = nil, look: String? = nil, name: String? = nil) -> MarketClient.PointsEntry {
+        MarketClient.PointsEntry(kind: kind, points: points, at: at, availableAt: ready ?? at, look: look, name: name)
+    }
+
+    @Test func earnedAndSpentAreSplitNewestFirst() {
+        let lines = [entry("like", 10, at: 1), entry("unlock", -200, at: 3, look: "shotguide-pirate_gold"),
+                     entry("use", 10, at: 2), entry("refund", 200, at: 4, name: "Seoul Glow")]
+        let split = PointsHistory.split(lines)
+        #expect(split.earned.map(\.kind) == ["refund", "use", "like"])
+        #expect(split.spent.map(\.kind) == ["unlock"])
+    }
+
+    @Test func eachLineSaysWhatItWas() {
+        let names = { (id: String) -> String? in id == "shotguide-pirate_gold" ? "Paris" : nil }
+        #expect(PointsHistory.title(entry("unlock", -200, at: 0, look: "shotguide-pirate_gold"), lookName: names) == "Opened Paris")
+        #expect(PointsHistory.title(entry("unlock", -200, at: 0, look: "shotguide-x"), lookName: names) == "Opened shotguide-x")
+        #expect(PointsHistory.title(entry("registration", -200, at: 0, name: "Seoul Glow"), lookName: names) == "Registration request: Seoul Glow")
+        #expect(PointsHistory.title(entry("like", 10, at: 0), lookName: names) == "A like on your look")
+        #expect(PointsHistory.title(entry("test", 5, at: 0), lookName: names) == "Points received")
+        #expect(PointsHistory.amount(10) == "+10")
+        #expect(PointsHistory.amount(-200) == "-200")
+    }
+
+    @Test func pointsStillOnTheWaySayWhenTheyArrive() {
+        let now = Date(timeIntervalSince1970: 1000)
+        #expect(PointsHistory.detail(entry("like", 10, at: 900, ready: 90_000), now: now).contains("arrives"))
+        #expect(!PointsHistory.detail(entry("like", 10, at: 900), now: now).contains("arrives"))
+    }
+
+    @Test func anOlderServerWithoutHistoryStillDecodes() throws {
+        let json = #"{"id":"a","nickname":"N","nicknameIsDefault":false,"nicknameChangeableAt":0,"country":"KR","acceptedTerms":true,"paid":false,"banned":false,"points":{"available":0,"pending":0},"unlocks":[],"filters":[],"registrations":[]}"#
+        let me = try JSONDecoder().decode(MarketClient.Me.self, from: Data(json.utf8))
+        #expect(me.history == nil)
+    }
+}
+
+struct MarketPriceTests {
+    @Test func getCostsThePriceOnlyTheFirstTimeAndNeverForYourOwn() {
+        #expect(EditorModel.getCost(price: 200, owned: false, isMine: false, onThisPhone: false) == 200)
+        #expect(EditorModel.getCost(price: 0, owned: false, isMine: false, onThisPhone: false) == 0)
+        #expect(EditorModel.getCost(price: nil, owned: nil, isMine: false, onThisPhone: false) == 0)
+        #expect(EditorModel.getCost(price: 200, owned: true, isMine: false, onThisPhone: false) == 0)
+        #expect(EditorModel.getCost(price: 200, owned: false, isMine: true, onThisPhone: false) == 0)
+        #expect(EditorModel.getCost(price: 200, owned: false, isMine: false, onThisPhone: true) == 0)
+    }
+
+    @Test func theButtonSaysThePrice() {
+        #expect(MarketGet.label(got: false, cost: 200) == "Get · 200 points")
+        #expect(MarketGet.label(got: false, cost: 0) == "Get")
+        #expect(MarketGet.label(got: true, cost: 0) == "Use")
+        #expect(MarketGet.question("U_MO_C · Busan", cost: 200) == "Get U_MO_C · Busan for 200 points?")
+    }
+
+    @Test func aPriceAndOwnershipComeFromTheServerAndAreOptional() throws {
+        let card = #"{"id":"a","name":"Busan","displayName":"X · Busan","city":"Busan","cityId":1,"cityCountry":"KR","official":false,"creator":{"id":"c","nickname":"X","country":"KR"},"baseId":null,"likes":0,"uses":0,"createdAt":0,"photos":{"after":"/a","before":"/b"}}"#
+        let old = try JSONDecoder().decode(MarketClient.Filter.self, from: Data(card.utf8))
+        #expect(old.price == nil && old.owned == nil)
+        let priced = card.replacingOccurrences(of: #""createdAt":0"#, with: #""createdAt":0,"price":200,"owned":true"#)
+        let new = try JSONDecoder().decode(MarketClient.Filter.self, from: Data(priced.utf8))
+        #expect(new.price == 200 && new.owned == true)
+    }
+
+    @Test func purchasesAndSalesReadPlainly() {
+        let sale = MarketClient.PointsEntry(kind: "sale", points: 100, at: 0, availableAt: 0, look: nil, name: "Busan")
+        let bought = MarketClient.PointsEntry(kind: "purchase", points: -200, at: 0, availableAt: 0, look: nil, name: "Busan")
+        #expect(PointsHistory.title(sale) { _ in nil } == "Someone got your Busan")
+        #expect(PointsHistory.title(bought) { _ in nil } == "Got Busan from the market")
+    }
+}

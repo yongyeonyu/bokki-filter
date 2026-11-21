@@ -39,6 +39,10 @@ actor MarketClient {
         let createdAt: Int
         let photos: Photos
         struct Photos: Codable, Sendable, Hashable { let after: String; let before: String }
+        /// Points the first Get costs: 0 for a look by the BOKKI team, else 200 (2026-11-21). Nil from an older server.
+        var price: Int? = nil
+        /// The viewer's own look, or one they got before: Get again costs nothing.
+        var owned: Bool? = nil
     }
 
     /// A filter with its recipe, as brought down to be used.
@@ -92,6 +96,22 @@ actor MarketClient {
         let registrations: [Registration]
         /// The accounts this person blocked, kept on the server so a block holds on a new phone.
         let blocked: [String]?
+        /// The newest points earned and spent, newest first. Nil from a server older than the history.
+        let history: [PointsEntry]?
+    }
+
+    /// One line of the points history.
+    struct PointsEntry: Codable, Sendable, Hashable {
+        /// like, use, unlock, registration, refund (and anything newer, shown plainly).
+        let kind: String
+        let points: Int
+        /// Seconds since 1970.
+        let at: Int
+        let availableAt: Int
+        /// The look opened with these points.
+        let look: String?
+        /// The look name a registration asked for.
+        let name: String?
     }
 
     struct CreatorPage: Decodable, Sendable {
@@ -178,12 +198,17 @@ actor MarketClient {
         let _: Done = try await send(on ? "PUT" : "DELETE", "/v1/blocks/\(safe(id))")
     }
 
+    /// A card's photo. The last few dozen stay in memory, so scrolling back or opening a card again does not download it again.
     func photo(_ path: String) async throws -> Data {
         guard let base, path.hasPrefix("/v1/filters/"), let url = URL(string: path, relativeTo: base) else { throw Failure.closed }
+        if let kept = photos.value(for: path) { return kept }
         let (data, response) = try await load(URLRequest(url: url))
         guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 2_000_000 else { throw Failure(code: "photo", message: "The photo can't be shown.") }
+        photos.store(data, for: path)
         return data
     }
+
+    private var photos = PhotoMemo(budget: 24_000_000)
 
     func like(_ id: String, _ on: Bool) async throws -> Int {
         struct Liked: Decodable { let likes: Int }
@@ -341,5 +366,40 @@ struct MarketKeychain: Sendable {
             add[kSecAttrSynchronizable as String] = false
             SecItemAdd(add as CFDictionary, nil)
         }
+    }
+}
+
+/// The market photos fetched lately, by path, up to `budget` bytes; the one used longest ago goes first.
+struct PhotoMemo {
+    let budget: Int
+    private var entries: [String: Data] = [:]
+    private var order: [String] = []
+    private(set) var bytes = 0
+
+    init(budget: Int) { self.budget = budget }
+
+    var count: Int { entries.count }
+
+    mutating func value(for path: String) -> Data? {
+        guard let data = entries[path] else { return nil }
+        touch(path)
+        return data
+    }
+
+    mutating func store(_ data: Data, for path: String) {
+        guard data.count <= budget else { return }
+        if let old = entries[path] { bytes -= old.count }
+        entries[path] = data
+        bytes += data.count
+        touch(path)
+        while bytes > budget, let oldest = order.first {
+            order.removeFirst()
+            if let gone = entries.removeValue(forKey: oldest) { bytes -= gone.count }
+        }
+    }
+
+    private mutating func touch(_ path: String) {
+        order.removeAll { $0 == path }
+        order.append(path)
     }
 }

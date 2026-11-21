@@ -160,6 +160,19 @@ extension EditorModel {
         }
     }
 
+    /// What tapping Get on `filter` takes from the points now: nothing when it is free, the person's own, got before (on the
+    /// server or on this phone), else its price.
+    nonisolated static func getCost(price: Int?, owned: Bool?, isMine: Bool, onThisPhone: Bool) -> Int {
+        guard let price, price > 0, owned != true, !isMine, !onThisPhone else { return 0 }
+        return price
+    }
+
+    func getCost(of filter: MarketClient.Filter) -> Int {
+        Self.getCost(price: filter.price, owned: filter.owned,
+                     isMine: filter.creator.id != nil && filter.creator.id == market.me?.id,
+                     onThisPhone: UserLooks.downloaded(marketID: filter.id) != nil)
+    }
+
     /// Brings a filter down as a look of the person's own ("U_MO_C · Daegu"), chosen. It counts toward the free version's one.
     func getMarketFilter(_ filter: MarketClient.Filter) async {
         if let have = UserLooks.downloaded(marketID: filter.id), let look = looks.first(where: { $0.id == have }) {
@@ -172,8 +185,13 @@ extension EditorModel {
             return
         }
         guard hasCustomRoom else { market.error = CustomAllowance.fullMessage; return }
+        let paid = getCost(of: filter) > 0
         await marketAction {
             let download = try await marketClient.use(filter.id)
+            if paid {
+                if let index = market.filters.firstIndex(where: { $0.id == filter.id }) { market.filters[index].owned = true }
+                Task { await refreshMarketAccount() }
+            }
             // Light effects are not part of a look (2026-11-20): one shared with them comes down without them.
             let (recipe, finish, _) = try Self.marketLook(from: download.recipe.data)
             let base = download.baseId.flatMap { id in looks.first { $0.id == id && isBundled($0) } }

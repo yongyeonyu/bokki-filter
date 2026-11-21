@@ -68,6 +68,24 @@ enum ExportFiles {
         }
     }
 
+    /// The start of a Shortcuts run's output folder (`export-intent-<UUID>`).
+    static let intentFolderPrefix = "\(folderPrefix)intent-"
+
+    /// How long a Shortcuts run's results are kept for Shortcuts to take them.
+    static let intentOutputLifetime: TimeInterval = 60 * 60
+
+    /// Removes the Shortcuts output folders in `folder` that were made more than `lifetime` before `now`. Newer ones stay:
+    /// another run's results may still be on their way to Shortcuts.
+    static func removeIntentOutputs(in folder: URL, olderThan lifetime: TimeInterval, now: Date) {
+        let fileManager = FileManager.default
+        for name in (try? fileManager.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix(intentFolderPrefix) {
+            let url = folder.appendingPathComponent(name, isDirectory: true)
+            guard let made = (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate,
+                  now.timeIntervalSince(made) > lifetime else { continue }
+            try? fileManager.removeItem(at: url)
+        }
+    }
+
     /// What a new file of about `bytes` needs free: a fifth more, and room to work.
     static func roomNeeded(forBytes bytes: Int64) -> Int64 { Int64(Double(max(bytes, 0)) * 1.2) + 100_000_000 }
 

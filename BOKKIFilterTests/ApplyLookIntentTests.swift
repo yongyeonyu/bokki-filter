@@ -108,3 +108,32 @@ struct ApplyLookIntentTests {
         #expect(await gate.isBusy == false)
     }
 }
+
+struct IntentCleanupTests {
+    @Test func aLookIsCheckedByNameBeforeAnyCubeIsRead() {
+        let catalog = [LookEntity(id: "original", name: "Original"), LookEntity(id: "a", name: "A")]
+        #expect(ApplyLookIntent.isKnown("a", in: catalog))
+        #expect(!ApplyLookIntent.isKnown("gone", in: catalog))
+    }
+
+    @Test func onlyShortcutResultsOlderThanTheLifetimeAreRemoved() throws {
+        let fileManager = FileManager.default
+        let folder = fileManager.temporaryDirectory.appendingPathComponent("intent-clean-\(UUID().uuidString)", isDirectory: true)
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: folder) }
+        let old = folder.appendingPathComponent("\(ExportFiles.intentFolderPrefix)old")
+        let fresh = folder.appendingPathComponent("\(ExportFiles.intentFolderPrefix)fresh")
+        let editor = folder.appendingPathComponent("\(ExportFiles.folderPrefix)editor")
+        for url in [old, fresh, editor] { try fileManager.createDirectory(at: url, withIntermediateDirectories: true) }
+        let now = Date()
+        try fileManager.setAttributes([.creationDate: now.addingTimeInterval(-7200)], ofItemAtPath: old.path)
+        try fileManager.setAttributes([.creationDate: now.addingTimeInterval(-7200)], ofItemAtPath: editor.path)
+
+        ExportFiles.removeIntentOutputs(in: folder, olderThan: ExportFiles.intentOutputLifetime, now: now)
+
+        #expect(!fileManager.fileExists(atPath: old.path))
+        #expect(fileManager.fileExists(atPath: fresh.path))
+        // The editor's own exports are left to the launch cleanup.
+        #expect(fileManager.fileExists(atPath: editor.path))
+    }
+}

@@ -385,9 +385,11 @@ private struct MarketCard: View {
     var open: (() -> Void)?
     @State private var showsBefore = false
     @State private var confirmingDelete = false
+    @State private var confirmingGet = false
 
     private var isOwn: Bool { filter.creator.id != nil && filter.creator.id == model.market.me?.id }
     private var got: Bool { UserLooks.downloaded(marketID: filter.id) != nil }
+    private var cost: Int { model.getCost(of: filter) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: featured ? 12 : 10) {
@@ -436,8 +438,10 @@ private struct MarketCard: View {
                 .accessibilityLabel("More")
             }
             HStack(spacing: 8) {
-                Button { Task { await model.getMarketFilter(filter) } } label: {
-                    Text(got ? "Use" : "Get")
+                Button {
+                    if cost > 0 { confirmingGet = true } else { Task { await model.getMarketFilter(filter) } }
+                } label: {
+                    Text(MarketGet.label(got: got, cost: cost))
                         .font(.system(.subheadline, design: .rounded).weight(.bold))
                         .foregroundStyle(got ? Style.ink : Color.white)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -457,6 +461,11 @@ private struct MarketCard: View {
             Button("Delete", role: .destructive) { Task { await model.deleteMarketFilter(filter) } }
         } message: {
             Text("People who already got it keep it. Its likes go with it.")
+        }
+        .confirmationDialog(MarketGet.question(filter.displayName, cost: cost), isPresented: $confirmingGet, titleVisibility: .visible) {
+            Button("Get for \(cost) points") { Task { await model.getMarketFilter(filter) } }
+        } message: {
+            Text(MarketGet.note)
         }
     }
 
@@ -682,7 +691,7 @@ struct MarketAccountView: View {
                     }
                     .listRowInsets(EdgeInsets())
                 } footer: {
-                    Text("You get 10 points when a new person likes a look of yours and 10 when a new person gets one, up to 1000 a day. Points from a brand-new account arrive after a day (On the way). Points can't be bought, sold or turned into money; they only work inside BOKKI Filter. Free: \(cost) points open one PRO look for good. With the unlock: \(cost) points register a look of yours under a name you choose, and they come back if it is turned down.")
+                    Text("You get 10 points when a new person likes a look of yours (up to 1000 a day) and 100 when someone gets it for 200 points. Looks by BOKKI are free to get. Points from a brand-new account arrive after a day (On the way). Points can't be bought, sold or turned into money; they only work inside BOKKI Filter. Free: \(cost) points open one PRO look for good. With the unlock: \(cost) points register a look of yours under a name you choose, and they come back if it is turned down.")
                 }
                 .listRowBackground(Color.clear)
                 if !model.store.hasPro { unlocks(me) }
@@ -894,7 +903,11 @@ struct MarketDetailView: View {
     @State private var strength = 10.0
     @State private var split = 0.5
     @State private var failed = false
+    @State private var confirmingGet = false
     private var got: Bool { UserLooks.downloaded(marketID: filter.id) != nil }
+    private var cost: Int { model.getCost(of: filter) }
+
+    private func get() { Task { await model.getMarketFilter(filter); if !model.market.shows { dismiss() } } }
 
     var body: some View {
         NavigationStack {
@@ -918,8 +931,8 @@ struct MarketDetailView: View {
                         .font(.system(.footnote, design: .rounded)).foregroundStyle(Style.faded)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Button { Task { await model.getMarketFilter(filter); if !model.market.shows { dismiss() } } } label: {
-                    Text(got ? "Use" : "Get")
+                Button { if cost > 0 { confirmingGet = true } else { get() } } label: {
+                    Text(MarketGet.label(got: got, cost: cost))
                         .font(.system(.headline, design: .rounded))
                         .foregroundStyle(got ? Style.ink : Color.white)
                         .frame(maxWidth: .infinity, minHeight: 50)
@@ -927,6 +940,11 @@ struct MarketDetailView: View {
                 }
                 .disabled(model.market.busy)
                 .accessibilityIdentifier("bokki.filter.market.detail.get")
+                .confirmationDialog(MarketGet.question(filter.displayName, cost: cost), isPresented: $confirmingGet, titleVisibility: .visible) {
+                    Button("Get for \(cost) points") { get() }
+                } message: {
+                    Text(MarketGet.note)
+                }
                 if let error = model.market.error {
                     Text(error).font(.system(.footnote, design: .rounded)).foregroundStyle(Style.ink)
                 }
@@ -1022,4 +1040,16 @@ struct MarketDetailView: View {
         return renderer.uiImage
     }
     #endif
+}
+
+/// The words on Get (2026-11-21: a look by the BOKKI team is free, anyone else's costs points the first time).
+enum MarketGet {
+    static func label(got: Bool, cost: Int) -> String {
+        if got { return "Use" }
+        return cost > 0 ? "Get · \(cost) points" : "Get"
+    }
+
+    static func question(_ name: String, cost: Int) -> String { "Get \(name) for \(cost) points?" }
+
+    static let note = "Half of the points go to the person who made it. You can get it again later without paying."
 }

@@ -44,6 +44,8 @@ final class EditorModel {
     var showsPaywall = false
     /// The bag left of the app's name: the plan, buying PRO and the purchase history (`PurchasesView`).
     var showsPurchases = false
+    /// The profile button (top right): nickname, points and their history.
+    var showsPoints = false
     /// The bundled sample, for the purchase screen's picture while nothing is open.
     var purchasesHero: UIImage? {
         Self.sampleURLs().first { $0.lastPathComponent.hasPrefix("sample-photo") }.flatMap { UIImage(contentsOfFile: $0.path) }

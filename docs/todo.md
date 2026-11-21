@@ -11,8 +11,6 @@
 
 **단축어 (`ApplyLookIntent`)**
 - [ ] 실패 안내(`failureNote`)가 단축어 앱에 실제로 보이는지는 실기기 확인(test.md 2). 안 보이면 다른 방식으로 알리기.
-- [ ] 결과물이 다음 실행의 정리 전까지 `export-intent-*` 폴더에 남는다.
-- [ ] 구매·체험 확인 전에 큐브를 전부 읽는다 → 모르는 룩이면 `LookQuery.catalog`로 먼저 실패.
 
 **무료 저장·워터마크 (2026-11-19)**
 - [ ] 단축어(`IntentStore.allowsExport`)는 구매 전이면 그대로 막힌다. 워터마크로 허용할지.
@@ -75,12 +73,10 @@
 - [ ] **배포 마무리**: 서버는 2026-11-20 배포함([action-items.md](action-items.md) A5). 남은 것: `ASC_*` 비밀값 3개(대표가 App Store Connect에서 인앱 구입 키를 만들어 `npx wrangler secret put`), 개인정보 라벨·방침 갱신 뒤 `project.yml`의 `BOKKI_MARKET_URL`을 `https://market.bokkiyaw.com`으로, 대시보드의 호출 수 제한·Access.
 - [ ] `Scripts/community_pull.py`와 "User filters" 그룹(`Resources/UserFilters.json`, 모두에게 무료, 국기 표시). 관리 페이지의 Approved → 다음 업데이트 → Shipped 흐름의 앱 쪽.
 - [ ] 개인정보 방침 웹페이지는 사이트 저장소(`~/Documents/bokkiyaw-site/site/privacy/filter/index.html`)에서 고쳤고(영어·한국어) 2026-11-20 커밋(7f87094)하고 **실제 사이트(bokkiyaw.com)에 배포했다**. 남은 것: App Store Connect의 개인정보 라벨을 [app-store-privacy-label.md](app-store-privacy-label.md)대로 바꾼다(심사 제출 전). `BOKKI_MARKET_URL`은 Release 빌드에 이미 들어갔다(1.0(10)).
-- [ ] 정보 화면(About)에 GeoNames(CC BY 4.0) 출처 표시. 지금은 도시 고르기 화면 아래에만 있다.
 - [ ] (선택) 엔진의 `CameraLUTFinish.setUserFinish(_:forIdentifier:)`가 열렸으니, 커스텀 룩의 마감을 엔진이 직접 그리게 하면 `FilterEngine.graded`·`VideoFilter.grader`의 `UserFinish.apply` 중복 호출을 뺄 수 있다. 다만 얼굴 빛(`faceGlow`)과 영상의 사진 전용 스타일 제외는 앱에서 계속 해야 하고, 로컬 톤·고성능 분기가 바뀌므로 실기기 화질·속도 확인 뒤에.
 - [ ] 엔진에는 있지만 앱에 나오지 않는 룩 5개(Athens, Edinburgh, London, Marseille, Seville: 큐브 파일이 없는 수식 룩, 고성능 전용). 앱에서 보일지, 마켓 기준 룩으로 둘지 대표 결정(`Shared/base-looks.json`에는 들어 있다).
 - [ ] 공유 미리보기는 열린 사진(사용자 사진)으로 만든다. 샘플은 막지만, 샘플을 프로젝트로 저장했다 열면 사용자 사진으로 본다. 공유 시트에서 사진을 따로 고르게 할지는 대표 확인.
 - [ ] 등록 요청은 구매(`unlock`) 사용자만 된다. 체험 중에는 안 되는 것을 마켓 화면이 문구로 알리는지 실제 서버로 확인.
 - [ ] 계정은 기기 키체인에만 있다. 앱을 지웠다 깔면 새 계정(포인트·내 필터와 연결이 끊김). 복구 방법(구매 영수증으로 묶기 등)은 대표 결정 필요.
-- [ ] 마켓 목록 사진은 매번 내려받는다(캐시 없음). 많아지면 `URLCache` 크기를 정한다.
 
 - 불빛 효과의 그리기 시간 (BOKKI CAM 요청): 슬라이더 한 칸을 그릴 때 보케(배경 흐림 포함)와 렌즈 플레어가 각각 시뮬레이터에서 ~30ms로 가장 무겁다(프리즘 ~3ms). 사진이 조금만 바뀌어도 매번 밝은 점을 다시 찾는 것으로 보인다. 엔진에서 분석 결과를 같은 사진이면 다시 쓰거나 작은 그림에서 찾게 하면 누끼·불빛 슬라이더가 더 가벼워진다.

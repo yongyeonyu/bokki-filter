@@ -78,6 +78,10 @@ struct ContentView: View {
             PurchasesView(store: model.store, hero: model.graded ?? model.original ?? model.purchasesHero)
                 .presentationSizing(.form)
         }
+        .sheet(isPresented: $model.showsPoints) {
+            PointsView(model: model)
+                .presentationSizing(.form)
+        }
         .sheet(isPresented: $model.showsCutout) {
             CutoutSheet(model: model)
         }

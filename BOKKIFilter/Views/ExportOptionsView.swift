@@ -130,6 +130,8 @@ struct ExportOptionsView: View {
                         }
                     }
                     .accessibilityIdentifier("bokki.filter.options.profile")
+                } footer: {
+                    Text(CityNames.attribution)
                 }
             }
             .navigationTitle("Export options")

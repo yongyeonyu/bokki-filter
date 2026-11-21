@@ -129,9 +129,11 @@ extension EditorModel {
     #endif
 
     #if DEBUG
-    /// `-BokkiDemoMarket`: opens the market with made-up looks (no server): for looking at the screen.
+    /// `-BokkiDemoMarket`: opens the market with made-up looks (no server): for looking at the screen. `-BokkiDemoPoints`: the
+    /// same made-up account in the profile button's sheet.
     func openDebugMarket() {
-        guard ProcessInfo.processInfo.arguments.contains("-BokkiDemoMarket") else { return }
+        let showsPointsDemo = ProcessInfo.processInfo.arguments.contains("-BokkiDemoPoints")
+        guard ProcessInfo.processInfo.arguments.contains("-BokkiDemoMarket") || showsPointsDemo else { return }
         Self.demoMarket = true
         let makers: [(String, String, String)] = [("Kyoto Film", "U_MO_C", "KR"), ("Paris Rain", "mina.k", "FR"), ("Lisbon Gold", "tomas_p", "PT"),
                                                     ("Seoul Night", "bokki", "KR"), ("Oslo Frost", "ingrid", "NO"), ("Tokyo Pop", "ren", "JP")]
@@ -141,9 +143,11 @@ extension EditorModel {
                                 advanced: false, likes: 120 - i * 17, uses: 300 - i * 40, liked: i == 1, createdAt: 0,
                                 photos: .init(after: "demo:\(Double(i) / 6 + 0.05):1", before: "demo:\(Double(i) / 6 + 0.05):0"))
         }
+        // Prices as the server gives them: the BOKKI team's look is free, the others cost points.
+        for index in market.filters.indices { market.filters[index].price = market.filters[index].creator.nickname == "bokki" ? 0 : 200 }
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-BokkiDemoMarketEmpty") { market.filters = [] }
-        if arguments.contains("-BokkiDemoMarketAccount") {
+        if arguments.contains("-BokkiDemoMarketAccount") || showsPointsDemo {
             let mine = market.filters.prefix(3).map { f in
                 "{\"id\":\"\(f.id)\",\"name\":\"\(f.name)\",\"displayName\":\"\(f.displayName)\",\"city\":\"City\",\"cityId\":1,\"cityCountry\":\"KR\",\"official\":\(f.id == "demo2"),\"creator\":{\"id\":\"me\",\"nickname\":\"U_MO_C\",\"country\":\"KR\"},\"baseId\":null,\"likes\":\(f.likes),\"uses\":\(f.uses),\"createdAt\":0,\"photos\":{\"after\":\"\(f.photos.after)\",\"before\":\"\(f.photos.before)\"}}"
             }.joined(separator: ",")
@@ -151,7 +155,13 @@ extension EditorModel {
             {"id":"me","nickname":"U_MO_C","nicknameIsDefault":false,"nicknameChangeableAt":4000000000,"country":"KR","acceptedTerms":true,"paid":true,
              "banned":false,"points":{"available":340,"pending":12},"unlocks":[],"filters":[\(mine)],
              "registrations":[{"id":"r1","filterId":"demo0","name":"Daegu Film","country":"KR","status":"pending","note":null,"shippedVersion":null},
-                              {"id":"r2","filterId":"demo1","name":"Busan Rain","country":"KR","status":"needs_rename","note":"Could you pick another name?","shippedVersion":null}]}
+                              {"id":"r2","filterId":"demo1","name":"Busan Rain","country":"KR","status":"needs_rename","note":"Could you pick another name?","shippedVersion":null}],
+             "history":[{"kind":"like","points":10,"at":1795400000,"availableAt":1795486400},
+                        {"kind":"registration","points":-200,"at":1795300000,"availableAt":1795300000,"name":"Daegu Film"},
+                        {"kind":"use","points":10,"at":1795200000,"availableAt":1795200000},
+                        {"kind":"like","points":10,"at":1795100000,"availableAt":1795100000},
+                        {"kind":"unlock","points":-200,"at":1795000000,"availableAt":1795000000,"look":"shotguide-pirate_gold"},
+                        {"kind":"refund","points":200,"at":1794900000,"availableAt":1794900000,"name":"Busan Rain"}]}
             """
             market.me = try? JSONDecoder().decode(MarketClient.Me.self, from: Data(json.utf8))
             // The first card is the person's own, for its … menu (Register, Delete).
@@ -164,7 +174,12 @@ extension EditorModel {
             }
             market.showsAccount = !arguments.contains("-BokkiDemoMarketCards")
         }
-        market.shows = true
+        if showsPointsDemo {
+            market.showsAccount = false
+            showsPoints = true
+        } else {
+            market.shows = true
+        }
     }
     #endif
 }

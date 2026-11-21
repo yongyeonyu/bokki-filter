@@ -97,7 +97,9 @@ struct ApplyLookIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ReturnsValue<[IntentFile]> & ProvidesDialog {
         guard !files.isEmpty else { throw ApplyLookError.noFiles }
-        guard let chosen = LookQuery.allLooks().first(where: { $0.id == look.id }) else { throw ApplyLookError.unknownLook }
+        // The names are read once per process; the cubes are read only after the gate and the purchase check pass.
+        guard Self.isKnown(look.id, in: LookQuery.catalog) else { throw ApplyLookError.unknownLook }
+        let wanted = look.id
         let inputs = files
         let intensity = Self.strengthFraction(strength)
         let faces = protectFaces
@@ -111,6 +113,7 @@ struct ApplyLookIntent: AppIntent {
                 try await continueInForeground(IntentDialog("Applying the look to your movie. BOKKI Filter stays open until it is done."),
                                                alwaysConfirm: false)
             }
+            guard let chosen = LookQuery.allLooks().first(where: { $0.id == wanted }) else { throw ApplyLookError.unknownLook }
             return try await Self.process(inputs, look: chosen, intensity: intensity, usesFaces: faces)
         }
         let note = Self.failureNote(failed: made.failedCount, total: inputs.count, reason: made.firstFailure)
@@ -118,6 +121,9 @@ struct ApplyLookIntent: AppIntent {
     }
 
     // MARK: Pure helpers
+
+    /// Whether Shortcuts' saved look is still one the app has.
+    static func isKnown(_ id: String, in catalog: [LookEntity]) -> Bool { catalog.contains { $0.id == id } }
 
     /// The strength slider as the app has it: 1...10 steps, `intensity = strength / 10`. A percent is the same scale ×10,
     /// so 100 % is intensity 1 (the slider's far end) and the result is clamped to 0...1.
@@ -171,14 +177,17 @@ struct ApplyLookIntent: AppIntent {
     }
 
     /// Each file on its own through `BatchExport.run` (the app's path for one item), so each result is known by its input.
-    /// The inputs' copies go when this returns; the outputs sit in an `export-` folder that the launch cleanup removes later.
+    /// The inputs' copies go when this returns; the outputs sit in an `export-intent-` folder that the next run (after an
+    /// hour) or the launch cleanup removes.
     private static func process(_ inputs: [IntentFile], look: FilterLook, intensity: Double, usesFaces: Bool) async throws -> Outcome {
         ExportFiles.beginExport()
         defer { ExportFiles.endExport() }
         let fileManager = FileManager.default
         let temporary = fileManager.temporaryDirectory
+        // Earlier runs' results: Shortcuts has long taken them, so they go now instead of waiting for the next launch.
+        ExportFiles.removeIntentOutputs(in: temporary, olderThan: ExportFiles.intentOutputLifetime, now: Date())
         let inputFolder = temporary.appendingPathComponent("intent-in-\(UUID().uuidString)", isDirectory: true)
-        let outputFolder = temporary.appendingPathComponent("\(ExportFiles.folderPrefix)intent-\(UUID().uuidString)", isDirectory: true)
+        let outputFolder = temporary.appendingPathComponent("\(ExportFiles.intentFolderPrefix)\(UUID().uuidString)", isDirectory: true)
         try fileManager.createDirectory(at: inputFolder, withIntermediateDirectories: true)
         try fileManager.createDirectory(at: outputFolder, withIntermediateDirectories: true)
         defer { try? fileManager.removeItem(at: inputFolder) }
