@@ -26,8 +26,8 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 이어서 해 줘.
 
 **코드와 빌드**
 - **main**: 2462a09(출시 전 전체 점검 수정) 뒤에 2026-11-21 커밋 하나(푸시 끝): 누른 구매 버튼만 도는 표시, 체험 버튼 아래 "Apple will ask you to confirm…" 안내, 실행 때 구매 화면이 홈보다 먼저(launchCover), 프로필 사진(앱·서버, 서버 키 AES-GCM 암호화, 마켓에 공개, 신고 3건 숨김), 무료일 때 PRO 도구 흐리게+안내 한 줄. 결정은 approvals.md 2026-11-21 줄들.
-- **테스트(이 커밋 기준)**: 단위 722개 통과, UI 37개 중 31개 통과(건너뜀 6; 전체 실행에서 부하로 떨어진 3개는 따로 다시 돌려 통과), 서버 45개 통과.
-- **TestFlight**: 1.0(19)가 내부 그룹에 있다(777bfca, 2026-11-21). main의 코드는 모두 들어가 있다. 기록은 [release.md](release.md) "TestFlight 기록"에 있다.
+- **테스트(이 커밋 기준)**: 단위 733개 통과, UI 37개 중 31개 통과(건너뜀 6; 전체 실행에서 부하로 떨어진 3개는 따로 다시 돌려 통과), 서버 45개 통과.
+- **TestFlight**: 1.0(20)이 내부 그룹에 있다(41329c8, 2026-11-22). 1.0(19)에 RAW(DNG) 현상과 "RAW" 슬라이더가 더해졌다. main의 코드는 모두 들어가 있다. 기록은 [release.md](release.md) "TestFlight 기록"에 있다.
 - **대표 아이폰 18 Pro Max**(00008160-000E195A1140000A)에 이 커밋의 디버그 빌드가 깔려 있다. 마켓을 열려고 `BOKKI_MARKET_URL=https://market.bokkiyaw.com`을 xcodebuild 인자로 줘서 빌드했다(디버그는 원래 비어 있음). 샌드박스 계정에 "구입 요청(Ask to Buy)"이 켜져 있어 체험이 허락 대기로 멈춘다(앱 문제 아님).
 
 **서버** (`https://market.bokkiyaw.com`, 마지막 배포 버전 4d4bc6bb-3463-46e6-99a9-bc1a447e57ad(2026-11-21), D1 마이그레이션 0005까지, 비밀값 `AVATAR_KEY` 설정됨)
@@ -44,6 +44,6 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 이어서 해 줘.
 
 ## 바로 할 수 있는 일 (추천 순)
 
-1. 대표가 1.0(19)로 [todo.md](todo.md) 5.2 "먼저 볼 것"을 확인하면, 그 결과를 반영한다.
+1. 대표가 1.0(20)으로 [todo.md](todo.md) 5.2 "먼저 볼 것"을 확인하면, 그 결과를 반영한다.
 3. todo.md 3의 마켓 출시 전 작업을 한다: App Attest, 기기 내 민감 사진 검사(`SensitiveContentAnalysis`).
 4. 대표 결정이 필요한 것(todo.md 2)을 질문 도구로 하나씩 묻는다.

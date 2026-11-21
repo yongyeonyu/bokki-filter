@@ -12,7 +12,7 @@
   - SSL/TLS에서 "Always Use HTTPS"를 켠다.
   - 앱이 출시된 뒤 `wrangler.toml`에서 `workers_dev = false`로 바꾼다.
 - [ ] **App Store Connect 설명 문구**를 [store/listing.md](../store/listing.md)대로 바꾼다. 예전 문구 "No account, no sign-up, no data collected"가 개인정보 라벨과 어긋난다(FILTER MARKET 단락과 워터마크 줄 추가).
-- [ ] **TestFlight 1.0(19)로 실기기 검증**(아래 5): 먼저 볼 것부터 한다.
+- [ ] **TestFlight 1.0(20)로 실기기 검증**(아래 5): 먼저 볼 것부터 한다.
 - [ ] **심사 제출**: 앱 1.0과 인앱 상품 2개(`trial7`, `unlock`, 둘 다 Ready to Submit)를 함께 낸다. 심사 메모는 release.md에 있다. 마켓·워터마크·+ 메뉴 Sample을 반영해 고쳐 두었으니 제출 전에 대표가 읽어 본다.
 
 ## 2. 대표 결정이 필요한 것
@@ -67,15 +67,15 @@
 
 ### 5.1 자동 테스트 현황과 실행
 
-- 단위(Swift Testing): 722개 통과, 실패 0(2026-11-21, 1.0(19) 기준 777bfca). `StoreKitTests.restoreWithNothingToRestoreSaysSo`는 한 번 떨어졌다가 다시 돌리면 통과(알려진 StoreKit 간헐 실패).
+- 단위(Swift Testing): 733개 통과, 실패 0(2026-11-22, RAW 현상 포함). `StoreKitTests.restoreWithNothingToRestoreSaysSo`는 한 번 떨어졌다가 다시 돌리면 통과(알려진 StoreKit 간헐 실패).
   - 건너뛴 셋: 계측(`photoTimings`, `movieToneTiming`, `TEST_RUNNER_BOKKI_PERF=1`일 때만 돎)과 마켓 E2E(`twoPeopleShareLikeGetBlockAndDelete`, `Scripts/market_e2e.sh`로 로컬 서버를 띄울 때만 돎).
 - UI(XCTest): 37개, 31개 통과, 6개 건너뜀(2026-11-21). 전체 실행에서 부하로 3개가 떨어졌다가 따로 돌리면 통과했다. 이후 한 번 더 돌린 전체 실행에서 5개가 실패했는데 `ProToolsUITests.testSavingAProjectAndOpeningItFromTheFirstScreen`(알림 창 못 찾음) 등으로, 같은 부하 원인인지 따로 다시 돌려 확인하지 않았다.
 - 서버(`cd server && npm test`): 45개 통과(2026-11-21, 마이그레이션 0005·프로필 사진 포함).
 - 실행 방법과 함정은 [AGENTS.md](../AGENTS.md)의 "명령어"와 "알려진 함정"에 있다.
 
-### 5.2 실기기 검증 (TestFlight 1.0(19), 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다)
+### 5.2 실기기 검증 (TestFlight 1.0(20), 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다)
 
-**RAW 현상 (2026-11-22, 미커밋)**
+**RAW 현상 (2026-11-22)**
 - [ ] 실기기 실측으로 기본 Boost(지금 0.2, 근거 없음) 정하기: 아이폰 11 Pro에 DNG를 `Documents/bench-raw.dng`로 복사하고 `-BokkiBench raw`를 돌린다(결과 `raw_*`: 엔진별·Boost별 시간·메모리·평균 밝기·흰색 비율, 파일 속 Apple 렌더 `raw_reference_*`와 비교). 2026-11-22 시도는 DNG가 든 `/Volumes/photo`가 마운트 해제돼 못 했다.
 - [ ] RAW 슬라이더(사진을 DNG로 열면 보이는 "RAW" 줄): 놓으면 다시 현상되고 룩·강도는 그대로, 프로젝트 저장·복원에 값이 남는다. 12MP·48MP 내보내기 시간·메모리(자체 엔진은 내보낼 때 원본 크기로 한 번 더 현상). 일괄 저장의 RAW는 슬라이더 값이 아닌 기본값으로 현상된다.
 

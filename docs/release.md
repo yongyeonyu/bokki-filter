@@ -102,7 +102,7 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 - 인앱 상품 2개: Ready to Submit(심사용 스크린샷 포함). 첫 심사 때 앱 버전과 함께 제출합니다.
 - 스토어: en-US 문구·부제·URL, 스크린샷 iPhone 6.9" 7장 + iPad 13" 7장, 미리보기 영상 1개(29.5초). 원본은 `store/final/`(git 제외), 문구는 `store/listing.md`.
 - 웹사이트: Filter 제품·지원 페이지와 개인정보 방침(시행일 2026-11-21, 프로필 사진 포함).
-- TestFlight: 1.0(19), 내부 그룹(Filter Market 주소 포함). 아래 "TestFlight 기록".
+- TestFlight: 1.0(20), 내부 그룹(Filter Market 주소 포함). 아래 "TestFlight 기록".
 
 ## 남은 일
 
@@ -119,6 +119,7 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 
 | 빌드 | 날짜 | 커밋 | Delivery | 주요 변경 |
 |---|---|---|---|---|
+| 1.0(20) | 2026-11-22 | 41329c8 | 1caed963-fd28-47fb-884a-d54a56aeb3c7 | RAW(DNG) 현상(자체 Metal 엔진 → CIRAWFilter → ImageIO)과 "RAW" 슬라이더, 프로젝트에 값 저장 |
 | 1.0(19) | 2026-11-21 | 777bfca | 41ae180e-6051-44df-a09c-42967c15ba77 | 출시 전 점검 수정(저장·체험 시계·영상·마켓 이중 지급), 누른 구매 버튼만 대기 표시, 체험 안내 문구, 실행 때 구매 화면 먼저, 프로필 사진, 무료일 때 PRO 도구 흐리게 |
 | 1.0(18) | 2026-11-21 | 5fe0d00 | c2724fb3-6aab-42b9-bd9e-6ee3602e9875 | 프로필·포인트 시트, 그룹별 20% 무료(Miami·Prague·Nice·Brussels·Rio), 마켓 Get 가격과 확인 창, 단축어 룩 확인, 마켓 사진 캐시, GeoNames 출처 |
 | 1.0(17) | 2026-11-21 | c497e3c | 67620089-ad38-49d9-a320-d2da1359e350 | 가방 버튼 구매 창, 실행 때 구매 화면, 무료 룩 6개, 사진 정보 아랫줄, Pick CPU(아이폰 11), 포인트 10점, 최적화 2차 |
