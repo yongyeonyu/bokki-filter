@@ -1,4 +1,4 @@
-# 할 일과 검증 (2026-11-21 기준)
+# 할 일과 검증 (2026-11-22 기준)
 
 > 남은 일은 이 파일 하나에만 적는다: 대표가 할 일·결정, 코드, BOKKI CAM, 실기기 검증, 테스트 현황. 끝낸 것은 지운다(기록은 git log). 실기기에서 확인한 항목은 결과(날짜·기기·빌드)를 커밋 메시지나 next-prompt에 남기고 여기서 지운다. 설계는 [architecture.md](architecture.md), 출시 절차는 [release.md](release.md), 다음 버전 아이디어는 [idea.md](idea.md).
 
@@ -67,10 +67,10 @@
 
 ### 5.1 자동 테스트 현황과 실행
 
-- 단위(Swift Testing): 708개(96 스위트) 통과, 실패 0(2026-11-21 출시 점검 뒤). `StoreKitTests.restoreWithNothingToRestoreSaysSo`는 한 번 떨어졌다가 다시 돌리면 통과(알려진 StoreKit 간헐 실패).
+- 단위(Swift Testing): 722개 통과, 실패 0(2026-11-21, 1.0(19) 기준 777bfca). `StoreKitTests.restoreWithNothingToRestoreSaysSo`는 한 번 떨어졌다가 다시 돌리면 통과(알려진 StoreKit 간헐 실패).
   - 건너뛴 셋: 계측(`photoTimings`, `movieToneTiming`, `TEST_RUNNER_BOKKI_PERF=1`일 때만 돎)과 마켓 E2E(`twoPeopleShareLikeGetBlockAndDelete`, `Scripts/market_e2e.sh`로 로컬 서버를 띄울 때만 돎).
-- UI(XCTest): 37개, 31개 통과, 6개 건너뜀, 실패 0(2026-11-21 출시 점검 뒤).
-- 서버(`cd server && npm test`): 37개 통과(2026-11-21, 마이그레이션 0004 포함).
+- UI(XCTest): 37개, 31개 통과, 6개 건너뜀(2026-11-21). 전체 실행에서 부하로 3개가 떨어졌다가 따로 돌리면 통과했다. 이후 한 번 더 돌린 전체 실행에서 5개가 실패했는데 `ProToolsUITests.testSavingAProjectAndOpeningItFromTheFirstScreen`(알림 창 못 찾음) 등으로, 같은 부하 원인인지 따로 다시 돌려 확인하지 않았다.
+- 서버(`cd server && npm test`): 45개 통과(2026-11-21, 마이그레이션 0005·프로필 사진 포함).
 - 실행 방법과 함정은 [AGENTS.md](../AGENTS.md)의 "명령어"와 "알려진 함정"에 있다.
 
 ### 5.2 실기기 검증 (TestFlight 1.0(19), 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다)

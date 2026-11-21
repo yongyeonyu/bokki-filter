@@ -3,7 +3,7 @@
 이미 찍은 사진과 영상에 BOKKI CAM의 도시 필터를 입히는 iPhone·iPad 앱입니다. 원본 화질(해상도, 프레임 수, 비트레이트, 형식, 비트 심도, HDR, 메타데이터)을 그대로 지키고, BOKKI Chart 기준 컷이나 BOKKI CAM 색 정보가 있으면 필터 전에 색을 보정합니다.
 
 - 판매: 무료 다운로드 + 7일 무료 체험(0원 비소모성 `com.bokki.filter.trial7`) + 1회 구매(`com.bokki.filter.unlock`). 출시가 $9.99, 나중에 $14.99로 인상 예정. 가격은 App Store Connect에서만 정하고 앱은 `Product.displayPrice`만 보여 줍니다.
-- 체험이 끝나면 미리보기는 계속 되고, 사진 한 장은 워터마크로 저장됩니다. PRO 룩·도구, 영상, 여러 장은 구매 화면이 뜹니다. 무료 사용자에게는 실행할 때마다 구매 화면이 뜹니다. 그룹마다 룩의 20% 이상이 무료입니다.
+- 체험이 끝나면 미리보기는 계속 되고, 사진 한 장은 워터마크로 저장됩니다. PRO 룩·도구, 영상, 여러 장은 구매 화면이 뜹니다(이름 아래 PRO 도구는 흐리게 보이고 누르면 "is part of PRO" 안내가 뜹니다). 무료 사용자에게는 실행할 때마다 구매 화면이 뜹니다. 그룹마다 룩의 20% 이상이 무료입니다.
 - 기기: iPhone, iPad(모든 방향, 분할 화면), iPhone Duo(접힘·펼침). iOS / iPadOS 26 이상. 앱 문구는 영어만.
 
 ## 기능
@@ -22,7 +22,7 @@
 | 샘플 | 앱에 포함된 사진 2장(거리 인물, 비 오는 밤)과 영상 1개 — 첫 화면 + 메뉴의 "Sample" |
 | Apple Log | 자동 인식해 변환한 뒤 룩 적용 |
 | 단축어 | "Apply Look" 한 가지(App Intents) |
-| Filter Market | 직접 만든 룩(이름은 도시)을 올리고 남의 룩을 내려받기, 좋아요·포인트(받기 200포인트, BOKKI 룩 무료)·등록 요청([docs/community.md](docs/community.md)). 서버 `https://market.bokkiyaw.com` |
+| Filter Market | 직접 만든 룩(이름은 도시)을 올리고 남의 룩을 내려받기, 프로필 사진(선택)·좋아요·포인트(받기 200포인트, BOKKI 룩 무료)·등록 요청([docs/community.md](docs/community.md)). 서버 `https://market.bokkiyaw.com` |
 | D-Log | DJI Osmo Action 6 D-Log 변환(눈으로 맞춘 임시값, [docs/dlog-action6.md](docs/dlog-action6.md)) |
 
 ## 저장소 구조
