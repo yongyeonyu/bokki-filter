@@ -100,7 +100,7 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 ## 지금 올라가 있는 것
 
 - 인앱 상품 2개: Ready to Submit(심사용 스크린샷 포함). 첫 심사 때 앱 버전과 함께 제출합니다.
-- 스토어: en-US 문구·부제·URL, 스크린샷 iPhone 6.9" 7장 + iPad 13" 7장, 미리보기 영상 1개(29.5초). 원본은 `store/final/`(git 제외), 문구는 `store/listing.md`.
+- 스토어: en-US 문구·부제·URL, 스크린샷 iPhone 6.9" 7장 + iPad 13" 7장, 미리보기 영상 1개(29.5초). 원본은 외장형HDD의 `BOKKI-Filter-store/`(2026-11-22에 `store/final`·`qa-layout`·`source`를 옮김; git 제외), 문구는 `store/listing.md`.
 - 웹사이트: Filter 제품·지원 페이지와 개인정보 방침(시행일 2026-11-21, 프로필 사진 포함).
 - TestFlight: 1.0(20), 내부 그룹(Filter Market 주소 포함). 아래 "TestFlight 기록".
 
