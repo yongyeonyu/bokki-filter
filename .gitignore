@@ -14,3 +14,4 @@ store/final/
 server/node_modules
 server/.wrangler/
 server/.dev.vars
+store/shots-v2/

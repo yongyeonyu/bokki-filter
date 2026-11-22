@@ -1,0 +1,11 @@
+{
+ "story":   ["I always felt something was missing", "So I built the filters I wanted, myself."],
+ "looks":   ["A year of know-how in every look", "53 looks named after cities and countries"],
+ "preview": ["See it before you save", "Swipe through looks. Drag the before/after line."],
+ "day":     ["A whole day in one go", "Filter every photo from one day or album."],
+ "video":   ["Photos and video", "The same looks on your videos."],
+ "custom":  ["Make it your own", "Tune a look and keep it as yours."],
+ "effects": ["Light, lens and film effects", "Trails, flare, bokeh, light leaks and more."],
+ "market":  ["Share looks, get looks", "Post yours in the Filter Market. Use other people's."],
+ "city":    ["A look for every city", "Travelling? Pick the look made for that place."]
+}

@@ -1,0 +1,38 @@
+{
+ "story": [
+  "Siempre faltaba algo",
+  "Así que creé los filtros que quería."
+ ],
+ "looks": [
+  "Un año de oficio por look",
+  "53 looks con nombres de ciudades y países"
+ ],
+ "preview": [
+  "Velo antes de guardar",
+  "Desliza looks y arrastra antes/después."
+ ],
+ "day": [
+  "Un día entero de una vez",
+  "Filtra todas las fotos de un día o álbum."
+ ],
+ "video": [
+  "Fotos y vídeo",
+  "Los mismos looks en tus vídeos."
+ ],
+ "custom": [
+  "Hazlo tuyo",
+  "Ajusta un look y guárdalo como tuyo."
+ ],
+ "effects": [
+  "Efectos de luz y película",
+  "Estelas, destellos, bokeh, fugas de luz y más."
+ ],
+ "market": [
+  "Comparte y descubre looks",
+  "Sube los tuyos a Filter Market. Usa otros."
+ ],
+ "city": [
+  "Un look para cada ciudad",
+  "¿De viaje? Elige el look de ese lugar."
+ ]
+}

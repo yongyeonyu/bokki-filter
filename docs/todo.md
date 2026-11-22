@@ -1,4 +1,4 @@
-# 할 일과 검증 (2026-11-22 기준)
+# 할 일과 검증 (2026-11-23 기준)
 
 > 남은 일은 이 파일 하나에만 적는다: 대표가 할 일·결정, 코드, BOKKI CAM, 실기기 검증, 테스트 현황. 끝낸 것은 지운다(기록은 git log). 실기기에서 확인한 항목은 결과(날짜·기기·빌드)를 커밋 메시지나 next-prompt에 남기고 여기서 지운다. 설계는 [architecture.md](architecture.md), 출시 절차는 [release.md](release.md), 다음 버전 아이디어는 [idea.md](idea.md).
 
@@ -11,9 +11,8 @@
   - Cloudflare Access: `/admin*`과 `/v1/admin/*`은 대표 이메일만.
   - SSL/TLS에서 "Always Use HTTPS"를 켠다.
   - 앱이 출시된 뒤 `wrangler.toml`에서 `workers_dev = false`로 바꾼다.
-- [ ] **App Store Connect 설명 문구**를 [store/listing.md](../store/listing.md)대로 바꾼다. 예전 문구 "No account, no sign-up, no data collected"가 개인정보 라벨과 어긋난다(FILTER MARKET 단락과 워터마크 줄 추가).
 - [ ] **TestFlight 1.0(20)로 실기기 검증**(아래 5): 먼저 볼 것부터 한다.
-- [ ] **심사 제출**: 앱 1.0과 인앱 상품 2개(`trial7`, `unlock`, 둘 다 Ready to Submit)를 함께 낸다. 심사 메모는 release.md에 있다. 마켓·워터마크·+ 메뉴 Sample을 반영해 고쳐 두었으니 제출 전에 대표가 읽어 본다.
+- [ ] **심사 제출**: ASC에 문구·스크린샷·영상(18개 언어)·상품 이름·빌드 1.0(21)·저작권·카테고리·심사 정보(연락처는 BOKKI Encoder와 같음, 메모는 release.md + 마켓 설명)가 들어가 있다(2026-11-23). 심사 메모의 마켓 포인트 설명은 "받기 200포인트·무료는 받은 룩 1개" 규칙이 바뀐 뒤 대표가 한 번 읽어 맞는지 본다. 앱 1.0과 인앱 상품 2개(`trial7`, `unlock`, 둘 다 Ready to Submit)를 함께 낸다. 심사 메모는 release.md에 있다. 마켓·워터마크·+ 메뉴 Sample을 반영해 고쳐 두었으니 제출 전에 대표가 읽어 본다.
 
 ## 2. 대표 결정이 필요한 것
 

@@ -1,0 +1,38 @@
+{
+ "story": [
+  "Hep bir şeyler eksikti",
+  "Bu yüzden istediğim filtreleri kendim yaptım."
+ ],
+ "looks": [
+  "Bir yıllık deneyim",
+  "Şehir ve ülke adlı 53 look"
+ ],
+ "preview": [
+  "Kaydetmeden önce gör",
+  "Look'ları kaydır. Önce/sonra çizgisini sürükle."
+ ],
+ "day": [
+  "Bütün gün tek seferde",
+  "Bir günün tüm fotoğraflarını filtrele."
+ ],
+ "video": [
+  "Fotoğraf ve video",
+  "Aynı look'lar videolarında da."
+ ],
+ "custom": [
+  "Kendine göre yap",
+  "Bir look'u ayarla, kendi look'un olarak sakla."
+ ],
+ "effects": [
+  "Işık ve film efektleri",
+  "İzler, flare, bokeh, ışık sızıntıları ve dahası."
+ ],
+ "market": [
+  "Look paylaş, look keşfet",
+  "Filter Market'e yükle, başkalarınınkini kullan."
+ ],
+ "city": [
+  "Her şehre bir look",
+  "Seyahatte mi? O yere uygun look'u seç."
+ ]
+}

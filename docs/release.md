@@ -83,7 +83,7 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 
 - `store/source/`: ElevenLabs로 만든 원본 사진·영상(소재만, git 제외). 스크린샷과 미리보기 영상은 반드시 실제 앱 화면으로 만듭니다.
 - `store/qa-layout/`: 레이아웃 점검 캡처(git 제외).
-- 스크린샷: iPhone(6.9")과 iPad(13")는 올렸고 iPhone Duo는 아직. 새로 올리기 전에 대표에게 보여 주고 확인받습니다.
+- 스크린샷: iPhone 6.7" 9장(이야기형·언어별 자막)을 18개 언어에, iPad(13")는 en-US 옛 7장만 올렸고 iPhone Duo는 아직(2026-11-23). 화면은 `StoreShotsUITests`가 PRO(unlocked)·상태 표시줄 9:41로 캡처하고 `Scripts/store_shots.py`가 합성한다. 새로 올리기 전에 대표에게 보여 주고 확인받습니다.
 - 시뮬레이터(iOS 27.0)의 재생기는 영상 합성을 그리지 않아, 영상에 룩이 걸린 장면은 실기기에서 찍습니다.
 - 문구에 "정확한/공식 D-Log 변환", "실험실 측정" 같은 표현을 쓰지 않습니다.
 
@@ -100,7 +100,7 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 ## 지금 올라가 있는 것
 
 - 인앱 상품 2개: Ready to Submit(심사용 스크린샷 포함). 첫 심사 때 앱 버전과 함께 제출합니다.
-- 스토어: en-US 문구·부제·URL, 스크린샷 iPhone 6.9" 7장 + iPad 13" 7장, 미리보기 영상 1개(29.5초). 원본은 외장형HDD의 `BOKKI-Filter-store/`(2026-11-22에 `store/final`·`qa-layout`·`source`를 옮김; git 제외), 문구는 `store/listing.md`.
+- 스토어: en-US 문구·부제·URL, 스크린샷 iPhone 6.9" 7장 + iPad 13" 7장, 미리보기 영상 1개(29.5초). 원본은 `store/final/`(git 제외; 2026-11-22 대표 지시로 외장형HDD에서 프로젝트 폴더로 되돌림. 외장형HDD `BOKKI-Filter-store/`에 사본이 있다), 문구는 `store/listing.md`.
 - 웹사이트: Filter 제품·지원 페이지와 개인정보 방침(시행일 2026-11-21, 프로필 사진 포함).
 - TestFlight: 1.0(20), 내부 그룹(Filter Market 주소 포함). 아래 "TestFlight 기록".
 

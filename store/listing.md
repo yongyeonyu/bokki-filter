@@ -1,6 +1,6 @@
 # App Store 문구 (en-US) — 2026-11-22 이야기형 소개로 고쳐 App Store Connect에 올림
 
-18개 언어 번역은 `store/l10n/<로케일>.json`(subtitle·promotionalText·description·keywords)이다. `python3 Scripts/testflight/listing_upload.py`가 심사 준비 중인 버전의 모든 로케일에 올린다(`--dry-run`으로 먼저 본다). 가격은 건드리지 않는다. 스크린샷·미리보기 영상은 en-US에만 있다(다른 언어는 기본 언어 것이 보인다).
+18개 언어 번역은 `store/l10n/<로케일>.json`(subtitle·promotionalText·description·keywords)이다. `python3 Scripts/testflight/listing_upload.py`가 심사 준비 중인 버전의 모든 로케일에 올린다(`--dry-run`으로 먼저 본다). 가격은 건드리지 않는다. 스크린샷은 `Scripts/store_shots.py`(캡처 → `store/shots-v2/<로케일>/`)와 `Scripts/testflight/screenshots_upload.py <로케일>`로, 미리보기 영상은 `preview_upload.py`로 18개 언어에 올렸다(2026-11-23). iPad 스크린샷은 en-US만 있다.
 
 규칙: 영어만, 가격 숫자 금지, "accurate/official/lab-grade" 금지. 글자 수 한도는 괄호 안.
 
