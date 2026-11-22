@@ -83,7 +83,7 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 
 - `store/source/`: ElevenLabs로 만든 원본 사진·영상(소재만, git 제외). 스크린샷과 미리보기 영상은 반드시 실제 앱 화면으로 만듭니다.
 - `store/qa-layout/`: 레이아웃 점검 캡처(git 제외).
-- 스크린샷: iPhone 6.7" 9장(이야기형·언어별 자막)을 18개 언어에, iPad(13")는 en-US 옛 7장만 올렸고 iPhone Duo는 아직(2026-11-23). 화면은 `StoreShotsUITests`가 PRO(unlocked)·상태 표시줄 9:41로 캡처하고 `Scripts/store_shots.py`가 합성한다. 새로 올리기 전에 대표에게 보여 주고 확인받습니다.
+- 스크린샷: iPhone 6.7" 9장(이야기형·언어별 자막)을 18개 언어에, iPad(13") 8장은 18개 언어에, iPhone Duo 3장(자막 없는 화면 캡처, 2848×2007 안팎)은 18개 언어에 올렸다(2026-11-23). Duo는 시뮬레이터 BOKKI-Filter-Duo(iOS 27.1)로 `simctl launch`+화면 캡처, iPad는 `BOKKI_SIM=<udid> Scripts/dev.sh ui`와 `STORE_CANVAS=2064x2752 python3 Scripts/store_shots.py`. 화면은 `StoreShotsUITests`가 PRO(unlocked)·상태 표시줄 9:41로 캡처하고 `Scripts/store_shots.py`가 합성한다. 새로 올리기 전에 대표에게 보여 주고 확인받습니다.
 - 시뮬레이터(iOS 27.0)의 재생기는 영상 합성을 그리지 않아, 영상에 룩이 걸린 장면은 실기기에서 찍습니다.
 - 문구에 "정확한/공식 D-Log 변환", "실험실 측정" 같은 표현을 쓰지 않습니다.
 

@@ -50,7 +50,7 @@ final class StoreShotsUITests: XCTestCase {
 
     /// One photo with a strong look each, in PRO, for the before/after scenes (the split line sits on the picture).
     func testStrongLooksOnTheSamplePhoto() {
-        for look in ["hanoi", "singapore_neon", "golden_years_film", "pirate_gold", "brussels_comic", "berlin_gray", "nice_azure", "zurich_gold"] {
+        for look in ["golden_years_film", "brussels_comic", "berlin_gray", "hanoi", "sydney_print"] {
             let app = XCUIApplication.bokki()
             app.launchArguments = ["-BokkiAccess", "unlocked", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-\(look)"]
             app.launch()

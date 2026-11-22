@@ -11,7 +11,7 @@ set -u
 cd "$(dirname "$0")/.."
 
 WORK=/Volumes/BOKKIFilterWork
-SIM=DCAAAB62-0561-446E-AF6D-1BD0F5D8DC22   # BOKKI-Filter-Test (iPhone 18 Pro, iOS 27.0). 다른 시뮬레이터는 쓰지 않는다.
+SIM=${BOKKI_SIM:-DCAAAB62-0561-446E-AF6D-1BD0F5D8DC22}   # BOKKI-Filter-Test (iPhone 18 Pro, iOS 27.0). 다른 시뮬레이터는 쓰지 않는다.
 LOCK=/tmp/bokki-filter-build.lock
 
 need_volume() {
