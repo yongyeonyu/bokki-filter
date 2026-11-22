@@ -2,7 +2,7 @@ import CameraLUTRender
 import SwiftUI
 
 extension EditorModel {
-    /// Debug builds open `Documents/demo.jpg` when launched with `-BokkiDemoPhoto`, so a device can be checked by command.
+    /// Debug builds open `Documents/demo.jpg` (or the file `-BokkiDemoFile` names) when launched with `-BokkiDemoPhoto`, so a device can be checked by command.
     /// `-BokkiDemoLook id`, `-BokkiDemoStrength n` and `-BokkiDemoFacesOff` set what a touch would; `-BokkiDemoEarly` opens
     /// the picture before the looks are ready.
     func openDebugPhoto() async {
@@ -24,8 +24,14 @@ extension EditorModel {
         }
         // Without a demo.jpg (a UI test cannot put one there) a plain gradient stands in.
         guard arguments.contains("-BokkiDemoPhoto"),
-              let data = (try? Data(contentsOf: documents.appendingPathComponent("demo.jpg"))) ?? Self.sampleGradientJPEG() else { return }
+              let data = (try? Data(contentsOf: documents.appendingPathComponent(value("-BokkiDemoFile") ?? "demo.jpg"))) ?? Self.sampleGradientJPEG() else { return }
         await open(data)
+        // A RAW photo: `-BokkiDemoRawBoost x` moves the RAW slider the way a touch would (0...0.35).
+        if let text = value("-BokkiDemoRawBoost"), let boost = Float(text) {
+            rawBoostDraft = boost
+            commitRawBoost()
+            await rawTask?.value
+        }
         if let look = value("-BokkiDemoLook") { selected = look }
         await applyDebugArguments(documents: documents, value: value)
         #endif

@@ -10,6 +10,8 @@ struct RawDevelopParams: Codable, Equatable, Sendable {
     /// Which develop path: the app's own Metal one (Bayer DNG only, falls back to Apple's by itself) or Apple's `CIRAWFilter`.
     var engine: RawDevelopEngine = .bokkiMetalZero
     var isGamutMappingEnabled = true
+    /// Apple's decoder only: put the picture at the level of the system's own rendering of the file (see `SystemBrightness`).
+    var matchesSystemBrightness = true
     /// The decoder's contrast boost: 0 is the flat linear rendering, 1 the full camera-style curve. The default is a low value so
     /// the look (a cube made for ordinary photos) gets a flat base and does not crush the highlights twice.
     var boostAmount: Float = RawDevelopParams.defaultBoost
@@ -64,7 +66,13 @@ enum RawDeveloper {
     static func develop(_ data: Data, identifierHint: String? = nil, params: RawDevelopParams = .standard,
                         scale: Float = 1) -> (image: CIImage, report: RawDevelopReport)? {
         guard let filter = CIRAWFilter(imageData: data, identifierHint: identifierHint) else { return nil }
-        let report = configure(filter, with: params.clamped)
+        var report = configure(filter, with: params.clamped)
+        // The decoder's output runs brighter than the system's own rendering (ProRAW: about 20 levels in a measurement); the
+        // exposure that matches them is found once per file and kept, so the slider still moves the picture around it.
+        if params.exposure == nil, params.matchesSystemBrightness, let offset = SystemBrightness.offset(for: data, identifierHint: identifierHint) {
+            filter.exposure += offset
+            report.applied.append("brightnessMatch")
+        }
         if scale > 0, scale < 1 { filter.scaleFactor = scale }
         guard let image = filter.outputImage, !image.extent.isEmpty, !image.extent.isInfinite else { return nil }
         return (image, report)
@@ -154,5 +162,39 @@ enum BayerDeveloper {
             sum += log(max(y, 1e-4))
         }
         return exp(sum / Double(w * h))
+    }
+}
+
+/// Exposure offset (EV) that brings `CIRAWFilter` at the standard boost to the log-average level of the system's own rendering of
+/// the file (`CIImage(data:)`, the picture Photos shows). Measured once per file on a small draft and kept.
+enum SystemBrightness {
+    static let range: ClosedRange<Float> = -2...1
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cache: [String: Float?] = [:]
+
+    private static func key(_ data: Data) -> String {
+        "\(data.count)-\(data.prefix(4096).hashValue)-\(data.suffix(4096).hashValue)"
+    }
+
+    static func offset(for data: Data, identifierHint: String?) -> Float? {
+        let id = key(data)
+        lock.lock()
+        if let known = cache[id] { lock.unlock(); return known }
+        lock.unlock()
+        let value = measure(data, identifierHint: identifierHint)
+        lock.lock()
+        cache[id] = .some(value)
+        if cache.count > 16 { cache.removeAll() }
+        lock.unlock()
+        return value
+    }
+
+    private static func measure(_ data: Data, identifierHint: String?) -> Float? {
+        var plain = RawDevelopParams.standard
+        plain.matchesSystemBrightness = false
+        guard let reference = CIImage(data: data), let developed = RawDeveloper.develop(data, identifierHint: identifierHint, params: plain, scale: 0.1),
+              let target = BayerDeveloper.logAverage(reference), let level = BayerDeveloper.logAverage(developed.image), level > 0 else { return nil }
+        let ev = Float(log2(target / level))
+        return ev.isFinite ? min(max(ev, range.lowerBound), range.upperBound) : nil
     }
 }

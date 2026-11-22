@@ -49,10 +49,24 @@ enum FilterBench {
     /// `bench-raw.dng` in Documents developed by both engines at several boosts: time, memory, and the mean level and share of
     /// near-white pixels of the preview, against the picture the camera put inside the file (`raw_reference_*`).
     private static func raw(engine: FilterEngine, log: Log) async {
-        guard let documents, let data = try? Data(contentsOf: documents.appendingPathComponent("bench-raw.dng")) else {
-            log.add("raw_error", "no bench-raw.dng")
-            return
+        // Every `bench-raw*.dng` in Documents, each logged under `raw<name>_…` (the plain bench-raw.dng under `raw_…`).
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: documents?.path ?? "")) ?? [])
+            .filter { $0.hasPrefix("bench-raw") && $0.hasSuffix(".dng") }.sorted()
+            .filter { name in
+                // `-BokkiBenchRawOnly x3` runs only the files whose name holds that text.
+                let arguments = ProcessInfo.processInfo.arguments
+                guard let at = arguments.firstIndex(of: "-BokkiBenchRawOnly"), arguments.indices.contains(at + 1) else { return true }
+                return name.contains(arguments[at + 1])
+            }
+        if names.isEmpty { log.add("raw_error", "no bench-raw*.dng") }
+        for name in names {
+            guard let documents, let data = try? Data(contentsOf: documents.appendingPathComponent(name)) else { continue }
+            let key = "raw" + name.dropFirst("bench-raw".count).dropLast(".dng".count)
+            await rawOne(data, key: String(key), engine: engine, log: log)
         }
+    }
+
+    private static func rawOne(_ data: Data, key: String, engine: FilterEngine, log: Log) async {
         let context = CIContext(options: [.cacheIntermediates: false])
         func stats(_ image: CIImage) -> (mean: Double, clipped: Double)? {
             let extent = image.extent.integral
@@ -72,22 +86,22 @@ enum FilterBench {
             return (sum / Double(w * h), clipped / Double(w * h))
         }
         if let reference = CIRAWFilter(imageData: data, identifierHint: nil)?.previewImage, let r = stats(reference) {
-            log.add("raw_reference_mean", r.mean)
-            log.add("raw_reference_clipped", r.clipped)
+            log.add("\(key)_reference_mean", r.mean)
+            log.add("\(key)_reference_clipped", r.clipped)
         } else {
-            log.add("raw_reference_mean", "none")
+            log.add("\(key)_reference_mean", "none")
         }
         // What the system's own rendering of the file looks like (the picture Photos shows): the target for brightness and highlights.
         if let legacy = CIImage(data: data, options: [.applyOrientationProperty: true]), let r = stats(legacy) {
-            log.add("raw_system_mean", r.mean)
-            log.add("raw_system_clipped", r.clipped)
+            log.add("\(key)_system_mean", r.mean)
+            log.add("\(key)_system_clipped", r.clipped)
         }
         if let thumb = CGImageSourceCreateWithData(data as CFData, nil).flatMap({ CGImageSourceCreateThumbnailAtIndex($0, 0, [kCGImageSourceCreateThumbnailFromImageIfAbsent: true, kCGImageSourceThumbnailMaxPixelSize: 512] as CFDictionary) }),
            let r = stats(CIImage(cgImage: thumb)) {
-            log.add("raw_thumbnail_mean", r.mean)
-            log.add("raw_thumbnail_clipped", r.clipped)
+            log.add("\(key)_thumbnail_mean", r.mean)
+            log.add("\(key)_thumbnail_clipped", r.clipped)
         }
-        log.add("raw_bayer_available", BayerRawImage(dngData: data) != nil)
+        log.add("\(key)_bayer_available", BayerRawImage(dngData: data) != nil)
         for (name, kind) in [("apple", RawDevelopEngine.appleCIRAW), ("own", RawDevelopEngine.bokkiMetalZero)] {
             for boost in [Float(0), 0.1, 0.2, 0.35] {
                 var params = RawDevelopParams.standard
@@ -95,8 +109,8 @@ enum FilterBench {
                 params.boostAmount = boost
                 var loaded: FilterEngine.Photo?
                 let ms = await timedAsync { loaded = await engine.load(data, rawDevelop: params) }
-                guard let photo = loaded else { log.add("raw_\(name)_\(boost)_error", "load failed"); continue }
-                let tag = "raw_\(name)_b\(Int(boost * 100))"
+                guard let photo = loaded else { log.add("\(key)_\(name)_\(boost)_error", "load failed"); continue }
+                let tag = "\(key)_\(name)_b\(Int(boost * 100))"
                 log.add(tag + "_engine", photo.rawEngine?.rawValue ?? "none")
                 log.add(tag + "_load_ms", ms)
                 log.add(tag + "_footprint_mb", footprintMB())
@@ -113,9 +127,9 @@ enum FilterBench {
             if let photo {
                 var url: URL?
                 let ms = await timedAsync { url = try? await engine.export(photo, look: look) }
-                log.add("raw_export_ms", ms)
-                log.add("raw_export_footprint_mb", footprintMB())
-                if let url { log.add("raw_export_bytes", (try? Data(contentsOf: url).count) ?? 0); ExportFiles.discard(url) }
+                log.add("\(key)_export_ms", ms)
+                log.add("\(key)_export_footprint_mb", footprintMB())
+                if let url { log.add("\(key)_export_bytes", (try? Data(contentsOf: url).count) ?? 0); ExportFiles.discard(url) }
             }
         }
     }
