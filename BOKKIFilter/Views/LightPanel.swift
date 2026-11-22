@@ -2,60 +2,85 @@ import CameraLUTRender
 import SwiftUI
 
 /// The light effects of a photo, in three tabs: Light (trails, stars, sun rays, a lens flare, glitter), Lens (bokeh, prism, glow,
-/// haze) and Film (a light leak, dust and scratches, a date stamp). Every change redraws the picture behind. Each is switched on
-/// with its own toggle and starts from the engine's defaults.
-struct LightSheet: View {
+/// haze) and Film (a light leak, dust and scratches, a date stamp). The panel takes the place of the graphs and the looks under the
+/// picture, so the picture stays where it is and every change shows on it at once (대표 2026-11-22). The tabs are chosen by tap or by a
+/// swipe along the panel. Each effect is switched on with its own toggle and starts from the engine's defaults.
+struct LightPanel: View {
     @Bindable var model: EditorModel
-    @Environment(\.dismiss) private var dismiss
     @State private var group = Group.light
+    /// The one effect whose controls are open; the others that are on fold to one line (대표 2026-11-22).
+    @State private var open: String?
 
-    /// Three tabs, so the sheet stays short: what the lights do, what the lens does, what is on the film.
+    /// Three tabs, so the panel stays short: what the lights do, what the lens does, what is on the film.
     enum Group: String, CaseIterable {
         case light = "Light", lens = "Lens", film = "Film"
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    Picker("Group", selection: $group) {
-                        ForEach(Group.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("bokki.filter.light.group")
-                    switch group {
-                    case .light:
-                        trail
-                        star
-                        sunRays
-                        flare
-                        glitter
-                    case .lens:
-                        bokeh
-                        prism
-                        glow
-                        haze
-                    case .film:
-                        leak
-                        damage
-                        dateStamp
-                    }
+        VStack(spacing: 6) {
+            // One low line: Reset, the tabs, Done.
+            HStack(spacing: 10) {
+                Button("Reset") { model.light = .off; open = nil }
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                    .disabled(model.light.isEmpty)
+                    .accessibilityIdentifier("bokki.filter.light.reset")
+                Picker("Group", selection: $group) {
+                    ForEach(Group.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
-                .padding(20)
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("bokki.filter.light.group")
+                Button("Done") { model.showsLight = false }
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                    .fontWeight(.semibold)
+                    .accessibilityIdentifier("bokki.filter.light.done")
             }
-            .background(Style.paper)
-            .navigationTitle("Light")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.accessibilityIdentifier("bokki.filter.light.done") }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Reset") { model.light = .off }
-                        .disabled(model.light.isEmpty)
-                        .accessibilityIdentifier("bokki.filter.light.reset")
+            .font(.system(size: 15, design: .rounded))
+            .buttonStyle(.plain)
+            .foregroundStyle(Style.rose)
+            .padding(.horizontal, 20)
+            // A swipe along the panel turns to the next tab; the page of the tab scrolls up and down on its own.
+            TabView(selection: $group) {
+                ForEach(Group.allCases, id: \.self) { g in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 6) { effects(g) }
+                            .padding(.horizontal, 20).padding(.bottom, 28)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .tag(g)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            // The last card fades out at the bottom instead of being cut off.
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 22)
                 }
             }
         }
+        .padding(.top, 4)
         .onDisappear { model.dragging = false }
+    }
+
+    @ViewBuilder
+    private func effects(_ g: Group) -> some View {
+        switch g {
+        case .light:
+            trail
+            star
+            sunRays
+            flare
+            glitter
+        case .lens:
+            bokeh
+            prism
+            glow
+            haze
+        case .film:
+            leak
+            damage
+            dateStamp
+        }
     }
 
     // MARK: Trail
@@ -80,6 +105,7 @@ struct LightSheet: View {
                     ForEach(CameraStarlight.allowedPoints, id: \.self) { Text("\($0)").tag($0) }
                 }
                 .pickerStyle(.segmented)
+                .controlSize(.small)
                 .accessibilityIdentifier("bokki.filter.light.stars.rays")
                 field(\.star, \.angleDegrees, "Angle", 0...360, id: "stars.angle", unit: "°")
                 field(\.star, \.length, "Length", 0...CameraStarlight.maximumLength, id: "stars.length")
@@ -133,6 +159,7 @@ struct LightSheet: View {
                     ForEach(CameraBokeh.Shape.allCases, id: \.self) { Text(Self.shapeTitles[$0] ?? $0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                .controlSize(.small)
                 .accessibilityIdentifier("bokki.filter.light.bokeh.shape")
                 field(\.bokeh, \.size, "Size", CameraBokeh.ranges["size"], id: "bokeh.size")
                 field(\.bokeh, \.threshold, "From brightness", CameraBokeh.ranges["threshold"], id: "bokeh.threshold")
@@ -143,7 +170,7 @@ struct LightSheet: View {
                     .opacity(model.activeCutout == nil ? 0.45 : 1)
                 if model.activeCutout == nil {
                     Text("Cut out a subject first (the lasso) to blur only the background.")
-                        .font(.system(.caption, design: .rounded)).foregroundStyle(Style.faded)
+                        .font(Self.noteFont).foregroundStyle(Style.faded)
                         .accessibilityIdentifier("bokki.filter.light.bokeh.needsCutout")
                 }
             }
@@ -162,7 +189,7 @@ struct LightSheet: View {
                 Button {
                     model.light.leak?.seed = Int.random(in: 1...9_999)
                 } label: {
-                    Label("Another shape", systemImage: "shuffle").font(.system(size: 14, weight: .semibold, design: .rounded))
+                    Label("Another shape", systemImage: "shuffle").font(Self.buttonFont)
                         .frame(minHeight: 44)
                 }
                 .tint(Style.rose)
@@ -180,6 +207,7 @@ struct LightSheet: View {
                     ForEach(CameraGlitter.allowedPoints, id: \.self) { Text("\($0)").tag($0) }
                 }
                 .pickerStyle(.segmented)
+                .controlSize(.small)
                 .accessibilityIdentifier("bokki.filter.light.glitter.rays")
                 field(\.glitter, \.density, "Amount", CameraGlitter.ranges["density"], id: "glitter.density")
                 field(\.glitter, \.size, "Size", CameraGlitter.ranges["size"], id: "glitter.size")
@@ -213,6 +241,7 @@ struct LightSheet: View {
                     Text("Dreamy").tag(CameraGlowMode.orton)
                 }
                 .pickerStyle(.segmented)
+                .controlSize(.small)
                 .accessibilityIdentifier("bokki.filter.light.glow.mode")
                 field(\.glow, \.radius, "Spread", CameraGlow.ranges["radius"], id: "glow.radius")
                 if glow.mode == .diffusion {
@@ -235,7 +264,7 @@ struct LightSheet: View {
                 field(\.haze, \.softness, "Softness", CameraHaze.ranges["softness"], id: "haze.softness")
                 if model.activeCutout != nil {
                     Text("The cut-out part stays clear.")
-                        .font(.system(.caption, design: .rounded)).foregroundStyle(Style.faded)
+                        .font(Self.noteFont).foregroundStyle(Style.faded)
                 }
             }
         }
@@ -270,14 +299,16 @@ struct LightSheet: View {
                     ForEach(CameraDateStampFormat.allCases, id: \.self) { Text(Self.formatTitles[$0] ?? $0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                .controlSize(.small)
                 .accessibilityIdentifier("bokki.filter.light.date.format")
                 Picker("Colour", selection: Binding(get: { stamp.colour }, set: { model.light.dateStamp?.colour = $0 })) {
                     ForEach(CameraDateStampColour.allCases, id: \.self) { Text(Self.colourTitles[$0] ?? $0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                .controlSize(.small)
                 .accessibilityIdentifier("bokki.filter.light.date.colour")
                 HStack {
-                    Text("Corner").font(.system(size: 14, weight: .medium)).foregroundStyle(Style.faded)
+                    Text("Corner").font(Self.labelFont).foregroundStyle(Style.faded)
                     Spacer()
                     Picker("Corner", selection: Binding(get: { stamp.corner }, set: { model.light.dateStamp?.corner = $0 })) {
                         ForEach(CameraDateStampCorner.allCases, id: \.self) { Text(Self.cornerTitles[$0] ?? $0.rawValue).tag($0) }
@@ -290,7 +321,7 @@ struct LightSheet: View {
                 field(\.dateStamp, \.size, "Size", CameraDateStamp.ranges["size"], id: "date.size")
                 field(\.dateStamp, \.glow, "Glow", CameraDateStamp.ranges["glow"], id: "date.glow")
                 Text(Self.dateNote(stamp, photo: model.photo))
-                    .font(.system(.caption, design: .rounded)).foregroundStyle(Style.faded)
+                    .font(Self.noteFont).foregroundStyle(Style.faded)
                     .accessibilityIdentifier("bokki.filter.light.date.note")
             }
         }
@@ -334,7 +365,7 @@ struct LightSheet: View {
         Button {
             set(Int.random(in: 1...9_999))
         } label: {
-            Label("Another pattern", systemImage: "shuffle").font(.system(size: 14, weight: .semibold, design: .rounded))
+            Label("Another pattern", systemImage: "shuffle").font(Self.buttonFont)
                 .frame(minHeight: 44)
         }
         .tint(Style.rose)
@@ -357,7 +388,7 @@ struct LightSheet: View {
     /// Where the light comes from: the brightest place (Auto), or a point set across and down the picture.
     private func position<E>(_ path: WritableKeyPath<LightEffects, E?>, center: CGPoint?, id: String,
                              set: @escaping (inout E, CGPoint?) -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
             Picker("Position", selection: Binding(get: { center == nil }, set: { auto in
                 guard var effect = model.light[keyPath: path] else { return }
                 set(&effect, auto ? nil : CGPoint(x: 0.5, y: 0.3))
@@ -367,6 +398,8 @@ struct LightSheet: View {
                 Text("Set").tag(false)
             }
             .pickerStyle(.segmented)
+                .controlSize(.small)
+            .padding(.bottom, 4)
             .accessibilityIdentifier("bokki.filter.light.\(id).position")
             if let center {
                 slider("Across", value: center.x, range: 0...1, id: "\(id).x") { v in
@@ -383,33 +416,68 @@ struct LightSheet: View {
         }
     }
 
+    /// One effect: its name and switch on a line; when it is on and open, its controls under it. Switching one on opens it and
+    /// folds the one that was open; a tap on the name of one that is on opens or folds it.
     private func section<Content: View>(_ title: String, isOn: Binding<Bool>, id: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Toggle(title, isOn: isOn)
-                .font(.system(size: 17, weight: .bold, design: .rounded))
+        let expanded = isOn.wrappedValue && open == id
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Button {
+                    if isOn.wrappedValue { withAnimation(.snappy(duration: 0.2)) { open = expanded ? nil : id } }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(title).font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(Style.ink)
+                        if isOn.wrappedValue {
+                            Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 12, weight: .semibold)).foregroundStyle(Style.faded)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isOn.wrappedValue ? "\(title), \(expanded ? "open" : "folded")" : title)
+                .accessibilityIdentifier("bokki.filter.light.\(id).fold")
+                Toggle(title, isOn: Binding(get: { isOn.wrappedValue }, set: { on in
+                    isOn.wrappedValue = on
+                    withAnimation(.snappy(duration: 0.2)) { open = on ? id : (open == id ? nil : open) }
+                }))
+                .labelsHidden()
                 .tint(Style.rose)
+                .accessibilityLabel(title)
                 .accessibilityIdentifier("bokki.filter.light.\(id)")
-            content()
+            }
+            if expanded {
+                VStack(alignment: .leading, spacing: 2) { content() }
+                    .padding(.bottom, 4)
+            }
         }
-        .padding(16)
-        .background(Color.white.opacity(0.7), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, 14).padding(.vertical, 2)
+        .background(Color.white.opacity(0.7), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
+    /// One number on one row: the name, the slider, the value. The name column has one width so the sliders line up.
     private func slider(_ title: String, value: Double, range: ClosedRange<Double>, id: String, unit: String = "", count: Bool = false,
                         set: @escaping (Double) -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(Style.faded)
-                Spacer()
-                Text(Self.valueText(value, range: range, unit: unit, count: count))
-                    .font(Style.mono(12)).foregroundStyle(Style.faded)
-            }
+        HStack(spacing: 8) {
+            Text(title).font(Self.labelFont).foregroundStyle(Style.faded)
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .frame(width: 104, alignment: .leading)
             Slider(value: Binding(get: { value }, set: set), in: range, onEditingChanged: { model.dragging = $0 })
                 .tint(Style.rose)
                 .accessibilityLabel(title)
                 .accessibilityIdentifier("bokki.filter.light.\(id)")
+            Text(Self.valueText(value, range: range, unit: unit, count: count))
+                .font(Style.mono(12)).foregroundStyle(Style.faded)
+                .frame(width: 42, alignment: .trailing)
         }
+        .frame(height: 28)
     }
+
+    /// One look for every name, note and button in the panel.
+    private static let labelFont = Font.system(size: 13, weight: .medium, design: .rounded)
+    private static let noteFont = Font.system(size: 12, design: .rounded)
+    private static let buttonFont = Font.system(size: 13, weight: .semibold, design: .rounded)
 
     /// A count as a number, an angle with its unit, a range around zero as -100…+100, anything else as a share of its range.
     static func valueText(_ value: Double, range: ClosedRange<Double>, unit: String, count: Bool) -> String {

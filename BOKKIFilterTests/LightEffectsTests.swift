@@ -101,7 +101,7 @@ struct LightEffectsTests {
         #expect(StampDate.captured(tiff).map { CameraDateStamp(format: .yyMMdd).text(for: $0.date, timeZone: $0.timeZone) } == "190102")
         #expect(StampDate.captured([:]) == nil)
         #expect(StampDate.captured([kCGImagePropertyExifDictionary as String: [kCGImagePropertyExifDateTimeOriginal as String: "garbage"]]) == nil)
-        #expect(LightSheet.dateNote(.default, photo: nil) == "Prints the day each photo was taken.")
+        #expect(LightPanel.dateNote(.default, photo: nil) == "Prints the day each photo was taken.")
     }
 
     @Test func theWatermarkMovesAboveADateStampInItsCorner() {
@@ -126,10 +126,10 @@ struct LightEffectsTests {
     }
 
     @Test func valueTextReadsEachKindOfRange() {
-        #expect(LightSheet.valueText(4, range: 0...8, unit: "", count: true) == "4")
-        #expect(LightSheet.valueText(90, range: 0...360, unit: "°", count: false) == "90°")
-        #expect(LightSheet.valueText(-0.5, range: -1...1, unit: "", count: false) == "-50")
-        #expect(LightSheet.valueText(0.75, range: 0.5...1, unit: "", count: false) == "50%")
+        #expect(LightPanel.valueText(4, range: 0...8, unit: "", count: true) == "4")
+        #expect(LightPanel.valueText(90, range: 0...360, unit: "°", count: false) == "90°")
+        #expect(LightPanel.valueText(-0.5, range: -1...1, unit: "", count: false) == "-50")
+        #expect(LightPanel.valueText(0.75, range: 0.5...1, unit: "", count: false) == "50%")
     }
 
     @Test func theEffectChangesAPhotoThatHasAnyBrightLightAndNothingElse() throws {

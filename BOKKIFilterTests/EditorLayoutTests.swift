@@ -110,3 +110,31 @@ struct EditorLayoutTests {
         #expect(!EditorMetrics.make(size: CGSize(width: 1194, height: 834), typeScale: 1.6).pinsControls)
     }
 }
+
+@Suite struct BatchPeekTests {
+    @Test func theNeighboursAreUpToTwoOnEachSideNearestFirst() {
+        let middle = BatchPeek.neighbours(position: 5, count: 10)
+        #expect(middle.before == [4, 3])
+        #expect(middle.after == [6, 7])
+        let first = BatchPeek.neighbours(position: 0, count: 3)
+        #expect(first.before.isEmpty)
+        #expect(first.after == [1, 2])
+        let last = BatchPeek.neighbours(position: 9, count: 10)
+        #expect(last.before == [8, 7])
+        #expect(last.after.isEmpty)
+    }
+
+    @Test func oneItemOrAWrongPositionHasNoNeighbours() {
+        #expect(BatchPeek.neighbours(position: 0, count: 1).before.isEmpty)
+        #expect(BatchPeek.neighbours(position: 0, count: 1).after.isEmpty)
+        #expect(BatchPeek.neighbours(position: 4, count: 3).after.isEmpty)
+    }
+
+    @Test func thePreviewsGoBesideATallPictureBelowAWideOneAndOverOneThatFillsTheSpace() {
+        let bounds = CGSize(width: 400, height: 500)
+        #expect(BatchPeek.placement(rect: CGRect(x: 90, y: 0, width: 220, height: 500), bounds: bounds) == .beside)
+        #expect(BatchPeek.placement(rect: CGRect(x: 0, y: 100, width: 400, height: 260), bounds: bounds) == .below)
+        #expect(BatchPeek.placement(rect: CGRect(x: 0, y: 0, width: 400, height: 480), bounds: bounds) == .over)
+        #expect(BatchPeek.placement(rect: CGRect(x: 30, y: 0, width: 340, height: 500), bounds: bounds) == .over)
+    }
+}

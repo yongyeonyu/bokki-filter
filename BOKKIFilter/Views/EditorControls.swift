@@ -196,8 +196,11 @@ struct LookSign: View {
     /// Under the name, so a long name is never cut short by them: the tools for the look and the picture.
     private func toolRow(_ mainLook: FilterLook?) -> some View {
         let selectedLook = shownPart == .outside ? model.cutoutLook(.outside) : mainLook
-        // Without PRO these tools are dimmed; a tap says they are PRO.
+        // Without PRO the tools are dimmed; a tap says why in one line. The colour editor and the save button stay open while the
+        // free version still has its one look to make (CustomAllowance).
         let locked = !model.store.hasPro
+        let colourLocked = !model.allows(.colour)
+        let saveLocked = !model.allows(.saveLook)
         return HStack(spacing: 0) {
             if model.photo != nil, model.selectedLook.map({ !model.isColorEditable($0) }) ?? true {
                 Button { if model.proTool(.colour) { model.openColorEditor() } } label: {
@@ -208,9 +211,9 @@ struct LookSign: View {
                         .contentShape(MinimumHitShape())
                 }
                 .hoverEffect(.highlight)
-                .opacity(locked ? 0.35 : 1)
+                .opacity(colourLocked ? 0.35 : 1)
                 .accessibilityLabel("Edit colours")
-                .accessibilityHint(locked ? "Part of PRO" : "")
+                .accessibilityHint(colourLocked ? "Part of PRO" : "")
                 .accessibilityIdentifier("bokki.filter.color")
             }
             if model.video == nil, model.photo != nil {
@@ -262,9 +265,9 @@ struct LookSign: View {
                         .contentShape(MinimumHitShape())
                 }
                 .hoverEffect(.highlight)
-                .opacity(locked ? 0.35 : 1)
+                .opacity(saveLocked ? 0.35 : 1)
                 .accessibilityLabel("Save as a new look")
-                .accessibilityHint(locked ? "Part of PRO" : "")
+                .accessibilityHint(saveLocked ? "Part of PRO" : "")
                 .accessibilityIdentifier("bokki.filter.save-look")
             }
             if shownPart == .inside, let selectedLook, model.canDelete(selectedLook) {
@@ -280,10 +283,11 @@ struct LookSign: View {
                 .accessibilityIdentifier("bokki.filter.delete-look")
             }
             if let selectedLook, CameraLUTRecipe.isUserEditable(selectedLook.id) {
-                Button { model.tuning = selectedLook } label: {
+                Button { model.openTune(selectedLook) } label: {
                     Image(systemName: "slider.horizontal.3")
                         .font(.system(size: 17))
                         .foregroundStyle(Style.ink)
+                        .opacity(model.allows(.colour) ? 1 : 0.35)
                         .frame(minWidth: 44, minHeight: 28)
                         .contentShape(MinimumHitShape())
                 }

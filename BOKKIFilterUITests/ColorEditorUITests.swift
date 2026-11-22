@@ -124,15 +124,25 @@ final class ColorEditorUITests: XCTestCase {
         let tabs = app.segmentedControls["bokki.filter.light.group"]
         XCTAssertTrue(tabs.waitForExistence(timeout: 10))
         func tab(_ name: String) {
-            for _ in 0..<8 where !tabs.isHittable { app.swipeDown() }
             tabs.buttons[name].tap()
+        }
+        // The panel sits under the picture, so the scroll is a drag inside the panel (below the tabs), not a swipe of the whole screen. It starts at the left edge, over the names: a drag that starts on a switch or slider would move it.
+        func scrollPanel(_ direction: CGFloat) {
+            let from = tabs.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: direction > 0 ? 6 : 1.5))
+            let to = tabs.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: direction > 0 ? 1.5 : 6))
+            from.press(forDuration: 0.05, thenDragTo: to)
         }
         func turnOn(_ id: String, shows control: XCUIElement) {
             let toggle = app.switches["bokki.filter.light.\(id)"]
             XCTAssertTrue(toggle.waitForExistence(timeout: 10), id)
-            for _ in 0..<8 where !toggle.isHittable { app.swipeUp() }
+            for _ in 0..<8 where !toggle.isHittable { scrollPanel(1) }
+            // The effect that was open folds as this one opens, and the rows move: let them settle, then tap, and tap again if it missed.
+            usleep(500_000)
             toggle.tap()
-            XCTAssertTrue(control.waitForExistence(timeout: 5), id)
+            if toggle.value as? String != "1" { usleep(500_000); toggle.tap() }
+            // What the effect opens may sit below the fold of the panel: scroll down to it.
+            for _ in 0..<8 where !control.waitForExistence(timeout: 1) { scrollPanel(1) }
+            XCTAssertTrue(control.exists, id)
         }
         // Light
         turnOn("trails", shows: app.sliders["bokki.filter.light.trails.tint"])
@@ -180,7 +190,10 @@ final class ColorEditorUITests: XCTestCase {
         add(shot)
         XCTAssertFalse(app.otherElements["bokki.filter.paywall"].exists)
         XCTAssertFalse(app.switches["bokki.filter.light.trails"].exists)
+        // The colour editor is PRO too (대표 2026-11-22): it stays shut and says so (read the line before it fades).
         app.buttons["bokki.filter.color"].tap()
-        XCTAssertFalse(app.otherElements["bokki.filter.paywall"].waitForExistence(timeout: 2))
+        XCTAssertTrue(status.waitForExistence(timeout: 3) && status.label.contains("part of PRO"), "the colour editor says it is PRO")
+        XCTAssertFalse(app.otherElements["bokki.filter.paywall"].waitForExistence(timeout: 1))
+        XCTAssertFalse(app.descendants(matching: .any)["bokki.filter.curve"].exists)
     }
 }

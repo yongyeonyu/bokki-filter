@@ -74,18 +74,21 @@ extension EditorModel {
             switch self {
             case .light: "Light effects are part of PRO."
             case .cutout: "Cut-out is part of PRO."
-            case .colour: "Colour editing is part of PRO."
-            case .saveLook: "Saving new looks is part of PRO."
+            case .colour: "The colour editor is part of PRO."
+            case .saveLook: "Saving your own look is part of PRO."
             }
         }
     }
 
     /// True when the tool may open; otherwise the one-line notice shows.
     func proTool(_ tool: ProTool) -> Bool {
-        guard !store.hasPro else { return true }
-        showStatus(tool.notice)
-        return false
+        guard allows(tool) else { showStatus(tool.notice); return false }
+        return true
     }
+
+    /// Whether the tool opens for this person: all four are PRO (대표 2026-11-22: the colour editor and saving a look make a look
+    /// of the person's own, which the free version does not).
+    func allows(_ tool: ProTool) -> Bool { store.hasPro }
 
     func openLight() {
         guard requirePro() else { return }
@@ -99,18 +102,13 @@ extension EditorModel {
         look.id == CameraLUTRecipe.customIdentifier || UserLooks.isNamedCustom(look.id)
     }
 
-    /// The colour editor, PRO on every path (대표 2026-11-21): without the trial or the unlock the purchase screen comes up.
-    /// A custom look of the person's own is edited as it is. A bundled one is opened as it is, and the first change makes a
-    /// custom look of it named after a city ("Busan" from Seoul), so the bundled look stays as it was. A look from the Filter
-    /// Market is used as it is.
+    /// The colour editor (대표 2026-11-22): the free version makes one look with it, PRO as many as they like. A custom look of
+    /// the person's own is edited as it is. A bundled one, or one from the Filter Market, is opened as it is, and the first
+    /// change makes a custom look of it named after a city ("Busan" from Seoul), so the original stays as it was.
     func openColorEditor() {
-        guard requirePro() else { return }
+        guard proTool(.colour) else { return }
         if let look = selectedLook, look.id != plainLook.id, look.id != CameraLUTRecipe.customIdentifier {
-            if UserLooks.isDownloaded(look.id) { message = CustomAllowance.marketLookMessage; return }
-            if UserLooks.isNamedCustom(look.id) { tuning = look; return }
-            guard hasCustomRoom else { message = CustomAllowance.fullMessage; return }
-            guard !cityChoices(for: look).isEmpty else { message = CustomAllowance.noCityMessage; return }
-            tuning = look
+            openTune(look)
             return
         }
         guard let slot = looks.first(where: { $0.id == CameraLUTRecipe.customIdentifier }) else { return }
@@ -123,9 +121,25 @@ extension EditorModel {
         tuning = slot
     }
 
-    /// Room for one more custom look: always with PRO, one in all without.
-    var hasCustomRoom: Bool {
-        CustomAllowance.hasRoom(made: UserLooks.madeCount, downloaded: UserLooks.downloadedCount, hasPro: store.hasPro)
+    /// Opens the colour editor on `look`. A look of the person's own is edited as it is; a bundled one or one from the Filter
+    /// Market is never changed itself, its first edit makes a copy, so that needs room (and a free city name) for one more made.
+    func openTune(_ look: FilterLook) {
+        guard proTool(.colour) else { return }
+        if isBundled(look) || UserLooks.isDownloaded(look.id) {
+            guard hasMakeRoom else { message = CustomAllowance.fullMessage; return }
+            guard !cityChoices(for: look).isEmpty else { message = CustomAllowance.noCityMessage; return }
+        }
+        tuning = look
+    }
+
+    /// Room for one more look the person makes: always with PRO, one without.
+    var hasMakeRoom: Bool {
+        CustomAllowance.hasRoomToMake(made: UserLooks.madeCount, hasPro: store.hasPro)
+    }
+
+    /// Room for one more look from the Filter Market: always with PRO, one without.
+    var hasGetRoom: Bool {
+        CustomAllowance.hasRoomToGet(downloaded: UserLooks.downloadedCount, hasPro: store.hasPro)
     }
 
     /// The person's country (chosen on the first launch; the phone's region until then).
@@ -158,10 +172,10 @@ extension EditorModel {
     /// The first change to a bundled look in the colour editor: a custom look of its own, named after the first city it may
     /// take, chosen, that takes the change.
     func forkLook(_ look: FilterLook, recipe: CameraLUTRecipe) -> FilterLook? {
-        guard requirePro() else { return nil }
-        guard hasCustomRoom else { message = CustomAllowance.fullMessage; return nil }
+        guard hasMakeRoom else { message = CustomAllowance.fullMessage; return nil }
         guard let city = cityChoices(for: look).first else { message = CustomAllowance.noCityMessage; return nil }
-        guard let made = UserLooks.createCustom(name: city.name, recipe: recipe, base: look) else { return nil }
+        // A copy of a look from the Filter Market stands on the bundled look that one stands on.
+        guard let made = UserLooks.createCustom(name: city.name, recipe: recipe, base: baseLook(of: look)) else { return nil }
         looks.append(made)
         selected = made.id
         if let photo { Task { await makeThumbnails(photo) } }
@@ -175,9 +189,8 @@ extension EditorModel {
 
     /// The save button by the name: the recipe kept as a look of its own named after `city`, and chosen.
     func saveCustom(city: City, recipe: CameraLUTRecipe, finish: UserFinish? = nil, from source: FilterLook? = nil) {
-        // Making a custom look is PRO, like the colour editor.
-        guard requirePro() else { return }
-        guard hasCustomRoom else { message = CustomAllowance.fullMessage; return }
+        // The free version makes one (CustomAllowance), like the colour editor.
+        guard hasMakeRoom else { message = CustomAllowance.fullMessage; return }
         guard cityChoices(for: source).contains(city) else { message = CustomAllowance.noCityMessage; return }
         // A look kept from the custom slot (or from a look kept from it) stands on no bundled look but stays PRO: the slot goes
         // in as the base so that UserLooks marks it.
@@ -192,7 +205,7 @@ extension EditorModel {
 
     /// The save button by the name shows for the looks the colour editor works on: the person's own and the app's city looks.
     func canSaveAs(_ look: FilterLook) -> Bool {
-        (isColorEditable(look) || isBundled(look)) && !UserLooks.isDownloaded(look.id)
+        isColorEditable(look) || isBundled(look)
     }
 
     /// The trash button by the name: the person's own looks (made here, from the Filter Market, or a cube brought in).
@@ -210,14 +223,12 @@ extension EditorModel {
     /// The save button by the name: asks for a city to keep the look under, after the same checks as the colour editor.
     func startSaveAs() {
         guard let look = selectedLook, canSaveAs(look) else { return }
-        if UserLooks.isDownloaded(look.id) { message = CustomAllowance.marketLookMessage; return }
         let now = currentRecipe(of: look)
         if look.id == CameraLUTRecipe.customIdentifier, now.recipe.isIdentity, now.finish.isEmpty {
             message = CustomAllowance.nothingToSaveMessage
             return
         }
-        guard requirePro() else { return }
-        guard hasCustomRoom else { message = CustomAllowance.fullMessage; return }
+        guard hasMakeRoom else { message = CustomAllowance.fullMessage; return }
         guard !cityChoices(for: look).isEmpty else { message = CustomAllowance.noCityMessage; return }
         savingAs = look
     }

@@ -1,17 +1,23 @@
 import Foundation
 
-/// How many custom looks a person may keep (docs/community.md): the free version one in all, the oldest, made or brought from
-/// the Filter Market (`UserLooks.keptFreeID`); PRO as many as they like. That one saves with the mark, like any free look.
-/// Making and editing custom looks (the colour editor, the save button) is PRO; without it the one can only come from the
-/// Filter Market or be left from the trial.
+/// How many custom looks a person may keep (docs/community.md, 대표 2026-11-22): the free version none it made (the colour editor
+/// and saving a look are PRO) and one it brought from the Filter Market, the oldest (`UserLooks.keptFreeIDs`), saved with the mark
+/// like any free look; PRO as many as they like. A look from the Filter Market is never changed itself: editing it makes a copy,
+/// kept as a look of the person's own, which is PRO.
 enum CustomAllowance {
-    static let freeLimit = 1
+    static let freeMadeLimit = 0
+    static let freeDownloadedLimit = 1
 
-    static func hasRoom(made: Int, downloaded: Int, hasPro: Bool) -> Bool {
-        hasPro || made + downloaded < freeLimit
+    static func hasRoomToMake(made: Int, hasPro: Bool) -> Bool {
+        hasPro || made < freeMadeLimit
     }
 
-    static let fullMessage = "The free version keeps one custom look, your first. Unlock PRO to make and keep as many as you like."
+    static func hasRoomToGet(downloaded: Int, hasPro: Bool) -> Bool {
+        hasPro || downloaded < freeDownloadedLimit
+    }
+
+    static let fullMessage = "Making your own looks is part of PRO."
+    static let getFullMessage = "The free version keeps one look from the Filter Market. Unlock PRO to keep as many as you like."
     static let noCityMessage = "Every city in this country already has a look of yours. Remove one to make another."
     /// A look from the Filter Market made on a PRO look, for a person who has neither PRO nor that look open.
     static func proBaseMessage(_ base: String) -> String {
@@ -19,5 +25,4 @@ enum CustomAllowance {
     }
 
     static let nothingToSaveMessage = "Change the look in the colour editor first, then save it."
-    static let marketLookMessage = "Filters from the Filter Market are used as they are."
 }

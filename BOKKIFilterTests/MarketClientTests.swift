@@ -286,7 +286,7 @@ struct MarketLooksTests {
         }
     }
 
-    @Test func aLookFromTheMarketCarriesItsMakersNameIsUsedAsItIsAndFillsTheFreeOne() throws {
+    @Test func aLookFromTheMarketCarriesItsMakersNameIsUsedAsItIsAndFillsTheFreeOne() async throws {
         let restore = try sandbox()
         defer { restore() }
         let seoul = try #require(FilterEngine.loadLooks().first { $0.name == "Seoul" })
@@ -295,13 +295,29 @@ struct MarketLooksTests {
         #expect(Watermark.Spec(lookName: look.name, camera: nil).title == "BOKKI Filter · U_MO_C · Daegu")
         #expect(UserLooks.isDownloaded(look.id) && UserLooks.downloadedCount == 1 && UserLooks.madeCount == 0)
         #expect(UserLooks.createDownloaded(marketID: "m1", name: "Daegu", creator: "U_MO_C", recipe: CameraLUTRecipe(), base: nil) == nil, "not twice")
-        #expect(!CustomAllowance.hasRoom(made: UserLooks.madeCount, downloaded: UserLooks.downloadedCount, hasPro: false))
+        #expect(!CustomAllowance.hasRoomToGet(downloaded: UserLooks.downloadedCount, hasPro: false))
+        #expect(!CustomAllowance.hasRoomToMake(made: UserLooks.madeCount, hasPro: false), "the free version makes none of its own")
         let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
         model.looks = FilterEngine.loadLooks() + [look]
         model.selected = look.id
+        // Without PRO the editor does not open on it, and nothing is copied.
         model.openColorEditor()
-        #expect(model.tuning == nil && model.showsPaywall, "the colour editor is PRO, before anything else")
-        #expect(!ProLooks.isPro(look), "their one custom look saves with the mark")
+        #expect(model.tuning == nil && model.message == nil && UserLooks.madeCount == 0)
+        #expect(model.forkLook(look, recipe: CameraLUTRecipe(warmth: 0.02)) == nil && UserLooks.madeCount == 0)
+        // With PRO: never changed itself, the editor opens on it and the first change makes a copy (대표 2026-11-22).
+        let pro = EditorModel(store: Store(clock: { Date() }, floor: .memory(), entitlements: { Store.Entitlements(trialStart: nil, unlocked: true) }, trustedTime: { nil }),
+                              defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        await pro.store.refreshEntitlements()
+        pro.looks = FilterEngine.loadLooks() + [look]
+        pro.selected = look.id
+        pro.openColorEditor()
+        #expect(pro.tuning?.id == look.id && !pro.showsPaywall)
+        let copy = try #require(pro.forkLook(look, recipe: CameraLUTRecipe(warmth: 0.02)))
+        #expect(copy.id != look.id && !UserLooks.isDownloaded(copy.id) && UserLooks.madeCount == 1)
+        #expect(CameraLUTRecipe.recipe(forIdentifier: look.id)?.warmth != 0.02, "the look from the Filter Market is untouched")
+        #expect(copy.cube?.descriptor.size == look.cube?.descriptor.size, "the copy stands on the same base cube")
+        UserLooks.remove(copy.id)
+        #expect(!ProLooks.isPro(look), "their one look from the Filter Market saves with the mark")
         #expect(!model.canShare(look), "someone else's look is not shared again")
         UserLooks.remove(look.id)
         #expect(UserLooks.downloadedCount == 0, "removing it frees the one")
@@ -319,7 +335,7 @@ struct MarketLooksTests {
         #expect(ProLooks.isPro(identifier: paris) == wasPro)
     }
 
-    @Test func onlyTheOldestCustomLookIsFreeAndPointsOpenOnlyBundledLooks() throws {
+    @Test func lookMadeHereArePROAndPointsOpenOnlyBundledLooks() throws {
         let restore = try sandbox()
         defer { restore() }
         let paris = try #require(FilterEngine.loadLooks().first { $0.id == "shotguide-pirate_gold" })
@@ -328,17 +344,16 @@ struct MarketLooksTests {
         let onPro = try #require(UserLooks.createCustom(name: "Daegu", recipe: CameraLUTRecipe(warmth: 0.01), base: paris))
         let onFree = try #require(UserLooks.createCustom(name: "Suwon", recipe: CameraLUTRecipe(warmth: 0.01), base: seoul))
         let fromOriginal = try #require(UserLooks.createCustom(name: "Ulsan", recipe: CameraLUTRecipe(warmth: 0.01)))
-        #expect(!ProLooks.isPro(onPro), "the oldest is the one the free version keeps, even on a PRO look")
-        #expect(ProLooks.isPro(onFree) && ProLooks.isPro(fromOriginal), "every other custom look is PRO")
+        #expect(ProLooks.isPro(onPro) && ProLooks.isPro(onFree) && ProLooks.isPro(fromOriginal), "every look made here is PRO")
         MarketUnlocks.set([paris.id])
-        #expect(!ProLooks.isPro(paris) && ProLooks.isPro(onFree), "points open the bundled look, not a second custom one")
+        #expect(!ProLooks.isPro(paris) && ProLooks.isPro(onFree), "points open the bundled look, not a custom one")
         MarketUnlocks.set([])
         let brought = try #require(UserLooks.createDownloaded(marketID: "m9", name: "Hwarang", creator: "U_MO_C", recipe: CameraLUTRecipe(warmth: 0.02), base: paris))
-        #expect(ProLooks.isPro(brought))
+        #expect(!ProLooks.isPro(brought), "the one brought is the one the free version keeps")
         for id in [onPro.id, onFree.id, fromOriginal.id, brought.id] { UserLooks.remove(id) }
     }
 
-    @Test func aFreePersonWithALookAlreadyCannotGetAMarketLookMadeOnAProLook() async throws {
+    @Test func aFreePersonWithALookBroughtAlreadyCannotGetAnotherMadeOnAProLook() async throws {
         let restore = try sandbox()
         defer { restore() }
         let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -347,7 +362,10 @@ struct MarketLooksTests {
         let model = EditorModel(store: store, defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
         model.looks = FilterEngine.loadLooks() + [UserLooks.customLook]
         #expect(!store.hasPro)
-        let kept = try #require(UserLooks.createCustom(name: "Busan", recipe: CameraLUTRecipe()))
+        // The one they made does not use up the one they may bring.
+        let made = try #require(UserLooks.createCustom(name: "Busan", recipe: CameraLUTRecipe()))
+        #expect(model.marketBaseProblem("shotguide-pirate_gold") == nil)
+        let kept = try #require(UserLooks.createDownloaded(marketID: "m0", name: "Ulsan", creator: "U_MO_C", recipe: CameraLUTRecipe(), base: nil))
         let filter = try JSONDecoder().decode(MarketClient.Filter.self, from: Data("""
         {"id":"0123456789abcdef01234567","name":"Daegu","displayName":"U_MO_C · Daegu","city":"Daegu","cityId":1835329,"cityCountry":"KR",
          "official":false,"creator":{"nickname":"U_MO_C","country":"KR"},"baseId":"shotguide-pirate_gold","likes":0,"uses":0,"hidden":false,
@@ -355,8 +373,8 @@ struct MarketLooksTests {
         """.utf8))
         await model.getMarketFilter(filter)
         #expect(model.market.error == CustomAllowance.proBaseMessage("Paris"))
-        #expect(UserLooks.downloadedCount == 0)
-        UserLooks.remove(kept.id)
+        #expect(UserLooks.downloadedCount == 1, "no second one comes down")
+        UserLooks.remove(kept.id); UserLooks.remove(made.id)
     }
 
     @Test func aFreePersonsFirstLookMayComeFromTheMarketOnAProLookAndIsTheirKeptOne() async throws {
@@ -367,7 +385,7 @@ struct MarketLooksTests {
         #expect(model.marketBaseProblem("shotguide-from_a_newer_app") == EditorModel.newerBaseMessage, "a base this app lacks is not")
         try model.adoptMarketDownload(try download(baseId: "shotguide-pirate_gold"))
         let brought = try #require(model.selectedLook)
-        #expect(UserLooks.isDownloaded(brought.id) && UserLooks.keptFreeID == brought.id)
+        #expect(UserLooks.isDownloaded(brought.id) && UserLooks.keptFreeIDs == [brought.id])
         #expect(!ProLooks.isPro(brought), "it saves with the mark like any free look")
         #expect(model.marketBaseProblem("shotguide-pirate_gold") == CustomAllowance.proBaseMessage("Paris"), "a second one is not")
         UserLooks.remove(brought.id)

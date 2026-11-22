@@ -40,6 +40,7 @@ struct EditorView: View {
                 }
             }
             .frame(maxWidth: metrics.contentWidth)
+            .lightPanelOver(model)
         }
         .frame(maxWidth: .infinity)
     }
@@ -65,21 +66,24 @@ struct EditorView: View {
             Divider().opacity(0.4)
             VStack(spacing: 0) {
                 EditorToolbar(model: model).padding(.horizontal, 20).padding(.top, 6)
-                if metrics.pinsControls {
-                    VStack(spacing: 0) {
-                        sideControls(metrics)
-                        ScrollView { LookGrid(model: model, metrics: metrics).padding(.top, 4) }
-                            .scrollBounceBehavior(.basedOnSize)
-                    }
-                } else {
-                    ScrollView {
+                Group {
+                    if metrics.pinsControls {
                         VStack(spacing: 0) {
                             sideControls(metrics)
-                            LookGrid(model: model, metrics: metrics, scrollsToSelection: false).padding(.top, 4)
+                            ScrollView { LookGrid(model: model, metrics: metrics).padding(.top, 4) }
+                                .scrollBounceBehavior(.basedOnSize)
                         }
+                    } else {
+                        ScrollView {
+                            VStack(spacing: 0) {
+                                sideControls(metrics)
+                                LookGrid(model: model, metrics: metrics, scrollsToSelection: false).padding(.top, 4)
+                            }
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
                     }
-                    .scrollBounceBehavior(.basedOnSize)
                 }
+                .lightPanelOver(model)
             }
             .frame(width: metrics.panelWidth)
         }
@@ -110,4 +114,22 @@ struct EditorView: View {
             }
             .onAppear { pictureFocused = true }
     }
+}
+
+/// While the light panel is open it covers everything under the picture (graphs, name, strength, looks). The controls stay laid out
+/// but unseen, so the area keeps its size and the picture above does not change size when the panel opens or closes.
+private struct LightPanelOver: ViewModifier {
+    let model: EditorModel
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(model.showsLight ? 0 : 1)
+            .allowsHitTesting(!model.showsLight)
+            .accessibilityHidden(model.showsLight)
+            .overlay { if model.showsLight, model.store.hasPro, model.photo != nil { LightPanel(model: model) } }
+    }
+}
+
+private extension View {
+    func lightPanelOver(_ model: EditorModel) -> some View { modifier(LightPanelOver(model: model)) }
 }

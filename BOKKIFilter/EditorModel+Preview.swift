@@ -26,6 +26,8 @@ extension EditorModel {
     private func showItem(at index: Int) {
         let previous = batchPosition
         let look = selected, faces = usesFaces
+        // The light panel belongs to the picture it was opened on (the next item may be a movie, which gets no light).
+        showsLight = false
         importProgress = 0
         previewTask = Task { [weak self] in
             guard let self else { return }

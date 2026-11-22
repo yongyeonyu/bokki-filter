@@ -10,6 +10,9 @@ final class PaywallUITests: XCTestCase {
         XCTAssertTrue(app.trySample(), "the plus and its Sample")
         let share = app.buttons["bokki.filter.share"]
         XCTAssertTrue(share.waitForExistence(timeout: 60))
+        // While the item is still opening the button is disabled (slow on a loaded Mac): wait until it can be tapped.
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: share)
+        waitForExpectations(timeout: 120)
         share.tap()
         XCTAssertTrue(app.otherElements["bokki.filter.paywall"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["bokki.filter.paywall.restore"].exists)

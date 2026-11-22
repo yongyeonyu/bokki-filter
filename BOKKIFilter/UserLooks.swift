@@ -183,9 +183,12 @@ enum UserLooks {
     /// Every custom look, made or brought.
     static var customCount: Int { entries.filter { $0.custom == true }.count }
 
-    /// The custom look the free version keeps (CustomAllowance): the oldest one, made here or brought from the Filter Market,
-    /// whatever it stands on. Entries are kept in the order they were made. Nil when there is none.
-    static var keptFreeID: String? { entries.first { $0.custom == true && isNamedCustom($0.id) }?.id }
+    /// The custom looks the free version keeps (CustomAllowance): the oldest one brought from the Filter Market,
+    /// whatever it stands on (none made here). Entries are kept in the order they were made. Empty when there is none.
+    static var keptFreeIDs: Set<String> {
+        let named = entries.filter { $0.custom == true && isNamedCustom($0.id) }
+        return Set([named.first { $0.creator != nil }?.id].compactMap { $0 })
+    }
 
     /// A look brought from the Filter Market.
     static func isDownloaded(_ id: String) -> Bool { entries.contains { $0.id == id && $0.creator != nil } }

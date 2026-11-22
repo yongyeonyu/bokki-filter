@@ -37,6 +37,7 @@ struct PictureSurface: View {
                     splitLine(in: rect)
                 }
                 if model.batch.count > 1 {
+                    BatchPeek(model: model, rect: rect, bounds: proxy.size)
                     Text(verbatim: "\(model.batchPosition + 1) / \(model.batch.count)")
                         .font(.system(size: 11, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)

@@ -92,12 +92,9 @@ struct ContentView: View {
         .sheet(isPresented: $model.showsCutout) {
             CutoutSheet(model: model)
         }
-        .sheet(isPresented: $model.showsLight) {
-            LightSheet(model: model)
-                .presentationSizing(.form)
-        }
         .fullScreenCover(item: $model.tuning, onDismiss: model.refreshTunedThumbnail) { look in
-            let bundled = model.isBundled(look)
+            // A bundled look and one from the Filter Market are never changed themselves: the first edit makes a copy.
+            let bundled = model.isBundled(look) || UserLooks.isDownloaded(look.id)
             LookTuning(look: look, scopes: model.scopes, ink: Style.ink, tint: Style.rose,
                        onChange: { model.recipeRevision += 1 }, onRemove: { model.remove(look) },
                        full: model.isColorEditable(look) || bundled, measure: { await model.measureTones() },

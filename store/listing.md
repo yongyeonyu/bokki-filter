@@ -1,4 +1,6 @@
-# App Store 문구 (en-US) — 2026-11-17 App Store Connect에 올린 내용
+# App Store 문구 (en-US) — 2026-11-22 이야기형 소개로 고쳐 App Store Connect에 올림
+
+18개 언어 번역은 `store/l10n/<로케일>.json`(subtitle·promotionalText·description·keywords)이다. `python3 Scripts/testflight/listing_upload.py`가 심사 준비 중인 버전의 모든 로케일에 올린다(`--dry-run`으로 먼저 본다). 가격은 건드리지 않는다. 스크린샷·미리보기 영상은 en-US에만 있다(다른 언어는 기본 언어 것이 보인다).
 
 규칙: 영어만, 가격 숫자 금지, "accurate/official/lab-grade" 금지. 글자 수 한도는 괄호 안.
 
@@ -9,47 +11,39 @@ BOKKI Filter
 City looks for photos & video
 
 ## Promotional Text (170)
-Not a LUT pack. 53 city looks that read your photo, keep skin natural, and run on our own video engine. Filter a whole album in one go, with colors matched across it.
+I kept shooting photos that felt like something was missing, so I built the filters myself. A year of hands-on know-how, in 53 city looks for photos and video.
 
 ## Description (4000)
-BOKKI Filter brings the city looks of BOKKI CAM to the photos and videos already in your library. It is not a LUT pack: every look is worked out for the picture in front of it, and video goes through our own encoder engine.
+I love taking photos. And every time, something felt missing.
 
-LOOKS THAT READ YOUR PHOTO
-• 53 looks named after the places that inspired them, from Seoul and Jeju to Paris, Tokyo and New York.
-• Many looks are calculated, not stored as a fixed table, so they follow the light of each picture.
-• Faces stay natural: skin tones are protected while the rest of the scene takes the look.
-• Set the strength of each look, or fine-tune contrast, warmth, tint, shadows and highlights and keep it as your own.
-• Drag the before/after line across a photo, or across a video while it plays.
+The color was never quite what I saw. The filters I tried looked the same on every picture. So I stopped looking for the perfect filter and built my own.
 
-A WHOLE ALBUM IN ONE GO
-• Pick an album or a day and filter every photo and video in it. Results go into a new album next to the original.
-• Match colors: shots taken in different light are evened out first, so the whole set ends up with one feel.
-• No limit on how many. Items are handled one at a time, and you see how many are left.
+A year of development and a lot of know-how from real shooting went into BOKKI Filter. Drag the line across the sample photo and see the before and after: it is the look I always wanted, ready for the photos you already have.
 
-YOUR QUALITY, KEPT
-• Photos keep their format, bit depth, HDR gain map and metadata.
-• Video is re-encoded only where the picture changes. Audio, timecode and other tracks are copied as they are.
-• After each save you see what was done: the format, the bit depth, that the audio was copied.
-• Size options start at "Same as source". Make a file smaller only when you want to, or just shrink videos with no look at all.
+PICK A LOOK AND SEE IT AT ONCE
+• Swipe through the looks and watch your own photo change live, with a before/after line you can drag.
+• Set how strong each look is, and keep faces natural: skin tones are protected.
 
-FAST VIDEO
-• Hardware encoding for quick exports, even for 4K.
-• Apple Log footage is recognised and converted before the look. Log in, look out.
-• Set one size target for a whole batch of videos.
+A WHOLE DAY IN ONE GO
+• Choose an album, or one day, like last Saturday's trip, and filter every photo and video taken that day together.
+• Match colors so shots taken in different light end up with one feel. Results go into a new album next to the originals.
 
-COLOR REFERENCE
-• Shots from BOKKI CAM carry their color reference, and BOKKI Filter uses it before the look.
-• Or take one shot of the BOKKI Chart screen and use it as the reference for a whole batch.
+A LOOK FOR EVERY CITY
+• 53 looks named after cities and countries, from Seoul and Jeju to Paris, Tokyo and New York.
+• Travelled somewhere? Pick the look made for that place and bring home the feeling of it.
+• Many looks are calculated for each picture, not stored as a fixed table.
 
-SAVE YOUR WAY
-• Save to Photos, export to Files, or share.
-• Shortcuts: the "Apply Look" action filters files in your own automations.
-• Works on iPhone and iPad, in portrait and landscape.
+PHOTOS AND VIDEO
+• Video gets the same looks, with hardware encoding for fast exports, even in 4K.
+• Photos keep their format, bit depth, HDR and metadata. Sizes start at "Same as source".
 
-FILTER MARKET
-• Share a look you tuned, with two preview photos, and get looks other people shared.
-• Earn points when people like or get your looks, and use them to get looks or open a PRO look.
-• No sign-in: an anonymous market account is made only when you first use the market. Report and block are on every look.
+MAKE IT YOURS
+• Tune contrast, warmth, tint, shadows and highlights, and keep the result as your own look.
+• Add light and film effects: light trails, sun rays, lens flare, glitter, bokeh, prism, glow, haze, light leaks, dust and scratches, even a date stamp.
+
+THE FILTER MARKET
+• Share a look you made and use looks other people made.
+• Earn points when people like or get your looks, and spend them on more looks. No sign-in: an anonymous account is made only when you first use the market. Report and block are on every look.
 
 Photos and videos are filtered on your device. Only what you share to the Filter Market leaves it.
 

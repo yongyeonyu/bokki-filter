@@ -237,7 +237,7 @@ extension EditorModel {
     func marketBaseProblem(_ baseId: String?) -> String? {
         guard !store.hasPro, marketBaseIsPro(baseId) else { return nil }
         guard let base = bundledBase(baseId) else { return Self.newerBaseMessage }
-        if hasCustomRoom { return nil }
+        if hasGetRoom { return nil }
         return CustomAllowance.proBaseMessage(base.name)
     }
 
@@ -249,7 +249,7 @@ extension EditorModel {
             return
         }
         if let problem = marketBaseProblem(filter.baseId) { market.error = problem; return }
-        guard hasCustomRoom else { market.error = CustomAllowance.fullMessage; return }
+        guard hasGetRoom else { market.error = CustomAllowance.getFullMessage; return }
         let paid = getCost(of: filter) > 0
         await marketAction {
             let download = try await marketClient.use(filter.id)

@@ -169,39 +169,38 @@ struct CustomLooksStoreTests {
         #expect(UserLooks.createCustom(name: longest, recipe: CameraLUTRecipe())?.name == longest)
     }
 
-    @Test func onlyTheOldestCustomLookIsFreeWhateverItStandsOn() throws {
+    @Test func onlyTheOldestLookFromTheMarketIsFreeWhateverItStandsOn() throws {
         let box = try sandbox()
         defer { box.restore() }
         let proBase = try #require(FilterEngine.loadLooks().first { $0.id.hasPrefix("shotguide-") && ProLooks.isPro($0) })
         let freeBase = try #require(FilterEngine.loadLooks().first { $0.id.hasPrefix("shotguide-") && !ProLooks.isPro($0) })
-        // The oldest is from the custom slot: the free one anyway.
+        // Every one made here is PRO, from the custom slot too.
         let fromSlot = try #require(UserLooks.createCustom(name: "Daegu", recipe: CameraLUTRecipe(baseChroma: 1.2), base: UserLooks.customLook))
         let onPro = try #require(UserLooks.createCustom(name: "Incheon", recipe: CameraLUTRecipe(), base: proBase))
         let onFree = try #require(UserLooks.createCustom(name: "Suwon", recipe: CameraLUTRecipe(), base: freeBase))
         let plain = try #require(UserLooks.createCustom(name: "Seoul", recipe: CameraLUTRecipe()))
         let brought = try #require(UserLooks.createDownloaded(marketID: "m1", name: "Ulsan", creator: "U_MO_C", recipe: CameraLUTRecipe(), base: nil))
-        #expect(UserLooks.keptFreeID == fromSlot.id)
-        #expect(!ProLooks.isPro(identifier: fromSlot.id), "the one the free version keeps")
-        for other in [onPro, onFree, plain, brought] { #expect(ProLooks.isPro(other), "every other custom look is PRO: \(other.name)") }
+        #expect(UserLooks.keptFreeIDs == [brought.id], "only the oldest brought from the Filter Market")
+        #expect(ProLooks.isPro(identifier: fromSlot.id) && !ProLooks.isPro(brought), "the one the free version keeps")
+        for other in [onPro, onFree, plain] { #expect(ProLooks.isPro(other), "every other custom look is PRO: \(other.name)") }
         #expect(UserLooks.isFromCustomSlot(fromSlot.id) && UserLooks.base(of: fromSlot.id) == nil, "the slot's mark, no bundled base")
-        // Removing the oldest makes the next oldest the free one.
+        // Removing one made here changes nothing for the free version.
         UserLooks.remove(fromSlot.id)
-        #expect(UserLooks.keptFreeID == onPro.id && !ProLooks.isPro(onPro))
-        #expect(ProLooks.isPro(plain))
+        #expect(UserLooks.keptFreeIDs == [brought.id] && ProLooks.isPro(onPro) && ProLooks.isPro(plain))
         // A cube brought in is not a custom look and stays free; it never takes the custom one's place.
         #expect(!ProLooks.isPro(identifier: "user-\(UUID().uuidString)"))
         for id in [onPro.id, onFree.id, plain.id, brought.id] { UserLooks.remove(id) }
-        #expect(UserLooks.keptFreeID == nil)
+        #expect(UserLooks.keptFreeIDs.isEmpty)
     }
 
-    @Test func aMarketLookMadeFirstIsTheFreeOne() throws {
+    @Test func aLookMadeHereIsPROEvenAfterOneFromTheMarket() throws {
         let box = try sandbox()
         defer { box.restore() }
         let proBase = try #require(FilterEngine.loadLooks().first { $0.id.hasPrefix("shotguide-") && ProLooks.isPro($0) })
         let brought = try #require(UserLooks.createDownloaded(marketID: "m2", name: "Hwarang", creator: "U_MO_C", recipe: CameraLUTRecipe(), base: proBase))
         let made = try #require(UserLooks.createCustom(name: "Busan", recipe: CameraLUTRecipe()))
-        #expect(!ProLooks.isPro(brought), "first in, kept free, even on a PRO look")
-        #expect(ProLooks.isPro(made))
+        #expect(!ProLooks.isPro(brought), "the one brought, kept free, even on a PRO look")
+        #expect(ProLooks.isPro(made), "a look made here is PRO (대표 2026-11-22)")
         UserLooks.remove(brought.id); UserLooks.remove(made.id)
     }
 
@@ -222,11 +221,11 @@ struct CustomLooksStoreTests {
         UserLooks.remove(one); UserLooks.remove(two); UserLooks.remove(three.id)
     }
 
-    @Test func theFreeVersionKeepsOneCustomLookMadeOrBroughtAndPROAsManyAsItLikes() throws {
-        #expect(CustomAllowance.hasRoom(made: 0, downloaded: 0, hasPro: false))
-        #expect(!CustomAllowance.hasRoom(made: 1, downloaded: 0, hasPro: false))
-        #expect(!CustomAllowance.hasRoom(made: 0, downloaded: 1, hasPro: false), "a look from the Filter Market counts")
-        #expect(CustomAllowance.hasRoom(made: 400, downloaded: 400, hasPro: true))
+    @Test func theFreeVersionKeepsOneLookBroughtNoneMadeAndPROAsManyAsItLikes() throws {
+        #expect(!CustomAllowance.hasRoomToMake(made: 0, hasPro: false))
+        #expect(CustomAllowance.hasRoomToGet(downloaded: 0, hasPro: false))
+        #expect(!CustomAllowance.hasRoomToGet(downloaded: 1, hasPro: false))
+        #expect(CustomAllowance.hasRoomToMake(made: 400, hasPro: true) && CustomAllowance.hasRoomToGet(downloaded: 400, hasPro: true))
         let box = try sandbox()
         defer { box.restore() }
         _ = UserLooks.createCustom(name: "Daegu", recipe: CameraLUTRecipe())
@@ -247,7 +246,7 @@ struct CustomLooksStoreTests {
 struct CustomSlotSaveTests {
     final class Box: @unchecked Sendable { var unlocked = false; var trialStart: Date? }
 
-    @Test func looksMadeInTheTrialKeepOnlyTheFirstFreeAfterIt() async throws {
+    @Test func looksMadeInTheTrialAreAllPROAfterIt() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("slot-test-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let suite = "bokki.filter.tests.\(UUID().uuidString)"
@@ -279,12 +278,11 @@ struct CustomSlotSaveTests {
         model.saveCustom(city: try #require(model.cityChoices(for: nil).first), recipe: CameraLUTRecipe(baseChroma: 1.2))
         let third = try #require(model.selectedLook)
         #expect(Set([first.id, second.id, third.id]).count == 3 && !model.showsPaywall)
-        // The trial over (no trial on this account any more): the first is the one kept free, the others are PRO.
+        // The trial over (no trial on this account any more): every look made here is PRO.
         owned.trialStart = nil
         await store.refreshEntitlements()
         #expect(!store.hasPro)
-        #expect(!ProLooks.isPro(first), "the oldest saves with the mark, though it came from the PRO slot")
-        #expect(ProLooks.isPro(second) && ProLooks.isPro(third))
+        #expect(ProLooks.isPro(first) && ProLooks.isPro(second) && ProLooks.isPro(third))
         // An unlock: nothing changes for saving (all open).
         owned.unlocked = true
         await store.refreshEntitlements()

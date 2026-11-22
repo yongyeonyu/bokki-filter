@@ -69,38 +69,32 @@ struct ColorEditorModelTests {
         #expect(!model.cityChoices(for: nil).contains { $0.name == "Paris" }, "Paris has a look")
     }
 
-    @Test func withoutPROTheCustomSlotAsksForThePurchase() {
-        let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
-        model.looks = FilterEngine.loadLooks() + [UserLooks.customLook]
-        model.openColorEditor()
-        #expect(model.showsPaywall && model.tuning == nil)
-    }
-
-    @Test func withoutPROColourEditingAndSavingALookAskForThePurchaseOnEveryPath() throws {
+    @Test func withoutPROTheColourEditorTuneAndSaveAreAllPROOnEveryPath() throws {
         let restore = try sandbox()
         defer { restore() }
-        // Left from the trial: their one custom look.
-        let left = try #require(UserLooks.createCustom(name: "Busan", recipe: CameraLUTRecipe(warmth: 0.02)))
         let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
-        model.looks = FilterEngine.loadLooks() + [UserLooks.customLook, left]
+        model.looks = FilterEngine.loadLooks() + [UserLooks.customLook]
         let kyoto = try #require(model.looks.first { $0.id == "shotguide-kyoto_film" })
-        for id in [kyoto.id, left.id, CameraLUTRecipe.customIdentifier, plainLook.id] {
-            model.showsPaywall = false
+        #expect(!model.allows(.colour) && !model.allows(.saveLook) && !model.allows(.light) && !model.allows(.cutout))
+        for id in [kyoto.id, CameraLUTRecipe.customIdentifier, plainLook.id] {
+            model.tuning = nil
+            model.message = nil
             model.selected = id
             model.openColorEditor()
-            #expect(model.showsPaywall && model.tuning == nil, "the colour editor is PRO: \(id)")
+            #expect(model.tuning == nil && !model.showsPaywall, "the colour editor stays shut: \(id)")
+            #expect(model.status == EditorModel.ProTool.colour.notice, "and says it is PRO: \(id)")
+            model.status = nil
+            model.openTune(kyoto)
+            #expect(model.tuning == nil, "tune stays shut: \(id)")
         }
-        model.showsPaywall = false
-        #expect(model.forkLook(kyoto, recipe: CameraLUTRecipe(warmth: 0.02)) == nil && model.showsPaywall)
-        model.showsPaywall = false
+        model.message = nil
+        #expect(model.forkLook(kyoto, recipe: CameraLUTRecipe(warmth: 0.02)) == nil && model.message == CustomAllowance.fullMessage)
         model.selected = kyoto.id
         model.startSaveAs()
-        #expect(model.savingAs == nil && model.showsPaywall, "the save button asks for the purchase")
-        model.showsPaywall = false
+        #expect(model.savingAs == nil)
         let count = UserLooks.customCount
         model.saveCustom(city: try #require(model.cityChoices(for: kyoto).first), recipe: CameraLUTRecipe(), from: kyoto)
-        #expect(model.showsPaywall && UserLooks.customCount == count, "no look is made")
-        UserLooks.remove(left.id)
+        #expect(UserLooks.customCount == count, "no look is made")
     }
 
     @Test func savingNamesTheLookChoosesItAndLeavesTheLightEffectsApart() async throws {
