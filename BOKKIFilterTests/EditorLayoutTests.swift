@@ -39,6 +39,16 @@ struct EditorLayoutTests {
         #expect(mode(1000, 480) == .landscape) // a short Stage Manager window
     }
 
+    /// The name row is as tall for one name as for a cut-out's Selected and Background, so the picture keeps its size.
+    @Test func theNameRowHasOneHeightForBothLayouts() {
+        let normal = LookSign.nameRowHeight(nameSize: 30, chipSize: 12)
+        let tall = LookSign.nameRowHeight(nameSize: 60, chipSize: 24)
+        #expect(normal >= 44)
+        // The two-look button: the part title, the look name at 0.66 of the name size, and 8pt of padding.
+        #expect(normal >= 12 * 1.2 + 30 * 0.66 * 1.2 + 8)
+        #expect(tall > normal)
+    }
+
     @Test func aDegenerateSizeIsStacked() {
         #expect(mode(0, 0) == .stacked)
         #expect(mode(-1, 100) == .stacked)

@@ -133,6 +133,13 @@ struct LookSign: View {
                 singleName(selectedLook)
             }
         }
+        // One height for both layouts (one name, or Selected and Background side by side), so the picture above never changes size when the look changes (대표 2026-11-22).
+        .frame(minHeight: Self.nameRowHeight(nameSize: nameSize, chipSize: chipSize), alignment: .leading)
+    }
+
+    /// The tall layout (a cut-out's two looks) decides the height; the one-name layout is padded up to it.
+    static func nameRowHeight(nameSize: Double, chipSize: Double) -> Double {
+        max(44, chipSize * 1.4 + nameSize * 0.66 * 1.4 + 8)
     }
 
     /// One part of a two-look cut-out: its name, with the part above it. The one being changed is filled.
