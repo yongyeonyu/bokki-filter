@@ -77,6 +77,16 @@ enum FilterBench {
         } else {
             log.add("raw_reference_mean", "none")
         }
+        // What the system's own rendering of the file looks like (the picture Photos shows): the target for brightness and highlights.
+        if let legacy = CIImage(data: data, options: [.applyOrientationProperty: true]), let r = stats(legacy) {
+            log.add("raw_system_mean", r.mean)
+            log.add("raw_system_clipped", r.clipped)
+        }
+        if let thumb = CGImageSourceCreateWithData(data as CFData, nil).flatMap({ CGImageSourceCreateThumbnailAtIndex($0, 0, [kCGImageSourceCreateThumbnailFromImageIfAbsent: true, kCGImageSourceThumbnailMaxPixelSize: 512] as CFDictionary) }),
+           let r = stats(CIImage(cgImage: thumb)) {
+            log.add("raw_thumbnail_mean", r.mean)
+            log.add("raw_thumbnail_clipped", r.clipped)
+        }
         log.add("raw_bayer_available", BayerRawImage(dngData: data) != nil)
         for (name, kind) in [("apple", RawDevelopEngine.appleCIRAW), ("own", RawDevelopEngine.bokkiMetalZero)] {
             for boost in [Float(0), 0.1, 0.2, 0.35] {

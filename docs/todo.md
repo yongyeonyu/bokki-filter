@@ -76,7 +76,7 @@
 ### 5.2 실기기 검증 (TestFlight 1.0(20), 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다)
 
 **RAW 현상 (2026-11-22)**
-- [ ] 실기기 실측으로 기본 Boost(지금 0.2, 근거 없음) 정하기: 아이폰 11 Pro에 DNG를 `Documents/bench-raw.dng`로 복사하고 `-BokkiBench raw`를 돌린다(결과 `raw_*`: 엔진별·Boost별 시간·메모리·평균 밝기·흰색 비율, 파일 속 Apple 렌더 `raw_reference_*`와 비교). 2026-11-22 시도는 DNG가 든 `/Volumes/photo`가 마운트 해제돼 못 했다.
+- [ ] 실기기 실측으로 기본 Boost(지금 0.2, 근거 없음) 정하기: 아이폰 11 Pro에 DNG를 `Documents/bench-raw.dng`로 복사하고 `-BokkiBench raw`를 돌린다(시스템이 그린 사진의 평균 밝기·눌림 `raw_system_*`, 내장 썸네일 `raw_thumbnail_*`도 함께 남아 목표값으로 쓴다; 결과 `raw_*`: 엔진별·Boost별 시간·메모리·평균 밝기·흰색 비율, 파일 속 Apple 렌더 `raw_reference_*`와 비교). 2026-11-22 시도는 DNG가 든 `/Volumes/photo`가 마운트 해제돼 못 했다.
 - [ ] RAW 슬라이더(사진을 DNG로 열면 보이는 "RAW" 줄): 놓으면 다시 현상되고 룩·강도는 그대로, 프로젝트 저장·복원에 값이 남는다. 12MP·48MP 내보내기 시간·메모리(자체 엔진은 내보낼 때 원본 크기로 한 번 더 현상). 일괄 저장의 RAW는 슬라이더 값이 아닌 기본값으로 현상된다.
 
 **이름 줄 높이 (2026-11-22)**
