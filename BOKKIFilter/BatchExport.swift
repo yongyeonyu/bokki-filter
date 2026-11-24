@@ -441,7 +441,7 @@ enum BatchExport {
             do {
                 let exported = try await VideoFilter.export(
                     source, look: options.look, intensity: options.intensity, usesFaces: options.usesFaces, conversion: conversion,
-                    settings: options.settings, preCorrection: correction, match: match,
+                    settings: options.settings, preCorrection: correction, match: match, blur: options.light.blur,
                     outputMetadata: ColorReferences.videoMetadataWriter(active: active, correctionApplied: correction != nil,
                                                                         lookBaked: baked),
                     progress: progress)

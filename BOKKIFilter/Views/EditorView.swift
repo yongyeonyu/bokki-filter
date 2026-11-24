@@ -126,7 +126,7 @@ private struct LightPanelOver: ViewModifier {
             .opacity(model.showsLight ? 0 : 1)
             .allowsHitTesting(!model.showsLight)
             .accessibilityHidden(model.showsLight)
-            .overlay { if model.showsLight, model.store.hasPro, model.photo != nil { LightPanel(model: model) } }
+            .overlay { if model.showsLight, model.store.hasPro, model.photo != nil || model.video != nil { LightPanel(model: model) } }
     }
 }
 

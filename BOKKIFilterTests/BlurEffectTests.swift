@@ -93,6 +93,17 @@ struct BlurEffectTests {
         #expect(Self.difference(out, restOnly, columns: 0..<100) > 4, "the chosen part has its own")
     }
 
+    @Test func aMotionBlurFollowsItsDirection() {
+        let sideways = BlurKind.motion.apply(to: Self.squares, strength: 1, angle: 0, canvas: Self.canvas)
+        let upright = BlurKind.motion.apply(to: Self.squares, strength: 1, angle: 90, canvas: Self.canvas)
+        #expect(Self.difference(sideways, upright, columns: 0..<240) > 2, "another direction draws another picture")
+        let half = LayerBlur(selected: nil, rest: PartBlur(kind: .motion, strength: 1, angle: 90))
+        let moved = LayerBlur(selected: nil, rest: PartBlur(kind: .motion, strength: 1, angle: 0))
+        #expect(half.key != moved.key)
+        #expect(PartBlur(kind: .motion, strength: 1, angle: 900).normalized.angle == 360)
+        #expect(PartBlur(kind: .motion, strength: 1, angle: -5).normalized.angle == 0)
+    }
+
     @Test func blurIsPartOfLightEffects() {
         #expect(LightEffects.off.isEmpty)
         #expect(!LightEffects(blur: .default).isEmpty)

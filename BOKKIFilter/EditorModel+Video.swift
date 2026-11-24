@@ -112,17 +112,24 @@ extension EditorModel {
         detectedLog = nil
     }
 
+    /// The movie's blur follows `light.blur`, in the kinds a movie takes.
+    func syncVideoBlur() {
+        videoBlur.layers = light.blur.flatMap { $0.isEmpty ? nil : $0.forVideo }
+    }
+
     /// Swaps the look on the playing movie; each look's composition is built once. `corrected` false draws it without the
     /// colour reference's correction, which is what holding the picture shows.
     func apply(lookID: String, corrected: Bool = true) async {
         guard let video, let look = lookID == plainLook.id ? plainLook : looks.first(where: { $0.id == lookID }) else { return }
+        syncVideoBlur()
         let key = compositionKey(lookID, corrected: corrected)
         if compositions[key] == nil {
             let built = try? await VideoFilter.previewComposition(video, look: look, intensity: intensity, usesFaces: usesFaces,
                                                                          conversion: logConversion,
                                                                          preCorrection: corrected ? correction : nil,
                                                                          match: corrected ? matchAdjustment : nil,
-                                                                         split: split)
+                                                                         split: split,
+                                                                         blur: corrected ? videoBlur : nil)
             // A movie opened meanwhile has its own compositions: this one is for the one that was open.
             guard self.video == video else { return }
             compositions[key] = built

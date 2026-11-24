@@ -20,6 +20,11 @@ enum BlurKind: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// The kinds a movie takes: the ones that cost little per frame. Bokeh, Disc and Crystal stay with photos.
+    static let videoKinds: [BlurKind] = [.gaussian, .motion, .zoom, .box, .hexagon, .pixel]
+
+    var isForVideo: Bool { Self.videoKinds.contains(self) }
+
     /// How big the effect is at full strength, as a share of the picture's short side. A picture of any size looks alike.
     var reach: Double {
         switch self {
@@ -39,7 +44,7 @@ enum BlurKind: String, CaseIterable, Codable, Sendable {
     }
 
     /// `image` with this effect, `strength` 0…1, over `canvas`. The edges are held while a blur reads past them.
-    func apply(to image: CIImage, strength: Double, canvas: CGRect) -> CIImage {
+    func apply(to image: CIImage, strength: Double, angle: Double = 0, canvas: CGRect) -> CIImage {
         let size = size(strength: strength, short: Double(min(canvas.width, canvas.height)))
         guard size > 0.5, !canvas.isInfinite, canvas.width > 0, canvas.height > 0 else { return image }
         let center = CIVector(x: canvas.midX, y: canvas.midY)
@@ -52,7 +57,7 @@ enum BlurKind: String, CaseIterable, Codable, Sendable {
         case .bokeh:
             out = held.applyingFilter("CIBokehBlur", parameters: [kCIInputRadiusKey: min(size, 500), "inputRingAmount": 0.5,
                                                                     "inputRingSize": 0.1, "inputSoftness": 1])
-        case .motion: out = held.applyingFilter("CIMotionBlur", parameters: [kCIInputRadiusKey: size, kCIInputAngleKey: 0])
+        case .motion: out = held.applyingFilter("CIMotionBlur", parameters: [kCIInputRadiusKey: size, kCIInputAngleKey: angle * .pi / 180])
         case .zoom: out = held.applyingFilter("CIZoomBlur", parameters: [kCIInputCenterKey: center, "inputAmount": size])
         case .pixel: out = image.applyingFilter("CIPixellate", parameters: [kCIInputCenterKey: center, kCIInputScaleKey: max(2, size)])
         case .hexagon:
@@ -68,12 +73,32 @@ enum BlurKind: String, CaseIterable, Codable, Sendable {
 struct PartBlur: Equatable, Codable, Sendable {
     var kind: BlurKind = .gaussian
     var strength = 0.4
+    /// Which way a Motion blur streaks, in degrees (0 is sideways); the other kinds ignore it.
+    var angle = 0.0
 
     static let `default` = PartBlur()
     static let strengthRange = 0.0...1.0
+    static let angleRange = 0.0...360.0
+
+    init(kind: BlurKind = .gaussian, strength: Double = 0.4, angle: Double = 0) {
+        self.kind = kind
+        self.strength = strength
+        self.angle = angle
+    }
+
+    /// A value saved before a key existed reads with that key at its start.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decodeIfPresent(BlurKind.self, forKey: .kind) ?? .gaussian
+        strength = try c.decodeIfPresent(Double.self, forKey: .strength) ?? 0.4
+        angle = try c.decodeIfPresent(Double.self, forKey: .angle) ?? 0
+    }
 
     var isEmpty: Bool { strength <= 0 }
-    var normalized: PartBlur { PartBlur(kind: kind, strength: min(max(strength.isFinite ? strength : 0, 0), 1)) }
+    var normalized: PartBlur {
+        PartBlur(kind: kind, strength: min(max(strength.isFinite ? strength : 0, 0), 1),
+                 angle: min(max(angle.isFinite ? angle : 0, 0), 360))
+    }
 }
 
 /// The blur of a photo, in two layers: the part chosen with the Lasso (or the Pick tool) and everything else. With nothing
@@ -81,24 +106,49 @@ struct PartBlur: Equatable, Codable, Sendable {
 struct LayerBlur: Equatable, Codable, Sendable {
     var selected: PartBlur?
     var rest: PartBlur? = .default
+    /// A movie only: the people in each frame are found by themselves and are the "chosen part" (a photo has the Lasso).
+    var separatesPeople = false
 
     static let `default` = LayerBlur()
+
+    init(selected: PartBlur? = nil, rest: PartBlur? = .default, separatesPeople: Bool = false) {
+        self.selected = selected
+        self.rest = rest
+        self.separatesPeople = separatesPeople
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        selected = try c.decodeIfPresent(PartBlur.self, forKey: .selected)
+        rest = try c.decodeIfPresent(PartBlur.self, forKey: .rest)
+        separatesPeople = try c.decodeIfPresent(Bool.self, forKey: .separatesPeople) ?? false
+    }
+
+    /// What a movie draws: a kind a movie does not take reads as Gaussian.
+    var forVideo: LayerBlur {
+        func part(_ p: PartBlur?) -> PartBlur? {
+            guard var p else { return nil }
+            if !p.kind.isForVideo { p.kind = .gaussian }
+            return p
+        }
+        return LayerBlur(selected: part(selected), rest: part(rest), separatesPeople: separatesPeople)
+    }
 
     var isEmpty: Bool { (selected?.isEmpty ?? true) && (rest?.isEmpty ?? true) }
 
     var key: String {
-        func part(_ p: PartBlur?) -> String { p.map { "\($0.kind.rawValue)\($0.strength)" } ?? "-" }
-        return "z\(part(selected)),\(part(rest))"
+        func part(_ p: PartBlur?) -> String { p.map { "\($0.kind.rawValue)\($0.strength)/\($0.angle)" } ?? "-" }
+        return "z\(part(selected)),\(part(rest)),\(separatesPeople)"
     }
 
-    var normalized: LayerBlur { LayerBlur(selected: selected?.normalized, rest: rest?.normalized) }
+    var normalized: LayerBlur { LayerBlur(selected: selected?.normalized, rest: rest?.normalized, separatesPeople: separatesPeople) }
 
     /// `keep` is the chosen part, white on black (nil when nothing is chosen). The chosen part and the rest are blurred apart and
     /// joined along the mask's soft edge, so a part left without a blur stays as it came.
     func apply(to image: CIImage, canvas: CGRect, keep: CIImage?) -> CIImage {
         func blurred(_ part: PartBlur?) -> CIImage? {
             guard let part, !part.isEmpty else { return nil }
-            return part.kind.apply(to: image, strength: part.strength, canvas: canvas)
+            return part.kind.apply(to: image, strength: part.strength, angle: part.angle, canvas: canvas)
         }
         let others = blurred(rest)
         guard let keep else { return others ?? image }

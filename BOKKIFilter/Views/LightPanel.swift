@@ -16,19 +16,31 @@ struct LightPanel: View {
         case light = "Light", lens = "Lens", film = "Film"
     }
 
+    /// A movie has the blur alone, drawn on every frame; the other effects are for photos.
+    private var isMovie: Bool { model.video != nil }
+
     var body: some View {
         VStack(spacing: 6) {
             // One low line: Reset, the tabs, Done.
             HStack(spacing: 10) {
-                Button("Reset") { model.light = .off; open = nil }
-                    .frame(minHeight: 44).contentShape(Rectangle())
-                    .disabled(model.light.isEmpty)
-                    .accessibilityIdentifier("bokki.filter.light.reset")
-                Picker("Group", selection: $group) {
-                    ForEach(Group.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                Button("Reset") {
+                    // A movie has the blur alone: the other effects belong to a photo and stay as they are.
+                    if isMovie { model.light.blur = nil } else { model.light = .off }
+                    open = nil
                 }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("bokki.filter.light.group")
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                    .disabled(model.lightIsEmpty)
+                    .accessibilityIdentifier("bokki.filter.light.reset")
+                if isMovie {
+                    Text("Blur").font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(Style.ink)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    Picker("Group", selection: $group) {
+                        ForEach(Group.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("bokki.filter.light.group")
+                }
                 Button("Done") { model.showsLight = false }
                     .frame(minHeight: 44).contentShape(Rectangle())
                     .fontWeight(.semibold)
@@ -38,6 +50,13 @@ struct LightPanel: View {
             .buttonStyle(.plain)
             .foregroundStyle(Style.rose)
             .padding(.horizontal, 20)
+            if isMovie {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) { blur }
+                        .padding(.horizontal, 20).padding(.bottom, 28)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            } else {
             // A swipe along the panel turns to the next tab; the page of the tab scrolls up and down on its own.
             TabView(selection: $group) {
                 ForEach(Group.allCases, id: \.self) { g in
@@ -57,8 +76,10 @@ struct LightPanel: View {
                     LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 22)
                 }
             }
+            }
         }
         .padding(.top, 4)
+        .onAppear { if isMovie, model.light.blur != nil { open = "blur" } }
         .onDisappear { model.dragging = false }
     }
 
@@ -155,10 +176,26 @@ struct LightPanel: View {
     /// nothing chosen the only layer is the whole picture. Each layer has its own kind and strength.
     private var blur: some View {
         section("Blur", isOn: Binding(get: { model.light.blur != nil }, set: { model.light.blur = $0 ? .default : nil }), id: "blur") {
-            if model.light.blur != nil {
-                let chosen = model.activeCutout != nil
+            if let blur = model.light.blur {
+                // A photo's second layer is what the Lasso chose; a movie's is the people, found in every frame.
+                let chosen = isMovie ? blur.separatesPeople : model.activeCutout != nil
                 blurPart(chosen ? "Everything else" : "Whole picture", \.rest, id: "rest")
-                if chosen {
+                if isMovie {
+                    HStack {
+                        Text("Separate people").font(Self.labelFont).foregroundStyle(Style.ink)
+                        Spacer()
+                        Toggle("Separate people", isOn: Binding(get: { blur.separatesPeople }, set: { model.light.blur?.separatesPeople = $0 }))
+                            .labelsHidden()
+                            .tint(Style.rose)
+                            .accessibilityLabel("Separate people")
+                            .accessibilityIdentifier("bokki.filter.light.blur.people")
+                    }
+                    .frame(minHeight: 44)
+                    if chosen { blurPart("People", \.selected, id: "selected") }
+                    Text("Blur makes saving a movie slower.")
+                        .font(Self.noteFont).foregroundStyle(Style.faded)
+                        .accessibilityIdentifier("bokki.filter.light.blur.slower")
+                } else if chosen {
                     blurPart("Chosen part", \.selected, id: "selected")
                 } else {
                     Text("Choose a part with the Lasso to blur it apart.")
@@ -187,8 +224,8 @@ struct LightPanel: View {
             if let part {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(BlurKind.allCases, id: \.self) { kind in
-                            let on = part.kind == kind
+                        ForEach(isMovie ? BlurKind.videoKinds : BlurKind.allCases, id: \.self) { kind in
+                            let on = (isMovie && !part.kind.isForVideo ? BlurKind.gaussian : part.kind) == kind
                             Button { model.light.blur?[keyPath: path]?.kind = kind } label: {
                                 Text(kind.title).font(Self.buttonFont)
                                     .foregroundStyle(on ? Color.white : Style.ink)
@@ -203,6 +240,11 @@ struct LightPanel: View {
                 }
                 slider("Strength", value: part.strength, range: PartBlur.strengthRange, id: "blur.\(id).strength") { v in
                     model.light.blur?[keyPath: path]?.strength = v
+                }
+                if part.kind == .motion {
+                    slider("Direction", value: part.angle, range: PartBlur.angleRange, id: "blur.\(id).angle", unit: "°") { v in
+                        model.light.blur?[keyPath: path]?.angle = v
+                    }
                 }
             }
         }

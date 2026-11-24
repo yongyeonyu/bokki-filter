@@ -101,7 +101,8 @@ enum VideoFilter {
                                    conversion: DLogConversion? = nil,
                                    preCorrection: (@Sendable (CIImage) -> CIImage)? = nil,
                                    match: ToneMatch.Adjustment? = nil,
-                                   split: SplitPosition? = nil) async throws -> AVVideoComposition {
+                                   split: SplitPosition? = nil,
+                                   blur: VideoBlur? = nil) async throws -> AVVideoComposition {
         let asset = AVURLAsset(url: url)
         let info = try await previewInfo(url)
         let scale = min(1, previewSide / max(info.size.width, info.size.height))
@@ -113,8 +114,10 @@ enum VideoFilter {
             let converted = conversion?.apply(to: corrected) ?? corrected
             let before = match?.apply(to: converted) ?? converted
             var result = before
-            if let grade {
-                let graded = grade(before, request.compositionTime.seconds)
+            let blurred = blur.map { $0.layers.map { !$0.isEmpty } ?? false } ?? false
+            if grade != nil || blurred {
+                var graded = grade?(before, request.compositionTime.seconds) ?? before
+                if blurred, let blur { graded = blur.apply(to: graded, canvas: canvas) }
                 result = split?.isOn == true
                     ? SplitCompare.composite(original: before, graded: graded, fraction: split?.fraction ?? 0.5, extent: canvas)
                     : graded
@@ -196,6 +199,7 @@ enum VideoFilter {
     static func export(_ source: URL, look: FilterLook?, intensity: Double = 1, usesFaces: Bool = true, conversion: DLogConversion? = nil,
                        settings: ExportSettings = ExportSettings(), preCorrection: (@Sendable (CIImage) -> CIImage)? = nil,
                        match: ToneMatch.Adjustment? = nil,
+                       blur: LayerBlur? = nil,
                        outputMetadata: (@Sendable ([AVMetadataItem]) -> [AVMetadataItem])? = nil, forceReencode: Bool = false, inFlight: Int = framesInFlight,
                        progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Exported {
         if let look, CameraLUTPresets.isPhotoOnly(look.id) { throw ExportError.photoOnlyLook(look.name) }
@@ -204,7 +208,8 @@ enum VideoFilter {
         let cube = intensity <= 0 && !forceReencode ? nil : look?.cube
         // A colour match that changes nothing (the movie already is the target) leaves the picture alone.
         let matches = match.map { !$0.isIdentity } ?? false
-        if cube == nil, conversion == nil, preCorrection == nil, !matches, !settings.changesVideo, !forceReencode {
+        let movieBlur = blur.flatMap { $0.isEmpty ? nil : $0.forVideo }
+        if cube == nil, conversion == nil, preCorrection == nil, !matches, movieBlur == nil, !settings.changesVideo, !forceReencode {
             guard FileManager.default.fileExists(atPath: source.path) else { throw CocoaError(.fileNoSuchFile) }
             let facts = await originalFacts(source, started: started)
             return Exported(url: source, isOriginal: true, warnings: [], facts: facts)
@@ -217,13 +222,16 @@ enum VideoFilter {
         let failures = GradeFailures()
         let lookGrade = try cube.map { try grader($0, intensity: intensity, usesFaces: usesFaces, failures: failures) }
         var grade: (@Sendable (CIImage, Double) -> CIImage)?
-        if lookGrade != nil || conversion != nil || preCorrection != nil || matches {
+        let matte = PersonMatte(quality: .balanced)
+        if lookGrade != nil || conversion != nil || preCorrection != nil || matches || movieBlur != nil {
             // The order: colour reference, Log conversion, colour match, look. The match is one fixed gain for the whole movie.
             grade = { image, time in
                 let corrected = preCorrection?(image) ?? image
                 let converted = conversion?.apply(to: corrected) ?? corrected
                 let matched = match?.apply(to: converted) ?? converted
-                return lookGrade?(matched, time) ?? matched
+                let graded = lookGrade?(matched, time) ?? matched
+                guard let movieBlur else { return graded }
+                return VideoBlur.draw(movieBlur, on: graded, canvas: graded.extent, matte: matte)
             }
         }
         let output = try ExportFiles.makeURL(look: look?.name ?? "Video", extension: "mov")

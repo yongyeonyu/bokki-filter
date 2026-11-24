@@ -6,6 +6,9 @@ import CoreImage
 import UIKit
 import VideoToolbox
 
+/// Numbers and text gathered off the main actor, handed back once.
+private struct BenchValues: @unchecked Sendable { var values: [String: Any] }
+
 /// Debug builds measure themselves when launched with `-BokkiBench photo,parse,encoders,video,soak,verify,cancel`,
 /// reading `bench-12mp.jpg`, `bench-4k.mov`, `bench-soak.mov` and `verify-*` in Documents and writing `bench-result.json`.
 enum FilterBench {
@@ -149,7 +152,7 @@ enum FilterBench {
         let image = photo.preview
         log.add("sam_started", true)
         log.add("sam_footprint_before_mb", footprintMB())
-        let result: [String: Any] = await Task.detached(priority: .userInitiated) {
+        let result = await Task.detached(priority: .userInitiated) {
             var out: [String: Any] = [:]
             let started = Date()
             do {
@@ -173,8 +176,8 @@ enum FilterBench {
                 out["sam_error"] = String(describing: error)
                 out["sam_failed_after_ms"] = Date().timeIntervalSince(started) * 1000
             }
-            return out
-        }.value
+            return BenchValues(values: out)
+        }.value.values
         for (key, value) in result { log.add(key, value) }
         log.add("sam_footprint_after_mb", footprintMB())
     }
@@ -508,11 +511,11 @@ enum FilterBench {
                                                     refcon: nil, compressionSessionOut: &session)
             var entry: [String: Any] = ["status": Int(status)]
             if let session {
-                var value: CFTypeRef?
+                var flag: Unmanaged<CFBoolean>?
                 let read = VTSessionCopyProperty(session, key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
-                                                 allocator: nil, valueOut: &value)
+                                                 allocator: nil, valueOut: &flag)
                 entry["read_status"] = Int(read)
-                entry["using_hardware"] = value as? Bool ?? "unknown"
+                entry["using_hardware"] = flag.map { CFBooleanGetValue($0.takeRetainedValue()) } ?? "unknown"
                 VTCompressionSessionInvalidate(session)
             }
             log.add("encoder_\(name)", entry)
@@ -581,30 +584,32 @@ enum FilterBench {
                 }
             }
             entry["info_ms"] = await timedAsync { _ = try? await VideoFilter.info(moved) }
-            entry.merge(await firstPlay(moved)) { $1 }
+            let played = await firstPlay(moved)
+            if let ready = played.ready { entry["player_ready_ms"] = ready }
+            if let moving = played.moving { entry["player_moving_ms"] = moving }
             try? manager.removeItem(at: moved)
             log.add("import_\(name)", entry)
         }
     }
 
     /// How long a fresh player takes from nothing to ready, and to playing.
-    @MainActor private static func firstPlay(_ url: URL) async -> [String: Any] {
+    @MainActor private static func firstPlay(_ url: URL) async -> (ready: Double?, moving: Double?) {
         let item = AVPlayerItem(url: url)
         let player = AVPlayer(playerItem: item)
         player.isMuted = true
         let start = Date()
         player.play()
-        var entry: [String: Any] = [:]
+        var ready: Double?, moving: Double?
         while Date().timeIntervalSince(start) < 15 {
-            if entry["player_ready_ms"] == nil, item.status == .readyToPlay { entry["player_ready_ms"] = Date().timeIntervalSince(start) * 1000 }
+            if ready == nil, item.status == .readyToPlay { ready = Date().timeIntervalSince(start) * 1000 }
             if player.timeControlStatus == .playing, item.currentTime().seconds > 0 {
-                entry["player_moving_ms"] = Date().timeIntervalSince(start) * 1000
+                moving = Date().timeIntervalSince(start) * 1000
                 break
             }
             try? await Task.sleep(for: .milliseconds(5))
         }
         player.pause()
-        return entry
+        return (ready, moving)
     }
 
     private static func freeBytes() -> Int64 {

@@ -229,16 +229,19 @@ struct LookSign: View {
                 .accessibilityLabel("Cut out")
                 .accessibilityHint(locked ? "Part of PRO" : "")
                 .accessibilityIdentifier("bokki.filter.cutout")
+            }
+            // A photo has all the light effects; a movie has the blur alone.
+            if model.photo != nil || model.video != nil {
                 Button { if model.proTool(.light) { model.openLight() } } label: {
-                    Image(systemName: model.light.isEmpty ? "sparkle" : "sparkles")
+                    Image(systemName: model.lightIsEmpty ? "sparkle" : "sparkles")
                         .font(.system(size: 17))
-                        .foregroundStyle(model.light.isEmpty ? Style.ink : Style.rose)
+                        .foregroundStyle(model.lightIsEmpty ? Style.ink : Style.rose)
                         .frame(minWidth: 44, minHeight: 28)
                         .contentShape(MinimumHitShape())
                 }
                 .hoverEffect(.highlight)
                 .opacity(locked ? 0.35 : 1)
-                .accessibilityLabel("Light effects")
+                .accessibilityLabel(model.video != nil ? "Blur" : "Light effects")
                 .accessibilityHint(locked ? "Part of PRO" : "")
                 .accessibilityIdentifier("bokki.filter.light")
             }

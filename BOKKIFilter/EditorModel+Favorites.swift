@@ -90,6 +90,9 @@ extension EditorModel {
     /// of the person's own, which the free version does not).
     func allows(_ tool: ProTool) -> Bool { store.hasPro }
 
+    /// Whether the effects that apply to what is open are all off: a movie has the blur alone.
+    var lightIsEmpty: Bool { video != nil ? (light.blur?.isEmpty ?? true) : light.isEmpty }
+
     func openLight() {
         guard requirePro() else { return }
         showsLight = true

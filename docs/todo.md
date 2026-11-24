@@ -27,7 +27,7 @@
 ## 3. 코드
 
 **strict concurrency (2026-11-24)**
-- [ ] 앱 대상에 `SWIFT_STRICT_CONCURRENCY: complete`를 켰다(경고만). 메인 액터 static·테스트용 static은 고쳤고, `PictureSurface`의 `loop`·`firstFrame`은 `nonisolated(unsafe)`로 고쳤다(경고 없음, 실기기 영상 반복 재생은 아직 안 봄). `LightPanel`의 슬라이더 `set`과 `VideoFilter.export`의 `sending` 클로저도 고쳤다. 남은 것: `FilterBench`(디버그 전용). 마지막 빌드는 증분이라 `FilterBench`는 다시 세지 않았다. `PictureSurface`는 UIKit 수명주기라 건드릴 때 실기기 영상 반복 재생을 같이 본다.
+- [ ] 앱 대상에 `SWIFT_STRICT_CONCURRENCY: complete`를 켰다(경고만). 메인 액터 static·테스트용 static은 고쳤고, `PictureSurface`의 `loop`·`firstFrame`은 `nonisolated(unsafe)`로 고쳤다(경고 없음, 실기기 영상 반복 재생은 아직 안 봄). `LightPanel`의 슬라이더 `set`과 `VideoFilter.export`의 `sending` 클로저도 고쳤다. `FilterBench`(디버그 전용)도 고쳤다. 앱 쪽에 남은 경고는 `VideoFilter.previewComposition`의 `AVMutableVideoComposition`(iOS 26 지원 중단) 하나다: 새 `AVVideoComposition(applyingFiltersTo:)`는 만든 뒤 `renderSize`·색 태그를 바꿀 수 없어(`Configuration`에서 합성을 되돌려 받는 길이 없음) 작은 미리보기 크기와 HDR 태그를 못 준다. 맞는 대체가 생기면 바꾼다. `PictureSurface`는 UIKit 수명주기라 건드릴 때 실기기 영상 반복 재생을 같이 본다.
 
 **마켓 서버·앱 (설계: [community.md](community.md))**
 - [ ] **App Attest**(`DCAppAttestService`): 계정 만들기와 쓰기 요청(올리기·좋아요·받기·신고)에 기기 증명을 붙이고, Worker가 검증한다. 증명이 없는 계정의 행동은 포인트를 만들지 않는다.
@@ -76,7 +76,8 @@
 - 실행 방법과 함정은 [AGENTS.md](../AGENTS.md)의 "명령어"와 "알려진 함정"에 있다.
 
 ### 5.2 실기기 검증 (TestFlight 1.0(20), 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다)
-- [ ] **Blur (2026-11-24, Light 패널 Lens 탭)**: 사진 전체에 9종을 각각 걸어 보고, 올가미로 한 부분을 고른 뒤 "Everything else"와 "Chosen part"를 따로 걸어 본다(경계가 어색하지 않은지, 큰 사진 저장이 시뮬레이터 미리보기와 같은지, 아이폰 11 Pro에서 Bokeh·Disc 슬라이더가 끊기지 않는지). 영상에는 걸지 않는다.
+- [ ] **영상 Blur (2026-11-25)**: 영상을 열고 반짝이 버튼으로 Blur 패널을 연다. 6종과 Strength·Direction을 움직일 때 미리보기가 끊기지 않는지, "Separate people"을 켜면 사람이 선명하고 배경만 흐려지는지(사람이 움직일 때 경계가 깜빡이지 않는지), 긴 영상 저장 시간과 아이폰 11 Pro 메모리·발열, 저장한 영상이 미리보기와 같은지, 누르고 있을 때 "As it came"에는 블러가 없는지. 시뮬레이터는 Vision 사람 분리가 불안정하다.
+- [ ] **Blur (2026-11-24, Light 패널 Lens 탭)**: Motion의 Direction 슬라이더도 돌려 본다. 사진 전체에 9종을 각각 걸어 보고, 올가미로 한 부분을 고른 뒤 "Everything else"와 "Chosen part"를 따로 걸어 본다(경계가 어색하지 않은지, 큰 사진 저장이 시뮬레이터 미리보기와 같은지, 아이폰 11 Pro에서 Bokeh·Disc 슬라이더가 끊기지 않는지). 영상에는 걸지 않는다.
 
 **소스 리뷰 수정 (2026-11-24, 아직 커밋 전)**
 - [ ] **백그라운드 계속 처리 등록**(`AppDelegate`가 실행 중 `BackgroundExport.registerLaunchHandler()`): 앱을 완전히 새로 실행 → 긴 영상(또는 여러 장) 저장 시작 → 홈으로 → 시스템 진행 표시가 뜨고, 앱이 죽지 않고, Console에 BGTaskScheduler 오류가 없는지. 시뮬레이터로는 판정할 수 없다.
@@ -293,7 +294,7 @@
 
 - [ ] 영상에 룩이 걸린 장면과 "Fast video, sound untouched" 스크린샷. 미리보기 영상의 영상 구간.
 - [ ] 스토어 문구에 넣을 영상 속도 숫자. 최신 기기에서 잰 값만 쓴다.
-- [ ] Duo(두 화면 펼침)에서 "Before"·"After" 배지가 왼쪽 위 보관함 버튼·닫기 버튼과 겹친다(2026-11-23 스크린샷에서 발견). iPad는 괜찮다. 레이아웃을 확인해 고친다.
+- [ ] **Duo 배지 확인**: 두 화면을 펼친 Duo에서 "Before"·"After" 배지가 왼쪽 위 보관함 버튼·오른쪽 위 닫기 버튼 옆으로 비켜 서는지 본다(`SplitCompare.captionCenters`, 2026-11-25 고침, 좌표 계산만 시험했고 Duo 화면은 아직 안 봄).
 
 ## 6. 1.1 이후
 

@@ -37,7 +37,7 @@ struct PictureSurface: View {
                     AddPictureButton(model: model)
                 }
                 if showsSplit {
-                    splitLine(in: rect)
+                    splitLine(in: rect, bounds: proxy.size)
                 }
                 if model.batch.count > 1 {
                     BatchPeek(model: model, rect: rect, bounds: proxy.size)
@@ -137,10 +137,10 @@ struct PictureSurface: View {
         .position(x: rect.midX, y: rect.midY)
     }
 
-    private func splitLine(in rect: CGRect) -> some View {
+    private func splitLine(in rect: CGRect, bounds: CGSize) -> some View {
         let x = rect.minX + rect.width * model.splitFraction
         return ZStack {
-            captions(in: rect)
+            captions(in: rect, bounds: bounds)
             ZStack {
                 Rectangle().fill(.white).frame(width: 2)
                     .shadow(color: .black.opacity(0.45), radius: 2)
@@ -195,10 +195,11 @@ struct PictureSurface: View {
         }
     }
 
-    private func captions(in rect: CGRect) -> some View {
-        ZStack {
-            if model.splitFraction > 0.15 { caption("Before").position(x: rect.minX + 36, y: rect.minY + 18) }
-            if model.splitFraction < 0.85 { caption("After").position(x: rect.maxX - 32, y: rect.minY + 18) }
+    private func captions(in rect: CGRect, bounds: CGSize) -> some View {
+        let centers = SplitCompare.captionCenters(rect: rect, bounds: bounds)
+        return ZStack {
+            if model.splitFraction > 0.15 { caption("Before").position(centers.before) }
+            if model.splitFraction < 0.85 { caption("After").position(centers.after) }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

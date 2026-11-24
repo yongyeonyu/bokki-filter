@@ -107,4 +107,19 @@ struct SplitCompareTests {
         let next = gate.request()
         #expect(started && !again && next)
     }
+
+    @Test func theBadgesStayClearOfTheCornerButtons() {
+        let bounds = CGSize(width: 800, height: 600)
+        // A picture that fills the width and reaches the top (a Duo spread): the badges move in beside the buttons.
+        let wide = SplitCompare.captionCenters(rect: CGRect(x: 0, y: 0, width: 800, height: 450), bounds: bounds)
+        #expect(wide.before.x - 30 >= SplitCompare.cornerButton)
+        #expect(wide.after.x + 28 <= bounds.width - SplitCompare.cornerButton)
+        // A picture with room above it keeps its badges in its own corners.
+        let inset = SplitCompare.captionCenters(rect: CGRect(x: 40, y: 100, width: 700, height: 400), bounds: bounds)
+        #expect(inset.before == CGPoint(x: 76, y: 118))
+        #expect(inset.after == CGPoint(x: 708, y: 118))
+        // A picture inset from the sides but at the top is clear of the buttons too.
+        let narrow = SplitCompare.captionCenters(rect: CGRect(x: 150, y: 0, width: 500, height: 450), bounds: bounds)
+        #expect(narrow.before.x == 186 && narrow.after.x == 618)
+    }
 }

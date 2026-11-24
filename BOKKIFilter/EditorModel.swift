@@ -98,6 +98,8 @@ final class EditorModel {
     var splitFraction = SplitCompare.start
     /// The same position for the video frame handler, which runs off the main actor.
     @ObservationIgnored let split = SplitPosition(fraction: SplitCompare.start)
+    /// The blur the open movie is drawn with: set from `light.blur`, read by the frame handler (see `VideoBlur`).
+    @ObservationIgnored let videoBlur = VideoBlur()
 
     func setSplit(_ fraction: Double) {
         let clamped = SplitCompare.clamped(fraction)
@@ -263,7 +265,13 @@ final class EditorModel {
     /// What was measured of the batch's items for Match colors, kept so nothing is measured twice.
     @ObservationIgnored let matchStats = MatchStatsCache()
     /// Light trails and stars (PRO), photos only.
-    var light = LightEffects.off
+    var light = LightEffects.off {
+        didSet {
+            guard light.blur != oldValue.blur, video != nil else { return }
+            syncVideoBlur()
+            refreshVideoFrame()
+        }
+    }
     /// The part of the open photo that takes the look (PRO); nil: the whole picture.
     var cutout: Cutout?
     @ObservationIgnored var cutoutCanvas: MaskCanvas?

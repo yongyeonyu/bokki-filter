@@ -26,6 +26,22 @@ final class SplitPosition: @unchecked Sendable {
 
 /// The before/after split: pure geometry and the per-frame composite.
 enum SplitCompare {
+    /// The round buttons in the picture area's top corners (save project at the left, close at the right) take 44 pt each.
+    static let cornerButton: CGFloat = 44
+
+    /// Where the "Before" and "After" badges are centred over a picture at `rect` in an area of `bounds`: in the picture's top
+    /// corners, but when the picture reaches the area's top (a wide, short area such as an iPhone Duo spread) a badge that
+    /// would sit under a corner button moves in beside it.
+    static func captionCenters(rect: CGRect, bounds: CGSize) -> (before: CGPoint, after: CGPoint) {
+        var before = CGPoint(x: rect.minX + 36, y: rect.minY + 18)
+        var after = CGPoint(x: rect.maxX - 32, y: rect.minY + 18)
+        if rect.minY < cornerButton + 4 {
+            before.x = max(before.x, cornerButton + 4 + 30)
+            after.x = min(after.x, bounds.width - cornerButton - 4 - 28)
+        }
+        return (before, after)
+    }
+
     /// Where the line starts (and returns to when the picture is closed): across the middle.
     static let start = 0.5
 
