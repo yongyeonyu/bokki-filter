@@ -40,7 +40,7 @@
 - 사진: XMP 네임스페이스 `https://bokki.app/ns/colorreference/1.0/`, 접두사 `bokkicr`, 속성 `bokkicr:ColorReference`(JSON).
 - 영상: QuickTime 키 `mdta/com.bokki.colorreference`(JSON).
 - 내용: 스키마 버전, 3×3 행렬(행 우선), chartID, focus, deviceModel, cameraID, 생성 시각, `appliedToPixels`.
-- 읽을 때 검사: 버전 1만, 유한한 값 ±5 이내, 행 합 범위, |det| > 0.05, 문자열 길이 제한. 통과 못 하면 무시합니다.
+- 읽을 때 검사: 버전 1만, 유한한 값 ±4 이내, 행 합 범위, |det| > 0.05, 문자열 길이 제한. 통과 못 하면 무시합니다.
 - 이중 보정 방지: `appliedToPixels == true`면 다시 적용하지 않습니다. 보정을 적용해 저장하면 `true`로 기록하고, 보정 없이 필터를 구워 저장하면 기준 태그를 지웁니다. 영상도 같다(`videoMetadataWriter(lookBaked:)`, `BatchExport.changesMoviePixels`: 강도 0 초과 룩·Log 변환·항등이 아닌 맞춤이면 "픽셀이 바뀜"). 적용됨 표시가 있거나 읽을 수 없는 기준 항목은 남긴다.
 - 우선순위: 파일 자체의 기준 > 같은 일괄 작업의 기준 컷.
 

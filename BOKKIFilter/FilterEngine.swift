@@ -135,6 +135,8 @@ actor FilterEngine {
     private let renderer = CameraLUTRenderer()
     private let readback = CIContext(options: [.cacheIntermediates: false])
     private var prepared: [String: CameraPreparedLUTCube] = [:]
+    /// Prepared cubes kept at once (about 1 MB each); one more evicts another, so the whole set (about 30 MB) is never held.
+    static let preparedLimit = 16
     /// The hue strip before any look is the same for every photo and look: drawn once.
     private var plainSpectrum: UIImage?
 
@@ -318,6 +320,7 @@ actor FilterEngine {
                 preparedCube = known
             } else {
                 preparedCube = try renderer.prepare(cube)
+                if prepared.count >= Self.preparedLimit, let other = prepared.keys.first { prepared[other] = nil }
                 prepared[look.id] = preparedCube
             }
             let colors = Self.faceColors(for: photo, lookID: look.id, usesFaces: usesFaces, preCorrection: preCorrection, match: match)

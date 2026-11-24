@@ -271,6 +271,13 @@ struct StoreKitTests {
             if let found = try? await Product.products(for: [Store.unlockID, Store.trialID]), found.count == 2 { break }
             try? await Task.sleep(for: .milliseconds(100))
         }
+        // A cleared purchase from the test before can still be listed for a moment; wait until nothing is.
+        for _ in 0..<50 {
+            var left = false
+            for await _ in Transaction.currentEntitlements { left = true }
+            if !left { break }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
         let clock = self.clock
         // These tests move a fake clock; the test session's signed time would be the real one and contradict it (and
         // correctly "repair" a simulated rollback). No App Store time here: the clock logic is covered by AccessResolveTests.

@@ -36,7 +36,7 @@ struct PhotoReviewEngineTests {
     private static func flatJPEG(grey: CGFloat, width: Int = 160, height: Int = 120) throws -> Data {
         let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.setFillColor(CGColor(red: grey, green: grey, blue: grey, alpha: 1))
+        context.setFillColor(CGColor(srgbRed: grey, green: grey, blue: grey, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         return try encode(try #require(context.makeImage()), as: .jpeg)
     }

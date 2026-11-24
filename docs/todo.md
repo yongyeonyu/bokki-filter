@@ -1,4 +1,4 @@
-# 할 일과 검증 (2026-11-24 기준)
+# 할 일과 검증 (2026-11-25 기준)
 
 > 남은 일은 이 파일 하나에만 적는다: 대표가 할 일·결정, 코드, BOKKI CAM, 실기기 검증, 테스트 현황. 끝낸 것은 지운다(기록은 git log). 실기기에서 확인한 항목은 결과(날짜·기기·빌드)를 커밋 메시지나 next-prompt에 남기고 여기서 지운다. 설계는 [architecture.md](architecture.md), 출시 절차는 [release.md](release.md), 다음 버전 아이디어는 [idea.md](idea.md).
 
@@ -46,15 +46,12 @@
 - [ ] 보관함 항목 목록이 자산마다 리소스를 읽어, 1만 장이면 몇 초 걸린다(`PhotoLibrarySource`).
 - [ ] 워터마크가 HDR 게인맵에는 찍히지 않는다(SDR 표시 기준). 실기기의 HDR 사진으로 보고 정한다.
 - [ ] 분할선 손잡이가 2%/98%까지 가서 화면 가장자리에 붙는다(테스트가 그 값을 고정하고 있다).
-- [ ] 색 기준 `isSane`이 행렬 값을 ±5까지 받는다. 더 조일지 본다.
-- [ ] `FilterEngine.prepared`는 상한 없는 사전이다(번들 룩 전체 약 30MB). 상한을 둘지 본다.
 - [ ] 기준 컷 차트: 반사광 때문에 맞춤이 나쁘면 거절만 한다. 이상치를 빼고 다시 맞추지는 않는다.
 - [ ] architecture.md의 "알려진 한계"(HDR 하이라이트·색역이 눌림)는 엔진 HDR 수정 전에 잰 값이다. `HighlightSurvivalTests`로 다시 재서 고친다.
 
 **테스트·디버그**
-- [ ] `StoreKitTests.askToBuyIsPendingNotAFailure`가 전체 실행에서 가끔 실패한다. 단독으로 돌리면 통과한다. 앞 테스트의 StoreKit 상태가 남는 것으로 보인다.
+- [ ] `StoreKitTests.askToBuyIsPendingNotAFailure`가 전체 실행에서 가끔 실패했다. 앞 시험의 구매가 남는 것으로 보고, 시험 시작 때 권한이 비기를 기다리게 했다(2026-11-25, 전체 1회 통과). 원인은 확인하지 못했으니 몇 번 더 통과하면 지운다.
 - [ ] `-BokkiDemoBatch` 디버그 내보내기가 로그를 남기지 않는다(원인 미확인).
-- [ ] `PhotoReviewEngineTests.swift:39`의 회색 픽스처가 sRGB가 아니다(상대 비교라 지금은 통과한다).
 - [ ] 계측 테스트(`PhotoReviewPerfTests`, `EditorReviewPerfTests`)를 저장소에 둘지 정한다.
 
 ## 4. BOKKI CAM에 넘길 것 (그 저장소에서, 그 규칙대로)
@@ -69,15 +66,15 @@
 
 ### 5.1 자동 테스트 현황과 실행
 
-- 단위(Swift Testing): 741개 통과, 실패 0, 건너뜀 3(계측 2개, 마켓 E2E 1개)(2026-11-24).
-  - 건너뛴 셋: 계측(`photoTimings`, `movieToneTiming`, `TEST_RUNNER_BOKKI_PERF=1`일 때만 돎)과 마켓 E2E(`twoPeopleShareLikeGetBlockAndDelete`, `Scripts/market_e2e.sh`로 로컬 서버를 띄울 때만 돎).
+- 단위(Swift Testing): 762개 중 758개 통과, 실패 0, 건너뜀 4(2026-11-25).
+  - 건너뛴 넷: 계측(`photoTimings`, `movieToneTiming`, `TEST_RUNNER_BOKKI_PERF=1`일 때만 돎), 마켓 E2E(`twoPeopleShareLikeGetBlockAndDelete`, `Scripts/market_e2e.sh`로 로컬 서버를 띄울 때만 돎), 사람 분리(`thePeopleInTheSamplePhotoAreFoundAndTheRestIsNot`, 실기기에서만 돎).
 - UI(XCTest): 41개, 32개 통과, 9개 건너뜀, 실패 0(2026-11-24; 전체 실행에서 `testTheSaveMenuOffersPhotosFilesAndShare` 하나가 맥 부하(load 147)로 떨어졌고 그 시험만 다시 돌려 통과).
 - 서버(`cd server && npm test`): 45개 통과(2026-11-21, 마이그레이션 0005·프로필 사진 포함).
 - 실행 방법과 함정은 [AGENTS.md](../AGENTS.md)의 "명령어"와 "알려진 함정"에 있다.
 
 ### 5.2 실기기 검증 (TestFlight 1.0(20), 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다)
 - [ ] **영상 Blur (2026-11-25)**: 영상을 열고 반짝이 버튼으로 Blur 패널을 연다. 6종과 Strength·Direction을 움직일 때 미리보기가 끊기지 않는지, "Separate people"을 켜면 사람이 선명하고 배경만 흐려지는지(사람이 움직일 때 경계가 깜빡이지 않는지), 긴 영상 저장 시간과 아이폰 11 Pro 메모리·발열, 저장한 영상이 미리보기와 같은지, 누르고 있을 때 "As it came"에는 블러가 없는지. 시뮬레이터는 Vision 사람 분리가 불안정하다.
-- [ ] **Blur (2026-11-24, Light 패널 Lens 탭)**: Motion의 Direction 슬라이더도 돌려 본다. 사진 전체에 9종을 각각 걸어 보고, 올가미로 한 부분을 고른 뒤 "Everything else"와 "Chosen part"를 따로 걸어 본다(경계가 어색하지 않은지, 큰 사진 저장이 시뮬레이터 미리보기와 같은지, 아이폰 11 Pro에서 Bokeh·Disc 슬라이더가 끊기지 않는지). 영상에는 걸지 않는다.
+- [ ] **Blur (2026-11-24, Light 패널 Lens 탭)**: Motion의 Direction 슬라이더도 돌려 본다. 사진 전체에 9종을 각각 걸어 보고, 올가미로 한 부분을 고른 뒤 "Everything else"와 "Chosen part"를 따로 걸어 본다(경계가 어색하지 않은지, 큰 사진 저장이 시뮬레이터 미리보기와 같은지, 아이폰 11 Pro에서 Bokeh·Disc 슬라이더가 끊기지 않는지). 영상은 위 항목에서 본다.
 
 **소스 리뷰 수정 (2026-11-24, 아직 커밋 전)**
 - [ ] **백그라운드 계속 처리 등록**(`AppDelegate`가 실행 중 `BackgroundExport.registerLaunchHandler()`): 앱을 완전히 새로 실행 → 긴 영상(또는 여러 장) 저장 시작 → 홈으로 → 시스템 진행 표시가 뜨고, 앱이 죽지 않고, Console에 BGTaskScheduler 오류가 없는지. 시뮬레이터로는 판정할 수 없다.

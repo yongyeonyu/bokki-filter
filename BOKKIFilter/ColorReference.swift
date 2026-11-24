@@ -41,8 +41,8 @@ struct ActiveColorReference: Sendable, Equatable {
 
 enum ColorReferences {
     /// What a reference read from a file has to look like to be used: the current version, nine finite entries within
-    /// ±5, rows that keep white near white, a matrix that can be undone, and short text fields. A file is not trusted.
-    static let entryLimit = 5.0
+    /// ±4, rows that keep white near white, a matrix that can be undone, and short text fields. A file is not trusted.
+    static let entryLimit = 4.0
     static let minimumDeterminant = 0.05
     static let longestText = 128
 
