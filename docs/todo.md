@@ -5,14 +5,14 @@
 ## 1. 대표가 할 일 (출시를 막는 순서)
 
 - [ ] **`ASC_*` 비밀값 3개**: App Store Connect의 사용자 및 액세스 → 통합 → 인앱 구입 키에서 키를 만든다. 그 값을 `cd server && npx wrangler secret put ASC_ISSUER_ID`(`ASC_KEY_ID`, `ASC_PRIVATE_KEY`도 같은 식)로 넣는다. 키 값은 대화에 붙이지 않는다. 이 값이 없으면 마켓 등록 요청이 막힌다.
-- [ ] **App Store Connect 개인정보 라벨**을 [app-store-privacy-label.md](app-store-privacy-label.md)대로 바꾼다. 마켓이 들어간 빌드라 "수집 없음"이 아니다.
+- [ ] **App Store Connect 개인정보 라벨 확인**: 판매 중인 라벨이 [app-store-privacy-label.md](app-store-privacy-label.md)와 같은지 본다(API로는 조회되지 않는다). 마켓이 들어간 빌드라 "수집 없음"이면 고친다.
 - [ ] **Cloudflare 대시보드 설정**
   - Rate limiting: `/v1/*`에 IP당 분당 120회 정도.
   - Cloudflare Access: `/admin*`과 `/v1/admin/*`은 대표 이메일만.
   - SSL/TLS에서 "Always Use HTTPS"를 켠다.
   - 앱이 출시된 뒤 `wrangler.toml`에서 `workers_dev = false`로 바꾼다.
-- [ ] **TestFlight 1.0(20)로 실기기 검증**(아래 5): 먼저 볼 것부터 한다.
-- [ ] **심사 결과 기다리기**: 앱 1.0과 인앱 상품 2개를 2026-11-23(한국 시각) 제출했고 심사 대기 중이다. 출시 방식이 "승인 후 자동 출시"라 승인되면 바로 나간다. 그 전에: 서버 `ASC_*` 비밀값과 Cloudflare 설정(위 항목). 승인 뒤: 제품 페이지에 App Store 링크.
+- [ ] **출시본 이후 변경의 실기기 검증**(아래 5): 1.0(21)은 판매 중이다. Blur 등 새 변경은 먼저 볼 것부터 확인하고 다음 버전으로 올린다.
+- [ ] **출시 직후 작업**(1.0 판매 시작, 2026-11-25 확인): 위의 `ASC_*` 비밀값과 Cloudflare 설정이 됐는지 확인하고, 홈페이지 제품 페이지의 "Coming to the App Store"를 App Store 링크로 바꾼다.
 
 ## 2. 대표 결정이 필요한 것
 
@@ -72,11 +72,11 @@
 - 서버(`cd server && npm test`): 45개 통과(2026-11-21, 마이그레이션 0005·프로필 사진 포함).
 - 실행 방법과 함정은 [AGENTS.md](../AGENTS.md)의 "명령어"와 "알려진 함정"에 있다.
 
-### 5.2 실기기 검증 (TestFlight 1.0(20), 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다)
+### 5.2 실기기 검증 (TestFlight 최신 빌드, 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다)
 - [ ] **영상 Blur (2026-11-25)**: 영상을 열고 반짝이 버튼으로 Blur 패널을 연다. 6종과 Strength·Direction을 움직일 때 미리보기가 끊기지 않는지, "Separate people"을 켜면 사람이 선명하고 배경만 흐려지는지(사람이 움직일 때 경계가 깜빡이지 않는지), 긴 영상 저장 시간과 아이폰 11 Pro 메모리·발열, 저장한 영상이 미리보기와 같은지, 누르고 있을 때 "As it came"에는 블러가 없는지. 시뮬레이터는 Vision 사람 분리가 불안정하다.
 - [ ] **Blur (2026-11-24, Light 패널 Lens 탭)**: Motion의 Direction 슬라이더도 돌려 본다. 사진 전체에 9종을 각각 걸어 보고, 올가미로 한 부분을 고른 뒤 "Everything else"와 "Chosen part"를 따로 걸어 본다(경계가 어색하지 않은지, 큰 사진 저장이 시뮬레이터 미리보기와 같은지, 아이폰 11 Pro에서 Bokeh·Disc 슬라이더가 끊기지 않는지). 영상은 위 항목에서 본다.
 
-**소스 리뷰 수정 (2026-11-24, 아직 커밋 전)**
+**소스 리뷰 수정 (2026-11-24)**
 - [ ] **백그라운드 계속 처리 등록**(`AppDelegate`가 실행 중 `BackgroundExport.registerLaunchHandler()`): 앱을 완전히 새로 실행 → 긴 영상(또는 여러 장) 저장 시작 → 홈으로 → 시스템 진행 표시가 뜨고, 앱이 죽지 않고, Console에 BGTaskScheduler 오류가 없는지. 시뮬레이터로는 판정할 수 없다.
 - [ ] **HDR 영상 미리보기 색 태그**(`VideoFilter.previewTags`: HDR 원본은 자기 태그, 그 밖은 Rec.709): HLG·PQ 영상과 SDR 영상의 미리보기 밝기·색이 내보낸 파일과 같은지 본다. 달라 보이면 이 항목만 되돌린다(`previewComposition` 끝부분과 `previewTags`).
 - [ ] 얼굴이 나온 사진 + Seoul 또는 Stockholm → 강도 슬라이더를 끄는 동안 글로우·피부 보호가 얼굴 자리에 있고, 손을 떼면 그대로인가.
