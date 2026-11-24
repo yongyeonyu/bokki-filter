@@ -459,11 +459,13 @@ struct LightPanel: View {
     /// One number on one row: the name, the slider, the value. The name column has one width so the sliders line up.
     private func slider(_ title: String, value: Double, range: ClosedRange<Double>, id: String, unit: String = "", count: Bool = false,
                         set: @escaping (Double) -> Void) -> some View {
-        HStack(spacing: 8) {
+        // SwiftUI calls a Binding's setter on the main actor; the closure is only ever the panel's own.
+        nonisolated(unsafe) let setter = set
+        return HStack(spacing: 8) {
             Text(title).font(Self.labelFont).foregroundStyle(Style.faded)
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .frame(width: 104, alignment: .leading)
-            Slider(value: Binding(get: { value }, set: set), in: range, onEditingChanged: { model.dragging = $0 })
+            Slider(value: Binding(get: { value }, set: { setter($0) }), in: range, onEditingChanged: { model.dragging = $0 })
                 .tint(Style.rose)
                 .accessibilityLabel(title)
                 .accessibilityIdentifier("bokki.filter.light.\(id)")

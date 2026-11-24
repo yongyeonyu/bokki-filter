@@ -222,8 +222,9 @@ struct VideoSurface: UIViewRepresentable {
         override class var layerClass: AnyClass { AVPlayerLayer.self }
         /// `layerClass` makes the layer an `AVPlayerLayer`; the fallback is never used.
         var playerLayer: AVPlayerLayer { (layer as? AVPlayerLayer) ?? AVPlayerLayer() }
-        var loop: NSObjectProtocol?
-        var firstFrame = CMTime.zero
+        // Read from `deinit` and from the notification closure, which are not main-actor; both only ever read what the main actor wrote.
+        nonisolated(unsafe) var loop: NSObjectProtocol?
+        nonisolated(unsafe) var firstFrame = CMTime.zero
         deinit { if let loop { NotificationCenter.default.removeObserver(loop) } }
     }
 

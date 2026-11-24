@@ -27,7 +27,7 @@
 ## 3. 코드
 
 **strict concurrency (2026-11-24)**
-- [ ] 앱 대상에 `SWIFT_STRICT_CONCURRENCY: complete`를 켰다(경고만). 메인 액터 static·테스트용 static은 고쳤고, 남은 것: `PictureSurface`(deinit의 `loop`, 알림 클로저의 `firstFrame`), `LightPanel`의 슬라이더 `set` 클로저, `VideoFilter.exportMovie`의 `sending` 클로저, `FilterBench`(디버그 전용). 마지막 전체 빌드는 증분이라 경고 수를 다시 세지 않았다. `PictureSurface`는 UIKit 수명주기라 건드릴 때 실기기 영상 반복 재생을 같이 본다.
+- [ ] 앱 대상에 `SWIFT_STRICT_CONCURRENCY: complete`를 켰다(경고만). 메인 액터 static·테스트용 static은 고쳤고, `PictureSurface`의 `loop`·`firstFrame`은 `nonisolated(unsafe)`로 고쳤다(경고 없음, 실기기 영상 반복 재생은 아직 안 봄). `LightPanel`의 슬라이더 `set`과 `VideoFilter.export`의 `sending` 클로저도 고쳤다. 남은 것: `FilterBench`(디버그 전용). 마지막 빌드는 증분이라 `FilterBench`는 다시 세지 않았다. `PictureSurface`는 UIKit 수명주기라 건드릴 때 실기기 영상 반복 재생을 같이 본다.
 
 **마켓 서버·앱 (설계: [community.md](community.md))**
 - [ ] **App Attest**(`DCAppAttestService`): 계정 만들기와 쓰기 요청(올리기·좋아요·받기·신고)에 기기 증명을 붙이고, Worker가 검증한다. 증명이 없는 계정의 행동은 포인트를 만들지 않는다.

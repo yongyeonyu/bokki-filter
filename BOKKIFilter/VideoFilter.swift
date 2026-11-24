@@ -228,11 +228,13 @@ enum VideoFilter {
         }
         let output = try ExportFiles.makeURL(look: look?.name ?? "Video", extension: "mov")
         let flag = CancelFlag()
+        // A `var` cannot be handed to the detached task; this copy is final.
+        let finalGrade = grade
 
         return try await withTaskCancellationHandler {
             try await Task.detached(priority: .userInitiated) {
                 do {
-                    let warnings = try await transcode(plan, output: output, grade: grade, metadata: outputMetadata?(plan.metadata), inFlight: inFlight,
+                    let warnings = try await transcode(plan, output: output, grade: finalGrade, metadata: outputMetadata?(plan.metadata), inFlight: inFlight,
                                                         flag: flag, failures: failures, progress: progress)
                     let all = plan.warnings + warnings
                     return Exported(url: output, isOriginal: false, warnings: all,
