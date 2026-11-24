@@ -104,6 +104,8 @@ extension EditorModel {
             let blocked = blockedCreators
             market.filters += page.filters.filter { $0.creator.id.map { !blocked.contains($0) } ?? true }
             market.next = page.next
+        } catch is CancellationError {
+            return
         } catch {
             market.error = error.localizedDescription
         }
@@ -122,6 +124,8 @@ extension EditorModel {
             }
             market.me = me
             markMarketSeen()
+        } catch is CancellationError {
+            return
         } catch {
             market.error = error.localizedDescription
         }
@@ -151,6 +155,8 @@ extension EditorModel {
         do {
             try await connectMarket()
             try await work()
+        } catch is CancellationError {
+            return
         } catch {
             market.error = error.localizedDescription
         }
@@ -181,6 +187,8 @@ extension EditorModel {
             let page = try await marketClient.creator(id)
             market.creatorFilters = page.filters
             market.creatorPage = page.creator
+            return nil
+        } catch is CancellationError {
             return nil
         } catch {
             return error.localizedDescription
@@ -335,6 +343,8 @@ extension EditorModel {
             let me = try await work()
             guard await marketClient.hasAccount, account == nil || market.me?.id == account else { return nil }
             market.me = me
+            return nil
+        } catch is CancellationError {
             return nil
         } catch {
             market.avatarError = error.localizedDescription

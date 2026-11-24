@@ -16,9 +16,12 @@ enum VideoLimits {
     static let intermediateBitsPerPixel = 0.15
     /// A target file size is mostly video; a container's tables and the sound's packaging take about this share.
     static let containerOverheadFactor = 0.95
-    /// A look that fails on more than this share of the frames, or on more than `gradeFailureCount` frames, fails the export.
+    /// A look that fails on more than `gradeFailureCount` frames fails the export; so does a failed share above
+    /// `gradeFailureShare`, but only once there are `gradeShareMinimumFrames` frames to judge it by (a short clip would
+    /// otherwise fail on one frame).
     static let gradeFailureShare = 0.01
     static let gradeFailureCount = 3
+    static let gradeShareMinimumFrames = 100
 
     /// How many frames may render at once for a picture of `pixels`; never more than `requested`, never less than 1.
     static func inFlight(requested: Int = framesInFlight, pixels: Double) -> Int {
@@ -32,7 +35,7 @@ enum VideoLimits {
     static func gradeVerdict(failed: Int, total: Int) -> GradeVerdict {
         guard failed > 0 else { return .clean }
         if failed > gradeFailureCount { return .fail }
-        if total > 0, Double(failed) / Double(total) > gradeFailureShare { return .fail }
+        if total >= gradeShareMinimumFrames, Double(failed) / Double(total) > gradeFailureShare { return .fail }
         return .warn
     }
 }

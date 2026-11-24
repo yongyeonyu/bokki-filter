@@ -96,7 +96,7 @@ struct ContentView: View {
             // A bundled look and one from the Filter Market are never changed themselves: the first edit makes a copy.
             let bundled = model.isBundled(look) || UserLooks.isDownloaded(look.id)
             LookTuning(look: look, scopes: model.scopes, ink: Style.ink, tint: Style.rose,
-                       onChange: { model.recipeRevision += 1 }, onRemove: { model.remove(look) },
+                       onChange: { model.recipeEdited() }, onRemove: { model.remove(look) },
                        full: model.isColorEditable(look) || bundled, measure: { await model.measureTones() },
                        onFork: bundled ? { recipe in model.forkLook(look, recipe: recipe) } : nil,
                        preview: AnyView(TuningPreview(model: model)))

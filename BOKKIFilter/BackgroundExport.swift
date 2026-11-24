@@ -29,8 +29,6 @@ final class BackgroundExport {
     nonisolated static var isRunning: Bool { flag.isOn }
 
     private var identifier: String?
-    /// The launch handler for `identifier` is in place (it is registered on the first export and stays).
-    private var registered = false
     private var task: AnyObject?
     private var background = UIBackgroundTaskIdentifier.invalid
     private var onExpire: (@MainActor (ExportRun.Expiry) -> Void)?
@@ -39,10 +37,44 @@ final class BackgroundExport {
 
     var isActive: Bool { identifier != nil }
 
+    private nonisolated static let registration = Registration()
+
+    private final class Registration: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        private var result = false
+        /// Runs `attempt` once; later calls return the first result.
+        func once(_ attempt: () -> Bool) -> Bool {
+            lock.withLock {
+                if !done { result = attempt(); done = true }
+                return result
+            }
+        }
+        var isRegistered: Bool { lock.withLock { result } }
+    }
+
+    /// Registers the launch handler for `identifier`. The system requires this before the app finishes launching (a late call
+    /// raises an exception), so the app delegate calls it from `didFinishLaunching`. Safe to call again: only the first call
+    /// registers and the same result comes back. False when the identifier is not allowed or the system refuses.
+    @discardableResult
+    nonisolated static func registerLaunchHandler() -> Bool {
+        registration.once {
+            guard #available(iOS 26.0, *), isPermittedInBundle else { return false }
+            return BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
+                guard let continued = task as? BGContinuedProcessingTask else {
+                    task.setTaskCompleted(success: false)
+                    return
+                }
+                nonisolated(unsafe) let handed = continued   // given to the main actor once, not used here again
+                Task { @MainActor in BackgroundExport.shared.granted(handed) }
+            }
+        }
+    }
+
     /// Whether the app's Info.plist allows the identifiers; without it registering would be a programming error.
-    private var isPermitted: Bool {
+    nonisolated static var isPermittedInBundle: Bool {
         let list = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
-        return list.contains("\(Self.identifierPrefix).*") || list.contains { $0.hasPrefix(Self.identifierPrefix) }
+        return list.contains("\(identifierPrefix).*") || list.contains { $0.hasPrefix(identifierPrefix) }
     }
 
     /// Starts the background cover for one export. `onExpire` runs when the system takes the time away.
@@ -57,17 +89,13 @@ final class BackgroundExport {
         background = UIApplication.shared.beginBackgroundTask(withName: "BOKKI Filter export") { [weak self] in
             MainActor.assumeIsolated { self?.backgroundTimeEnded() }
         }
-        guard #available(iOS 26.0, *), isPermitted else { return }
-        if !registered {
-            registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { [weak self] task in
-                guard let continued = task as? BGContinuedProcessingTask else {
-                    task.setTaskCompleted(success: false)
-                    return
-                }
-                Task { @MainActor in self?.granted(continued) }
-            }
+        guard #available(iOS 26.0, *) else { return }
+        guard Self.registration.isRegistered else {
+            #if DEBUG
+            print("BGTaskScheduler launch handler is not registered; the export stays a foreground one.")
+            #endif
+            return
         }
-        guard registered else { return }
         let request = BGContinuedProcessingTaskRequest(identifier: id, title: title, subtitle: subtitle)
         request.strategy = .queue
         request.requiredResources = []
@@ -76,7 +104,7 @@ final class BackgroundExport {
     }
 
     @available(iOS 26.0, *)
-    private func granted(_ continued: BGContinuedProcessingTask) {
+    fileprivate func granted(_ continued: BGContinuedProcessingTask) {
         guard identifier != nil else {
             continued.setTaskCompleted(success: true)
             return

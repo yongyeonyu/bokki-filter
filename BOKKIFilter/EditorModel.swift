@@ -284,6 +284,24 @@ final class EditorModel {
         didSet { if oldValue, !dragging { syncFavorite() } }
     }
     nonisolated static let draftSide: CGFloat = 1024
+    /// The colour editor changed the recipe: the picture is drawn at `draftSide` while edits keep coming, and once at full
+    /// size when they pause for `recipeSettleDelay`. The editor's sliders and curves have no "finger lifted" to report.
+    @ObservationIgnored private var recipeSettle: Task<Void, Never>?
+    @ObservationIgnored private var recipeDraft = false
+    nonisolated static let recipeSettleDelay: Duration = .milliseconds(350)
+
+    func recipeEdited() {
+        if !dragging { dragging = true; recipeDraft = true }
+        recipeRevision += 1
+        guard recipeDraft else { return }
+        recipeSettle?.cancel()
+        recipeSettle = Task { [weak self] in
+            try? await Task.sleep(for: Self.recipeSettleDelay)
+            guard !Task.isCancelled, let self, self.recipeDraft else { return }
+            self.recipeDraft = false
+            self.dragging = false
+        }
+    }
     /// How much a tap with Pick takes: 1 the whole thing, 0.5 the thing, 0 a part (see `MobileSAM.choose`).
     var pickSensitivity = 1.0
     /// The lasso follows the photo's edges (`MagneticLasso`); `lassoSensitivity` is how far and how faint an edge may pull the line.

@@ -1,7 +1,22 @@
 import SwiftUI
 
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // Launch handlers must be in place before launch ends.
+        let registered = BackgroundExport.registerLaunchHandler()
+        #if DEBUG
+        if !registered { print("BGTaskScheduler registration failed") }
+        #endif
+        _ = registered
+        return true
+    }
+}
+
 @main
 struct BOKKIFilterApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
     var body: some Scene {
         WindowGroup {
             ContentView()

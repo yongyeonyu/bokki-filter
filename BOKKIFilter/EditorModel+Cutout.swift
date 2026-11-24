@@ -197,7 +197,8 @@ extension EditorModel {
         }
         let loop = drawn
         let xs = loop.map(\.x), ys = loop.map(\.y)
-        let box = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+        guard let minX = xs.min(), let maxX = xs.max(), let minY = ys.min(), let maxY = ys.max() else { return }
+        let box = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
         guard box.width > 0.01 || box.height > 0.01 else { return }
         let image = photo.preview
         let key = ObjectIdentifier(photo.source)

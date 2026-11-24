@@ -220,6 +220,11 @@ struct ExportSettingsTests {
         #expect(ExportSettings(photoLongEdge: .px2048).photoOutputSize(for: CGSize(width: 2048, height: 100)) == CGSize(width: 2048, height: 100))
     }
 
+    @Test func aPhotoReservesTwiceItsSource() {
+        #expect(ExportFiles.photoBytesToReserve(sourceBytes: 3_000_000) == 6_000_000)
+        #expect(ExportFiles.photoBytesToReserve(sourceBytes: -1) == 0)
+    }
+
     @Test func roomNeededGrowsWithTheFile() {
         #expect(ExportFiles.roomNeeded(forBytes: 0) == 100_000_000)
         #expect(ExportFiles.roomNeeded(forBytes: 1_000_000_000) == 1_300_000_000)

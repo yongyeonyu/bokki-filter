@@ -58,8 +58,8 @@ struct TrustedTime: Equatable, Sendable {
 /// and the clock; nothing is stored by the app except the clock floor.
 @MainActor @Observable
 final class Store {
-    static let trialID = "com.bokki.filter.trial7"
-    static let unlockID = "com.bokki.filter.unlock"
+    nonisolated static let trialID = "com.bokki.filter.trial7"
+    nonisolated static let unlockID = "com.bokki.filter.unlock"
 
     private(set) var access: Access = .unknown
     private(set) var trialProduct: Product?

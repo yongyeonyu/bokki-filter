@@ -41,7 +41,7 @@ struct LookScopes: Sendable {
 
     /// A one-row picture from RGB rows, in sRGB, to send through a look.
     static func strip(_ colors: [SIMD3<Float>]) -> CIImage? {
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        guard !colors.isEmpty, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         var bytes = [UInt8]()
         for color in colors { bytes += [UInt8(color.x * 255), UInt8(color.y * 255), UInt8(color.z * 255), 255] }
         return CIImage(bitmapData: Data(bytes), bytesPerRow: colors.count * 4,

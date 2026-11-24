@@ -63,8 +63,8 @@ enum VideoFilter {
         // Never a moment before the picture starts; any frame after it is fine.
         generator.requestedTimeToleranceBefore = .zero
         let frame = try await generator.image(at: start).image
-        guard let data = posterContext.jpegRepresentation(of: CIImage(cgImage: frame),
-                                                        colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) else {
+        guard let srgb = CGColorSpace(name: CGColorSpace.sRGB),
+              let data = posterContext.jpegRepresentation(of: CIImage(cgImage: frame), colorSpace: srgb) else {
             throw CocoaError(.fileReadCorruptFile)
         }
         return data

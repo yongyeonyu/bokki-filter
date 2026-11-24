@@ -92,7 +92,7 @@ struct TimeFloor {
         return saveToKeychain(identity, Date())
     }
 
-    static let keychain = keychainStore(service: keychainService)
+    nonisolated(unsafe) static let keychain = keychainStore(service: keychainService)
 
     /// Removes the stored value; for tests that use their own service name.
     static func deleteKeychain(service: String) {

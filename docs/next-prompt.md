@@ -38,8 +38,8 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 이어서 해 줘.
 - `ASC_*` 비밀값이 없어서 등록 요청은 막혀 있다(대표가 할 일).
 
 **스토어와 기기**
-- **App Store Connect**: 1.0 심사 준비 중. 문구는 18개 언어(`store/l10n`, `Scripts/testflight/listing_upload.py`)로 올렸다(2026-11-22, 이야기형 소개). 스크린샷 9장(이야기형, 언어별 자막, PRO 상태 전후 비교)을 18개 언어 iPhone 6.7" 세트에 올렸다(2026-11-23, `Scripts/store_shots.py`·`screenshots_upload.py`, 원본은 `store/shots-v2/`). 미리보기 영상(기존 `store/final/preview-iphone.mp4`)은 18개 언어에 붙였다(`preview_upload.py`). iPad 8장·Duo 3장도 18개 언어에 올렸다(Duo는 영상 없음). 인앱 상품 2개는 올라가 있다. 상품 이름(18개 언어), 1.0(21) 빌드 연결, 저작권, 카테고리(Photo & Video), 심사 연락처·메모도 들어가 있다. 남은 것: 개인정보 라벨(대표가 ASC에서), 새 이야기형 영상·헤더 이미지(선택), 심사 제출(대표). 개인정보 라벨은 아직 마켓 반영 전이다.
-- **웹사이트**: Filter 제품·지원·개인정보 페이지가 마켓과 프로필 사진까지 반영되어 배포돼 있다(사이트 커밋 2cd86a9).
+- **App Store Connect**: 1.0과 인앱 상품 2개를 2026-11-23 제출했고 심사 대기 중(WAITING_FOR_REVIEW)이다. 문구는 18개 언어(`store/l10n`, `Scripts/testflight/listing_upload.py`)로 올렸다(2026-11-22, 이야기형 소개). 스크린샷 9장(이야기형, 언어별 자막, PRO 상태 전후 비교)을 18개 언어 iPhone 6.7" 세트에 올렸다(2026-11-23, `Scripts/store_shots.py`·`screenshots_upload.py`, 원본은 `store/shots-v2/`). 미리보기 영상(기존 `store/final/preview-iphone.mp4`)은 18개 언어에 붙였다(`preview_upload.py`). iPad 8장·Duo 3장도 18개 언어에 올렸다(Duo는 영상 없음). 인앱 상품 2개는 올라가 있다. 상품 이름(18개 언어), 1.0(21) 빌드 연결, 저작권, 카테고리(Photo & Video), 심사 연락처·메모도 들어가 있다. 남은 것: 개인정보 라벨(대표가 ASC에서), 새 이야기형 영상·헤더 이미지(선택), 심사 제출(대표). 개인정보 라벨은 아직 마켓 반영 전이다.
+- **웹사이트**: Filter 제품·지원·개인정보 페이지가 실제 사이트에 배포돼 있다(2026-11-23, 사이트 커밋 d48bb13: 이야기형 소개, 새 스크린샷 6장, 마켓·포인트 FAQ, 사이트맵). ASC의 지원·마케팅·개인정보 URL은 18개 언어 모두 이 페이지를 가리키고, 앱의 구매 화면 링크도 같다. 앱 출시 뒤 제품 페이지에 App Store 링크를 넣는다.
 - **기기**: 공용 아이폰 11 Pro에 디버그 빌드가 깔려 있다(Pick CPU 측정용). 기기 잠금은 풀려 있다.
 
 ## 바로 할 수 있는 일 (추천 순)

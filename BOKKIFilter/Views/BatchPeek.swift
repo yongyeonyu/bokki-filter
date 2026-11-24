@@ -12,7 +12,7 @@ struct BatchPeek: View {
     let rect: CGRect
     let bounds: CGSize
 
-    static let card = CGSize(width: 40, height: 52)
+    nonisolated static let card = CGSize(width: 40, height: 52)
     /// The smaller card laid over the picture's corners when there is no empty space around it.
     static let smallCard = CGSize(width: 30, height: 39)
 

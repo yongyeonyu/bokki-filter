@@ -69,6 +69,23 @@ struct ColorEditorModelTests {
         #expect(!model.cityChoices(for: nil).contains { $0.name == "Paris" }, "Paris has a look")
     }
 
+    @Test func aColourEditorEditIsDrawnSmallUntilTheEditsPause() async throws {
+        let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        let before = model.recipeRevision
+        model.recipeEdited()
+        model.recipeEdited()
+        #expect(model.recipeRevision == before + 2)
+        #expect(model.dragging, "drawn at the draft size while edits keep coming")
+        try await Task.sleep(for: EditorModel.recipeSettleDelay + .milliseconds(400))
+        #expect(!model.dragging, "and at full size once they pause")
+        // A drag that something else started (a brush stroke) is not ended by an edit's timer.
+        model.dragging = true
+        model.recipeEdited()
+        try await Task.sleep(for: EditorModel.recipeSettleDelay + .milliseconds(400))
+        #expect(model.dragging)
+        model.dragging = false
+    }
+
     @Test func withoutPROTheColourEditorTuneAndSaveAreAllPROOnEveryPath() throws {
         let restore = try sandbox()
         defer { restore() }

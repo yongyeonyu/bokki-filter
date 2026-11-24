@@ -56,6 +56,8 @@ extension VideoFilter {
         let queue = DispatchQueue(label: "bokki.filter.feed.\(label)")
         nonisolated(unsafe) var finished = false
         nonisolated(unsafe) let input = input
+        nonisolated(unsafe) let out = out
+        nonisolated(unsafe) let writer = writer
         pipes.onStop {
             queue.async {
                 guard !finished else { return }

@@ -26,6 +26,8 @@ final class MarketStub: URLProtocol, @unchecked Sendable {
         Self.bodies.append(body)
         let key = "\(request.httpMethod ?? "GET") \(request.url?.path ?? "")"
         let (status, json) = Self.routes[key] ?? (404, #"{"error":"notFound","message":"No such page."}"#)
+        // -1: the request is cancelled, as when the Task that asked for it is.
+        if status == -1 { client?.urlProtocol(self, didFailWithError: URLError(.cancelled)); return }
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(json.utf8))
@@ -95,6 +97,14 @@ struct MarketClientTests {
         #expect(keychain.token() == token, "moved to iCloud Keychain or kept here, the same token")
         keychain.save(nil)
         #expect(keychain.token() == nil)
+    }
+
+    @Test func aCancelledRequestIsACancellationNotALostConnection() async throws {
+        let (client, keychain) = client()
+        defer { keychain.save(nil) }
+        keychain.save(String(repeating: "cd", count: 32))
+        MarketStub.routes = ["GET /v1/me": (-1, "")]
+        await #expect(throws: CancellationError.self) { _ = try await client.me() }
     }
 
     @Test func theServersSentenceIsWhatThePersonReads() async throws {

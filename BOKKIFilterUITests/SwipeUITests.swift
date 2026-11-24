@@ -30,6 +30,33 @@ final class SwipeUITests: XCTestCase {
         swipe(left: false, expecting: "Item 2 of 3", "2-again")
     }
 
+    /// A touch on the split line that was dragged to the side must not leave the
+    /// page-turning swipe switched off: a moment later a swipe turns the item.
+    func testSwipingStillTurnsAfterTheLineWasDraggedAway() throws {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "trial"]
+        app.launch()
+        XCTAssertTrue(app.trySample(), "the plus and its Sample")
+        let counter = app.descendants(matching: .any)["bokki.filter.itemCounter"]
+        XCTAssertTrue(counter.waitForExistence(timeout: 90))
+        Thread.sleep(forTimeInterval: 3)
+        let handle = app.descendants(matching: .any)["bokki.filter.compare.handle"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 60))
+        let before = handle.frame.midX
+        handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: handle.coordinate(withNormalizedOffset: CGVector(dx: -4, dy: 0.5)))
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertTrue(abs(handle.frame.midX - before) > 1, "the line was dragged")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.3))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
+        let done = expectation(for: NSPredicate(format: "label == %@", "Item 2 of 3"), evaluatedWith: counter)
+        wait(for: [done], timeout: 60)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "after-the-line-was-dragged-away"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     private func attach(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name

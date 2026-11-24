@@ -407,7 +407,7 @@ enum BatchExport {
     /// A photo, as a single export and as a batch item: the same correction, size and encoder, so the same bytes.
     static func makePhoto(_ photo: FilterEngine.Photo, active: ActiveColorReference?, options: ItemOptions, engine: FilterEngine,
                           match: ToneMatch.Adjustment? = nil) async throws -> Made {
-        try ExportFiles.requireRoom(forBytes: Int64(photo.info.data.count))
+        try ExportFiles.requireRoom(forBytes: ExportFiles.photoBytesToReserve(sourceBytes: photo.info.data.count))
         try Task.checkCancellation()
         let made = try await engine.exportWithFacts(photo, look: options.look, intensity: options.intensity, usesFaces: options.usesFaces,
                                           maxLongEdge: options.settings.photoLongEdge.pixels.map { Int($0) },

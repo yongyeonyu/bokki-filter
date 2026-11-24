@@ -11,15 +11,19 @@ struct DragPreviewTests {
         try #require(await engine.load(try PhotoReviewPerfTests.bigJPEG(width: 2400, height: 1800)))
     }
 
-    @Test func aReducedPhotoShrinksThePictureAndItsFacesTogether() async throws {
+    @Test func aReducedPhotoKeepsItsNormalisedFaces() async throws {
         let engine = FilterEngine()
-        let full = try await photo(engine)
+        let loaded = try await photo(engine)
+        let face = CGRect(x: 0.3, y: 0.4, width: 0.2, height: 0.25)
+        let full = FilterEngine.Photo(source: loaded.source, preview: loaded.preview, thumbnail: loaded.thumbnail, faces: [face],
+                                      previewColors: loaded.previewColors, info: loaded.info, rawDevelop: loaded.rawDevelop,
+                                      rawEngine: loaded.rawEngine)
         let small = full.reduced(to: 600)
         let k = 600 / max(full.preview.extent.width, full.preview.extent.height)
         #expect(abs(small.preview.extent.width - full.preview.extent.width * k) < 1.5)
         #expect(abs(small.preview.extent.height - full.preview.extent.height * k) < 1.5)
-        #expect(small.faces.count == full.faces.count)
-        for (a, b) in zip(small.faces, full.faces) { #expect(abs(a.minX - b.minX * k) < 0.01 && abs(a.width - b.width * k) < 0.01) }
+        #expect(small.faces == full.faces, "the boxes are 0…1, so a smaller picture does not move them")
+        #expect(small.faces == [face])
         #expect(full.reduced(to: 5000).preview.extent == full.preview.extent, "never made bigger")
     }
 

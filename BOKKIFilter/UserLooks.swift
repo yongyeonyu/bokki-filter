@@ -82,8 +82,8 @@ enum UserLooks {
     private static let recipesKey = "bokki.filter.recipes.v1"
 
     /// Where the app keeps its data. Tests point these at a temporary folder and their own defaults.
-    static var baseDirectory: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-    static var defaults = UserDefaults.standard
+    nonisolated(unsafe) static var baseDirectory: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+    nonisolated(unsafe) static var defaults = UserDefaults.standard
 
     private static var folder: URL? {
         guard let support = baseDirectory else { return nil }

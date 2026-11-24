@@ -89,6 +89,11 @@ enum ExportFiles {
     /// What a new file of about `bytes` needs free: a fifth more, and room to work.
     static func roomNeeded(forBytes bytes: Int64) -> Int64 { Int64(Double(max(bytes, 0)) * 1.2) + 100_000_000 }
 
+    /// The bytes a photo's re-encoded file may take, judged by its source: twice the source. A re-encode can come out larger
+    /// (a small compressed JPEG or HEIC saved at full quality, a PNG with more pixels), and it is not known before it is made.
+    static let photoOutputFactor: Int64 = 2
+    static func photoBytesToReserve(sourceBytes: Int) -> Int64 { Int64(max(sourceBytes, 0)) * photoOutputFactor }
+
     /// Throws `fileWriteOutOfSpace` when the temporary folder's volume cannot hold a file of about `bytes`.
     /// One check for a single export and for a batch.
     static func requireRoom(forBytes bytes: Int64) throws {

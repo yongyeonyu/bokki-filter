@@ -17,3 +17,6 @@ server/.dev.vars
 store/shots-v2/
 store/shots-ipad/
 store/shots-duo/
+
+# App Store Connect keys never live in the repo
+*.p8

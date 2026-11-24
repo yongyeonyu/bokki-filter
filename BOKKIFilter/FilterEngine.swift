@@ -88,14 +88,14 @@ actor FilterEngine {
         /// Which develop path made the preview (and makes the export): nil for a file that is not RAW.
         var rawEngine: RawDevelopEngine?
 
-        /// The same photo drawn smaller (long edge `side`), for the picture while a slider is dragged: the preview, thumbnail and
-        /// faces shrink together, so everything that works in the preview's coordinates still lines up.
+        /// The same photo drawn smaller (long edge `side`), for the picture while a slider is dragged: only the preview and thumbnail
+        /// shrink; the face boxes stay as they are, because they are normalised (0…1) and so do not depend on the picture's size.
         func reduced(to side: CGFloat) -> Photo {
             let long = max(preview.extent.width, preview.extent.height)
             guard long > 0, side > 0, side < long * 0.95 else { return self }
             let k = side / long
             let scale = CGAffineTransform(scaleX: k, y: k)
-            return Photo(source: source, preview: preview.transformed(by: scale), thumbnail: thumbnail, faces: faces.map { $0.applying(scale) },
+            return Photo(source: source, preview: preview.transformed(by: scale), thumbnail: thumbnail, faces: faces,
                          previewColors: previewColors, info: info, rawDevelop: rawDevelop, rawEngine: rawEngine)
         }
 

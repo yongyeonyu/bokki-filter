@@ -86,13 +86,13 @@
    "pro": false
   },
   {
-   "id": "shotguide-hong_kong_street",
+   "id": "shotguide-tokyo_street",
    "name": "Tokyo",
    "country": "JP",
    "pro": true
   },
   {
-   "id": "shotguide-hong_kong_90s",
+   "id": "shotguide-hanoi_90s",
    "name": "Hanoi",
    "country": "VN",
    "pro": true

@@ -1,4 +1,4 @@
-# 할 일과 검증 (2026-11-23 기준)
+# 할 일과 검증 (2026-11-24 기준)
 
 > 남은 일은 이 파일 하나에만 적는다: 대표가 할 일·결정, 코드, BOKKI CAM, 실기기 검증, 테스트 현황. 끝낸 것은 지운다(기록은 git log). 실기기에서 확인한 항목은 결과(날짜·기기·빌드)를 커밋 메시지나 next-prompt에 남기고 여기서 지운다. 설계는 [architecture.md](architecture.md), 출시 절차는 [release.md](release.md), 다음 버전 아이디어는 [idea.md](idea.md).
 
@@ -12,7 +12,7 @@
   - SSL/TLS에서 "Always Use HTTPS"를 켠다.
   - 앱이 출시된 뒤 `wrangler.toml`에서 `workers_dev = false`로 바꾼다.
 - [ ] **TestFlight 1.0(20)로 실기기 검증**(아래 5): 먼저 볼 것부터 한다.
-- [ ] **심사 제출**: ASC에 문구·스크린샷·영상(18개 언어)·상품 이름·빌드 1.0(21)·저작권·카테고리·심사 정보(연락처는 BOKKI Encoder와 같음, 메모는 release.md + 마켓 설명)가 들어가 있다(2026-11-23). 심사 메모의 마켓 포인트 설명은 "받기 200포인트·무료는 받은 룩 1개" 규칙이 바뀐 뒤 대표가 한 번 읽어 맞는지 본다. 앱 1.0과 인앱 상품 2개(`trial7`, `unlock`, 둘 다 Ready to Submit)를 함께 낸다. 심사 메모는 release.md에 있다. 마켓·워터마크·+ 메뉴 Sample을 반영해 고쳐 두었으니 제출 전에 대표가 읽어 본다.
+- [ ] **심사 결과 기다리기**: 앱 1.0과 인앱 상품 2개를 2026-11-23(한국 시각) 제출했고 심사 대기 중이다. 출시 방식이 "승인 후 자동 출시"라 승인되면 바로 나간다. 그 전에: 서버 `ASC_*` 비밀값과 Cloudflare 설정(위 항목). 승인 뒤: 제품 페이지에 App Store 링크.
 
 ## 2. 대표 결정이 필요한 것
 
@@ -25,6 +25,9 @@
 - [ ] 룩 뒤 축소 순서(1.1 후보, 1.0은 룩 먼저 그대로): 순서를 바꾸면 48MP에서 빨라지지만 픽셀이 달라진다. 실기기로 속도·화질을 잰 뒤 정한다.
 
 ## 3. 코드
+
+**strict concurrency (2026-11-24)**
+- [ ] 앱 대상에 `SWIFT_STRICT_CONCURRENCY: complete`를 켰다(경고만). 메인 액터 static·테스트용 static은 고쳤고, 남은 것: `PictureSurface`(deinit의 `loop`, 알림 클로저의 `firstFrame`), `LightPanel`의 슬라이더 `set` 클로저, `VideoFilter.exportMovie`의 `sending` 클로저, `FilterBench`(디버그 전용). 마지막 전체 빌드는 증분이라 경고 수를 다시 세지 않았다. `PictureSurface`는 UIKit 수명주기라 건드릴 때 실기기 영상 반복 재생을 같이 본다.
 
 **마켓 서버·앱 (설계: [community.md](community.md))**
 - [ ] **App Attest**(`DCAppAttestService`): 계정 만들기와 쓰기 요청(올리기·좋아요·받기·신고)에 기기 증명을 붙이고, Worker가 검증한다. 증명이 없는 계정의 행동은 포인트를 만들지 않는다.
@@ -66,13 +69,22 @@
 
 ### 5.1 자동 테스트 현황과 실행
 
-- 단위(Swift Testing): 736개 통과, 실패 0(2026-11-22). `StoreKitTests.restoreWithNothingToRestoreSaysSo`는 한 번 떨어졌다가 다시 돌리면 통과(알려진 StoreKit 간헐 실패).
+- 단위(Swift Testing): 741개 통과, 실패 0, 건너뜀 3(계측 2개, 마켓 E2E 1개)(2026-11-24).
   - 건너뛴 셋: 계측(`photoTimings`, `movieToneTiming`, `TEST_RUNNER_BOKKI_PERF=1`일 때만 돎)과 마켓 E2E(`twoPeopleShareLikeGetBlockAndDelete`, `Scripts/market_e2e.sh`로 로컬 서버를 띄울 때만 돎).
-- UI(XCTest): 37개, 31개 통과, 6개 건너뜀, 실패 0(2026-11-22). 맥 부하가 높을 때(load 100 이상, 다른 세션 빌드 동시) 일부가 "프로세스 없음"으로 떨어지니 그 테스트만 다시 돌린다.
+- UI(XCTest): 41개, 32개 통과, 9개 건너뜀, 실패 0(2026-11-24; 전체 실행에서 `testTheSaveMenuOffersPhotosFilesAndShare` 하나가 맥 부하(load 147)로 떨어졌고 그 시험만 다시 돌려 통과).
 - 서버(`cd server && npm test`): 45개 통과(2026-11-21, 마이그레이션 0005·프로필 사진 포함).
 - 실행 방법과 함정은 [AGENTS.md](../AGENTS.md)의 "명령어"와 "알려진 함정"에 있다.
 
 ### 5.2 실기기 검증 (TestFlight 1.0(20), 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다)
+
+**소스 리뷰 수정 (2026-11-24, 아직 커밋 전)**
+- [ ] **백그라운드 계속 처리 등록**(`AppDelegate`가 실행 중 `BackgroundExport.registerLaunchHandler()`): 앱을 완전히 새로 실행 → 긴 영상(또는 여러 장) 저장 시작 → 홈으로 → 시스템 진행 표시가 뜨고, 앱이 죽지 않고, Console에 BGTaskScheduler 오류가 없는지. 시뮬레이터로는 판정할 수 없다.
+- [ ] **HDR 영상 미리보기 색 태그**(`VideoFilter.previewTags`: HDR 원본은 자기 태그, 그 밖은 Rec.709): HLG·PQ 영상과 SDR 영상의 미리보기 밝기·색이 내보낸 파일과 같은지 본다. 달라 보이면 이 항목만 되돌린다(`previewComposition` 끝부분과 `previewTags`).
+- [ ] 얼굴이 나온 사진 + Seoul 또는 Stockholm → 강도 슬라이더를 끄는 동안 글로우·피부 보호가 얼굴 자리에 있고, 손을 떼면 그대로인가.
+- [ ] 1초짜리 영상 저장이 룩 적용 실패로 통째로 끊기지 않는가(프레임 3개까지 경고).
+- [ ] 비교선 손잡이를 끌어 화면 밖에서 놓거나 전화·시스템 제스처로 끊은 뒤 0.5초 지나 사진을 쓸면 항목이 넘어가는가.
+- [ ] 색 편집기에서 슬라이더·곡선을 빠르게 끌 때 사진이 끊기지 않는가(끄는 동안 1024px, 멈추고 0.35초 뒤 전체 크기).
+- [ ] 마켓 시트를 연 채로 정렬을 빠르게 바꾸거나 닫아도 "can't be reached" 문구가 남지 않는가.
 
 **RAW 현상 (2026-11-22)**
 - [ ] RAW 현상 실기기 확인 남은 것(2026-11-22 아이폰 11 Pro, 자체 엔진 Boost 0.2 유지): 밝은 장면은 시스템 렌더에 가장 가까웠고(평균 241 대 242), 어두운 장면(인도 저녁)은 평균 45 대 49(시스템)로 조금 어둡다. ProRAW(Apple 경로)는 시스템 렌더 밝기 맞춤(`SystemBrightness`)을 넣어 평균 134 → 117(시스템 114)이 됐다. 로그 평균 기준이라 어두운 장면에서는 Apple 경로가 오히려 어둡게 나온다(31 대 49, Bayer DNG는 자체 엔진이라 해당 없음). 장면 몇 장뿐이라 더 많은 RAW로 확인한다. 12MP 내보내기 1.3~2.2초.

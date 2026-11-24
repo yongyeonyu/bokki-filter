@@ -11,8 +11,11 @@ struct PictureSurface: View {
     /// Where the line was when the current drag began, and where that touch landed (a new touch has another start location).
     @State private var dragStart: Double?
     @State private var dragOrigin: CGPoint?
-    /// A touch began on the line: the swipe that turns pages or looks is not this touch's.
-    @State private var handleGrabbed = false
+    /// When the line was last touched (grabbed, moved or let go): a swipe that ends within `Self.grabHold` of that is the line's,
+    /// not the one that turns pages or looks. A time, not a flag: a touch the system cancels never reports its end, and a flag
+    /// would stay set.
+    @State private var grabbedAt: Date?
+    private static let grabHold: TimeInterval = 0.5
 
     var body: some View {
         let showsSplit = !model.comparing && (model.player != nil || model.original != nil)
@@ -96,7 +99,7 @@ struct PictureSurface: View {
         .accessibilityAction(named: model.comparing ? "Show with look" : "Show as it came") { model.comparing.toggle() }
         .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
             // A touch that took the split line is the line's.
-            guard !handleGrabbed else { return }
+            if let touched = grabbedAt, Date().timeIntervalSince(touched) < Self.grabHold { return }
             guard abs(value.translation.width) > abs(value.translation.height) else { return }
             let direction = value.translation.width < 0 ? 1 : -1
             // Several items picked: the swipe turns the pages. One item: it goes to the next look.
@@ -158,7 +161,7 @@ struct PictureSurface: View {
                     .onChanged { value in
                         // The same touch also starts the hold that shows the original; moving the line is not a hold.
                         model.pressChanged(false)
-                        handleGrabbed = true
+                        grabbedAt = Date()
                         // A touch the system took away (a call, a swipe from the edge) never reports its end: a touch that
                         // begins somewhere else is a new drag, whatever the last one left behind.
                         if dragOrigin != value.startLocation || dragStart == nil {
@@ -173,8 +176,8 @@ struct PictureSurface: View {
                     .onEnded { _ in
                         dragStart = nil
                         dragOrigin = nil
-                        // The page-turning swipe sees this touch end too: it is let go of after that.
-                        DispatchQueue.main.async { handleGrabbed = false }
+                        // The page-turning swipe sees this touch end too, so the time of the release stays and runs out by itself.
+                        grabbedAt = Date()
                     }
             )
             .position(x: x, y: rect.midY)

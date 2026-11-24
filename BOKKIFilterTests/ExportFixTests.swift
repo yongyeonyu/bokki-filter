@@ -401,4 +401,11 @@ struct BackgroundExportIdentifierTests {
         let allowed = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
         #expect(allowed.contains("\(BackgroundExport.identifierPrefix).*"))
     }
+
+    @Test func registeringTheLaunchHandlerTwiceGivesTheSameAnswer() {
+        let first = BackgroundExport.registerLaunchHandler()
+        let second = BackgroundExport.registerLaunchHandler()
+        #expect(first == second)
+        #expect(BackgroundExport.isPermittedInBundle)
+    }
 }

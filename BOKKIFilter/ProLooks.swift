@@ -43,7 +43,7 @@ enum ProLooks {
 /// PRO looks opened for good with Filter Market points (200 each). The server's record is the one that counts; this copy is
 /// what it said last (`GET /v1/me`), so the looks stay open offline.
 enum MarketUnlocks {
-    static var defaults: UserDefaults = .standard
+    nonisolated(unsafe) static var defaults: UserDefaults = .standard
     private static let key = "bokki.filter.market.unlocks"
 
     static func contains(_ id: String) -> Bool { (defaults.stringArray(forKey: key) ?? []).contains(id) }

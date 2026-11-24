@@ -271,6 +271,12 @@ struct VideoLimitsTests {
         #expect(VideoLimits.gradeVerdict(failed: 3, total: 10_000) == .warn)
         #expect(VideoLimits.gradeVerdict(failed: 4, total: 100_000) == .fail)
         #expect(VideoLimits.gradeVerdict(failed: 2, total: 100) == .fail)
+        // A short clip is judged by the count alone: one lost frame of 30 is a warning, five are a failure.
+        #expect(VideoLimits.gradeVerdict(failed: 1, total: 30) == .warn)
+        #expect(VideoLimits.gradeVerdict(failed: 3, total: 30) == .warn)
+        #expect(VideoLimits.gradeVerdict(failed: 5, total: 30) == .fail)
+        #expect(VideoLimits.gradeVerdict(failed: 1, total: 300) == .warn)
+        #expect(VideoLimits.gradeVerdict(failed: 2, total: 99) == .warn)
         let counter = GradeFailures()
         counter.record(); counter.record()
         #expect(counter.count == 2)

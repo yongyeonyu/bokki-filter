@@ -173,7 +173,10 @@ actor MarketClient {
     private func createAccount(_ body: [String: Any]) async throws {
         let created: Created = try await send("POST", "/v1/accounts", json: body, signed: false)
         guard created.token.count == 64, created.token.allSatisfy(\.isHexDigit) else { throw Failure(code: "server", message: "Something went wrong. Try again.") }
-        keychain.save(created.token)
+        // A token that cannot be kept is an account the person could never use again: say so now, in the market's own error line.
+        guard keychain.save(created.token) else {
+            throw Failure(code: "keychain", message: "This account could not be saved on this device. Try again.")
+        }
     }
 
     func me() async throws -> Me { try await send("GET", "/v1/me") }
@@ -361,7 +364,11 @@ actor MarketClient {
     private func load(_ request: URLRequest) async throws -> (Data, URLResponse) {
         do {
             return try await session.data(for: request)
+        } catch let error as URLError where error.code == .cancelled {
+            // A request that was cancelled (a closed sheet, a newer sort) is not a lost connection.
+            throw CancellationError()
         } catch {
+            if Task.isCancelled { throw CancellationError() }
             throw Failure.offline
         }
     }
@@ -437,9 +444,11 @@ struct MarketKeychain: Sendable {
         return local
     }
 
-    func save(_ token: String?) {
+    /// Keeps `token` (nil removes it). False when it could not be stored, neither in iCloud Keychain nor on this phone.
+    @discardableResult
+    func save(_ token: String?) -> Bool {
         SecItemDelete(match as CFDictionary)
-        guard let token else { return }
+        guard let token else { return true }
         var add: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                   kSecAttrAccount as String: "token", kSecValueData as String: Data(token.utf8),
                                   kSecAttrSynchronizable as String: true,
@@ -447,8 +456,9 @@ struct MarketKeychain: Sendable {
         if SecItemAdd(add as CFDictionary, nil) != errSecSuccess {
             // Without iCloud Keychain the item stays on this phone.
             add[kSecAttrSynchronizable as String] = false
-            SecItemAdd(add as CFDictionary, nil)
+            return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
         }
+        return true
     }
 }
 
