@@ -30,7 +30,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 이어서 해 줘.
 - **TestFlight**: 1.0(21)이 내부 그룹에 있다(a612fd1, 2026-11-22). 1.0(20)에 인라인 Light 패널, 무료는 받은 룩 1개만(색 편집기·저장·Tune은 PRO), 일괄 옆 미리보기가 더해졌다. main의 코드는 모두 들어가 있다. 기록은 [release.md](release.md) "TestFlight 기록"에 있다.
 - **대표 아이폰 18 Pro Max**(00008160-000E195A1140000A)에 이 커밋의 디버그 빌드가 깔려 있다. 마켓을 열려고 `BOKKI_MARKET_URL=https://market.bokkiyaw.com`을 xcodebuild 인자로 줘서 빌드했다(디버그는 원래 비어 있음). 샌드박스 계정에 "구입 요청(Ask to Buy)"이 켜져 있어 체험이 허락 대기로 멈춘다(앱 문제 아님).
 
-**서버** (`https://market.bokkiyaw.com`, 마지막 배포 버전 4d4bc6bb-3463-46e6-99a9-bc1a447e57ad(2026-11-21), D1 마이그레이션 0005까지, 비밀값 `AVATAR_KEY` 설정됨)
+**서버** (`https://market.bokkiyaw.com`, 마지막 배포 버전 0db03973-871b-4352-804c-72ff3b98f500(2026-11-24, 룩 목록 tokyo_street·hanoi_90s 반영), D1 마이그레이션 0005까지, 비밀값 `AVATAR_KEY` 설정됨)
 - 포인트: 좋아요·받기는 쌍마다 10점, 하루 1000점까지.
 - Get 가격: BOKKI(staff) 룩은 0, 그 밖은 200포인트이고 만든 사람에게 100이 간다. 다시 받기는 무료.
 - `/v1/me`에 포인트 내역(최근 100줄)이 붙는다. 무료 룩 11개는 포인트로 열 수 없다.
