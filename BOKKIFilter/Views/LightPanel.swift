@@ -72,6 +72,7 @@ struct LightPanel: View {
             flare
             glitter
         case .lens:
+            blur
             bokeh
             prism
             glow
@@ -144,6 +145,65 @@ struct LightPanel: View {
                 field(\.flare, \.halo, "Halo", CameraLensFlare.ranges["halo"], id: "flare.halo")
                 field(\.flare, \.tint, "Cool to warm", CameraLensFlare.ranges["tint"], id: "flare.tint")
                 field(\.flare, \.intensity, "Intensity", CameraLensFlare.ranges["intensity"], id: "flare.intensity")
+            }
+        }
+    }
+
+    // MARK: Blur
+
+    /// Blur in two layers (대표 2026-11-24): the part chosen with the Lasso or the other cut-out tools, and everything else. With
+    /// nothing chosen the only layer is the whole picture. Each layer has its own kind and strength.
+    private var blur: some View {
+        section("Blur", isOn: Binding(get: { model.light.blur != nil }, set: { model.light.blur = $0 ? .default : nil }), id: "blur") {
+            if model.light.blur != nil {
+                let chosen = model.activeCutout != nil
+                blurPart(chosen ? "Everything else" : "Whole picture", \.rest, id: "rest")
+                if chosen {
+                    blurPart("Chosen part", \.selected, id: "selected")
+                } else {
+                    Text("Choose a part with the Lasso to blur it apart.")
+                        .font(Self.noteFont).foregroundStyle(Style.faded)
+                        .accessibilityIdentifier("bokki.filter.light.blur.note")
+                }
+            }
+        }
+    }
+
+    private func blurPart(_ title: String, _ path: WritableKeyPath<LayerBlur, PartBlur?>, id: String) -> some View {
+        let part = model.light.blur?[keyPath: path]
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title).font(Self.labelFont).foregroundStyle(Style.ink)
+                Spacer()
+                Toggle(title, isOn: Binding(get: { part != nil }, set: { on in
+                    model.light.blur?[keyPath: path] = on ? .default : nil
+                }))
+                .labelsHidden()
+                .tint(Style.rose)
+                .accessibilityLabel(title)
+                .accessibilityIdentifier("bokki.filter.light.blur.\(id)")
+            }
+            .frame(minHeight: 44)
+            if let part {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(BlurKind.allCases, id: \.self) { kind in
+                            let on = part.kind == kind
+                            Button { model.light.blur?[keyPath: path]?.kind = kind } label: {
+                                Text(kind.title).font(Self.buttonFont)
+                                    .foregroundStyle(on ? Color.white : Style.ink)
+                                    .padding(.horizontal, 12).frame(minHeight: 44)
+                                    .background(on ? Style.rose : Color.black.opacity(0.06), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(on ? .isSelected : [])
+                            .accessibilityIdentifier("bokki.filter.light.blur.\(id).\(kind.rawValue)")
+                        }
+                    }
+                }
+                slider("Strength", value: part.strength, range: PartBlur.strengthRange, id: "blur.\(id).strength") { v in
+                    model.light.blur?[keyPath: path]?.strength = v
+                }
             }
         }
     }

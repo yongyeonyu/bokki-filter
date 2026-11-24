@@ -22,6 +22,8 @@ struct LightEffects: Equatable, Codable, Sendable {
     var glow: CameraGlow?
     var haze: CameraHaze?
     var glitter: CameraGlitter?
+    /// The blur of the chosen part and of the rest (the app's own, Core Image).
+    var blur: LayerBlur?
 
     static let off = LightEffects()
 
@@ -29,6 +31,7 @@ struct LightEffects: Equatable, Codable, Sendable {
         (streak?.isEmpty ?? true) && (star?.isEmpty ?? true) && (sunRays?.isEmpty ?? true) && (flare?.isEmpty ?? true)
             && (bokeh?.isEmpty ?? true) && (leak?.isEmpty ?? true) && (prism?.isEmpty ?? true) && (damage?.isEmpty ?? true)
             && dateStamp == nil && (glow?.isEmpty ?? true) && (haze?.isEmpty ?? true) && (glitter?.isEmpty ?? true)
+            && (blur?.isEmpty ?? true)
     }
 
     /// Changes whenever the picture has to be drawn again.
@@ -46,14 +49,15 @@ struct LightEffects: Equatable, Codable, Sendable {
         let g = glow.map { "g\($0.mode.rawValue),\($0.radius),\($0.threshold),\($0.warmth),\($0.intensity)" } ?? "-"
         let h = haze.map { "h\($0.amount),\($0.colour),\($0.gradient),\($0.softness)" } ?? "-"
         let i = glitter.map { "i\($0.density),\($0.size),\($0.threshold),\($0.points),\($0.intensity),\($0.seed)" } ?? "-"
-        return [s, t, r, f, b, l, p, d, a, g, h, i].joined(separator: "|")
+        let z = blur?.key ?? "-"
+        return [s, t, r, f, b, l, p, d, a, g, h, i, z].joined(separator: "|")
     }
 
     /// The values the sliders can make: a stored or typed value is brought inside what the engine takes.
     var sanitized: LightEffects {
         LightEffects(streak: streak?.normalized, star: star?.normalized, sunRays: sunRays?.normalized, flare: flare?.normalized,
                      bokeh: bokeh?.normalized, leak: leak?.normalized, prism: prism?.normalized, damage: damage?.normalized,
-                     dateStamp: dateStamp?.normalized, glow: glow?.normalized, haze: haze?.normalized, glitter: glitter?.normalized)
+                     dateStamp: dateStamp?.normalized, glow: glow?.normalized, haze: haze?.normalized, glitter: glitter?.normalized, blur: blur?.normalized)
     }
 
     /// What a picture brings to its effects: the chosen part of a cut-out (white; the bokeh's background blur leaves it sharp,
@@ -67,6 +71,7 @@ struct LightEffects: Equatable, Codable, Sendable {
     /// Haze and the lens first (they are the air and the glass), then the lights, then what is on the film, the date last.
     func apply(to image: CIImage, canvas: CGRect, context: Context = Context()) -> CIImage {
         var out = image
+        if let blur, !blur.isEmpty { out = blur.apply(to: out, canvas: canvas, keep: context.keep) }
         if let haze, !haze.isEmpty { out = haze.apply(to: out, canvas: canvas, keep: context.keep) }
         if let bokeh, !bokeh.isEmpty { out = bokeh.apply(to: out, canvas: canvas, keep: context.keep) }
         if let glow, !glow.isEmpty { out = glow.apply(to: out, canvas: canvas) }

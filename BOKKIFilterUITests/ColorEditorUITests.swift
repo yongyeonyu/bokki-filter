@@ -114,6 +114,36 @@ final class ColorEditorUITests: XCTestCase {
         attach(app, "light")
     }
 
+    func testBlurInTheLensTabHasKindsAndAStrength() {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto"]
+        app.launch()
+        let light = app.buttons["bokki.filter.light"]
+        XCTAssertTrue(light.waitForExistence(timeout: 60))
+        light.tap()
+        let tabs = app.segmentedControls["bokki.filter.light.group"]
+        XCTAssertTrue(tabs.waitForExistence(timeout: 10))
+        tabs.buttons["Lens"].tap()
+        let blur = app.switches["bokki.filter.light.blur"]
+        XCTAssertTrue(blur.waitForExistence(timeout: 10))
+        blur.tap()
+        // Nothing is chosen: one layer, the whole picture, and a line that says how to get the other.
+        XCTAssertTrue(app.switches["bokki.filter.light.blur.rest"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.sliders["bokki.filter.light.blur.rest.strength"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["bokki.filter.light.blur.note"].exists)
+        XCTAssertFalse(app.switches["bokki.filter.light.blur.selected"].exists)
+        let gaussian = app.buttons["bokki.filter.light.blur.rest.gaussian"]
+        XCTAssertTrue(gaussian.exists)
+        XCTAssertTrue(gaussian.isSelected, "Gaussian is where it starts")
+        let motion = app.buttons["bokki.filter.light.blur.rest.motion"]
+        XCTAssertTrue(motion.waitForExistence(timeout: 5))
+        motion.tap()
+        XCTAssertTrue(motion.isSelected)
+        XCTAssertFalse(gaussian.isSelected)
+        sleep(2)
+        attach(app, "blur")
+    }
+
     func testTheLightTabsShowTheirEffectsAndControls() {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto"]

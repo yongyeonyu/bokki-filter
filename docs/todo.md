@@ -76,6 +76,7 @@
 - 실행 방법과 함정은 [AGENTS.md](../AGENTS.md)의 "명령어"와 "알려진 함정"에 있다.
 
 ### 5.2 실기기 검증 (TestFlight 1.0(20), 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다)
+- [ ] **Blur (2026-11-24, Light 패널 Lens 탭)**: 사진 전체에 9종을 각각 걸어 보고, 올가미로 한 부분을 고른 뒤 "Everything else"와 "Chosen part"를 따로 걸어 본다(경계가 어색하지 않은지, 큰 사진 저장이 시뮬레이터 미리보기와 같은지, 아이폰 11 Pro에서 Bokeh·Disc 슬라이더가 끊기지 않는지). 영상에는 걸지 않는다.
 
 **소스 리뷰 수정 (2026-11-24, 아직 커밋 전)**
 - [ ] **백그라운드 계속 처리 등록**(`AppDelegate`가 실행 중 `BackgroundExport.registerLaunchHandler()`): 앱을 완전히 새로 실행 → 긴 영상(또는 여러 장) 저장 시작 → 홈으로 → 시스템 진행 표시가 뜨고, 앱이 죽지 않고, Console에 BGTaskScheduler 오류가 없는지. 시뮬레이터로는 판정할 수 없다.
