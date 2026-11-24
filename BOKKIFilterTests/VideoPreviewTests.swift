@@ -11,6 +11,16 @@ struct VideoPreviewTests {
     private static let look = FilterEngine.loadLooks().first { $0.id == "shotguide-hong_kong_street" }
         ?? FilterEngine.loadLooks().first { $0.cube != nil && !CameraLUTPresets.isPhotoOnly($0.id) }!
 
+    @Test func theCompositionDeclaresTheSourcesTagsOnlyForHDR() {
+        let hlg = (primaries: AVVideoColorPrimaries_ITU_R_2020, transfer: AVVideoTransferFunction_ITU_R_2100_HLG,
+                   matrix: AVVideoYCbCrMatrix_ITU_R_2020)
+        #expect(VideoFilter.previewTags(isHDR: true, source: hlg) == hlg)
+        let sdr = VideoFilter.previewTags(isHDR: false, source: hlg)
+        #expect(sdr.primaries == AVVideoColorPrimaries_ITU_R_709_2 && sdr.transfer == AVVideoTransferFunction_ITU_R_709_2
+                && sdr.matrix == AVVideoYCbCrMatrix_ITU_R_709_2)
+        #expect(VideoFilter.previewTags(isHDR: true, source: nil).transfer == AVVideoTransferFunction_ITU_R_709_2, "nothing to follow")
+    }
+
     /// Mean RGB (0…255) of a part of the frame at `seconds`, `x` and `width` as fractions of the frame's width.
     private func mean(_ url: URL, composition: AVVideoComposition?, at seconds: Double = 0.5,
                       x: Double, width: Double) async throws -> SIMD3<Double> {

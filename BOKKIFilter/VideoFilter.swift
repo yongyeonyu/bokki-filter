@@ -125,10 +125,24 @@ enum VideoFilter {
             return AVCIImageFilteringResult(resultImage: result.cropped(to: canvas), ciContext: nil)
         }
         composition.renderSize = canvas.size
-        composition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
-        composition.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
-        composition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+        // An HDR source keeps its own tags (a Log conversion makes it SDR Rec.709); declaring Rec.709 over HLG or PQ frames
+        // would show the preview blown out or flat.
+        var sourceColor: SourceColor?
+        if conversion == nil, let track = try await mainVideoTrack(asset),
+           let description = try await track.load(.formatDescriptions).first {
+            sourceColor = SourceColor(description)
+        }
+        let tags = previewTags(isHDR: sourceColor?.isHDR ?? false, source: sourceColor.map { ($0.primaries, $0.transfer, $0.matrix) })
+        composition.colorPrimaries = tags.primaries
+        composition.colorTransferFunction = tags.transfer
+        composition.colorYCbCrMatrix = tags.matrix
         return composition
+    }
+
+    /// The colour tags the preview composition declares: the source's for HDR, Rec.709 for everything else.
+    static func previewTags(isHDR: Bool, source: (primaries: String, transfer: String, matrix: String)?) -> (primaries: String, transfer: String, matrix: String) {
+        if isHDR, let source { return source }
+        return (AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrix_ITU_R_709_2)
     }
 
     // MARK: Export
