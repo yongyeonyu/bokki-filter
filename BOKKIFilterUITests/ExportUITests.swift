@@ -37,6 +37,9 @@ final class ExportUITests: XCTestCase {
         let app = launch()
         let save = app.buttons["bokki.filter.share"]
         XCTAssertTrue(save.waitForExistence(timeout: 60))
+        // The button is there before the picture is open, and waits disabled until it is.
+        let open = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: save)
+        XCTAssertEqual(XCTWaiter().wait(for: [open], timeout: 60), .completed)
         // A tap saves to Photos; a press and hold opens the menu.
         save.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["bokki.filter.save.photos"].waitForExistence(timeout: 10))

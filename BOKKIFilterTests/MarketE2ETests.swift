@@ -43,13 +43,17 @@ struct MarketE2ETests {
         #expect(card.displayName == "\(me.nickname) · Daegu" && card.advanced == false)
         _ = try await fan.photo(card.photos.after)
         #expect(try await fan.like(card.id, true) == 1)
-        let download = try await fan.use(card.id)
+        // Someone else's look costs points; a new account has none.
+        await #expect(throws: MarketClient.Failure.self) { _ = try await fan.use(card.id) }
+        // Its maker gets it for nothing.
+        let download = try await maker.use(card.id)
         let (back, finish, light) = try EditorModel.marketLook(from: download.recipe.data)
         #expect(back.warmth == 0.03 && finish?.vignette == 0.4 && finish?.faceGlow == 0.3 && light?.streak?.intensity == 0.5)
 
         // A new account's points wait a day; the maker's own like is refused.
         me = try await maker.me()
-        #expect(me.points == .init(available: 0, pending: 2) && me.filters.count == 1)
+        // One like: ten points, still pending.
+        #expect(me.points == .init(available: 0, pending: 10) && me.filters.count == 1)
         await #expect(throws: MarketClient.Failure.self) { _ = try await maker.like(card.id, true) }
 
         // A block holds by account.

@@ -32,8 +32,8 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 
 **코드와 빌드**
 - **브랜치**: `main` 하나(로컬·원격 모두). 워크트리·stash 없음.
-- **출시본 이후 main에 쌓인 것(a612fd1 → 8696b3b, 아직 TestFlight에 올리지 않음)**: HDR 영상 미리보기 색 태그, 소스 리뷰 수정(백그라운드 작업 등록·얼굴 상자·부분 영상 실패 규칙 등), strict concurrency, 사진 Blur 9종(Light 패널 Lens 탭), 영상 Blur(사람 분리), Duo 배지 비켜 서기, 큐브·색 기준 한도. 스토어 스크린샷·영상 업로드 스크립트도 이 구간에 있다.
-- **테스트**: 단위 762개 중 758개 통과, 실패 0, 건너뜀 4(2026-11-25). UI 41개 중 32개 통과, 건너뜀 9, 실패 0(2026-11-24). 서버 45개 통과(2026-11-21 기록, 이후 서버 배포가 있었으니 서버를 만지면 다시 돌린다). 이 인수인계를 쓰며 새로 돌린 테스트는 없다.
+- **출시본 이후 main에 쌓인 것(a612fd1 이후, 아직 TestFlight에 올리지 않음)**: HDR 영상 미리보기 색 태그, 소스 리뷰 수정(백그라운드 작업 등록·얼굴 상자·부분 영상 실패 규칙 등), strict concurrency, 사진 Blur 9종(Light 패널 Lens 탭), 영상 Blur(사람 분리), Duo 배지 비켜 서기, 큐브·색 기준 한도, App Attest(서버·앱, 배포 전. App ID에서 켜는 것부터, todo.md 3). 스토어 스크린샷·영상 업로드 스크립트도 이 구간에 있다.
+- **테스트**(2026-11-25): 단위 769개 중 765개 통과, 실패 0, 건너뜀 4. UI 42개 중 33개 통과, 건너뜀 9, 실패 0(1개는 시험을 고친 뒤 다시 돌림). 서버 52개 통과. 마켓 E2E 1개 통과.
 - **TestFlight**: 마지막 빌드는 1.0(21)(a612fd1). 기록은 [release.md](release.md) "TestFlight 기록".
 - **대표 아이폰 18 Pro Max**(00008160-000E195A1140000A)에는 2026-11-21 무렵의 디버그 빌드가 깔려 있다(`BOKKI_MARKET_URL` 지정). 그 뒤 새로 깔았는지는 확인하지 않았다.
 
@@ -60,4 +60,4 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 
 1. 출시 직후 확인: `ASC_*` 비밀값, Cloudflare 설정, 마켓 동작, 홈페이지의 App Store 링크.
 2. 출시본 이후 변경(Blur 등)을 [todo.md](todo.md) 5.2대로 실기기에서 확인하고 다음 버전을 TestFlight에 올린다.
-3. todo.md 3의 마켓 작업: App Attest, 기기 내 민감 사진 검사(`SensitiveContentAnalysis`).
+3. todo.md 3의 마켓 작업: App Attest 켜기, 기기 내 민감 사진 검사(`SensitiveContentAnalysis`).

@@ -1,6 +1,6 @@
 # 커뮤니티 필터 설계
 
-2026-11-20. 사용자가 만든 필터를 올리고, 순위를 보고, 내려받고, 포인트를 모아 보상을 받는 기능의 설계. 앱 쪽 구조는 [architecture.md](architecture.md), 운영·배포는 [release.md](release.md).
+2026-11-20 (갱신 2026-11-25). 사용자가 만든 필터를 올리고, 순위를 보고, 내려받고, 포인트를 모아 보상을 받는 기능의 설계. 앱 쪽 구조는 [architecture.md](architecture.md), 운영·배포는 [release.md](release.md).
 
 ## 한눈에
 
@@ -174,6 +174,8 @@ PRO 사용자: 내 필터 + 원하는 이름(아무 언어, 1~20 글자) + 나�
 | GET | /v1/creators/:id/avatar | 프로필 사진(풀어서 보냄, 숨김·정지면 404) |
 | POST | /v1/creators/:id/avatar/report | 프로필 사진 신고 `{reason}` |
 | POST | /v1/me/pro | StoreKit JWS로 PRO 확인 |
+| POST | /v1/attest/challenge | App Attest 도전값 |
+| POST | /v1/me/attest | 있던 계정의 키 증명 |
 | GET | /v1/filters?sort=popular\|new&cursor= | 목록(20개씩). popular = 좋아요 + 내려받기 |
 | GET | /v1/filters/:id | 한 개(레시피 포함) |
 | GET | /v1/filters/:id/photo/:which | after/before 사진 |
@@ -194,6 +196,41 @@ PRO 사용자: 내 필터 + 원하는 이름(아무 언어, 1~20 글자) + 나�
   - JSON은 16KB가 상한입니다.
 - 올리기는 계정당 하루 10개, 신고는 하루 20개까지입니다.
 - 오류는 `{error: "code", message: "English sentence"}` 형식이고, 앱은 그 문구를 그대로 보여 줍니다.
+
+## App Attest (2026-11-25 대표 결정: 기록 후 전환, 증명·서명까지. 구현함, 배포 전)
+
+### 막는 것과 못 막는 것
+- 막는 것: 진짜 앱이 아닌 스크립트가 계정을 만들고 좋아요·받기로 포인트를 만드는 것. 계정 토큰을 빼내 스크립트에 넣어도 포인트가 생기지 않습니다.
+- 못 막는 것: 진짜 기기에서 진짜 앱으로 계정을 여러 개 만드는 것. 지금의 IP 한도·24시간 대기·쌍마다 한 번 규칙이 계속 맡습니다. 애플의 위험 지표(receipt, 기기의 최근 30일 키 개수)는 실제 악용이 보이면 2단계로 붙입니다.
+
+### 흐름
+1. 도전값: `POST /v1/attest/challenge` → `{challenge}`. 32바이트 난수와 만료(5분)를 `ATTEST_KEY`로 서명한 값이라 D1에 쓰지 않습니다.
+2. 키 증명: 앱이 `generateKey` → `attestKey(SHA256(challenge))` 후 보냅니다. 새 계정은 `POST /v1/accounts`의 `attest: {keyId, attestation, challenge}`에, 있던 계정은 `POST /v1/me/attest`에 담습니다. 같은 `keyId`는 한 번만 받으므로 도전값을 다시 써도 소용없습니다.
+3. 요청 서명: 포인트가 생기는 좋아요·받기에 헤더 `X-Bokki-Key`, `X-Bokki-Time`, `X-Bokki-Assertion`을 붙입니다. 서명하는 값은 `메서드\n경로\n본문 SHA-256\n토큰 SHA-256\n시각`의 SHA-256입니다. 시각은 ±5분, 카운터는 저장값보다 커야 합니다(조건부 UPDATE 한 문장). 왕복을 늘리지 않으려고 쓰기에는 도전값 대신 시각과 카운터를 씁니다.
+4. 증명이 없거나 틀려도 **요청은 지금처럼 성공**하고, 포인트(`earn`)만 만들지 않습니다. 앱에 새 문구나 컨트롤은 없습니다. 서버가 모르는 키면 응답에 `rekey: true`를 넣고, 앱은 키를 버려 다음 요청 때 새로 만듭니다. 올리기·신고는 포인트가 없어 서명하지 않습니다.
+
+### 서버 검증 (`server/src/attest.js`)
+- 인증서는 라이브러리 없이 DER를 읽어 WebCrypto로 확인합니다. 시험용 루트(`ATTEST_TEST_ROOT`)는 `ALLOW_DEV_ATTEST=1`일 때만 씁니다.
+- 증명: CBOR `apple-appattest`. 인증서 사슬을 Apple App Attestation 루트(저장소에 넣는 공개 인증서)까지 확인. `nonce = SHA256(authData ‖ SHA256(challenge))`가 인증서 확장 `1.2.840.113635.100.8.2`와 같음. 공개키 SHA-256 = `keyId` = `credentialId`. RP ID = SHA256(`팀ID.com.bokki.filter`). 카운터 0. aaguid는 운영(`appattest` + 0 7개)만, 개발 값은 로컬 `ALLOW_DEV_ATTEST=1`에서만. 문서마다 개발 aaguid 표기가 달라(`appattestdevelop`/`appattestsandbox`) 실기기 값으로 확인합니다.
+- 서명: 저장한 공개키로 `SHA256(authenticatorData ‖ clientDataHash)` 확인, RP ID 확인, 카운터 증가.
+
+### 저장 (마이그레이션 0006)
+- `attest_keys(key_id PK, account_id → accounts ON DELETE CASCADE, public_key, counter, created_at)`. 계정당 10개까지(iCloud 키체인으로 같은 계정을 여러 기기가 씀). 10개를 넘으면 가장 오래된 키를 지웁니다. 계정을 지우면 함께 지워집니다.
+- `attest_stats(day, action, proven, count)`: 날짜별 증명 비율(계정·주소는 남기지 않음). 관리 페이지 Points 탭과 `GET /v1/admin/attest`.
+
+### 앱
+- `keyId`는 계정 토큰과 달리 **동기화하지 않는** 키체인 항목에 둡니다. 키는 재설치·기기 옮기기·백업 복원에서 사라지므로, `serverUnavailable`은 같은 키로 나중에 다시, 그 밖의 오류는 `keyId`를 버리고 새로 만듭니다.
+- `DCAppAttestService.isSupported`가 거짓이면(시뮬레이터 등) 증명 없이 보냅니다.
+- 서명 생성과 전송은 `MarketClient` actor에서 순서대로 합니다(카운터가 뒤바뀌지 않게).
+- 권한 `com.apple.developer.devicecheck.appattest-environment`를 더하고 App ID에 App Attest를 켭니다. TestFlight·App Store 빌드는 운영 환경을 씁니다.
+
+### 켜는 순서
+1. App Store Connect(개발자 사이트)에서 App ID `com.bokki.filter`에 App Attest를 켠다(대표). 켜기 전에는 권한이 든 기기·배포 서명이 실패할 수 있습니다.
+2. 비밀값 `ATTEST_KEY`를 넣고 마이그레이션 0006, 서버 배포: `ATTEST_REQUIRED=0`: 검증하고 기록만 합니다. 포인트는 지금처럼.
+3. 새 버전 출시. 증명 비율을 관리 페이지에서 봅니다.
+4. `ATTEST_REQUIRED=1`: 증명 없는 행동은 포인트 없음. 증명한 계정 만들기는 IP당 하루 30개, 증명 없는 것은 5개 그대로.
+
+시험: `server/test/attest.test.js`에 시험용 루트로 만든 증명·서명(정상, 다른 nonce, 다른 앱 ID, 카운터 재사용, 시각 벗어남, 증명 없음)을 넣습니다. 실제 증명은 실기기에서만 확인할 수 있습니다. 개인정보: 키 식별자와 공개키를 계정에 저장하므로 release.md·개인정보 라벨·웹사이트 방침을 구현 때 같이 확인합니다.
 
 ## 포인트와 PRO의 규칙 (2026-11-20 검토 뒤)
 

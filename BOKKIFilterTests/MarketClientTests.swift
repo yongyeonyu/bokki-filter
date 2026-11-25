@@ -37,6 +37,25 @@ final class MarketStub: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
+/// A device that attests: key names are numbered, the proof is the name itself.
+final class AttestorStub: DeviceAttesting, @unchecked Sendable {
+    var isSupported = true
+    var made = 0
+    var signedHashes: [Data] = []
+    var attestError: Error?
+    var assertionError: Error?
+    func generateKey() async throws -> String { made += 1; return "key\(made)" }
+    func attestKey(_ keyID: String, clientDataHash: Data) async throws -> Data {
+        if let attestError { throw attestError }
+        return Data("proof of \(keyID)".utf8)
+    }
+    func generateAssertion(_ keyID: String, clientDataHash: Data) async throws -> Data {
+        if let assertionError { throw assertionError }
+        signedHashes.append(clientDataHash)
+        return Data("signed by \(keyID)".utf8)
+    }
+}
+
 @Suite(.serialized)
 struct MarketClientTests {
     private static let filterJSON = #"""

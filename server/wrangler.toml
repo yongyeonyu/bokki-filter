@@ -28,6 +28,9 @@ bucket_name = "bokki-market-photos"
 [vars]
 BUNDLE_ID = "com.bokki.filter"
 UNLOCK_PRODUCT_ID = "com.bokki.filter.unlock"
+# App Attest (docs/community.md). "1": a like or get without device proof earns no points. The 대표 turns it on.
+APP_ID = "4FWG8XXYM7.com.bokki.filter"
+ATTEST_REQUIRED = "0"
 
 # Secrets, never in this file (npx wrangler secret put NAME):
 #   ADMIN_TOKEN           the admin page's password, 32+ random characters
@@ -35,4 +38,5 @@ UNLOCK_PRODUCT_ID = "com.bokki.filter.unlock"
 #   ASC_ISSUER_ID, ASC_KEY_ID, ASC_PRIVATE_KEY   App Store Server API key, to confirm the unlock with Apple
 #   AVATAR_KEY            32 random bytes, base64; encrypts profile photos in R2 (without it they are off). Never change it
 #                         once photos exist: the stored ones would no longer open.
+#   ATTEST_KEY            random, 32+ characters; signs App Attest challenges (without it nothing is attested)
 # Local runs read them from server/.dev.vars (not committed).

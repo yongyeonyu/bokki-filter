@@ -7,6 +7,7 @@ import { MESSAGES, nicknameKey, nicknameProblem, registrationProblem, tidied } f
 import { cleanRecipe, isIdentity, needsHighPerformance } from "./recipe.js";
 import { MAX_BYTES as MAX_PHOTO_BYTES, photoProblem } from "./photo.js";
 import { checkTransaction, confirmUnlock } from "./apple.js";
+import { TIME_SLACK, checkAssertion, checkAttestation, newChallenge, signedText } from "./attest.js";
 import { AVATAR_MAX_BYTES, avatarKey, avatarObject, avatarPath, avatarProblem, openAvatar, sealAvatar } from "./avatar.js";
 
 export const RULES = {
@@ -24,6 +25,10 @@ export const RULES = {
   hideAfterReports: 3,
   nicknameEvery: 30 * 24 * 60 * 60,
   accountsPerIPPerDay: 5,
+  // With ATTEST_REQUIRED on, an account that proves it comes from the app has more room (phone carriers share addresses).
+  provenAccountsPerIPPerDay: 30,
+  attestKeysPerAccount: 10,
+  attestsPerDay: 10,
   accountsPerPurchase: 3,
   reportMinAge: 24 * 60 * 60,
   recentWindow: 7 * 24 * 60 * 60,
@@ -123,6 +128,84 @@ async function underLimit(env, key, limit) {
   return row.count <= limit;
 }
 
+// MARK: App Attest (docs/community.md). A request without proof still goes through; with ATTEST_REQUIRED on it earns nothing.
+
+const attestRequired = (env) => env.ATTEST_REQUIRED === "1";
+
+async function count(env, action, proven) {
+  await env.DB.prepare(
+    `INSERT INTO attest_stats (day, action, proven, count) VALUES (?, ?, ?, 1)
+     ON CONFLICT(day, action, proven) DO UPDATE SET count = count + 1`,
+  ).bind(Math.floor(now() / 86400), action, proven ? 1 : 0).run();
+}
+
+/** The key an attestation proves, or null: not given, not genuine, or a key already kept. */
+async function attestedKey(env, input) {
+  if (!input || typeof input !== "object") return null;
+  try {
+    const key = await checkAttestation(env, input, now());
+    const kept = await env.DB.prepare("SELECT 1 FROM attest_keys WHERE key_id = ?").bind(key.keyId).first();
+    return kept ? null : key;
+  } catch (e) {
+    console.log("attest refused:", e.message);
+    return null;
+  }
+}
+
+/** Keeps `key` for the account, dropping its oldest keys past the limit. False when another request kept it first. */
+async function keepKey(env, accountId, key) {
+  const added = await env.DB.prepare("INSERT OR IGNORE INTO attest_keys (key_id, account_id, public_key, created_at) VALUES (?, ?, ?, ?)")
+    .bind(key.keyId, accountId, key.publicKey, now()).run();
+  if (!added.meta.changes) return false;
+  await env.DB.prepare(
+    `DELETE FROM attest_keys WHERE account_id = ?1 AND key_id NOT IN
+       (SELECT key_id FROM attest_keys WHERE account_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT ?2)`,
+  ).bind(accountId, RULES.attestKeysPerAccount).run();
+  return true;
+}
+
+async function challenge(env) {
+  if (!env.ATTEST_KEY) fail(503, "attestOff", "Device checks are not set up.");
+  return json({ challenge: await newChallenge(env, now()) });
+}
+
+async function attest(request, env) {
+  const a = await account(request, env, { write: true });
+  const input = await body(request);
+  if (!(await underLimit(env, `attest:${a.id}`, RULES.attestsPerDay))) fail(429, "tooMany", "Too many device checks today.");
+  const key = await attestedKey(env, input);
+  return json({ attested: !!key && (await keepKey(env, a.id, key)) });
+}
+
+/** Whether this signed request is proven: a key of this account, a fresh time, this method, path and body, and a counter
+ *  never used before. `rekey` asks the app for a new key: the one it signed with is not kept here (any more). */
+async function proven(request, env, a, action) {
+  let ok = false, rekey = false;
+  try {
+    const keyId = request.headers.get("x-bokki-key"), assertion = request.headers.get("x-bokki-assertion");
+    const time = Number(request.headers.get("x-bokki-time"));
+    if (keyId && assertion && Math.abs(now() - time) <= TIME_SLACK) {
+      const key = await env.DB.prepare("SELECT public_key FROM attest_keys WHERE key_id = ? AND account_id = ?").bind(keyId, a.id).first();
+      rekey = !key;
+      if (key) {
+        const bytes = await cappedBytes(request, RULES.maxJSON);
+        const text = signedText({
+          method: request.method, path: new URL(request.url).pathname, time,
+          bodyHash: hex(await crypto.subtle.digest("SHA-256", bytes)), tokenHash: a.token_hash,
+        });
+        const counter = await checkAssertion(env, key.public_key, assertion, text);
+        // One statement, so the same assertion sent twice at once counts once.
+        const used = await env.DB.prepare("UPDATE attest_keys SET counter = ?1 WHERE key_id = ?2 AND counter < ?1").bind(counter, keyId).run();
+        ok = used.meta.changes === 1;
+      }
+    }
+  } catch (e) {
+    console.log("assertion refused:", e.message);
+  }
+  await count(env, action, ok);
+  return { ok, ...(rekey && { rekey }) };
+}
+
 // MARK: Accounts
 
 async function account(request, env, { write = false } = {}) {
@@ -167,7 +250,9 @@ async function createAccount(request, env) {
   const ip = request.headers.get("cf-connecting-ip") ?? "local";
   const day = Math.floor(now() / 86400);
   // The IP is kept only as a hash salted by the day, to count accounts; it can't be read back.
-  if (!(await underLimit(env, `account:${await sha256(`${env.IP_SALT ?? ""}:${day}:${ip}`)}`, RULES.accountsPerIPPerDay))) {
+  const key = await attestedKey(env, input.attest);
+  const limit = key && attestRequired(env) ? RULES.provenAccountsPerIPPerDay : RULES.accountsPerIPPerDay;
+  if (!(await underLimit(env, `account:${await sha256(`${env.IP_SALT ?? ""}:${day}:${ip}`)}`, limit))) {
     fail(429, "tooMany", "Too many new accounts today. Try again tomorrow.");
   }
   const country = checkCountry(input.country ?? "US");
@@ -191,7 +276,9 @@ async function createAccount(request, env) {
     if (String(e).includes("UNIQUE")) fail(409, "taken", MESSAGES.taken);
     throw e;
   }
-  return json({ id, token, nickname, country }, 201);
+  const attested = !!key && (await keepKey(env, id, key));
+  await count(env, "account", attested);
+  return json({ id, token, nickname, country, attested }, 201);
 }
 
 async function balance(env, accountId) {
@@ -294,6 +381,7 @@ async function deleteMe(request, env) {
     env.DB.prepare("DELETE FROM avatar_reports WHERE owner_id = ?1 OR account_id = ?1").bind(a.id),
     env.DB.prepare("DELETE FROM points WHERE account_id = ?").bind(a.id),
     env.DB.prepare("DELETE FROM unlocks WHERE account_id = ?").bind(a.id),
+    env.DB.prepare("DELETE FROM attest_keys WHERE account_id = ?").bind(a.id),
     env.DB.prepare("DELETE FROM filters WHERE account_id = ?").bind(a.id),
     env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(a.id),
   ]);
@@ -558,8 +646,8 @@ async function deleteFilter(request, env, id) {
  *  shares or shares again (the point is for a new person liking or using the maker's work, not for each look). Not for
  *  their own filter, not past their 100 for today, not from an account that has not accepted the terms or is banned. A new
  *  account's points wait a day. */
-async function earn(env, f, actor, kind) {
-  if (f.account_id === actor.id || !actor.terms_at || actor.banned) return;
+async function earn(env, f, actor, kind, fromApp) {
+  if (f.account_id === actor.id || !actor.terms_at || actor.banned || (!fromApp && attestRequired(env))) return;
   const t = now();
   const dayStart = Math.floor(t / 86400) * 86400;
   const availableAt = Math.max(t, actor.created_at + RULES.newAccountHold);
@@ -580,19 +668,22 @@ async function writer(request, env) {
 async function like(request, env, id, on) {
   const a = await writer(request, env);
   const f = await shownFilter(env, id);
+  let rekey;
   if (on && f.account_id === a.id) fail(403, "own", "You can't like your own look.");
   if (on) {
+    const proof = await proven(request, env, a, "like");
+    rekey = proof.rekey;
     const added = await env.DB.prepare("INSERT OR IGNORE INTO likes (filter_id, account_id, created_at) VALUES (?, ?, ?)").bind(id, a.id, now()).run();
     if (added.meta.changes) {
       await env.DB.prepare("UPDATE filters SET likes = likes + 1 WHERE id = ?").bind(id).run();
-      await earn(env, f, a, "like");
+      await earn(env, f, a, "like", proof.ok);
     }
   } else {
     const removed = await env.DB.prepare("DELETE FROM likes WHERE filter_id = ? AND account_id = ?").bind(id, a.id).run();
     if (removed.meta.changes) await env.DB.prepare("UPDATE filters SET likes = MAX(likes - 1, 0) WHERE id = ?").bind(id).run();
   }
   const row = await env.DB.prepare("SELECT likes FROM filters WHERE id = ?").bind(id).first();
-  return json({ liked: on, likes: row.likes });
+  return json({ liked: on, likes: row.likes, ...(rekey && { rekey }) });
 }
 
 /** Get: brings the recipe. A look by the BOKKI team, the person's own look and one they got before cost nothing; any other
@@ -602,6 +693,7 @@ async function use(request, env, id) {
   const a = await account(request, env, { write: true });
   const f = await shownFilter(env, id);
   const price = priceOf(f, creatorOf(f));
+  const proof = await proven(request, env, a, "use");
   const own = f.account_id === a.id;
   const had = await env.DB.prepare("SELECT 1 FROM uses WHERE filter_id = ? AND account_id = ?").bind(id, a.id).first();
   if (price > 0 && !own && !had) {
@@ -625,10 +717,10 @@ async function use(request, env, id) {
     const added = await env.DB.prepare("INSERT OR IGNORE INTO uses (filter_id, account_id, created_at) VALUES (?, ?, ?)").bind(id, a.id, now()).run();
     if (added.meta.changes) {
       await env.DB.prepare("UPDATE filters SET uses = uses + 1 WHERE id = ?").bind(id).run();
-      await earn(env, f, a, "use");
+      await earn(env, f, a, "use", proof.ok);
     }
   }
-  return json({ ...summary(f, creatorOf(f)), recipe: JSON.parse(f.recipe) });
+  return json({ ...summary(f, creatorOf(f)), recipe: JSON.parse(f.recipe), ...(proof.rekey && { rekey: true }) });
 }
 
 async function report(request, env, id) {
@@ -953,6 +1045,11 @@ async function adminRoute(request, env, url, parts) {
     } else fail(400, "action", "hide, show or remove");
     return json({ ok: true });
   }
+  if (what === "attest" && method === "GET") {
+    const rows = await env.DB.prepare("SELECT day, action, proven, count FROM attest_stats WHERE day >= ? ORDER BY day DESC, action, proven")
+      .bind(Math.floor(now() / 86400) - 13).all();
+    return json({ required: attestRequired(env), days: rows.results });
+  }
   if (what === "points" && method === "GET") {
     const since = now() - 7 * 86400;
     const rows = await env.DB.prepare(
@@ -992,6 +1089,8 @@ async function route(request, env) {
     if (method === "DELETE") return deleteMe(request, env);
   }
   if (what === "me" && id === "paid" && method === "POST") return confirmPaid(request, env);
+  if (what === "me" && id === "attest" && method === "POST") return attest(request, env);
+  if (what === "attest" && id === "challenge" && method === "POST") return challenge(env);
   if (what === "me" && id === "avatar" && !sub) {
     if (method === "PUT") return setAvatar(request, env);
     if (method === "DELETE") return removeAvatar(request, env);

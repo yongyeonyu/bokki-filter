@@ -30,9 +30,11 @@
 - [ ] 앱 대상에 `SWIFT_STRICT_CONCURRENCY: complete`를 켰다(경고만). 메인 액터 static·테스트용 static은 고쳤고, `PictureSurface`의 `loop`·`firstFrame`은 `nonisolated(unsafe)`로 고쳤다(경고 없음, 실기기 영상 반복 재생은 아직 안 봄). `LightPanel`의 슬라이더 `set`과 `VideoFilter.export`의 `sending` 클로저도 고쳤다. `FilterBench`(디버그 전용)도 고쳤다. 앱 쪽에 남은 경고는 `VideoFilter.previewComposition`의 `AVMutableVideoComposition`(iOS 26 지원 중단) 하나다: 새 `AVVideoComposition(applyingFiltersTo:)`는 만든 뒤 `renderSize`·색 태그를 바꿀 수 없어(`Configuration`에서 합성을 되돌려 받는 길이 없음) 작은 미리보기 크기와 HDR 태그를 못 준다. 맞는 대체가 생기면 바꾼다. `PictureSurface`는 UIKit 수명주기라 건드릴 때 실기기 영상 반복 재생을 같이 본다.
 
 **마켓 서버·앱 (설계: [community.md](community.md))**
-- [ ] **App Attest**(`DCAppAttestService`): 계정 만들기와 쓰기 요청(올리기·좋아요·받기·신고)에 기기 증명을 붙이고, Worker가 검증한다. 증명이 없는 계정의 행동은 포인트를 만들지 않는다.
-  - 증명이 붙은 뒤 IP당 계정 제한을 하루 5개에서 30개 정도로 올린다. 통신사 공용 IP에서는 정상 사용자 6번째부터 막히기 때문이다.
-  - 실기기와 애플 서버 검증이 필요하다.
+- [ ] **App Attest 켜기**(코드는 2026-11-25에 넣음, 배포 전. [community.md](community.md) "App Attest"): 순서대로 한다.
+  - 대표: App ID `com.bokki.filter`에 App Attest를 켠다. 그 뒤 `Scripts/testflight_release.sh --check`와 기기 빌드 서명을 확인한다(예전 프로파일이 남아 있으면 지우고 다시 만든다).
+  - `ATTEST_KEY` 비밀값 → 마이그레이션 0006 → 서버 배포(`ATTEST_REQUIRED=0`).
+  - 새 버전 출시 → 관리 페이지의 증명 비율 확인 → 대표 결정으로 `ATTEST_REQUIRED=1`.
+  - 개인정보: 계정에 저장하는 키 식별자·공개키를 라벨·방침에 적을지 새 버전 제출 전에 확인한다.
 - [ ] **올리기 전 기기 내 민감 사진 검사**(`SensitiveContentAnalysis`, 심사 지침 1.2): 서명 권한(entitlement)을 더해야 하므로, TestFlight 서명에 주는 영향을 먼저 확인한다.
 - [ ] **필터 링크 공유**: `https://bokkiyaw.com/f/<id>` 유니버설 링크와 전후 사진 카드. 사이트 저장소와 도메인 연결 작업이 필요하다.
 - [ ] 내려받은 룩의 칩에 제작자 국기 표시.
@@ -66,13 +68,14 @@
 
 ### 5.1 자동 테스트 현황과 실행
 
-- 단위(Swift Testing): 762개 중 758개 통과, 실패 0, 건너뜀 4(2026-11-25).
+- 단위(Swift Testing): 769개 중 765개 통과, 실패 0, 건너뜀 4(2026-11-25, App Attest 포함). 마켓 E2E는 `Scripts/market_e2e.sh`로 따로 1개 통과(같은 날; Get 가격·10점 규칙에 맞게 시험을 고침).
   - 건너뛴 넷: 계측(`photoTimings`, `movieToneTiming`, `TEST_RUNNER_BOKKI_PERF=1`일 때만 돎), 마켓 E2E(`twoPeopleShareLikeGetBlockAndDelete`, `Scripts/market_e2e.sh`로 로컬 서버를 띄울 때만 돎), 사람 분리(`thePeopleInTheSamplePhotoAreFoundAndTheRestIsNot`, 실기기에서만 돎).
-- UI(XCTest): 41개, 32개 통과, 9개 건너뜀, 실패 0(2026-11-24; 전체 실행에서 `testTheSaveMenuOffersPhotosFilesAndShare` 하나가 맥 부하(load 147)로 떨어졌고 그 시험만 다시 돌려 통과).
-- 서버(`cd server && npm test`): 45개 통과(2026-11-21, 마이그레이션 0005·프로필 사진 포함).
+- UI(XCTest): 42개, 33개 통과, 9개 건너뜀, 실패 0(2026-11-25; 전체 실행에서 `testTheSaveMenuOffersPhotosFilesAndShare` 하나가 저장 버튼이 켜지기 전에 눌러 떨어졌다. 시험이 활성화를 기다리게 고치고 `ExportUITests` 4개만 다시 돌려 통과).
+- 서버(`cd server && npm test`): 52개 통과(2026-11-25, 마이그레이션 0006·App Attest 포함).
 - 실행 방법과 함정은 [AGENTS.md](../AGENTS.md)의 "명령어"와 "알려진 함정"에 있다.
 
 ### 5.2 실기기 검증 (TestFlight 최신 빌드, 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다)
+- [ ] **App Attest (2026-11-25, 서버 배포 뒤)**: TestFlight 빌드에서 새 계정과 예전 계정으로 좋아요·Get을 하고, 관리 페이지 Points 탭의 Proven이 올라가는지 본다. 실패하면 `wrangler tail`의 "attest refused" 이유를 본다(aaguid·팀 ID). 앱을 지우고 다시 깔아도 Proven인지, 비행기 모드에서 좋아요 오류 문구가 전과 같은지.
 - [ ] **영상 Blur (2026-11-25)**: 영상을 열고 반짝이 버튼으로 Blur 패널을 연다. 6종과 Strength·Direction을 움직일 때 미리보기가 끊기지 않는지, "Separate people"을 켜면 사람이 선명하고 배경만 흐려지는지(사람이 움직일 때 경계가 깜빡이지 않는지), 긴 영상 저장 시간과 아이폰 11 Pro 메모리·발열, 저장한 영상이 미리보기와 같은지, 누르고 있을 때 "As it came"에는 블러가 없는지. 시뮬레이터는 Vision 사람 분리가 불안정하다.
 - [ ] **Blur (2026-11-24, Light 패널 Lens 탭)**: Motion의 Direction 슬라이더도 돌려 본다. 사진 전체에 9종을 각각 걸어 보고, 올가미로 한 부분을 고른 뒤 "Everything else"와 "Chosen part"를 따로 걸어 본다(경계가 어색하지 않은지, 큰 사진 저장이 시뮬레이터 미리보기와 같은지, 아이폰 11 Pro에서 Bokeh·Disc 슬라이더가 끊기지 않는지). 영상은 위 항목에서 본다.
 

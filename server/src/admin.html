@@ -150,8 +150,17 @@ async function avatars() {
 }
 
 async function points() {
-  const { earners } = await api("/v1/admin/points");
-  return [el("div", { class: "card" }, el("p", { class: "meta" }, "Points earned in the last 7 days. A young account with many points is worth a look."),
+  const [{ earners }, attest] = await Promise.all([api("/v1/admin/points"), api("/v1/admin/attest")]);
+  const totals = {};
+  for (const r of attest.days) {
+    const t = (totals[r.action] ??= { proven: 0, all: 0 });
+    t.all += r.count;
+    if (r.proven) t.proven += r.count;
+  }
+  const checks = el("div", { class: "card" }, el("p", { class: "meta" }, `Device checks in the last 14 days. Unproven actions ${attest.required ? "earn no points" : "still earn points"}.`),
+    el("table", {}, el("tr", {}, el("th", {}, "Action"), el("th", {}, "Proven"), el("th", {}, "All")),
+      Object.entries(totals).map(([action, t]) => el("tr", {}, el("td", {}, action), el("td", {}, t.proven), el("td", {}, t.all)))));
+  return [checks, el("div", { class: "card" }, el("p", { class: "meta" }, "Points earned in the last 7 days. A young account with many points is worth a look."),
     el("table", {}, el("tr", {}, el("th", {}, "Nickname"), el("th", {}, "Earned"), el("th", {}, "Account age")),
       earners.map((e) => el("tr", {}, el("td", {}, e.nickname), el("td", {}, e.earned), el("td", {}, `${Math.floor((Date.now() / 1000 - e.created_at) / 86400)} days`)))))];
 }

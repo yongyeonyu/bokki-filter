@@ -40,6 +40,11 @@ targets:
       - path: ../BOKKI Cam/ShotGuide/LUTs
         type: folder
         buildPhase: resources
+    # App Attest for the Filter Market. TestFlight and App Store builds always use Apple's production environment.
+    entitlements:
+      path: BOKKIFilter/BOKKIFilter.entitlements
+      properties:
+        com.apple.developer.devicecheck.appattest-environment: development
     info:
       path: BOKKIFilter/Info.plist
       properties:
