@@ -39,6 +39,26 @@ final class PurchasesUITests: XCTestCase {
         attach(app, "options")
     }
 
+    /// A wide picture behind the title fills its room and no more: the text and the buttons stay inside the screen.
+    func testAWidePictureDoesNotPushThePurchaseScreenPastTheEdges() {
+        let app = XCUIApplication.bokki()
+        // No file of this name in Documents: the generated gradient opens, which is wider than it is tall.
+        app.launchArguments = ["-BokkiAccess", "notStarted", "-BokkiDemoPhoto", "-BokkiDemoFile", "no-such.jpg"]
+        app.launch()
+        // The picture is open (its tools are there), so the purchase screen shows it.
+        XCTAssertTrue(app.buttons["bokki.filter.color"].waitForExistence(timeout: 90))
+        app.buttons["bokki.filter.purchases.open"].tap()
+        let unlock = app.buttons["bokki.filter.purchases.unlock"]
+        XCTAssertTrue(unlock.waitForExistence(timeout: 15))
+        sleep(2)
+        attach(app, "widePicture")
+        let screen = app.windows.firstMatch.frame
+        for element in [unlock, app.buttons["bokki.filter.purchases.trial"], app.buttons["bokki.filter.purchases.done"]] {
+            XCTAssertGreaterThanOrEqual(element.frame.minX, screen.minX, element.identifier)
+            XCTAssertLessThanOrEqual(element.frame.maxX, screen.maxX, element.identifier)
+        }
+    }
+
     /// The free version gets the purchase screen at launch.
     func testTheFreeVersionSeesThePurchaseScreenAtLaunch() {
         let app = XCUIApplication.bokki()

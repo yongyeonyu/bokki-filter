@@ -128,7 +128,7 @@ struct PurchasesView: View {
         ZStack(alignment: .bottomLeading) {
             Group {
                 if let hero {
-                    Image(uiImage: hero).resizable().scaledToFill()
+                    FilledImage(image: hero)
                 } else {
                     Style.dawn
                 }

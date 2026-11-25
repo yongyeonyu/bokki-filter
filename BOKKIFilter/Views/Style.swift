@@ -39,6 +39,19 @@ struct BokkiMark: View {
     }
 }
 
+/// A picture that fills the room it is given and takes no more of it. `scaledToFill()` on its own reports the picture's
+/// overflowing size, so a wide picture pushed the screen around it past both edges. What is cut off takes no taps.
+struct FilledImage: View {
+    let image: UIImage
+
+    var body: some View {
+        Color.clear
+            .overlay { Image(uiImage: image).resizable().scaledToFill().allowsHitTesting(false) }
+            .clipped()
+            .contentShape(Rectangle())
+    }
+}
+
 /// A touch area at least 44 x 44 points around a smaller view, without changing the view's own size or the layout.
 struct MinimumHitShape: Shape {
     func path(in rect: CGRect) -> Path {

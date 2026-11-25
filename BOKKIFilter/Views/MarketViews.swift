@@ -600,7 +600,7 @@ struct MarketImage: View {
             #if DEBUG
             if path.hasPrefix("demo:") { Self.demo(path) }
             #endif
-            if let image { Image(uiImage: image).resizable().scaledToFill() } else if !path.hasPrefix("demo:") { ProgressView() }
+            if let image { FilledImage(image: image) } else if !path.hasPrefix("demo:") { ProgressView() }
         }
         .task(id: path) {
             image = nil
@@ -646,7 +646,7 @@ struct MarketShareSheet: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Group {
                             if let preview {
-                                Image(uiImage: preview).resizable().scaledToFill().frame(maxWidth: .infinity).frame(height: 260).clipped()
+                                FilledImage(image: preview).frame(height: 260)
                             } else {
                                 ZStack { Style.track; ProgressView() }.frame(height: 260)
                             }
