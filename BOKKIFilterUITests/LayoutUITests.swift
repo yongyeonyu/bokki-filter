@@ -19,6 +19,8 @@ final class LayoutUITests: XCTestCase {
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto"]
         app.launch()
         XCTAssertTrue(app.buttons["bokki.filter.share"].waitForExistence(timeout: 90), "the editor is open")
+        // The start screen has the share button too: a look tapped before the photo is there is dropped when it opens.
+        XCTAssertTrue(app.images["bokki.filter.picture"].waitForExistence(timeout: 90), "the photo is open")
         return app
     }
 

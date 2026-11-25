@@ -88,6 +88,42 @@ struct EditorSessionTests {
         files.forEach { #expect(FileManager.default.fileExists(atPath: $0.path), "swiping keeps every item for the save") }
     }
 
+    /// What the save button was last drawn with: read again only when Observation says something it read has changed, as a
+    /// view is.
+    @MainActor private final class SaveButtonWatch {
+        let model: EditorModel
+        private(set) var disabled = false
+
+        init(_ model: EditorModel) {
+            self.model = model
+            draw()
+        }
+
+        private func draw() {
+            withObservationTracking { disabled = model.isOpeningItem } onChange: { [weak self] in
+                Task { @MainActor in self?.draw() }
+            }
+        }
+    }
+
+    /// "Opening" ends before the swipe's task does: the end of the task has to redraw the button too, or it stays disabled.
+    @Test func theSaveButtonComesBackAfterASwipe() async throws {
+        let model = model()
+        let files = [try photoFile(), try photoFile()]
+        defer { files.forEach { try? FileManager.default.removeItem(at: $0) } }
+        await model.open(items: files.map(ImportedItem.file))
+        let button = SaveButtonWatch(model)
+        for step in [1, -1] {
+            model.stepItem(step)
+            let swipe = try #require(model.previewTask)
+            await swipe.value
+            // The redraw is queued on the main actor.
+            for _ in 0..<100 where button.disabled { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(!model.isOpeningItem)
+            #expect(!button.disabled, "after swiping by \(step)")
+        }
+    }
+
     @Test func anUnreadableItemWhileSwipingStaysOnTheOpenPicture() async throws {
         let model = model()
         let good = try photoFile(), broken = try brokenFile()

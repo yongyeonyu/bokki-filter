@@ -1,4 +1,6 @@
 import CoreGraphics
+import CoreTransferable
+import Foundation
 import Testing
 @testable import BOKKIFilter
 
@@ -136,5 +138,26 @@ struct EditorLayoutTests {
         #expect(BatchPeek.placement(rect: CGRect(x: 0, y: 100, width: 400, height: 260), bounds: bounds) == .below)
         #expect(BatchPeek.placement(rect: CGRect(x: 0, y: 0, width: 400, height: 480), bounds: bounds) == .over)
         #expect(BatchPeek.placement(rect: CGRect(x: 30, y: 0, width: 340, height: 500), bounds: bounds) == .over)
+    }
+
+    /// A picked movie is handed over as a file; its card is the first frame of it, turned upright and small.
+    @Test func aPickedMovieGivesASmallFirstFrame() async throws {
+        let url = try #require(Bundle.main.url(forResource: "sample-video", withExtension: "mp4"))
+        let provider = try #require(NSItemProvider(contentsOf: url))
+        let still: MovieStill = try await withCheckedThrowingContinuation { continuation in
+            _ = provider.loadTransferable(type: MovieStill.self) { continuation.resume(with: $0) }
+        }
+        let frame = try await MovieStill.firstFrame(of: url, pixels: MovieStill.pixels)
+        #expect(still.image.width == frame.width && still.image.height == frame.height)
+        #expect(max(still.image.width, still.image.height) <= MovieStill.pixels)
+        #expect(still.image.height > still.image.width, "the sample is a portrait movie")
+        #expect(FileManager.default.fileExists(atPath: url.path), "reading the frame leaves the movie where it is")
+    }
+
+    @Test func aFileThatIsNoMovieGivesNoFrame() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("peek-\(UUID().uuidString).mp4")
+        try Data("not a movie".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        await #expect(throws: (any Error).self) { _ = try await MovieStill.firstFrame(of: url, pixels: MovieStill.pixels) }
     }
 }

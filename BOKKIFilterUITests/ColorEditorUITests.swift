@@ -15,6 +15,9 @@ final class ColorEditorUITests: XCTestCase {
         let palette = app.buttons["bokki.filter.color"]
         XCTAssertTrue(palette.waitForExistence(timeout: 60))
         XCTAssertTrue(app.buttons["bokki.filter.light"].exists)
+        // The debug launch picks the look after the row of thumbnails is drawn; the heart shows once a look is chosen (the
+        // look's name is no sign of that: the row shows it too). Opened earlier, the editor would work on the custom slot.
+        XCTAssertTrue(app.buttons["bokki.filter.favorite"].waitForExistence(timeout: 60), "the look is chosen")
         palette.tap()
         let curve = app.descendants(matching: .any)["bokki.filter.curve"]
         XCTAssertTrue(curve.waitForExistence(timeout: 15), "the editor shows the curve")
@@ -86,7 +89,7 @@ final class ColorEditorUITests: XCTestCase {
         let palette = app.buttons["bokki.filter.color"]
         XCTAssertTrue(palette.waitForExistence(timeout: 60))
         // The tools show as soon as the picture does; the debug launch picks the look after the row of thumbnails is drawn.
-        XCTAssertTrue(app.staticTexts["Miami"].waitForExistence(timeout: 60), "the sign shows the chosen look")
+        XCTAssertTrue(app.buttons["bokki.filter.favorite"].waitForExistence(timeout: 60), "the look is chosen")
         palette.tap()
         XCTAssertTrue(app.descendants(matching: .any)["bokki.filter.curve"].waitForExistence(timeout: 15))
         let finish = app.buttons["Finish"]

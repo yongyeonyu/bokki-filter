@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreTransferable
 import ImageIO
 import Photos
 import PhotosUI
@@ -96,19 +97,22 @@ struct BatchPeek: View {
 
         /// A small picture of the item, or nothing (the card stays a plain tile) if it cannot be had cheaply.
         private static func thumbnail(of item: ImportedItem) async -> UIImage? {
-            let pixels = 120
+            let pixels = MovieStill.pixels
             switch item {
             case .file(let url):
                 if let still = await Task.detached(priority: .utility, operation: { downsample(source: CGImageSourceCreateWithURL(url as CFURL, nil), pixels: pixels) }).value { return still }
                 // Not a picture: a movie's first frame.
-                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
-                generator.appliesPreferredTrackTransform = true
-                generator.maximumSize = CGSize(width: pixels, height: pixels)
-                return (try? await generator.image(at: .zero).image).map { UIImage(cgImage: $0) }
+                return (try? await MovieStill.firstFrame(of: url, pixels: pixels)).map { UIImage(cgImage: $0) }
             case .picker(let picked):
                 if let cached = PeekCache.shared.object(forKey: item.id as NSString) { return cached }
-                guard let data = try? await picked.loadTransferable(type: Data.self), !Task.isCancelled else { return nil }
-                let made = await Task.detached(priority: .utility) { downsample(source: CGImageSourceCreateWithData(data as CFData, nil), pixels: pixels) }.value
+                let made: UIImage?
+                if item.isMovie {
+                    // Taken from the file: asked for as data, the whole movie would be read into memory and still draw nothing.
+                    made = (try? await picked.loadTransferable(type: MovieStill.self)).map { UIImage(cgImage: $0.image) }
+                } else {
+                    guard let data = try? await picked.loadTransferable(type: Data.self), !Task.isCancelled else { return nil }
+                    made = await Task.detached(priority: .utility) { downsample(source: CGImageSourceCreateWithData(data as CFData, nil), pixels: pixels) }.value
+                }
                 if let made { PeekCache.shared.setObject(made, forKey: item.id as NSString) }
                 return made
             case .asset(let library):
@@ -139,6 +143,28 @@ struct BatchPeek: View {
             ]
             return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
         }
+    }
+}
+
+/// The first frame of a picked movie, small, made while the picker's file is there: nothing is copied or kept.
+struct MovieStill: Transferable {
+    /// The longer side of a card's picture.
+    static let pixels = 120
+
+    let image: CGImage
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { received in
+            MovieStill(image: try await firstFrame(of: received.file, pixels: pixels))
+        }
+    }
+
+    /// The movie's first frame, turned the way it plays, no longer than `pixels` on either side.
+    static func firstFrame(of url: URL, pixels: Int) async throws -> CGImage {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: pixels, height: pixels)
+        return try await generator.image(at: .zero).image
     }
 }
 

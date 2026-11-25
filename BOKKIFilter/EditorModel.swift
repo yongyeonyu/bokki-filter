@@ -84,7 +84,9 @@ final class EditorModel {
     var batchPosition = 0
     /// The items `trySample` opened (the bundled samples), by `ImportedItem.id`: they are not shared to the Filter Market.
     @ObservationIgnored var sampleItemIDs: Set<String> = []
-    @ObservationIgnored var previewTask: Task<Void, Never>?
+    /// The swiped item that is still opening. Observed: `isOpeningItem` reads it, so the save button is redrawn when it ends
+    /// (`importProgress` is already nil by then and writing nil again says nothing).
+    var previewTask: Task<Void, Never>?
     @ObservationIgnored var projectTask: Task<Void, Never>?
     var photo: FilterEngine.Photo?
     var original: UIImage?
