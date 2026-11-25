@@ -48,7 +48,6 @@
 **테스트·디버그**
 - [ ] `StoreKitTests.askToBuyIsPendingNotAFailure`가 전체 실행에서 가끔 실패했다. 앞 시험의 구매가 남는 것으로 보고, 시험 시작 때 권한이 비기를 기다리게 했다(2026-11-25, 그 뒤 전체 3회 통과). 원인은 확인하지 못했으니 몇 번 더 통과하면 지운다.
 - [ ] 계측 테스트(`PhotoReviewPerfTests`, `EditorReviewPerfTests`)를 저장소에 둘지 정한다.
-- [ ] UI 테스트가 시뮬레이터 앱에 손으로 넣은 `Documents/demo.jpg`에 기댄다. 없으면 그라디언트가 열려 누끼(MobileSAM)·구매 화면 시험이 떨어진다. 디버그 실행이 번들 샘플 사진을 쓰게 하거나 `dev.sh ui`가 넣게 고친다.
 
 ## 4. BOKKI CAM에 넘길 것 (그 저장소에서, 그 규칙대로)
 
@@ -64,7 +63,7 @@
 
 - 단위(Swift Testing): 771개 중 767개 통과, 실패 0, 건너뜀 4(2026-11-26). 마켓 E2E는 `Scripts/market_e2e.sh`로 따로 1개 통과(2026-11-25; Get 가격·10점 규칙에 맞게 시험을 고침).
   - 건너뛴 넷: 계측(`photoTimings`, `movieToneTiming`, `TEST_RUNNER_BOKKI_PERF=1`일 때만 돎), 마켓 E2E(`twoPeopleShareLikeGetBlockAndDelete`, `Scripts/market_e2e.sh`로 로컬 서버를 띄울 때만 돎), 사람 분리(`thePeopleInTheSamplePhotoAreFoundAndTheRestIsNot`, 실기기에서만 돎).
-- UI(XCTest): 43개. 2026-11-26 전체 실행에서 27개 통과, 9개 건너뜀, 6개 실패. 실패 6개는 다시 돌려 모두 통과했다: 가로 화면 1개는 그대로, 4개는 시험 시뮬레이터에서 빠졌던 `Documents/demo.jpg`(인물 사진)를 넣은 뒤, 색 편집 1개는 혼자 다시 돌려(맥 부하 100 안팎). 한 번의 전체 실행으로 모두 통과한 기록은 아니다. 그 뒤 구매 화면 잘림을 고치고 시험 1개를 더했으며, `PurchasesUITests`·`MarketUITests` 6개만 다시 돌려 모두 통과(같은 날).
+- UI(XCTest): 43개. 2026-11-26 전체 실행에서 27개 통과, 9개 건너뜀, 6개 실패. 실패 6개는 다시 돌려 모두 통과했다: 가로 화면 1개는 그대로, 4개는 시험 시뮬레이터에서 빠졌던 `Documents/demo.jpg`(인물 사진)를 넣은 뒤, 색 편집 1개는 혼자 다시 돌려(맥 부하 100 안팎). 한 번의 전체 실행으로 모두 통과한 기록은 아니다. 그 뒤 구매 화면 잘림을 고치고 시험 1개를 더했으며, `PurchasesUITests`·`MarketUITests` 6개만 다시 돌려 모두 통과(같은 날). `demo.jpg`가 없으면 번들 인물 사진을 열게 고친 뒤(같은 날), 파일을 치운 채 사진을 쓰는 5개 묶음 19개를 돌려 16개 통과, 1개 건너뜀, 2개 실패(부하 277): 가로 화면 1개는 다시 돌려 통과, 마감 효과 1개는 룩 이름이 뜬 뒤 누르게 시험을 고쳐 통과. `DebugPhotoTests` 3개도 통과.
 - 서버(`cd server && npm test`): 52개 통과(2026-11-25, 마이그레이션 0006·App Attest 포함).
 - 실행 방법과 함정은 [AGENTS.md](../AGENTS.md)의 "명령어"와 "알려진 함정"에 있다.
 

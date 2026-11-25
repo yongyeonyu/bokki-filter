@@ -1,7 +1,7 @@
 import XCTest
 
 final class PaywallUITests: XCTestCase {
-    /// `-BokkiDemoPhoto` opens a sample picture (a generated gradient when there is no demo.jpg in the app's Documents).
+    /// `-BokkiDemoPhoto` opens a sample picture (the bundled sample portrait when there is no demo.jpg in the app's Documents).
     /// A single photo is saved with a watermark without an unlock; a batch (the three samples) asks for it.
     func testSharingAfterTheTrialShowsThePaywall() throws {
         let app = XCUIApplication.bokki()

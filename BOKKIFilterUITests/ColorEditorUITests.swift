@@ -85,6 +85,8 @@ final class ColorEditorUITests: XCTestCase {
         app.launch()
         let palette = app.buttons["bokki.filter.color"]
         XCTAssertTrue(palette.waitForExistence(timeout: 60))
+        // The tools show as soon as the picture does; the debug launch picks the look after the row of thumbnails is drawn.
+        XCTAssertTrue(app.staticTexts["Miami"].waitForExistence(timeout: 60), "the sign shows the chosen look")
         palette.tap()
         XCTAssertTrue(app.descendants(matching: .any)["bokki.filter.curve"].waitForExistence(timeout: 15))
         let finish = app.buttons["Finish"]

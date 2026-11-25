@@ -2,7 +2,8 @@ import CameraLUTRender
 import SwiftUI
 
 extension EditorModel {
-    /// Debug builds open `Documents/demo.jpg` (or the file `-BokkiDemoFile` names) when launched with `-BokkiDemoPhoto`, so a device can be checked by command.
+    /// Debug builds open a photo when launched with `-BokkiDemoPhoto`, so a device can be checked by command (`debugPhoto`
+    /// says which).
     /// `-BokkiDemoLook id`, `-BokkiDemoStrength n` and `-BokkiDemoFacesOff` set what a touch would; `-BokkiDemoEarly` opens
     /// the picture before the looks are ready. The other `-BokkiDemo…` arguments (`-BokkiDemoBatch` too, which writes
     /// `Documents/batch-log.txt`) act only with `-BokkiDemoPhoto` or `-BokkiDemoVideo`.
@@ -23,9 +24,7 @@ extension EditorModel {
             await FilterBench.notePreviewSpeed(seconds: 8)
             return
         }
-        // Without a demo.jpg (a UI test cannot put one there) a plain gradient stands in.
-        guard arguments.contains("-BokkiDemoPhoto"),
-              let data = (try? Data(contentsOf: documents.appendingPathComponent(value("-BokkiDemoFile") ?? "demo.jpg"))) ?? Self.sampleGradientJPEG() else { return }
+        guard arguments.contains("-BokkiDemoPhoto"), let data = Self.debugPhoto(named: value("-BokkiDemoFile"), in: documents) else { return }
         await open(data)
         // A RAW photo: `-BokkiDemoRawBoost x` moves the RAW slider the way a touch would (0...0.35).
         if let text = value("-BokkiDemoRawBoost"), let boost = Float(text) {
@@ -77,6 +76,16 @@ extension EditorModel {
             try? data.write(to: folder.appendingPathComponent(String(format: "IMG_%04d.jpg", index + 1)))
         }
         return folder
+    }
+
+    /// The file `-BokkiDemoFile` names in Documents; without a name, `demo.jpg` there, else the bundled sample portrait
+    /// (a UI test cannot put a file there, and some need a person in the picture). A name that is not there gives a plain
+    /// gradient, wider than it is tall, for the tests that want that.
+    static func debugPhoto(named name: String?, in documents: URL) -> Data? {
+        if let data = try? Data(contentsOf: documents.appendingPathComponent(name ?? "demo.jpg")) { return data }
+        if name == nil, let url = sampleURLs().first(where: { $0.lastPathComponent.hasPrefix("sample-photo") }),
+           let data = try? Data(contentsOf: url) { return data }
+        return sampleGradientJPEG()
     }
 
     private static func sampleGradientJPEG() -> Data? {
