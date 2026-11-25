@@ -16,7 +16,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 
 시작할 때 git status로 다른 세션의 미커밋 변경이 있는지 보고, 외장 볼륨 /Volumes/BOKKIFilterWork가 붙어 있는지 확인해.
 
-이번에 할 일: <여기에 적기. 예: todo.md 1의 출시 직후 작업(ASC_* 비밀값·Cloudflare 확인, 홈페이지 App Store 링크) / 1.0 이후 변경의 실기기 검증과 다음 버전 TestFlight / todo.md 3의 App Attest>
+이번에 할 일: <여기에 적기. 예: todo.md 1의 남은 일(Cloudflare Rate limiting 확인, 홈페이지 App Store 링크) / 1.0 이후 변경의 실기기 검증과 다음 버전 TestFlight / todo.md 3의 App Attest>
 
 끝나면 다음을 해 줘.
 - 전체 단위·UI 테스트(서버를 고쳤으면 npm test까지)를 돌리고 결과를 숫자로 보고해.
@@ -32,17 +32,17 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 
 **코드와 빌드**
 - **브랜치**: `main` 하나(로컬·원격 모두). 워크트리·stash 없음.
-- **출시본 이후 main에 쌓인 것(a612fd1 이후, 아직 TestFlight에 올리지 않음)**: HDR 영상 미리보기 색 태그, 소스 리뷰 수정(백그라운드 작업 등록·얼굴 상자·부분 영상 실패 규칙 등), strict concurrency, 사진 Blur 9종(Light 패널 Lens 탭), 영상 Blur(사람 분리), Duo 배지 비켜 서기, 큐브·색 기준 한도, App Attest(서버·앱, 배포 전. App ID에서 켜는 것부터, todo.md 3). 스토어 스크린샷·영상 업로드 스크립트도 이 구간에 있다.
+- **출시본 이후 main에 쌓인 것(a612fd1 이후, 아직 TestFlight에 올리지 않음)**: HDR 영상 미리보기 색 태그, 소스 리뷰 수정(백그라운드 작업 등록·얼굴 상자·부분 영상 실패 규칙 등), strict concurrency, 사진 Blur 9종(Light 패널 Lens 탭), 영상 Blur(사람 분리), Duo 배지 비켜 서기, 큐브·색 기준 한도, App Attest(서버는 배포함, 앱은 App ID에서 켜는 것부터, todo.md 3). 스토어 스크린샷·영상 업로드 스크립트도 이 구간에 있다.
 - **테스트**(2026-11-25): 단위 769개 중 765개 통과, 실패 0, 건너뜀 4. UI 42개 중 33개 통과, 건너뜀 9, 실패 0(1개는 시험을 고친 뒤 다시 돌림). 서버 52개 통과. 마켓 E2E 1개 통과.
 - **TestFlight**: 마지막 빌드는 1.0(21)(a612fd1). 기록은 [release.md](release.md) "TestFlight 기록".
 - **대표 아이폰 18 Pro Max**(00008160-000E195A1140000A)에는 2026-11-21 무렵의 디버그 빌드가 깔려 있다(`BOKKI_MARKET_URL` 지정). 그 뒤 새로 깔았는지는 확인하지 않았다.
 
-**서버** (`https://market.bokkiyaw.com`, 마지막 배포 버전 0db03973-871b-4352-804c-72ff3b98f500(2026-11-24, 룩 목록 tokyo_street·hanoi_90s 반영), D1 마이그레이션 0005까지, 비밀값 `AVATAR_KEY` 설정됨)
+**서버** (`https://market.bokkiyaw.com`, 마지막 배포 버전 6159e141-a1c9-4a5a-88e2-2af9b890a292(2026-11-25, App Attest 기록 전용, workers.dev 끔), D1 마이그레이션 0006까지, 비밀값 `AVATAR_KEY`·`ATTEST_KEY` 설정됨)
 - 포인트: 좋아요·받기는 쌍마다 10점, 하루 1000점까지.
 - Get 가격: BOKKI(staff) 룩은 0, 그 밖은 200포인트이고 만든 사람에게 100이 간다. 다시 받기는 무료.
 - `/v1/me`에 포인트 내역(최근 100줄)이 붙는다. 무료 룩 11개는 포인트로 열 수 없다.
 - 공식 계정 `BOKKI`가 룩 3개(Busan·Incheon·Daegu)를 올려 두었다. 토큰은 `~/.bokki-filter-market-official-token`에 있고, 내용은 출력하지 않는다.
-- `ASC_*` 비밀값과 Cloudflare 대시보드 설정은 대표가 했는지 확인하지 못했다. 출시됐으니 가장 먼저 확인한다.
+- `ASC_*` 비밀값 3개는 이름이 등록돼 있다(2026-11-25, 값이 맞는지는 등록 요청으로 확인하지 않음). 관리 주소의 Access와 HTTPS 전환은 동작한다. Rate limiting은 확인하지 못했다.
 
 **스토어**
 - 18개 언어 문구(`store/l10n`, `Scripts/testflight/listing_upload.py`), 상품 이름, 스크린샷(iPhone 6.7" 9장·iPad 8장·Duo 3장, `Scripts/store_shots.py`·`testflight/screenshots_upload.py`), 미리보기 영상(`testflight/preview_upload.py`, Duo 제외)이 올라간 채 심사를 통과했다. 이미지 원본 `store/shots-*`는 git에서 뺐다.
@@ -58,6 +58,6 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 
 ## 바로 할 수 있는 일 (추천 순)
 
-1. 출시 직후 확인: `ASC_*` 비밀값, Cloudflare 설정, 마켓 동작, 홈페이지의 App Store 링크.
+1. 출시 직후 확인: Cloudflare Rate limiting·Access 허용 대상, 마켓 동작, 홈페이지의 App Store 링크.
 2. 출시본 이후 변경(Blur 등)을 [todo.md](todo.md) 5.2대로 실기기에서 확인하고 다음 버전을 TestFlight에 올린다.
 3. todo.md 3의 마켓 작업: App Attest 켜기, 기기 내 민감 사진 검사(`SensitiveContentAnalysis`).

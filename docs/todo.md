@@ -4,15 +4,12 @@
 
 ## 1. 대표가 할 일 (출시를 막는 순서)
 
-- [ ] **`ASC_*` 비밀값 3개**: App Store Connect의 사용자 및 액세스 → 통합 → 인앱 구입 키에서 키를 만든다. 그 값을 `cd server && npx wrangler secret put ASC_ISSUER_ID`(`ASC_KEY_ID`, `ASC_PRIVATE_KEY`도 같은 식)로 넣는다. 키 값은 대화에 붙이지 않는다. 이 값이 없으면 마켓 등록 요청이 막힌다.
 - [ ] **App Store Connect 개인정보 라벨 확인**: 판매 중인 라벨이 [app-store-privacy-label.md](app-store-privacy-label.md)와 같은지 본다(API로는 조회되지 않는다). 마켓이 들어간 빌드라 "수집 없음"이면 고친다.
-- [ ] **Cloudflare 대시보드 설정**
+- [ ] **Cloudflare 대시보드 설정** (2026-11-25 바깥에서 확인: `/admin`·`/v1/admin/*`은 Access 로그인으로 넘어가고, http는 301)
   - Rate limiting: `/v1/*`에 IP당 분당 120회 정도.
-  - Cloudflare Access: `/admin*`과 `/v1/admin/*`은 대표 이메일만.
-  - SSL/TLS에서 "Always Use HTTPS"를 켠다.
-  - 앱이 출시된 뒤 `wrangler.toml`에서 `workers_dev = false`로 바꾼다.
+  - Cloudflare Access의 허용 대상이 대표 이메일만인지 본다.
 - [ ] **출시본 이후 변경의 실기기 검증**(아래 5): 1.0(21)은 판매 중이다. Blur 등 새 변경은 먼저 볼 것부터 확인하고 다음 버전으로 올린다.
-- [ ] **출시 직후 작업**(1.0 판매 시작, 2026-11-25 확인): 위의 `ASC_*` 비밀값과 Cloudflare 설정이 됐는지 확인하고, 홈페이지 제품 페이지의 "Coming to the App Store"를 App Store 링크로 바꾼다.
+- [ ] **홈페이지 App Store 링크**(1.0 판매 시작, 2026-11-25 확인): 제품 페이지의 "Coming to the App Store"를 App Store 링크로 바꾼다.
 
 ## 2. 대표 결정이 필요한 것
 
@@ -30,9 +27,8 @@
 - [ ] 앱 대상에 `SWIFT_STRICT_CONCURRENCY: complete`를 켰다(경고만). 메인 액터 static·테스트용 static은 고쳤고, `PictureSurface`의 `loop`·`firstFrame`은 `nonisolated(unsafe)`로 고쳤다(경고 없음, 실기기 영상 반복 재생은 아직 안 봄). `LightPanel`의 슬라이더 `set`과 `VideoFilter.export`의 `sending` 클로저도 고쳤다. `FilterBench`(디버그 전용)도 고쳤다. 앱 쪽에 남은 경고는 `VideoFilter.previewComposition`의 `AVMutableVideoComposition`(iOS 26 지원 중단) 하나다: 새 `AVVideoComposition(applyingFiltersTo:)`는 만든 뒤 `renderSize`·색 태그를 바꿀 수 없어(`Configuration`에서 합성을 되돌려 받는 길이 없음) 작은 미리보기 크기와 HDR 태그를 못 준다. 맞는 대체가 생기면 바꾼다. `PictureSurface`는 UIKit 수명주기라 건드릴 때 실기기 영상 반복 재생을 같이 본다.
 
 **마켓 서버·앱 (설계: [community.md](community.md))**
-- [ ] **App Attest 켜기**(코드는 2026-11-25에 넣음, 배포 전. [community.md](community.md) "App Attest"): 순서대로 한다.
+- [ ] **App Attest 켜기**(서버는 2026-11-25 배포, `ATTEST_REQUIRED=0`. 앱은 아직 출시 전. [community.md](community.md) "App Attest"): 순서대로 한다.
   - 대표: App ID `com.bokki.filter`에 App Attest를 켠다. 그 뒤 `Scripts/testflight_release.sh --check`와 기기 빌드 서명을 확인한다(예전 프로파일이 남아 있으면 지우고 다시 만든다).
-  - `ATTEST_KEY` 비밀값 → 마이그레이션 0006 → 서버 배포(`ATTEST_REQUIRED=0`).
   - 새 버전 출시 → 관리 페이지의 증명 비율 확인 → 대표 결정으로 `ATTEST_REQUIRED=1`.
   - 개인정보: 계정에 저장하는 키 식별자·공개키를 라벨·방침에 적을지 새 버전 제출 전에 확인한다.
 - [ ] **올리기 전 기기 내 민감 사진 검사**(`SensitiveContentAnalysis`, 심사 지침 1.2): 서명 권한(entitlement)을 더해야 하므로, TestFlight 서명에 주는 영향을 먼저 확인한다.
@@ -75,7 +71,7 @@
 - 실행 방법과 함정은 [AGENTS.md](../AGENTS.md)의 "명령어"와 "알려진 함정"에 있다.
 
 ### 5.2 실기기 검증 (TestFlight 최신 빌드, 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다)
-- [ ] **App Attest (2026-11-25, 서버 배포 뒤)**: TestFlight 빌드에서 새 계정과 예전 계정으로 좋아요·Get을 하고, 관리 페이지 Points 탭의 Proven이 올라가는지 본다. 실패하면 `wrangler tail`의 "attest refused" 이유를 본다(aaguid·팀 ID). 앱을 지우고 다시 깔아도 Proven인지, 비행기 모드에서 좋아요 오류 문구가 전과 같은지.
+- [ ] **App Attest (2026-11-25, 서버 배포함)**: TestFlight 빌드에서 새 계정과 예전 계정으로 좋아요·Get을 하고, 관리 페이지 Points 탭의 Proven이 올라가는지 본다. 실패하면 `wrangler tail`의 "attest refused" 이유를 본다(aaguid·팀 ID). 앱을 지우고 다시 깔아도 Proven인지, 비행기 모드에서 좋아요 오류 문구가 전과 같은지.
 - [ ] **영상 Blur (2026-11-25)**: 영상을 열고 반짝이 버튼으로 Blur 패널을 연다. 6종과 Strength·Direction을 움직일 때 미리보기가 끊기지 않는지, "Separate people"을 켜면 사람이 선명하고 배경만 흐려지는지(사람이 움직일 때 경계가 깜빡이지 않는지), 긴 영상 저장 시간과 아이폰 11 Pro 메모리·발열, 저장한 영상이 미리보기와 같은지, 누르고 있을 때 "As it came"에는 블러가 없는지. 시뮬레이터는 Vision 사람 분리가 불안정하다.
 - [ ] **Blur (2026-11-24, Light 패널 Lens 탭)**: Motion의 Direction 슬라이더도 돌려 본다. 사진 전체에 9종을 각각 걸어 보고, 올가미로 한 부분을 고른 뒤 "Everything else"와 "Chosen part"를 따로 걸어 본다(경계가 어색하지 않은지, 큰 사진 저장이 시뮬레이터 미리보기와 같은지, 아이폰 11 Pro에서 Bokeh·Disc 슬라이더가 끊기지 않는지). 영상은 위 항목에서 본다.
 
