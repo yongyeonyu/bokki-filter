@@ -53,6 +53,16 @@ struct PhotoReviewEngineTests {
         return (Int(p[0]), Int(p[1]), Int(p[2]), Int(p[3]))
     }
 
+    // MARK: Warm-up
+
+    @Test func aPhotoOpensAndTakesALookWhileTheKernelsAreStillCompiling() async throws {
+        async let warm: Void = engine.warmUp()
+        let photo = try #require(await engine.load(Self.flatJPEG(grey: 0.5)))
+        let preview = await engine.preview(photo, look: city)
+        #expect(preview != nil)
+        await warm
+    }
+
     // MARK: Transparency
 
     @Test func aTransparentPhotoIsShownOnWhiteLikeItIsSaved() async throws {

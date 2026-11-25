@@ -529,7 +529,8 @@ final class EditorModel {
         #if DEBUG
         await FilterBench.runIfAsked(looks: looks, engine: engine)
         #endif
-        await engine.warmUp()
+        // In the background: the row of thumbnails does not wait for it.
+        Task { [engine] in await engine.warmUp() }
         // A picture opened before the looks were ready has no thumbnails yet; with none open, the sample's.
         if let photo { await makeThumbnails(photo) } else { await showPlaceholderThumbnails() }
         #if DEBUG

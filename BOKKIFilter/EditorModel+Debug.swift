@@ -4,7 +4,8 @@ import SwiftUI
 extension EditorModel {
     /// Debug builds open `Documents/demo.jpg` (or the file `-BokkiDemoFile` names) when launched with `-BokkiDemoPhoto`, so a device can be checked by command.
     /// `-BokkiDemoLook id`, `-BokkiDemoStrength n` and `-BokkiDemoFacesOff` set what a touch would; `-BokkiDemoEarly` opens
-    /// the picture before the looks are ready.
+    /// the picture before the looks are ready. The other `-BokkiDemo…` arguments (`-BokkiDemoBatch` too, which writes
+    /// `Documents/batch-log.txt`) act only with `-BokkiDemoPhoto` or `-BokkiDemoVideo`.
     func openDebugPhoto() async {
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments

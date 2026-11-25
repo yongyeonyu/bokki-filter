@@ -3,10 +3,10 @@ name = "bokki-filter-market"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
-# The one workers.dev address serves the app; no per-version preview addresses.
+# No workers.dev address and no per-version preview addresses: only the custom domain serves.
 workers_dev = false
 preview_urls = false
-# The app talks to this address (a subdomain of bokkiyaw.com, which is on this Cloudflare account); workers.dev stays as a spare.
+# The app talks to this address (a subdomain of bokkiyaw.com, which is on this Cloudflare account).
 routes = [{ pattern = "market.bokkiyaw.com", custom_domain = true }]
 
 [[rules]]

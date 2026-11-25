@@ -151,8 +151,10 @@ actor FilterEngine {
         return [FilterLook(id: "original", name: "Original", group: nil, cube: nil)] + cities
     }
 
-    func warmUp() {
-        CameraLUTRecipe.warmUpKernels()
+    /// Compiles the looks' kernels ahead of their first use. Not on the actor: it takes seconds (8.1 s in a debug build on an
+    /// iPhone 11 Pro), and a photo opened meanwhile must not queue behind it. The engine's kernel caches are locked.
+    nonisolated func warmUp() async {
+        await Task.detached(priority: .utility) { CameraLUTRecipe.warmUpKernels() }.value
     }
 
     /// A DNG / RAW file, by its type. These go through `CIRAWFilter` (`loadRaw`); everything else through ImageIO.

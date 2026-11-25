@@ -40,17 +40,16 @@
   - 실기기에서 화질·속도를 확인한 뒤에 한다.
 
 **앱**
-- [ ] 엔진 준비(`warm_up`)가 앱 시작 때 백그라운드로 미리 되는지, 그동안 첫 룩 선택이 막히는지 코드로 확인한다. 릴리스 빌드로 재려면 TestFlight 빌드로 직접 본다(5 성능).
-- [ ] 보관함 항목 목록이 자산마다 리소스를 읽어, 1만 장이면 몇 초 걸린다(`PhotoLibrarySource`).
+- [ ] **구매 화면이 가로로 긴 사진에서 잘린다**: 가로 사진을 연 채 구매 화면을 열면 큰 사진(`PurchasesView`의 `scaledToFill`)이 화면보다 넓어져 글과 버튼이 좌우로 잘린다(2026-11-26 시뮬레이터 UI 시험 녹화에서 확인; 같은 코드가 출시본 a612fd1에도 있다). 고치고 가로 사진 UI 시험을 붙인다.
+- [ ] 보관함 항목 목록이 자산마다 리소스를 읽어, 1만 장이면 몇 초 걸린다(`PhotoLibrarySource`). 리소스의 파일 이름은 우리 저장본(`BOKKI-`)을 빼는 데 쓰고, PhotoKit에는 이름을 더 싸게 읽는 공개 API가 없다. 병렬로 읽는 것은 실기기의 큰 보관함에서 재 본 뒤에 한다.
 - [ ] 워터마크가 HDR 게인맵에는 찍히지 않는다(SDR 표시 기준). 실기기의 HDR 사진으로 보고 정한다.
 - [ ] 분할선 손잡이가 2%/98%까지 가서 화면 가장자리에 붙는다(테스트가 그 값을 고정하고 있다).
 - [ ] 기준 컷 차트: 반사광 때문에 맞춤이 나쁘면 거절만 한다. 이상치를 빼고 다시 맞추지는 않는다.
-- [ ] architecture.md의 "알려진 한계"(HDR 하이라이트·색역이 눌림)는 엔진 HDR 수정 전에 잰 값이다. `HighlightSurvivalTests`로 다시 재서 고친다.
 
 **테스트·디버그**
-- [ ] `StoreKitTests.askToBuyIsPendingNotAFailure`가 전체 실행에서 가끔 실패했다. 앞 시험의 구매가 남는 것으로 보고, 시험 시작 때 권한이 비기를 기다리게 했다(2026-11-25, 전체 1회 통과). 원인은 확인하지 못했으니 몇 번 더 통과하면 지운다.
-- [ ] `-BokkiDemoBatch` 디버그 내보내기가 로그를 남기지 않는다(원인 미확인).
+- [ ] `StoreKitTests.askToBuyIsPendingNotAFailure`가 전체 실행에서 가끔 실패했다. 앞 시험의 구매가 남는 것으로 보고, 시험 시작 때 권한이 비기를 기다리게 했다(2026-11-25, 그 뒤 전체 3회 통과). 원인은 확인하지 못했으니 몇 번 더 통과하면 지운다.
 - [ ] 계측 테스트(`PhotoReviewPerfTests`, `EditorReviewPerfTests`)를 저장소에 둘지 정한다.
+- [ ] UI 테스트가 시뮬레이터 앱에 손으로 넣은 `Documents/demo.jpg`에 기댄다. 없으면 그라디언트가 열려 누끼(MobileSAM)·구매 화면 시험이 떨어진다. 디버그 실행이 번들 샘플 사진을 쓰게 하거나 `dev.sh ui`가 넣게 고친다.
 
 ## 4. BOKKI CAM에 넘길 것 (그 저장소에서, 그 규칙대로)
 
@@ -64,14 +63,15 @@
 
 ### 5.1 자동 테스트 현황과 실행
 
-- 단위(Swift Testing): 769개 중 765개 통과, 실패 0, 건너뜀 4(2026-11-25, App Attest 포함). 마켓 E2E는 `Scripts/market_e2e.sh`로 따로 1개 통과(같은 날; Get 가격·10점 규칙에 맞게 시험을 고침).
+- 단위(Swift Testing): 770개 중 766개 통과, 실패 0, 건너뜀 4(2026-11-25). 마켓 E2E는 `Scripts/market_e2e.sh`로 따로 1개 통과(같은 날; Get 가격·10점 규칙에 맞게 시험을 고침).
   - 건너뛴 넷: 계측(`photoTimings`, `movieToneTiming`, `TEST_RUNNER_BOKKI_PERF=1`일 때만 돎), 마켓 E2E(`twoPeopleShareLikeGetBlockAndDelete`, `Scripts/market_e2e.sh`로 로컬 서버를 띄울 때만 돎), 사람 분리(`thePeopleInTheSamplePhotoAreFoundAndTheRestIsNot`, 실기기에서만 돎).
-- UI(XCTest): 42개, 33개 통과, 9개 건너뜀, 실패 0(2026-11-25; 전체 실행에서 `testTheSaveMenuOffersPhotosFilesAndShare` 하나가 저장 버튼이 켜지기 전에 눌러 떨어졌다. 시험이 활성화를 기다리게 고치고 `ExportUITests` 4개만 다시 돌려 통과).
+- UI(XCTest): 42개. 2026-11-26 전체 실행에서 27개 통과, 9개 건너뜀, 6개 실패. 실패 6개는 다시 돌려 모두 통과했다: 가로 화면 1개는 그대로, 4개는 시험 시뮬레이터에서 빠졌던 `Documents/demo.jpg`(인물 사진)를 넣은 뒤, 색 편집 1개는 혼자 다시 돌려(맥 부하 100 안팎). 한 번의 전체 실행으로 모두 통과한 기록은 아니다.
 - 서버(`cd server && npm test`): 52개 통과(2026-11-25, 마이그레이션 0006·App Attest 포함).
 - 실행 방법과 함정은 [AGENTS.md](../AGENTS.md)의 "명령어"와 "알려진 함정"에 있다.
 
 ### 5.2 실기기 검증 (TestFlight 최신 빌드, 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다)
 - [ ] **App Attest (2026-11-25, 서버 배포함)**: TestFlight 빌드에서 새 계정과 예전 계정으로 좋아요·Get을 하고, 관리 페이지 Points 탭의 Proven이 올라가는지 본다. 실패하면 `wrangler tail`의 "attest refused" 이유를 본다(aaguid·팀 ID). 앱을 지우고 다시 깔아도 Proven인지, 비행기 모드에서 좋아요 오류 문구가 전과 같은지.
+- [ ] **엔진 준비를 뒤에서 (2026-11-25)**: 앱을 완전히 새로 실행하고 바로 사진을 연다. 준비(디버그 빌드에서 8초쯤)를 기다리지 않고 사진과 썸네일 줄이 나오는지, 그동안 첫 룩 선택이 끊기지 않는지.
 - [ ] **영상 Blur (2026-11-25)**: 영상을 열고 반짝이 버튼으로 Blur 패널을 연다. 6종과 Strength·Direction을 움직일 때 미리보기가 끊기지 않는지, "Separate people"을 켜면 사람이 선명하고 배경만 흐려지는지(사람이 움직일 때 경계가 깜빡이지 않는지), 긴 영상 저장 시간과 아이폰 11 Pro 메모리·발열, 저장한 영상이 미리보기와 같은지, 누르고 있을 때 "As it came"에는 블러가 없는지. 시뮬레이터는 Vision 사람 분리가 불안정하다.
 - [ ] **Blur (2026-11-24, Light 패널 Lens 탭)**: Motion의 Direction 슬라이더도 돌려 본다. 사진 전체에 9종을 각각 걸어 보고, 올가미로 한 부분을 고른 뒤 "Everything else"와 "Chosen part"를 따로 걸어 본다(경계가 어색하지 않은지, 큰 사진 저장이 시뮬레이터 미리보기와 같은지, 아이폰 11 Pro에서 Bokeh·Disc 슬라이더가 끊기지 않는지). 영상은 위 항목에서 본다.
 

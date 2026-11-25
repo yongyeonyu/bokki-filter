@@ -167,6 +167,7 @@ TestFlight 사전 점검이다. 통과하면 `Scripts/testflight_release.sh`로 
 - **스와이프가 항목을 안 넘길 때**: 사진 가운데 비교선 근처에서 시작한 스와이프는 선을 끈다. 이건 의도된 동작이다. 항목 넘기기 시험은 선에서 먼 쪽(0.15나 0.85)에서 시작한다.
 - **스크린샷을 직접 볼 때**: 최신 `/Volumes/BOKKIFilterWork/DerivedData/Logs/Test/*.xcresult`에서 `xcrun xcresulttool export attachments --path <xcresult> --output-path <폴더>`로 꺼낸다. `manifest.json`이 파일 이름과 테스트를 이어 준다.
 - **실행 때 구매 화면 때문에 막힐 때**: 무료 사용자에게는 실행마다 구매 화면이 뜬다. UI 테스트는 `-BokkiAccess trial`이나 `notStarted`를 주면 이 화면을 건너뛴다. 구매 화면 자체를 시험할 때만 `-BokkiLaunchOffer`를 더한다.
+- **누끼·구매 화면 시험이 한꺼번에 떨어질 때**: 시험 시뮬레이터 앱의 `Documents/demo.jpg`가 없으면 `-BokkiDemoPhoto`가 그라디언트를 연다. `xcrun simctl get_app_container <UDID> com.bokki.filter data`로 폴더를 찾아 `BOKKIFilter/Samples/sample-photo.heic`를 `demo.jpg`로 복사한다. 이 파일은 지우지 않는다.
 
 **기기·엔진**
 - **시뮬레이터에서 영상 룩이 안 보일 때**: 시뮬레이터(iOS 27.0) 재생기는 영상 합성을 그리지 않는다. 영상 룩은 `VideoPreviewTests`나 실기기로 본다.

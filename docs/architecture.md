@@ -21,7 +21,7 @@
 6. 너무 큰 사진(약 120MP, 10비트는 60MP 초과)은 메모리 보호를 위해 거절하고 이유를 보여 줍니다.
 7. 투명한 부분이 있는 사진(PNG 등)은 흰 바탕에 합친 뒤 필터를 입힙니다.
 
-알려진 한계(2026-11-16 측정, 엔진의 HDR 수정 전 값이라 다시 재야 함 — [todo.md](todo.md); `HighlightSurvivalTests`): 엔진의 큐브 단계(`CIColorCubeWithColorSpace`)는 0~1 밖의 값을 늘리지 않습니다. 그래서 필터에 따라 HDR 하이라이트와 sRGB 밖의 색이 눌립니다. 예: Seoul은 PQ 사진의 SDR 흰색 2배 → 0.94, P3 초록이 sRGB 안으로 들어옴. Jeju는 하이라이트와 색역을 유지, Sapporo는 하이라이트는 유지하고 색역은 바뀜. Original(필터 없음)은 HDR과 넓은 색역을 그대로 지킵니다. 고치려면 BOKKI CAM 엔진에서 큐브 단계의 extrapolate/확장 범위 처리를 정해야 합니다.
+HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`): PQ 사진의 SDR 흰색 2배(1.97)는 Original 1.95, Seoul 1.89, Jeju 2.01, Sapporo 1.95로 남습니다. P3 초록은 Original·Seoul·Jeju에서 sRGB 밖에 남고(Jeju는 파랑 값이 바뀜), Sapporo에서는 sRGB 안으로 들어옵니다. 다른 룩은 재지 않았습니다.
 
 ## 영상 (`VideoFilter*`)
 
