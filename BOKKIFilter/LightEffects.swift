@@ -24,6 +24,35 @@ struct LightEffects: Equatable, Codable, Sendable {
     var glitter: CameraGlitter?
     /// The blur of the chosen part and of the rest (the app's own, Core Image).
     var blur: LayerBlur?
+    /// Where each effect lies when a part is chosen (대표 2026-11-26): by `Effect` raw value, `Place` raw value. Missing is the
+    /// whole picture. Kept as text so a value from a newer app, or a broken one, reads as "whole" instead of failing.
+    var places: [String: String]?
+
+    /// The effects that can lie on one part. The blur has its own two layers; the date stamp is text in a corner.
+    enum Effect: String, CaseIterable, Sendable {
+        case streak, star, sunRays, flare, glitter, bokeh, prism, glow, haze, leak, damage
+    }
+
+    /// The whole picture, the part chosen with the cut-out tools, or everything else.
+    enum Place: String, CaseIterable, Sendable {
+        case whole, chosen, rest
+
+        var title: String {
+            switch self {
+            case .whole: "Whole picture"
+            case .chosen: "Chosen part"
+            case .rest: "Everything else"
+            }
+        }
+    }
+
+    func place(of effect: Effect) -> Place { places?[effect.rawValue].flatMap(Place.init(rawValue:)) ?? .whole }
+
+    mutating func setPlace(_ place: Place, of effect: Effect) {
+        var all = places ?? [:]
+        all[effect.rawValue] = place == .whole ? nil : place.rawValue
+        places = all.isEmpty ? nil : all
+    }
 
     static let off = LightEffects()
 
@@ -50,14 +79,32 @@ struct LightEffects: Equatable, Codable, Sendable {
         let h = haze.map { "h\($0.amount),\($0.colour),\($0.gradient),\($0.softness)" } ?? "-"
         let i = glitter.map { "i\($0.density),\($0.size),\($0.threshold),\($0.points),\($0.intensity),\($0.seed)" } ?? "-"
         let z = blur?.key ?? "-"
-        return [s, t, r, f, b, l, p, d, a, g, h, i, z].joined(separator: "|")
+        let w = Effect.allCases.filter { place(of: $0) != .whole }.map { "\($0.rawValue)=\(place(of: $0).rawValue)" }.joined(separator: ",")
+        return [s, t, r, f, b, l, p, d, a, g, h, i, z, w].joined(separator: "|")
     }
 
     /// The values the sliders can make: a stored or typed value is brought inside what the engine takes.
     var sanitized: LightEffects {
         LightEffects(streak: streak?.normalized, star: star?.normalized, sunRays: sunRays?.normalized, flare: flare?.normalized,
                      bokeh: bokeh?.normalized, leak: leak?.normalized, prism: prism?.normalized, damage: damage?.normalized,
-                     dateStamp: dateStamp?.normalized, glow: glow?.normalized, haze: haze?.normalized, glitter: glitter?.normalized, blur: blur?.normalized)
+                     dateStamp: dateStamp?.normalized, glow: glow?.normalized, haze: haze?.normalized, glitter: glitter?.normalized, blur: blur?.normalized,
+                     places: cleanPlaces)
+    }
+
+    /// Only known effects with a part other than the whole picture.
+    private var cleanPlaces: [String: String]? {
+        let kept = Effect.allCases.reduce(into: [String: String]()) { all, e in
+            let p = place(of: e)
+            if p != .whole { all[e.rawValue] = p.rawValue }
+        }
+        return kept.isEmpty ? nil : kept
+    }
+
+    /// The effects as they travel without a picture (the market): no part is chosen there, so every effect is on the whole.
+    var withoutPlaces: LightEffects {
+        var copy = self
+        copy.places = nil
+        return copy
     }
 
     /// What a picture brings to its effects: the chosen part of a cut-out (white; the bokeh's background blur leaves it sharp,
@@ -69,22 +116,44 @@ struct LightEffects: Equatable, Codable, Sendable {
     }
 
     /// Haze and the lens first (they are the air and the glass), then the lights, then what is on the film, the date last.
+    /// With a chosen part, the effects of the chosen part and of everything else are drawn on two copies and joined along the
+    /// cut-out's soft edge (its Blend width); effects on the whole picture are on both. Without one, every effect is on the whole.
     func apply(to image: CIImage, canvas: CGRect, context: Context = Context()) -> CIImage {
         var out = image
         if let blur, !blur.isEmpty { out = blur.apply(to: out, canvas: canvas, keep: context.keep) }
-        if let haze, !haze.isEmpty { out = haze.apply(to: out, canvas: canvas, keep: context.keep) }
-        if let bokeh, !bokeh.isEmpty { out = bokeh.apply(to: out, canvas: canvas, keep: context.keep) }
-        if let glow, !glow.isEmpty { out = glow.apply(to: out, canvas: canvas) }
-        if let sunRays, !sunRays.isEmpty { out = sunRays.apply(to: out, canvas: canvas) }
-        if let flare, !flare.isEmpty { out = flare.apply(to: out, canvas: canvas) }
-        if let streak, !streak.isEmpty { out = streak.apply(to: out, canvas: canvas) }
-        if let star, !star.isEmpty { out = star.apply(to: out, canvas: canvas) }
-        if let glitter, !glitter.isEmpty { out = glitter.apply(to: out, canvas: canvas) }
-        if let prism, !prism.isEmpty { out = prism.apply(to: out, canvas: canvas) }
-        if let leak, !leak.isEmpty { out = leak.apply(to: out, canvas: canvas) }
-        if let damage, !damage.isEmpty { out = damage.apply(to: out, canvas: canvas, faces: context.faces) }
+        let all = steps(canvas: canvas, context: context)
+        func run(_ chosen: [(Effect, (CIImage) -> CIImage)], on start: CIImage) -> CIImage { chosen.reduce(start) { $1.1($0) } }
+        if let keep = context.keep, all.contains(where: { place(of: $0.0) != .whole }) {
+            let inside = run(all.filter { place(of: $0.0) != .rest }, on: out)
+            let outside = run(all.filter { place(of: $0.0) != .chosen }, on: out)
+            out = inside.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: outside, kCIInputMaskImageKey: keep])
+                .cropped(to: canvas)
+        } else {
+            out = run(all, on: out)
+        }
         if let dateStamp { out = dateStamp.apply(to: out, canvas: canvas, date: context.date.date, timeZone: context.date.timeZone) }
         return out
+    }
+
+    /// The effects that are on, in the order they are drawn.
+    private func steps(canvas: CGRect, context: Context) -> [(Effect, (CIImage) -> CIImage)] {
+        var steps: [(Effect, (CIImage) -> CIImage)] = []
+        // Haze and the bokeh's background blur keep off the chosen part, except when they are put on that part: then they are
+        // drawn in full there (the bokeh's background blur has no background to blur).
+        let hazeKeep = place(of: .haze) == .chosen ? nil : context.keep
+        let bokehKeep = place(of: .bokeh) == .chosen ? nil : context.keep
+        if let haze, !haze.isEmpty { steps.append((.haze, { haze.apply(to: $0, canvas: canvas, keep: hazeKeep) })) }
+        if let bokeh, !bokeh.isEmpty { steps.append((.bokeh, { bokeh.apply(to: $0, canvas: canvas, keep: bokehKeep) })) }
+        if let glow, !glow.isEmpty { steps.append((.glow, { glow.apply(to: $0, canvas: canvas) })) }
+        if let sunRays, !sunRays.isEmpty { steps.append((.sunRays, { sunRays.apply(to: $0, canvas: canvas) })) }
+        if let flare, !flare.isEmpty { steps.append((.flare, { flare.apply(to: $0, canvas: canvas) })) }
+        if let streak, !streak.isEmpty { steps.append((.streak, { streak.apply(to: $0, canvas: canvas) })) }
+        if let star, !star.isEmpty { steps.append((.star, { star.apply(to: $0, canvas: canvas) })) }
+        if let glitter, !glitter.isEmpty { steps.append((.glitter, { glitter.apply(to: $0, canvas: canvas) })) }
+        if let prism, !prism.isEmpty { steps.append((.prism, { prism.apply(to: $0, canvas: canvas) })) }
+        if let leak, !leak.isEmpty { steps.append((.leak, { leak.apply(to: $0, canvas: canvas) })) }
+        if let damage, !damage.isEmpty { steps.append((.damage, { damage.apply(to: $0, canvas: canvas, faces: context.faces) })) }
+        return steps
     }
 
     /// Where the date stamp's text sits on `canvas` (Core Image coordinates), so the free watermark can keep clear of it.

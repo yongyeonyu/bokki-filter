@@ -166,4 +166,61 @@ struct LightEffectsTests {
         model.openLight()
         #expect(model.showsPaywall && !model.showsLight)
     }
+
+    // MARK: Where an effect lies (2026-11-26)
+
+    @Test func aPlaceIsKeptPerEffectAndTheWholePictureIsNotStored() throws {
+        var light = LightEffects(star: .default, haze: .default)
+        #expect(light.place(of: .star) == .whole && light.places == nil)
+        let whole = light.key
+        light.setPlace(.rest, of: .star)
+        #expect(light.place(of: .star) == .rest && light.place(of: .haze) == .whole)
+        #expect(light.key != whole, "a new place draws again")
+        light.setPlace(.chosen, of: .haze)
+        #expect(try JSONDecoder().decode(LightEffects.self, from: JSONEncoder().encode(light)) == light)
+        light.setPlace(.whole, of: .star)
+        light.setPlace(.whole, of: .haze)
+        #expect(light.places == nil && light.key == whole)
+    }
+
+    @Test func anUnknownPlaceReadsAsTheWholePictureAndTheMarketDropsPlaces() throws {
+        let odd = try JSONDecoder().decode(LightEffects.self, from: Data(#"{"star":{"points":4,"angleDegrees":0,"length":0.3,"intensity":0.5},"places":{"star":"moon","nope":"rest","glow":"chosen"}}"#.utf8))
+        #expect(odd.place(of: .star) == .whole && odd.place(of: .glow) == .chosen)
+        #expect(odd.sanitized.places == ["glow": "chosen"], "only known effects with a real place")
+        var light = LightEffects(star: .default)
+        light.setPlace(.chosen, of: .star)
+        let data = try EditorModel.marketRecipe(CameraLUTRecipe(warmth: 0.03), finish: nil, light: light)
+        #expect(!String(decoding: data, as: UTF8.self).contains(#""places""#))
+    }
+
+    /// Haze on a plain grey picture whose left half is the chosen part: on "Everything else" the left half stays as it came and
+    /// the right half changes; on "Chosen part" the other way round; with no part chosen, the place is ignored.
+    @Test func anEffectLiesOnlyOnItsPart() {
+        let extent = CGRect(x: 0, y: 0, width: 400, height: 300)
+        let grey = CIImage(color: CIColor(red: 0.3, green: 0.4, blue: 0.5)).cropped(to: extent)
+        let keep = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 200, height: 300))
+            .composited(over: CIImage(color: .black)).cropped(to: extent)
+        let context = CIContext()
+        func pixel(_ image: CIImage, x: Int) -> [UInt8] {
+            var p = [UInt8](repeating: 0, count: 4)
+            context.render(image, toBitmap: &p, rowBytes: 4, bounds: CGRect(x: x, y: 150, width: 1, height: 1), format: .RGBA8,
+                           colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            return p
+        }
+        // The blend through the mask may round by one step.
+        func same(_ a: [UInt8], _ b: [UInt8]) -> Bool { zip(a, b).allSatisfy { abs(Int($0) - Int($1)) <= 1 } }
+        var light = LightEffects(haze: CameraHaze(amount: 0.8, colour: 0.5, gradient: 0, softness: 0.5))
+        let left = pixel(grey, x: 50), right = pixel(grey, x: 350)
+        let everywhere = light.apply(to: grey, canvas: extent)
+        #expect(!same(pixel(everywhere, x: 350), right), "haze shows on a plain picture")
+        light.setPlace(.rest, of: .haze)
+        let onRest = light.apply(to: grey, canvas: extent, context: .init(keep: keep))
+        #expect(same(pixel(onRest, x: 50), left))
+        #expect(!same(pixel(onRest, x: 350), right))
+        light.setPlace(.chosen, of: .haze)
+        let onChosen = light.apply(to: grey, canvas: extent, context: .init(keep: keep))
+        #expect(same(pixel(onChosen, x: 350), right))
+        #expect(!same(pixel(onChosen, x: 50), left))
+        #expect(!same(pixel(light.apply(to: grey, canvas: extent), x: 350), right), "no part chosen: the whole picture")
+    }
 }

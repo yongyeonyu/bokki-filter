@@ -53,6 +53,56 @@ final class ProToolsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["bokki.filter.cutout"].waitForExistence(timeout: 5))
     }
 
+    /// With a part chosen, each light effect can lie on the whole picture, the chosen part, or everything else (2026-11-26).
+    /// Without one, the choice is not shown.
+    func testALightEffectCanLieOnTheChosenPartOrEverythingElse() {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]
+        app.launch()
+        let light = app.buttons["bokki.filter.light"]
+        XCTAssertTrue(light.waitForExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["bokki.filter.favorite"].waitForExistence(timeout: 60), "the look is chosen")
+        // Nothing chosen yet: Stars has no place to pick.
+        light.tap()
+        let stars = app.switches["bokki.filter.light.stars"]
+        XCTAssertTrue(stars.waitForExistence(timeout: 10))
+        stars.tap()
+        XCTAssertTrue(app.sliders["bokki.filter.light.stars.length"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["bokki.filter.light.stars.place.rest"].exists)
+        app.buttons["bokki.filter.light.done"].tap()
+        // Paint a part with the brush.
+        let cutout = app.buttons["bokki.filter.cutout"]
+        XCTAssertTrue(cutout.waitForExistence(timeout: 10))
+        cutout.tap()
+        let canvas = app.descendants(matching: .any)["bokki.filter.cutout.canvas"]
+        XCTAssertTrue(canvas.waitForExistence(timeout: 10))
+        app.segmentedControls["bokki.filter.cutout.tool"].buttons["Brush"].tap()
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.6)))
+        XCTAssertTrue(app.buttons["bokki.filter.cutout.clear"].isEnabled, "something is chosen")
+        app.buttons["bokki.filter.cutout.done"].tap()
+        // Now Stars offers the three places, starting on the whole picture.
+        XCTAssertTrue(light.waitForExistence(timeout: 10))
+        light.tap()
+        let fold = app.buttons["bokki.filter.light.stars.fold"]
+        XCTAssertTrue(fold.waitForExistence(timeout: 10))
+        let whole = app.buttons["bokki.filter.light.stars.place.whole"]
+        if !whole.waitForExistence(timeout: 2) { fold.tap() }
+        XCTAssertTrue(whole.waitForExistence(timeout: 5))
+        XCTAssertTrue(whole.isSelected)
+        let rest = app.buttons["bokki.filter.light.stars.place.rest"]
+        XCTAssertTrue(rest.exists && app.buttons["bokki.filter.light.stars.place.chosen"].exists)
+        rest.tap()
+        XCTAssertTrue(rest.isSelected)
+        XCTAssertFalse(whole.isSelected)
+        sleep(2)
+        attach(app, "stars-everything-else")
+        app.buttons["bokki.filter.light.stars.place.chosen"].tap()
+        XCTAssertTrue(app.buttons["bokki.filter.light.stars.place.chosen"].isSelected)
+        sleep(2)
+        attach(app, "stars-chosen-part")
+    }
+
     func testTappingAThingInTheCutOutChoosesItWithMobileSAM() throws {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]

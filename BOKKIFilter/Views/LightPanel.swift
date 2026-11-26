@@ -108,7 +108,7 @@ struct LightPanel: View {
     // MARK: Trail
 
     private var trail: some View {
-        section("Trails", isOn: toggle(\.streak, CameraLightStreak.default), id: "trails") {
+        section("Trails", isOn: toggle(\.streak, CameraLightStreak.default), id: "trails", place: .streak) {
             if model.light.streak != nil {
                 field(\.streak, \.angleDegrees, "Angle", 0...360, id: "trails.angle", unit: "°")
                 field(\.streak, \.length, "Length", 0...CameraLightStreak.maximumLength, id: "trails.length")
@@ -121,7 +121,7 @@ struct LightPanel: View {
     // MARK: Star
 
     private var star: some View {
-        section("Stars", isOn: toggle(\.star, CameraStarlight.default), id: "stars") {
+        section("Stars", isOn: toggle(\.star, CameraStarlight.default), id: "stars", place: .star) {
             if let star = model.light.star {
                 Picker("Rays", selection: Binding(get: { star.points }, set: { model.light.star?.points = $0 })) {
                     ForEach(CameraStarlight.allowedPoints, id: \.self) { Text("\($0)").tag($0) }
@@ -140,7 +140,7 @@ struct LightPanel: View {
     // MARK: Sun rays
 
     private var sunRays: some View {
-        section("Sun rays", isOn: toggle(\.sunRays, CameraSunRays.default), id: "sunrays") {
+        section("Sun rays", isOn: toggle(\.sunRays, CameraSunRays.default), id: "sunrays", place: .sunRays) {
             if model.light.sunRays != nil {
                 position(\.sunRays, center: model.light.sunRays?.center, id: "sunrays") { $0.center = $1 }
                 field(\.sunRays, \.length, "Length", CameraSunRays.ranges["length"], id: "sunrays.length")
@@ -154,7 +154,7 @@ struct LightPanel: View {
     // MARK: Flare
 
     private var flare: some View {
-        section("Lens flare", isOn: toggle(\.flare, CameraLensFlare.default), id: "flare") {
+        section("Lens flare", isOn: toggle(\.flare, CameraLensFlare.default), id: "flare", place: .flare) {
             if let flare = model.light.flare {
                 position(\.flare, center: flare.center, id: "flare") { $0.center = $1 }
                 let ghosts = CameraLensFlare.ranges["ghosts"] ?? 0...8
@@ -255,7 +255,7 @@ struct LightPanel: View {
     private static let shapeTitles: [CameraBokeh.Shape: String] = [.circle: "Circle", .hexagon: "Hexagon", .heart: "Heart", .star: "Star"]
 
     private var bokeh: some View {
-        section("Bokeh", isOn: toggle(\.bokeh, CameraBokeh.default), id: "bokeh") {
+        section("Bokeh", isOn: toggle(\.bokeh, CameraBokeh.default), id: "bokeh", place: .bokeh) {
             if let bokeh = model.light.bokeh {
                 Picker("Shape", selection: Binding(get: { bokeh.shape }, set: { model.light.bokeh?.shape = $0 })) {
                     ForEach(CameraBokeh.Shape.allCases, id: \.self) { Text(Self.shapeTitles[$0] ?? $0.rawValue).tag($0) }
@@ -282,7 +282,7 @@ struct LightPanel: View {
     // MARK: Light leak
 
     private var leak: some View {
-        section("Light leak", isOn: toggle(\.leak, CameraLightLeak.default), id: "leak") {
+        section("Light leak", isOn: toggle(\.leak, CameraLightLeak.default), id: "leak", place: .leak) {
             if model.light.leak != nil {
                 field(\.leak, \.edge, "Where", CameraLightLeak.ranges["edge"], id: "leak.edge")
                 field(\.leak, \.size, "Size", CameraLightLeak.ranges["size"], id: "leak.size")
@@ -303,7 +303,7 @@ struct LightPanel: View {
     // MARK: Glitter
 
     private var glitter: some View {
-        section("Glitter", isOn: toggle(\.glitter, CameraGlitter.default), id: "glitter") {
+        section("Glitter", isOn: toggle(\.glitter, CameraGlitter.default), id: "glitter", place: .glitter) {
             if let glitter = model.light.glitter {
                 Picker("Rays", selection: Binding(get: { glitter.points }, set: { model.light.glitter?.points = $0 })) {
                     ForEach(CameraGlitter.allowedPoints, id: \.self) { Text("\($0)").tag($0) }
@@ -323,7 +323,7 @@ struct LightPanel: View {
     // MARK: Prism
 
     private var prism: some View {
-        section("Prism", isOn: toggle(\.prism, CameraPrism.default), id: "prism") {
+        section("Prism", isOn: toggle(\.prism, CameraPrism.default), id: "prism", place: .prism) {
             if model.light.prism != nil {
                 field(\.prism, \.split, "Split", CameraPrism.ranges["split"], id: "prism.split")
                 field(\.prism, \.angle, "Direction", CameraPrism.ranges["angle"], id: "prism.angle", unit: "°")
@@ -336,7 +336,7 @@ struct LightPanel: View {
     // MARK: Glow
 
     private var glow: some View {
-        section("Glow", isOn: toggle(\.glow, CameraGlow.default), id: "glow") {
+        section("Glow", isOn: toggle(\.glow, CameraGlow.default), id: "glow", place: .glow) {
             if let glow = model.light.glow {
                 Picker("Kind", selection: Binding(get: { glow.mode }, set: { model.light.glow?.mode = $0 })) {
                     Text("Diffusion").tag(CameraGlowMode.diffusion)
@@ -358,7 +358,7 @@ struct LightPanel: View {
     // MARK: Haze
 
     private var haze: some View {
-        section("Haze", isOn: toggle(\.haze, CameraHaze.default), id: "haze") {
+        section("Haze", isOn: toggle(\.haze, CameraHaze.default), id: "haze", place: .haze) {
             if model.light.haze != nil {
                 field(\.haze, \.amount, "Amount", CameraHaze.ranges["amount"], id: "haze.amount")
                 field(\.haze, \.colour, "Blue to warm", CameraHaze.ranges["colour"], id: "haze.colour")
@@ -375,7 +375,7 @@ struct LightPanel: View {
     // MARK: Dust and scratches
 
     private var damage: some View {
-        section("Dust and scratches", isOn: toggle(\.damage, CameraFilmDamage.default), id: "damage") {
+        section("Dust and scratches", isOn: toggle(\.damage, CameraFilmDamage.default), id: "damage", place: .damage) {
             if model.light.damage != nil {
                 field(\.damage, \.dust, "Dust", CameraFilmDamage.ranges["dust"], id: "damage.dust")
                 field(\.damage, \.scratches, "Scratches", CameraFilmDamage.ranges["scratches"], id: "damage.scratches")
@@ -520,7 +520,8 @@ struct LightPanel: View {
 
     /// One effect: its name and switch on a line; when it is on and open, its controls under it. Switching one on opens it and
     /// folds the one that was open; a tap on the name of one that is on opens or folds it.
-    private func section<Content: View>(_ title: String, isOn: Binding<Bool>, id: String, @ViewBuilder content: () -> Content) -> some View {
+    private func section<Content: View>(_ title: String, isOn: Binding<Bool>, id: String, place: LightEffects.Effect? = nil,
+                                        @ViewBuilder content: () -> Content) -> some View {
         let expanded = isOn.wrappedValue && open == id
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -550,12 +551,40 @@ struct LightPanel: View {
                 .accessibilityIdentifier("bokki.filter.light.\(id)")
             }
             if expanded {
-                VStack(alignment: .leading, spacing: 2) { content() }
+                VStack(alignment: .leading, spacing: 2) {
+                    if let place, !isMovie, model.activeCutout != nil { placePicker(place, id: id) }
+                    content()
+                }
                     .padding(.bottom, 4)
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 2)
         .background(Color.white.opacity(0.7), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    /// Where an effect lies once a part is chosen (대표 2026-11-26): the whole picture, the chosen part, or everything else.
+    /// The two parts meet along the cut-out's Blend width.
+    private func placePicker(_ effect: LightEffects.Effect, id: String) -> some View {
+        let current = model.light.place(of: effect)
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 5) {
+                ForEach(LightEffects.Place.allCases, id: \.self) { place in
+                    let on = current == place
+                    Button { model.light.setPlace(place, of: effect) } label: {
+                        Text(place.title).font(Self.buttonFont).lineLimit(1)
+                            .foregroundStyle(on ? Color.white : Style.ink)
+                            .padding(.horizontal, 9).frame(minHeight: 44)
+                            .background(on ? Style.rose : Color.black.opacity(0.06), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .accessibilityIdentifier("bokki.filter.light.\(id).place.\(place.rawValue)")
+                }
+            }
+        }
+        .padding(.bottom, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Where")
     }
 
     /// One number on one row: the name, the slider, the value. The name column has one width so the sliders line up.
