@@ -160,6 +160,15 @@ final class MaskCanvas {
         context.restoreGState()
     }
 
+    /// Takes a mask picture (any size) away from what is chosen: as chosen as before, less the share the picture is white.
+    func subtract(from source: CGImage) {
+        context.saveGState()
+        context.clip(to: CGRect(x: 0, y: 0, width: width, height: height), mask: source)
+        context.setFillColor(gray: 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.restoreGState()
+    }
+
     func clear() {
         context.setFillColor(gray: 0, alpha: 1)
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
@@ -360,13 +369,19 @@ enum VisionCutout {
     enum Failure: Error { case nothingFound }
 
     /// A grey mask picture the size of `image` (white: the subject). Slow: call it off the main actor.
-    static func subject(in image: CIImage, tap: CGPoint? = nil) throws -> CGImage {
+    /// A tap on no instance answers with every one of them; with `onlyTapped` it finds nothing (taking away must never take
+    /// away everything).
+    static func subject(in image: CIImage, tap: CGPoint? = nil, onlyTapped: Bool = false) throws -> CGImage {
         let request = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(ciImage: image, options: [:])
         try handler.perform([request])
         guard let found = request.results?.first, !found.allInstances.isEmpty else { throw Failure.nothingFound }
         var chosen = found.allInstances
-        if let tap, let index = instance(at: tap, in: found), index > 0 { chosen = IndexSet(integer: index) }
+        if let tap, let index = instance(at: tap, in: found), index > 0 {
+            chosen = IndexSet(integer: index)
+        } else if onlyTapped {
+            throw Failure.nothingFound
+        }
         let buffer = try found.generateScaledMaskForImage(forInstances: chosen, from: handler)
         let mask = CIImage(cvPixelBuffer: buffer)
         guard let output = MaskEdges.context.createCGImage(mask, from: mask.extent, format: .L8, colorSpace: nil) else { throw Failure.nothingFound }

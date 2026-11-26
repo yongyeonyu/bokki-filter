@@ -7,6 +7,8 @@ extension EditorModel {
         guard requirePro(), photo != nil, video == nil else { return }
         if cutoutCanvas == nil, let size = photo?.preview.extent.size { cutoutCanvas = MaskCanvas(shape: size) }
         if cutout == nil, let image = cutoutCanvas?.image { cutout = Cutout(mask: image) }
+        // Each visit starts with taps adding: taking away is asked for, never left over.
+        cutoutDesk.pickRemoves = false
         showsCutout = true
     }
 
@@ -16,6 +18,7 @@ extension EditorModel {
         lightLayer = .whole
         cutoutCanvas = nil
         cutoutOverlay = nil
+        layerCoverageCache = nil
         samCache = nil
         if cutoutStroking { cutoutStroking = false; dragging = false }
         MaskEdges.brightnessCache.removeAll()
@@ -263,7 +266,13 @@ extension EditorModel {
         !share.isFinite || share <= 0.0005 || share > 0.995
     }
 
+    nonisolated static let nothingToRemoveText = "Nothing chosen was found there. Take it away with Erase."
+
+    /// Whether taking a thing away changed the choice enough to be a step of its own.
+    nonisolated static func removedSomething(before: Double, after: Double) -> Bool { before - after > 0.0005 }
+
     /// Everything that stands out, or the one thing under `tap`, joins the cut-out (with no tap the cut-out is replaced).
+    /// With Pick on Remove the tapped thing leaves the cut-out instead.
     func selectSubject(at tap: CGPoint? = nil) async {
         guard let photo, let canvas = cutoutCanvas else { return }
         let image = photo.preview
@@ -272,26 +281,41 @@ extension EditorModel {
         let cached = samCache?.key == key ? samCache?.embedding : nil
         let size = (canvas.width, canvas.height)
         let sensitivity = pickSensitivity
+        let removing = tap != nil && cutoutDesk.pickRemoves
         let attempt: (found: CGImage?, embedding: MobileSAM.Embedding?) = await Task.detached(priority: .userInitiated) {
             if let tap, MobileSAM.isAvailable {
                 do {
                     let embedding = try cached ?? MobileSAM.shared.embed(image)
                     let coarse = try MobileSAM.shared.mask(at: tap, in: embedding, sensitivity: sensitivity)
                     // An empty answer is the model failing, not "nothing there": Apple's subject finder answers instead.
-                    guard !Self.isEmptyMask(coarse) else { return (try? VisionCutout.subject(in: image, tap: tap), embedding) }
+                    guard !Self.isEmptyMask(coarse) else { return (try? VisionCutout.subject(in: image, tap: tap, onlyTapped: removing), embedding) }
                     // The model's outline is a quarter of its square: the photo's own edges place it exactly.
                     return (MaskEdges.refine(coarse, guide: image, width: size.0, height: size.1) ?? coarse, embedding)
                 } catch {
-                    return (try? VisionCutout.subject(in: image, tap: tap), nil)
+                    return (try? VisionCutout.subject(in: image, tap: tap, onlyTapped: removing), nil)
                 }
             }
-            return (try? VisionCutout.subject(in: image, tap: tap), nil)
+            return (try? VisionCutout.subject(in: image, tap: tap, onlyTapped: removing), nil)
         }.value
         if let embedding = attempt.embedding { samCache = (key, embedding) }
         let found = attempt.found
         guard self.photo?.source === photo.source, canvas === cutoutCanvas else { return }
         guard let found else {
-            message = "No subject was found. Paint the part you want with the brush."
+            message = removing ? Self.nothingToRemoveText : "No subject was found. Paint the part you want with the brush."
+            return
+        }
+        if removing {
+            guard let before = canvas.image else { return }
+            let share = canvas.coverage
+            canvas.subtract(from: found)
+            guard Self.removedSomething(before: share, after: canvas.coverage) else {
+                canvas.set(from: before)
+                message = Self.nothingToRemoveText
+                return
+            }
+            cutoutHistory.record(before)
+            lastColourPick = nil
+            commitCutout()
             return
         }
         recordCutoutStep()

@@ -118,7 +118,31 @@ struct CutoutStylePanel: View {
             }
             .disabled(off)
             .opacity(off ? 0.4 : 1)
+            // Only the shadow has a direction; the row keeps its place for the others.
+            angle(current)
+                .disabled(current.style != .shadow)
+                .opacity(current.style == .shadow ? 1 : 0.4)
         }
+    }
+
+    private func angle(_ current: CutoutOutline) -> some View {
+        HStack(spacing: 8) {
+            label("Angle")
+            Slider(value: Binding(get: { current.angle }, set: { model.cutoutStyle.outline.angle = $0 }),
+                   in: CutoutOutline.angleRange, step: 5, onEditingChanged: { model.dragging = $0 })
+                .tint(Style.rose)
+                .accessibilityLabel("Shadow angle")
+                .accessibilityValue("\(Int(current.angle.rounded())) degrees")
+                .accessibilityIdentifier("bokki.filter.light.cutout.outline.angle")
+            // Where the shadow falls.
+            Image(systemName: "arrow.right")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Style.ink)
+                .rotationEffect(.degrees(current.angle))
+                .frame(width: 42, alignment: .trailing)
+                .accessibilityHidden(true)
+        }
+        .frame(height: 32)
     }
 
     private static func name(_ style: CutoutOutline.Style) -> String {

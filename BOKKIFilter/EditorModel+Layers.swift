@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// The layers of a photo in the light panel (대표 2026-11-26, like a layer app): the whole picture, and the two the Lasso
@@ -39,6 +40,17 @@ extension EditorModel {
     var shownLightLayer: LightLayer { Self.shownLayer(lightLayer, hasPart: activeCutout != nil && video == nil) }
 
     nonisolated static func shownLayer(_ wanted: LightLayer, hasPart: Bool) -> LightLayer { hasPart ? wanted : .whole }
+
+    /// What the Selected layer covers (`CutoutStyle.coverage`), made again only when the part or its outline changes.
+    func layerCoverage() -> CGImage? {
+        guard let cutout = activeCutout else { return nil }
+        let outline = cutout.style.outline
+        let key = "\(cutout.feather),\(outline.style.rawValue),\(outline.width),\(outline.angle)"
+        if let cache = layerCoverageCache, cache.mask === cutout.mask, cache.key == key { return cache.image }
+        let image = cutout.style.coverage(cutout)
+        layerCoverageCache = (cutout.mask, key, image)
+        return image
+    }
 
     /// The effects of the shown layer, for the panel to read and change: the whole picture's (with its blur and date stamp),
     /// or a separated layer's own.

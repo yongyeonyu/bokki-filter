@@ -2,8 +2,8 @@ import CameraLUTRender
 import SwiftUI
 
 /// Separates the photo into two layers (대표 2026-11-26): tap a thing, draw a loop round it, paint with the brush, take away
-/// with the eraser. Two fingers zoom and move the picture for fine work. The picture shows the chosen part in red; below is the
-/// width of the join. Each layer's look and light effects are given in the light panel, not here.
+/// with the eraser. Two fingers zoom and move the picture for fine work. The picture shows the chosen part in red; the switches are
+/// above it and the sliders below. Each layer's look and light effects are given in the light panel, not here.
 struct CutoutSheet: View {
     @Bindable var model: EditorModel
     @Environment(\.dismiss) private var dismiss
@@ -11,7 +11,7 @@ struct CutoutSheet: View {
 
     var body: some View {
         @Bindable var desk = model.cutoutDesk
-        VStack(spacing: 12) {
+        VStack(spacing: 8) {
             HStack {
                 Button { Task { desk.working = true; await model.selectSubject(); desk.working = false } } label: { Text("Subject") }
                     .disabled(desk.working)
@@ -21,12 +21,13 @@ struct CutoutSheet: View {
             }
             .font(.system(.subheadline, design: .rounded))
             .frame(minHeight: 44)
-            // The tools right under Subject and Done, the picture under them (대표 2026-11-26).
-            CutoutToolControls(model: model, id: "bokki.filter.cutout")
+            // The switches above the picture, the sliders under it (대표 2026-11-26).
+            CutoutToolSwitches(model: model, id: "bokki.filter.cutout")
             canvas
+            CutoutToolSliders(model: model, id: "bokki.filter.cutout")
         }
         .padding(.horizontal, 20)
-        .padding(.bottom, 12)
+        .padding(.bottom, 4)
         .background(Style.paper)
         .tint(Style.rose)
         .presentationDetents([.large])

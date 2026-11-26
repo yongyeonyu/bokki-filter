@@ -32,6 +32,8 @@ struct PictureSurface: View {
                     Image(uiImage: shown)
                         .resizable()
                         .scaledToFit()
+                        .modifier(shownLayerOnly)
+                        .accessibilityValue(shownLayerValue)
                         .accessibilityIdentifier("bokki.filter.picture")
                 } else if model.photo == nil, model.importProgress == nil {
                     AddPictureButton(model: model)
@@ -117,6 +119,18 @@ struct PictureSurface: View {
         })
     }
 
+    // MARK: Layers
+
+    /// With Selected or Background picked, the picture shows that layer alone (대표 2026-11-26).
+    private var shownLayerOnly: LayerOnly {
+        let layer = model.shownLightLayer
+        return LayerOnly(layer: layer, coverage: layer == .whole ? nil : model.layerCoverage())
+    }
+
+    private var shownLayerValue: String {
+        model.shownLightLayer == .whole ? "" : "\(model.shownLightLayer.title) layer only"
+    }
+
     // MARK: Split compare
 
     /// The picture's own rectangle inside the surface; the pictures are fitted, so the line must not use the whole surface.
@@ -136,6 +150,7 @@ struct PictureSurface: View {
         ZStack {
             // One picture to the eye and to VoiceOver: the two layers are not two pictures.
             Image(uiImage: graded).resizable().frame(width: rect.width, height: rect.height)
+                .accessibilityValue(shownLayerValue)
                 .accessibilityIdentifier("bokki.filter.picture")
             Image(uiImage: original).resizable().frame(width: rect.width, height: rect.height)
                 .accessibilityHidden(true)
@@ -144,6 +159,7 @@ struct PictureSurface: View {
                 }
         }
         .frame(width: rect.width, height: rect.height)
+        .modifier(shownLayerOnly)
         .position(x: rect.midX, y: rect.midY)
     }
 

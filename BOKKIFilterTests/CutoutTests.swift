@@ -178,8 +178,16 @@ struct CutoutModelTests {
 
     @Test func theLayerPreviewsShrinkOnALowPictureButStayTappable() {
         #expect(LayerThumbnails.side(for: 500) == 56)
-        #expect(LayerThumbnails.side(for: 160) == (160.0 - 12) / 3)
+        #expect(LayerThumbnails.side(for: 100) == (100.0 - 6) / 2)
         #expect(LayerThumbnails.side(for: 60) == 44)
+    }
+
+    /// Two previews only; the picked one lets go back to the whole picture (대표 2026-11-26).
+    @Test func tappingThePickedLayerAgainShowsTheWholePicture() {
+        #expect(LayerThumbnails.shown == [.selected, .background])
+        #expect(LayerThumbnails.tapped(.selected, shown: .whole) == .selected)
+        #expect(LayerThumbnails.tapped(.background, shown: .selected) == .background)
+        #expect(LayerThumbnails.tapped(.background, shown: .background) == .whole)
     }
 
     @Test func theLassoLineFollowsTheFingerAndGoesWhenTheTouchIsTakenAway() async throws {
@@ -573,6 +581,52 @@ struct CutoutUndoModelTests {
         model.beginCutoutStroke()
         model.cancelCutoutStroke()
         #expect(!model.dragging)
+    }
+
+    /// Pick on Remove (대표 2026-11-26): the tapped thing leaves the choice, as one undo step; a tap that takes nothing away
+    /// leaves no step and says so.
+    @Test func pickOnRemoveTakesTheTappedThingAway() async throws {
+        try #require(MobileSAM.isAvailable)
+        let url = try #require(Bundle.main.url(forResource: "sample-photo", withExtension: "heic"))
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = Store(clock: { now }, floor: .memory(),
+                          entitlements: { Store.Entitlements(trialStart: nil, unlocked: true) }, trustedTime: { nil })
+        await store.refreshEntitlements()
+        let model = EditorModel(store: store, defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        await model.open(try Data(contentsOf: url))
+        model.openCutout()
+        #expect(!model.cutoutDesk.pickRemoves, "a visit starts on Add")
+        let person = CGPoint(x: 0.45, y: 0.55)
+        model.cutoutDesk.pickRemoves = true
+        await model.selectSubject(at: person)
+        #expect(!model.cutoutHasPixels && !model.cutoutHistory.canUndo, "nothing chosen, nothing to take away")
+        #expect(model.message == EditorModel.nothingToRemoveText)
+        model.message = nil
+        model.cutoutDesk.pickRemoves = false
+        await model.selectSubject(at: person)
+        let canvas = try #require(model.cutoutCanvas)
+        let added = canvas.coverage
+        #expect(added > 0.01)
+        model.cutoutDesk.pickRemoves = true
+        await model.selectSubject(at: person)
+        #expect(canvas.coverage < added * 0.1, "the person is gone: \(canvas.coverage) of \(added)")
+        #expect(canvas.value(at: person) < 0.1)
+        model.undoCutout()
+        #expect(abs(canvas.coverage - added) < 0.001, "one step back")
+        model.openCutout()
+        #expect(!model.cutoutDesk.pickRemoves)
+    }
+
+    @Test func takingAMaskAwayLeavesTheRest() throws {
+        let canvas = try #require(MaskCanvas(shape: CGSize(width: 100, height: 100), side: 100))
+        canvas.fillAll()
+        let part = try #require(canvas.blank())
+        part.fill(loop: [CGPoint(x: 0, y: 0), CGPoint(x: 0.5, y: 0), CGPoint(x: 0.5, y: 1), CGPoint(x: 0, y: 1)], grow: 0)
+        canvas.subtract(from: try #require(part.image))
+        #expect(canvas.value(at: CGPoint(x: 0.25, y: 0.5)) < 0.01, "the left half is taken away")
+        #expect(canvas.value(at: CGPoint(x: 0.75, y: 0.5)) > 0.99, "the right half stays")
+        #expect(EditorModel.removedSomething(before: 0.4, after: 0.2))
+        #expect(!EditorModel.removedSomething(before: 0.4, after: 0.39999))
     }
 
     @Test func aLoopRoundThePersonOfTheSamplePhotoChoosesThePersonOnly() async throws {

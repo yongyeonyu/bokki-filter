@@ -282,6 +282,7 @@ final class EditorModel {
     var cutoutOverlay: UIImage?
     /// The chosen part's outline alone, for while the filter is being adjusted (made when asked for, once per change).
     @ObservationIgnored var cutoutOutlineCache: (revision: Int, feather: Double, image: UIImage?)?
+    @ObservationIgnored var layerCoverageCache: (mask: CGImage, key: String, image: CGImage)?
     /// Undo and redo in the cut-out.
     var cutoutHistory = MaskHistory()
     var showsCutout = false

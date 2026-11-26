@@ -5,6 +5,8 @@ import SwiftUI
 @MainActor @Observable final class CutoutDesk {
     enum Tool: String, CaseIterable { case pick = "Pick", lasso = "Lasso", colour = "Colour", brush = "Brush", erase = "Erase" }
     var tool = Tool.pick
+    /// Pick: a tap takes the thing away instead of adding it.
+    var pickRemoves = false
     var brush = 0.04
     /// The Brush size slider is held: the circle is shown in the middle of the picture.
     var sizingBrush = false
@@ -77,104 +79,123 @@ import SwiftUI
     }
 }
 
-/// Clear, Undo and Redo; the tool row (Pick, Lasso, Colour, Brush, Erase); the chosen tool's own settings; Blend width. `id` is
-/// the start of the accessibility identifiers (`bokki.filter.cutout`).
-struct CutoutToolControls: View {
+/// The switches of the cut-out sheet, above the photo (대표 2026-11-26): the tool row (Pick, Lasso, Colour, Brush, Erase), and
+/// under it the chosen tool's own switch with Clear, Undo and Redo, all drawn as the same white capsules. `id` is the start of
+/// the accessibility identifiers (`bokki.filter.cutout`).
+struct CutoutToolSwitches: View {
     @Bindable var model: EditorModel
     let id: String
 
-    /// One height for every row of the tools' settings.
-    private static let rowHeight: CGFloat = 44
-
     var body: some View {
         @Bindable var desk = model.cutoutDesk
-        VStack(spacing: 12) {
-            editBar
+        VStack(spacing: 6) {
             Picker("Tool", selection: $desk.tool) {
                 ForEach(CutoutDesk.Tool.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("\(id).tool")
-            // Every tool's settings take the same two rows, so Blend width and the picture stay where they are (대표 2026-11-26).
-            VStack(spacing: 12) {
+            // One row whatever the tool, so the photo never moves.
+            HStack(spacing: 8) {
                 switch desk.tool {
                 case .pick:
-                    slider("Sensitivity", value: Binding(get: { model.pickSensitivity }, set: { model.pickSensitivity = $0 }),
-                           range: 0...1, name: "sensitivity", step: 0.5)
+                    pickModeMenu
                 case .lasso:
-                    Toggle("Magnetic", isOn: $model.magneticLasso)
-                        .font(.system(.footnote, design: .rounded))
-                        .frame(height: Self.rowHeight)
-                        .accessibilityIdentifier("\(id).magnetic")
-                    if model.magneticLasso {
-                        slider("Sensitivity", value: $model.lassoSensitivity, range: 0...1, name: "lasso-sensitivity")
-                    }
+                    magnetic
                 case .colour:
-                    colourRow(hint: model.cutoutColour == nil ? "Tap a colour in the photo." : "Tap another colour to add it.")
-                    slider("Range", value: $model.colourRange, range: 0...1, name: "colour-range",
-                           editing: { if !$0 { model.redoColourRange() } })
+                    swatch
+                    if model.cutoutColour == nil {
+                        Text("Tap a colour in the photo.").font(.system(.footnote, design: .rounded)).foregroundStyle(Style.faded)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                    }
                 case .brush, .erase:
-                    slider("Brush", value: $desk.brush, range: 0.01...0.12, name: "brush", editing: { desk.sizingBrush = $0 })
                     brushColourMenu
                 }
+                Spacer(minLength: 0)
+                editBar
             }
-            .frame(height: Self.rowHeight * 2 + 12, alignment: .top)
-            slider("Blend width", adjusts: true, value: Binding(get: { model.cutout?.feather ?? 0 }, set: { model.setBlend($0) }),
-                   range: Cutout.featherRange, name: "blend")
+            .frame(height: 44)
         }
         .tint(Style.rose)
     }
 
-    /// Clear, Undo and Redo together on the right, small (대표 2026-11-26). Each drawn smaller than its 44-point tap area.
-    private var editBar: some View {
-        let working = model.cutoutDesk.working
-        return HStack(spacing: 0) {
-            Spacer()
-            Button { model.clearCutout() } label: {
-                Label("Clear", systemImage: "xmark.circle")
-                    .font(.system(.caption, design: .rounded, weight: .semibold))
-                    .padding(.horizontal, 10).frame(height: 30)
-                    .background(Color.white.opacity(0.85), in: Capsule())
-                    .overlay(Capsule().stroke(Style.rose.opacity(0.35), lineWidth: 1))
-                    .opacity(model.cutoutHasPixels && !working ? 1 : 0.35)
-                    .padding(.horizontal, 4)
-                    .frame(minHeight: 44).contentShape(Rectangle())
+    /// What a tap with Pick does: the thing joins the choice, or leaves it.
+    private var pickModeMenu: some View {
+        let desk = model.cutoutDesk
+        let removes = desk.pickRemoves
+        return Menu {
+            Button { desk.pickRemoves = false } label: {
+                if removes { Text("Add") } else { Label("Add", systemImage: "checkmark") }
             }
-            .disabled(!model.cutoutHasPixels || working)
-            .accessibilityIdentifier("\(id).clear")
-            roundButton("arrow.uturn.backward", label: "Undo", name: "undo", enabled: model.cutoutHistory.canUndo) { model.undoCutout() }
-            roundButton("arrow.uturn.forward", label: "Redo", name: "redo", enabled: model.cutoutHistory.canRedo) { model.redoCutout() }
+            Button { desk.pickRemoves = true } label: {
+                if removes { Label("Remove", systemImage: "checkmark") } else { Text("Remove") }
+            }
+        } label: {
+            chip {
+                HStack(spacing: 6) {
+                    Image(systemName: removes ? "minus" : "plus")
+                    Text(removes ? "Remove" : "Add")
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .bold))
+                }
+            }
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(Style.rose)
+        .accessibilityLabel("Pick mode")
+        .accessibilityValue(removes ? "Remove" : "Add")
+        .accessibilityIdentifier("\(id).pick-mode")
     }
 
-    private func roundButton(_ symbol: String, label: String, name: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+    private var magnetic: some View {
+        let on = model.magneticLasso
+        return Button { model.magneticLasso.toggle() } label: {
+            chip(on: on) { Label("Magnetic", systemImage: on ? "checkmark" : "circle") }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Magnetic")
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("\(id).magnetic")
+    }
+
+    private var editBar: some View {
+        HStack(spacing: 6) {
+            editButton("xmark", title: "Clear", name: "clear", enabled: model.cutoutHasPixels) { model.clearCutout() }
+            editButton("arrow.uturn.backward", label: "Undo", name: "undo", enabled: model.cutoutHistory.canUndo) { model.undoCutout() }
+            editButton("arrow.uturn.forward", label: "Redo", name: "redo", enabled: model.cutoutHistory.canRedo) { model.redoCutout() }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func editButton(_ symbol: String, title: String? = nil, label: String? = nil, name: String, enabled: Bool,
+                            action: @escaping () -> Void) -> some View {
         let working = model.cutoutDesk.working
         return Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
-                .frame(width: 30, height: 30)
-                .background(Color.white.opacity(0.85), in: Circle())
-                .overlay(Circle().stroke(Style.rose.opacity(0.35), lineWidth: 1))
-                .opacity(enabled && !working ? 1 : 0.35)
-                .frame(width: 44, height: 44).contentShape(Rectangle())
+            chip(round: title == nil) {
+                if let title { Label(title, systemImage: symbol) } else { Image(systemName: symbol) }
+            }
+            .opacity(enabled && !working ? 1 : 0.35)
         }
         .disabled(!enabled || working)
-        .accessibilityLabel(label)
+        .accessibilityLabel(title ?? label ?? "")
         .accessibilityIdentifier("\(id).\(name)")
     }
 
-    /// The picked colour as a small round swatch (dashed when there is none yet), with a line of help.
-    private func colourRow(hint: String) -> some View {
-        HStack(spacing: 10) {
-            swatch
-            Text(hint).font(.system(.footnote, design: .rounded)).foregroundStyle(Style.faded)
-            Spacer(minLength: 0)
-        }
-        .frame(height: Self.rowHeight)
+    /// The one shape of every switch here: a white capsule with a rose edge (a circle when it holds only a mark), filled rose
+    /// while it is on. Drawn 36 points high in a 44-point tap area.
+    private func chip<Content: View>(on: Bool = false, round: Bool = false, @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .labelStyle(ChipLabelStyle())
+            .font(.system(size: 13, weight: .semibold, design: .rounded))
+            .lineLimit(1)
+            // A switch's word is never cut short; the hint beside it gives way instead.
+            .fixedSize()
+            .foregroundStyle(on ? Color.white : Style.rose)
+            .padding(.horizontal, round ? 0 : 12)
+            .frame(minWidth: 36, minHeight: 36, maxHeight: 36)
+            .background(on ? Style.rose : Color.white.opacity(0.85), in: Capsule())
+            .overlay(Capsule().stroke(Style.rose.opacity(0.35), lineWidth: 1))
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
     }
 
+    /// The picked colour as a small round swatch (dashed when there is none yet).
     private var swatch: some View {
         Group {
             if let colour = model.cutoutColour {
@@ -184,7 +205,7 @@ struct CutoutToolControls: View {
                 Circle().stroke(Style.rose.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
             }
         }
-        .frame(width: 28, height: 28)
+        .frame(width: 24, height: 24)
         .shadow(color: .black.opacity(0.2), radius: 1)
         .accessibilityHidden(true)
     }
@@ -192,59 +213,110 @@ struct CutoutToolControls: View {
     /// Brush and Erase on any colour, or only on the picked one; "Pick a colour" waits for a tap on the photo.
     private var brushColourMenu: some View {
         let desk = model.cutoutDesk
-        return HStack(spacing: 10) {
-            Menu {
-                Button { model.brushColourOnly = false; desk.pickingColour = false } label: {
-                    if model.brushColourOnly { Text("Any colour") } else { Label("Any colour", systemImage: "checkmark") }
-                }
-                Button { model.brushColourOnly = true; desk.pickingColour = false } label: {
-                    if model.brushColourOnly { Label("Picked colour", systemImage: "checkmark") } else { Text("Picked colour") }
-                }
-                .disabled(model.cutoutColour == nil)
-                Button { desk.pickingColour = true } label: { Label("Pick a colour from the photo", systemImage: "eyedropper") }
-            } label: {
-                HStack(spacing: 8) {
-                    if model.brushColourOnly { swatch }
-                    Text(desk.pickingColour ? "Tap the photo" : model.brushColourOnly ? "Picked colour" : "Any colour")
-                        .font(.system(.footnote, design: .rounded, weight: .semibold))
-                        .lineLimit(1).minimumScaleFactor(0.8)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
-                }
-                .foregroundStyle(Style.ink)
-                .padding(.horizontal, 12).frame(minHeight: 44)
-                .background(Color.white.opacity(0.85), in: Capsule())
-                .overlay(Capsule().stroke(Style.rose.opacity(0.35), lineWidth: 1))
+        let picked = model.brushColourOnly && model.cutoutColour != nil
+        let name = desk.pickingColour ? "Tap the photo" : picked ? "Picked colour" : "Any colour"
+        return Menu {
+            Button { model.brushColourOnly = false; desk.pickingColour = false } label: {
+                if model.brushColourOnly { Text("Any colour") } else { Label("Any colour", systemImage: "checkmark") }
             }
-            .accessibilityLabel("Brush colour")
-            .accessibilityValue(model.brushColourOnly ? "Picked colour" : "Any colour")
-            .accessibilityIdentifier("\(id).brush-colour")
-            .frame(width: 156, alignment: .leading)
-            if model.brushColourOnly, model.cutoutColour != nil {
-                Slider(value: Binding(get: { model.colourRange }, set: { model.colourRange = $0 }), in: 0...1)
-                    .accessibilityLabel("Range").accessibilityIdentifier("\(id).brush-colour-range")
-                Text(verbatim: String(format: "%.0f%%", model.colourRange * 100))
-                    .font(.system(.caption, design: .monospaced)).frame(width: 40, alignment: .trailing)
-            } else {
-                Spacer(minLength: 0)
+            Button { model.brushColourOnly = true; desk.pickingColour = false } label: {
+                if model.brushColourOnly { Label("Picked colour", systemImage: "checkmark") } else { Text("Picked colour") }
+            }
+            .disabled(model.cutoutColour == nil)
+            Button { desk.pickingColour = true } label: { Label("Pick a colour from the photo", systemImage: "eyedropper") }
+        } label: {
+            chip {
+                HStack(spacing: 6) {
+                    if desk.pickingColour { Image(systemName: "eyedropper") } else if picked { swatch }
+                    Text(name)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .bold))
+                }
             }
         }
-        .frame(height: Self.rowHeight)
+        .accessibilityLabel("Brush colour")
+        .accessibilityValue(picked ? "Picked colour" : "Any colour")
+        .accessibilityIdentifier("\(id).brush-colour")
+    }
+}
+
+/// The mark close to its word, as the switches draw it.
+private struct ChipLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
+
+/// The sliders of the cut-out sheet, under the photo: the chosen tool's own, and Blend width. Always two rows of one height;
+/// a slider with nothing to work on yet stays in its place, dimmed.
+struct CutoutToolSliders: View {
+    @Bindable var model: EditorModel
+    let id: String
+
+    /// One height for both rows.
+    private static let rowHeight: CGFloat = 40
+
+    var body: some View {
+        @Bindable var desk = model.cutoutDesk
+        VStack(spacing: 4) {
+            Group {
+                switch desk.tool {
+                case .pick:
+                    slider("Sensitivity", value: Binding(get: { model.pickSensitivity }, set: { model.pickSensitivity = $0 }),
+                           range: 0...1, name: "sensitivity", step: 0.5)
+                case .lasso:
+                    slider("Sensitivity", value: $model.lassoSensitivity, range: 0...1, name: "lasso-sensitivity")
+                        .disabled(!model.magneticLasso)
+                        .opacity(model.magneticLasso ? 1 : 0.4)
+                case .colour:
+                    slider("Range", value: $model.colourRange, range: 0...1, name: "colour-range",
+                           editing: { if !$0 { model.redoColourRange() } })
+                        .disabled(model.cutoutColour == nil)
+                        .opacity(model.cutoutColour == nil ? 0.4 : 1)
+                case .brush, .erase:
+                    let ranged = !desk.pickingColour && model.brushColourOnly && model.cutoutColour != nil
+                    // Two sliders share the row once the brush keeps to a colour: short names and no shares.
+                    HStack(spacing: 12) {
+                        slider("Brush", compact: ranged ? "Size" : nil, value: $desk.brush, range: 0.01...0.12, name: "brush",
+                               editing: { desk.sizingBrush = $0 })
+                        if ranged {
+                            slider("Range", compact: "Range", value: $model.colourRange, range: 0...1, name: "brush-colour-range")
+                        }
+                    }
+                }
+            }
+            .frame(height: Self.rowHeight)
+            slider("Blend width", adjusts: true,
+                   value: Binding(get: { model.cutout?.feather ?? 0 }, set: { model.setBlend($0) }),
+                   range: Cutout.featherRange, name: "blend")
+                .frame(height: Self.rowHeight)
+        }
+        .tint(Style.rose)
     }
 
-    private func slider(_ title: String, adjusts: Bool = false, value: Binding<Double>, range: ClosedRange<Double>, name: String,
-                        step: Double? = nil, editing: ((Bool) -> Void)? = nil) -> some View {
+    /// A slider with its name before it, in a column of one width so the tracks line up, and its share after it. `compact`
+    /// is for half a row: that name at its own width, and no share.
+    private func slider(_ title: String, compact: String? = nil, adjusts: Bool = false, value: Binding<Double>,
+                        range: ClosedRange<Double>, name: String, step: Double? = nil, editing: ((Bool) -> Void)? = nil) -> some View {
         let desk = model.cutoutDesk
-        return HStack(spacing: 10) {
-            Text(title).font(.system(.footnote, design: .rounded)).frame(width: 156, alignment: .leading)
+        return HStack(spacing: 8) {
+            Group {
+                if let compact { Text(compact).fixedSize() }
+                else { Text(title).lineLimit(1).minimumScaleFactor(0.7).frame(width: 84, alignment: .leading) }
+            }
+            .font(.system(.footnote, design: .rounded))
             Group {
                 if let step { Slider(value: value, in: range, step: step, onEditingChanged: { if adjusts { desk.adjusting = $0 }; editing?($0) }) }
                 else { Slider(value: value, in: range, onEditingChanged: { if adjusts { desk.adjusting = $0 }; editing?($0) }) }
             }
             .accessibilityLabel(title).accessibilityIdentifier("\(id).\(name)")
-            Text(verbatim: String(format: "%.0f%%", (value.wrappedValue - range.lowerBound) / (range.upperBound - range.lowerBound) * 100))
-                .font(.system(.caption, design: .monospaced)).frame(width: 40, alignment: .trailing)
+            if compact == nil {
+                Text(verbatim: String(format: "%.0f%%", (value.wrappedValue - range.lowerBound) / (range.upperBound - range.lowerBound) * 100))
+                    .font(.system(.caption, design: .monospaced)).frame(width: 36, alignment: .trailing)
+            }
         }
-        .frame(height: Self.rowHeight)
     }
 }
 
