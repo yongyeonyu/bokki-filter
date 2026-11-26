@@ -341,11 +341,41 @@ actor FilterEngine {
             let outside = try cutout.outsideLook.flatMap { $0.id == look.id ? nil : try apply($0) } ?? out
             out = cutout.blend(inside: inside, outside: outside, original: image)
         }
-        guard !light.isEmpty else { return out }
-        // The cut-out's chosen part stays sharp under the bokeh's blur and clear of haze; dust keeps off faces.
-        let context = LightEffects.Context(keep: cutout.map { $0.keep(extent: image.extent) }, faces: usesFaces ? photo.faces : [],
-                                           date: photo.info.stampDate)
-        return light.apply(to: out, canvas: image.extent, context: context)
+        // A backdrop is painted under the effects; taking it away and the outline come after them, and the date goes on top.
+        var light = light
+        var stamp: CameraDateStamp?
+        let styled = cutout.flatMap { $0.style.isPlain ? nil : $0 }
+        if let styled {
+            out = styled.style.paintingBackdrop(out.cropped(to: image.extent), cutout: styled)
+            stamp = light.dateStamp
+            light.dateStamp = nil
+        }
+        if !light.isEmpty {
+            // The cut-out's chosen part stays sharp under the bokeh's blur and clear of haze; dust keeps off faces.
+            let context = LightEffects.Context(keep: cutout.map { $0.keep(extent: image.extent) }, faces: usesFaces ? photo.faces : [],
+                                               date: photo.info.stampDate)
+            out = light.apply(to: out, canvas: image.extent, context: context)
+        }
+        if let styled {
+            out = styled.style.finishing(out.cropped(to: image.extent), cutout: styled)
+            if let stamp {
+                let date = photo.info.stampDate
+                out = stamp.apply(to: out, canvas: image.extent, date: date.date, timeZone: date.timeZone)
+            }
+        }
+        return out
+    }
+
+    /// Grey and white squares behind a picture whose background was taken away, so that what is gone can be seen.
+    static func overCheckerboard(_ image: CIImage) -> CIImage {
+        let extent = image.extent
+        guard !extent.isInfinite else { return image }
+        let squares = CIFilter(name: "CICheckerboardGenerator", parameters: [
+            "inputColor0": CIColor(red: 1, green: 1, blue: 1), "inputColor1": CIColor(red: 0.8, green: 0.8, blue: 0.8),
+            "inputWidth": max(4, min(extent.width, extent.height) / 40), "inputSharpness": 1,
+            "inputCenter": CIVector(x: extent.minX, y: extent.minY),
+        ])?.outputImage?.cropped(to: extent)
+        return squares.map { image.composited(over: $0).cropped(to: extent) } ?? image
     }
 
     /// The colours the look's skin protection judges: the face and its surroundings as the look will see them. They were
@@ -424,7 +454,8 @@ actor FilterEngine {
                         cutout: Cutout? = nil) -> UIImage? {
         guard let output = try? graded(image, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
                                        preCorrection: preCorrection, match: match, light: light, cutout: cutout),
-              let cgImage = try? renderer.createCGImage(output.cropped(to: image.extent)) else { return nil }
+              let cgImage = try? renderer.createCGImage(cutout?.style.isTransparent == true
+                  ? Self.overCheckerboard(output.cropped(to: image.extent)) : output.cropped(to: image.extent)) else { return nil }
         return UIImage(cgImage: cgImage)
     }
 
@@ -484,11 +515,16 @@ actor FilterEngine {
             // It keeps clear of a date stamp (same short-side share, so the box is found on the final size).
             let stamp = light.stampBox(canvas: resized.extent, date: info.stampDate)
             let finished = watermark.map { Watermark.apply($0, to: resized, avoiding: stamp) } ?? resized
-            data = try encode(finished, info: info,
-                              preCorrected: preCorrection != nil, lookBaked: !isOriginal,
-                              reference: reference ?? info.colorReference.map { ActiveColorReference($0) })
-            url = try ExportFiles.makeURL(look: look.name, extension: info.format == .jpeg ? "jpg" : "heic")
-            let written = ExportFacts.encodedPhoto(format: info.format, isDeep: info.isDeep, isHDR: info.isHDR)
+            // A background taken away needs a file that keeps transparency: PNG.
+            let transparent = cutout?.style.isTransparent == true
+            let used = reference ?? info.colorReference.map { ActiveColorReference($0) }
+            data = try transparent
+                ? encodePNG(finished, info: info, preCorrected: preCorrection != nil, lookBaked: !isOriginal, reference: used)
+                : encode(finished, info: info, preCorrected: preCorrection != nil, lookBaked: !isOriginal, reference: used)
+            url = try ExportFiles.makeURL(look: look.name, extension: transparent ? "png" : info.format == .jpeg ? "jpg" : "heic")
+            let written = transparent
+                ? (name: "PNG", bitDepth: info.isDeep && !info.isHDR ? 16 : 8, isHDR: false)
+                : ExportFacts.encodedPhoto(format: info.format, isDeep: info.isDeep, isHDR: info.isHDR)
             facts = ExportFacts(kind: .photo, format: written.name, bitDepth: written.bitDepth, isHDR: written.isHDR,
                                 size: finished.extent.size)
         }
@@ -559,12 +595,7 @@ actor FilterEngine {
         let size = image.extent.size
         let properties = Self.outputProperties(from: info.properties, width: Int(size.width), height: Int(size.height))
         let metadata = Self.outputMetadata(info.metadata, width: Int(size.width), height: Int(size.height))
-        var carried = ColorReferences.photoMetadata(source: metadata, active: reference, correctionApplied: preCorrected)
-        // A look is now in the pixels and the correction was not applied: the reference must not stay to be applied
-        // on top of graded pixels when the file is opened again.
-        if lookBaked, !preCorrected, let kept = carried, let found = CameraColorReference.reference(in: kept), !found.appliedToPixels {
-            carried = ColorReferences.strippingReference(from: kept)
-        }
+        let carried = Self.carriedMetadata(metadata, preCorrected: preCorrected, lookBaked: lookBaked, reference: reference)
         let auxiliary = info.gainMap.flatMap { Self.upright($0, orientation: info.orientation) }.map { [$0] } ?? []
         let contract = Self.outputContract(for: info)
         if info.format == .jpeg {
@@ -577,6 +608,37 @@ actor FilterEngine {
         }
         return try renderer.heifRepresentation(of: image, colorContract: contract, quality: Self.heicQuality,
                                                metadata: carried, properties: properties, auxiliaryImages: auxiliary)
+    }
+
+    private static func carriedMetadata(_ metadata: CGImageMetadata?, preCorrected: Bool, lookBaked: Bool,
+                                        reference: ActiveColorReference?) -> CGImageMetadata? {
+        let carried = ColorReferences.photoMetadata(source: metadata, active: reference, correctionApplied: preCorrected)
+        // A look is now in the pixels and the correction was not applied: the reference must not stay to be applied
+        // on top of graded pixels when the file is opened again.
+        if lookBaked, !preCorrected, let kept = carried, let found = CameraColorReference.reference(in: kept), !found.appliedToPixels {
+            return ColorReferences.strippingReference(from: kept)
+        }
+        return carried
+    }
+
+    /// A picture with transparency, as PNG with the source's metadata: 16 bits for a deep source, the HDR gain map left out.
+    private func encodePNG(_ image: CIImage, info: SourceInfo, preCorrected: Bool, lookBaked: Bool,
+                           reference: ActiveColorReference?) throws -> Data {
+        let size = image.extent.size
+        let properties = Self.outputProperties(from: info.properties, width: Int(size.width), height: Int(size.height))
+        let metadata = Self.carriedMetadata(Self.outputMetadata(info.metadata, width: Int(size.width), height: Int(size.height)),
+                                            preCorrected: preCorrected, lookBaked: lookBaked, reference: reference)
+        let name = info.isWideGamut || info.isHDR ? CGColorSpace.displayP3 : CGColorSpace.sRGB
+        let data = NSMutableData()
+        guard let space = CGColorSpace(name: name),
+              let picture = readback.createCGImage(image, from: image.extent, format: info.isDeep && !info.isHDR ? .RGBA16 : .RGBA8,
+                                                   colorSpace: space),
+              let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
+            throw CameraLUTRenderError.outputUnavailable
+        }
+        CGImageDestinationAddImageAndMetadata(destination, picture, metadata, properties as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { throw CameraLUTRenderError.outputUnavailable }
+        return data as Data
     }
 
     /// The source's properties for the output: everything descriptive stays; what describes the old file's

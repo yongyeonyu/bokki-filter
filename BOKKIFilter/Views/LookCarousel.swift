@@ -91,7 +91,7 @@ private struct LookStation: View {
     @ScaledMetric(relativeTo: .caption) private var labelSize = 12.0
 
     var body: some View {
-        let isOn = look.id == model.listedLookID
+        let isOn = look.id == model.shownLook?.id
         let thumbnail = metrics.thumbnail
         VStack(spacing: 6) {
             ZStack {

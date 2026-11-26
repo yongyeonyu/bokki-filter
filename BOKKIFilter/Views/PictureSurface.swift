@@ -17,14 +17,8 @@ struct PictureSurface: View {
     @State private var grabbedAt: Date?
     private static let grabHold: TimeInterval = 0.5
 
-    /// The light panel's Pick tab is open on a photo: a finger chooses a part instead of comparing or turning pages.
-    private var picks: Bool {
-        model.showsLight && model.cutoutDesk.picksOnPicture && model.player == nil && model.original != nil && model.store.hasPro
-    }
-
     var body: some View {
-        let picks = picks
-        let showsSplit = !picks && !model.comparing && (model.player != nil || model.original != nil)
+        let showsSplit = !model.comparing && (model.player != nil || model.original != nil)
         let shown = model.comparing ? model.original : (model.graded ?? model.original)
         GeometryReader { proxy in
             let rect = fitted(in: proxy.size)
@@ -45,11 +39,8 @@ struct PictureSurface: View {
                 if showsSplit {
                     splitLine(in: rect, bounds: proxy.size)
                 }
-                if model.batch.count > 1, !picks {
+                if model.batch.count > 1 {
                     BatchPeek(model: model, rect: rect, bounds: proxy.size)
-                }
-                if picks {
-                    LightPickPad(model: model, rect: rect)
                 }
                 // The counter is beside the tools; on the picture only while the light panel covers those.
                 if model.batch.count > 1, model.showsLight {
@@ -100,20 +91,25 @@ struct PictureSurface: View {
                     .accessibilityIdentifier("bokki.filter.close")
                 }
             }
+            // The layers the Lasso separated, under the close button.
+            .overlay(alignment: .topTrailing) {
+                if model.showsEditor, model.video == nil, model.activeCutout != nil {
+                    LayerThumbnails(model: model, height: proxy.size.height - 52)
+                        .padding(.top, 48).padding(.trailing, 6)
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
         // A touch alone changes nothing: the press is reported at once, the comparison waits for a real hold.
         .onLongPressGesture(minimumDuration: 0.12, perform: {}, onPressingChanged: { pressing in
-            model.pressChanged(pressing && !picks)
+            model.pressChanged(pressing)
         })
         // Holding is not possible with VoiceOver: the same comparison as an action.
         .accessibilityAction(named: model.comparing ? "Show with look" : "Show as it came") { model.comparing.toggle() }
         .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
             // A touch that took the split line is the line's.
             if let touched = grabbedAt, Date().timeIntervalSince(touched) < Self.grabHold { return }
-            // While a part is being chosen, a drag is the lasso or the brush.
-            if picks { return }
             guard abs(value.translation.width) > abs(value.translation.height) else { return }
             let direction = value.translation.width < 0 ? 1 : -1
             // Several items picked: the swipe turns the pages. One item: it goes to the next look.

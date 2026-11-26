@@ -208,8 +208,6 @@ final class EditorModel {
     var tuning: FilterLook? {
         didSet { if tuning != nil { scheduleScopes() } }
     }
-    /// Two looks from a cut-out: which part the look list and the strength slider change (tap a name to switch).
-    var cutoutEditing = EditorModel.CutoutPart.inside
     /// The save button by the look's name: the city picker is up for this look.
     var savingAs: FilterLook?
     var recipeRevision = 0 {
@@ -287,8 +285,11 @@ final class EditorModel {
     /// Undo and redo in the cut-out.
     var cutoutHistory = MaskHistory()
     var showsCutout = false
-    /// The tool in hand and the finger's marks, shared by the cut-out sheet and the light panel's Pick tab.
+    /// The tool in hand and the finger's marks in the cut-out sheet.
     let cutoutDesk = CutoutDesk()
+    /// The layer picked with the previews on the picture: the whole picture, or one of the two the Lasso separated. The look
+    /// list, the strength slider and the light panel all change this one.
+    var lightLayer = LightLayer.whole
     /// Something is chosen in the cut-out. An empty one takes nothing: the whole picture takes the look again.
     var cutoutHasPixels = false
     /// A brush or eraser stroke is under way (`beginCutoutStroke` … `endCutoutStroke`).

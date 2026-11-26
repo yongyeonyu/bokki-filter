@@ -8,21 +8,24 @@ import Vision
 /// A part of a photo chosen to take the look; the rest stays as it was, joined by a soft edge (PRO, photos only).
 /// `mask` is grey: white is chosen, black is not. `feather` is how wide the join is, as a share of the picture's short side,
 /// spread to both sides of the mask's edge. `inside` is how much of the look the chosen part takes (1 all), `outside` how much
-/// the rest keeps: 0 none, 1 all.
+/// the rest keeps: 0 none, 1 all. A new cut-out only separates the layers (대표 2026-11-26): both keep all of the look until
+/// a layer is given its own in the light panel.
 struct Cutout: @unchecked Sendable {
     var mask: CGImage
     var feather: Double = 0.02
-    var outside: Double = 0
+    var outside: Double = 1
     var inside: Double = 1
     /// The look of each part when it is not the one chosen for the whole picture (nil: that one).
     var insideLook: FilterLook?
     var outsideLook: FilterLook?
+    /// The backdrop behind the chosen part and the outline round it.
+    var style = CutoutStyle()
     /// Counts the changes to `mask`, so the picture can tell that it has to be drawn again.
     var revision = 0
 
     static let featherRange = 0.0...0.1
 
-    var key: String { "c\(revision),\(feather),\(outside),\(inside),\(insideLook?.id ?? "-"),\(outsideLook?.id ?? "-")" }
+    var key: String { "c\(revision),\(feather),\(outside),\(inside),\(insideLook?.id ?? "-"),\(outsideLook?.id ?? "-"),\(style.key)" }
 
     /// `graded` where the mask says so, `original` elsewhere, the two mixed along the edge.
     func blend(graded: CIImage, original: CIImage) -> CIImage {

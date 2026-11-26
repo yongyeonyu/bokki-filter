@@ -41,7 +41,8 @@ extension EditorModel {
                 if let kept, let png = UIImage(cgImage: kept.mask).pngData() {
                     try png.write(to: Projects.folder(id).appendingPathComponent(ProjectCutout.maskFile), options: .atomic)
                     cutout = ProjectCutout(feather: kept.feather, inside: kept.inside, outside: kept.outside,
-                                           insideLookID: kept.insideLook?.id, outsideLookID: kept.outsideLook?.id)
+                                           insideLookID: kept.insideLook?.id, outsideLookID: kept.outsideLook?.id,
+                                           style: kept.style.isPlain ? nil : kept.style)
                 }
                 guard !Task.isCancelled else { throw CancellationError() }
                 try Projects.write(ProjectFile(name: Projects.cleanName(name), savedAt: Date(), items: items, position: min(position, items.count - 1),

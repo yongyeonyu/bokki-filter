@@ -151,16 +151,12 @@ struct CutoutModelTests {
         #expect(model.showsPaywall && !model.showsCutout)
     }
 
-    @Test func theLightPanelsPickTabChoosesTheSamePartAndKeepsTheLookOnBoth() async throws {
+    @Test func aNewCutOutOnlySeparatesTheLayersAndTheDesksBrushPaintsIt() async throws {
         let model = await proModel()
-        model.prepareLightPick()
-        #expect(model.cutout == nil, "no photo: nothing to choose on")
         await model.open(try PhotoFixture.make(PhotoFixture.Options()))
-        model.prepareLightPick()
+        model.openCutout()
         let made = try #require(model.cutout)
-        #expect(made.inside == 1 && made.outside == 1, "a part chosen for the effects leaves the look on the whole picture")
-        #expect(!model.showsCutout, "the sheet stays closed")
-        // The desk's brush paints the same part the sheet shows.
+        #expect(made.inside == 1 && made.outside == 1, "both layers keep all of the look until one is given its own")
         let desk = model.cutoutDesk
         desk.tool = .brush
         desk.draw(.began, CGPoint(x: 0.3, y: 0.5), model: model)
@@ -168,10 +164,22 @@ struct CutoutModelTests {
         desk.draw(.ended, CGPoint(x: 0.6, y: 0.5), model: model)
         #expect(model.activeCutout != nil)
         #expect(desk.trace.brushAt == nil, "the circle goes when the finger lifts")
-        // A cut-out already made in the sheet keeps its own background strength.
-        model.setOutside(0.2)
-        model.prepareLightPick()
-        #expect(model.cutout?.outside == 0.2)
+        // The light panel now shows the layer asked for, and its effects are that layer's own.
+        model.lightLayer = .background
+        #expect(model.shownLightLayer == .background)
+        model.layerLight.star = .default
+        #expect(model.light.star == nil && model.light.layer(.rest).star != nil)
+        #expect(!model.shownLayerIsEmpty)
+        model.resetShownLayer()
+        #expect(model.light.layer(.rest).isEmpty)
+        model.clearCutout()
+        #expect(model.shownLightLayer == .whole, "no layers: the whole picture")
+    }
+
+    @Test func theLayerPreviewsShrinkOnALowPictureButStayTappable() {
+        #expect(LayerThumbnails.side(for: 500) == 56)
+        #expect(LayerThumbnails.side(for: 160) == (160.0 - 12) / 3)
+        #expect(LayerThumbnails.side(for: 60) == 44)
     }
 
     @Test func theLassoLineFollowsTheFingerAndGoesWhenTheTouchIsTakenAway() async throws {

@@ -24,43 +24,74 @@ struct LightEffects: Equatable, Codable, Sendable {
     var glitter: CameraGlitter?
     /// The blur of the chosen part and of the rest (the app's own, Core Image).
     var blur: LayerBlur?
-    /// Where each effect lies when a part is chosen (대표 2026-11-26): by `Effect` raw value, `Place` raw value. Missing is the
-    /// whole picture. Kept as text so a value from a newer app, or a broken one, reads as "whole" instead of failing.
+    /// The effects of the two layers the Lasso separates (대표 2026-11-26, like a layer app): "chosen" and "rest", each with its
+    /// own effects and values. The effects above are the whole picture's and lie on both. Only the effects count in a layer (no
+    /// blur, date stamp or layers of its own: the blur has its own two parts, the stamp is one text in a corner).
+    var layers: [String: LightEffects]?
+    /// Read from builds that put one effect on a part instead (1.0.1(24)); moved into `layers` by `sanitized`, never written.
     var places: [String: String]?
 
-    /// The effects that can lie on one part. The blur has its own two layers; the date stamp is text in a corner.
+    /// The two layers a cut-out makes.
+    enum Layer: String, CaseIterable, Sendable { case chosen, rest }
+
+    /// The effects that a layer can have of its own. The blur has its own two layers; the date stamp is text in a corner.
     enum Effect: String, CaseIterable, Sendable {
         case streak, star, sunRays, flare, glitter, bokeh, prism, glow, haze, leak, damage
     }
 
-    /// The whole picture, the part chosen with the cut-out tools, or everything else.
-    enum Place: String, CaseIterable, Sendable {
-        case whole, chosen, rest
+    /// A layer's own effects (empty when it has none).
+    func layer(_ layer: Layer) -> LightEffects { layers?[layer.rawValue] ?? .off }
 
-        var title: String {
-            switch self {
-            case .whole: "Whole picture"
-            case .chosen: "Chosen part"
-            case .rest: "Everything else"
-            }
-        }
+    mutating func setLayer(_ layer: Layer, _ effects: LightEffects) {
+        var all = layers ?? [:]
+        let own = effects.effectsOnly
+        all[layer.rawValue] = own.isEmpty ? nil : own
+        layers = all.isEmpty ? nil : all
+    }
 
-        /// The button's name, on two lines so three buttons fit side by side on a small phone.
-        var shortTitle: String {
-            switch self {
-            case .whole: "Whole\npicture"
-            case .chosen: "Chosen\npart"
-            case .rest: "Everything\nelse"
-            }
+    /// The effects alone: no blur, date stamp, layers or places.
+    var effectsOnly: LightEffects {
+        var copy = self
+        copy.blur = nil
+        copy.dateStamp = nil
+        copy.layers = nil
+        copy.places = nil
+        return copy
+    }
+
+    /// Moves `effect` from `source` to `target` (an effect a builds-24 value placed on one part goes to that layer).
+    private static func move(_ effect: Effect, from source: inout LightEffects, to target: inout LightEffects) {
+        switch effect {
+        case .streak: target.streak = source.streak; source.streak = nil
+        case .star: target.star = source.star; source.star = nil
+        case .sunRays: target.sunRays = source.sunRays; source.sunRays = nil
+        case .flare: target.flare = source.flare; source.flare = nil
+        case .glitter: target.glitter = source.glitter; source.glitter = nil
+        case .bokeh: target.bokeh = source.bokeh; source.bokeh = nil
+        case .prism: target.prism = source.prism; source.prism = nil
+        case .glow: target.glow = source.glow; source.glow = nil
+        case .haze: target.haze = source.haze; source.haze = nil
+        case .leak: target.leak = source.leak; source.leak = nil
+        case .damage: target.damage = source.damage; source.damage = nil
         }
     }
 
-    func place(of effect: Effect) -> Place { places?[effect.rawValue].flatMap(Place.init(rawValue:)) ?? .whole }
-
-    mutating func setPlace(_ place: Place, of effect: Effect) {
-        var all = places ?? [:]
-        all[effect.rawValue] = place == .whole ? nil : place.rawValue
-        places = all.isEmpty ? nil : all
+    /// `places` from 1.0.1(24) turned into layers: an effect put on the chosen part or on everything else moves to that layer.
+    var migrated: LightEffects {
+        guard let places, !places.isEmpty else { return self }
+        var whole = self
+        whole.places = nil
+        var chosen = layer(.chosen), rest = layer(.rest)
+        for effect in Effect.allCases {
+            switch places[effect.rawValue] {
+            case Layer.chosen.rawValue: Self.move(effect, from: &whole, to: &chosen)
+            case Layer.rest.rawValue: Self.move(effect, from: &whole, to: &rest)
+            default: break
+            }
+        }
+        whole.setLayer(.chosen, chosen)
+        whole.setLayer(.rest, rest)
+        return whole
     }
 
     static let off = LightEffects()
@@ -69,7 +100,7 @@ struct LightEffects: Equatable, Codable, Sendable {
         (streak?.isEmpty ?? true) && (star?.isEmpty ?? true) && (sunRays?.isEmpty ?? true) && (flare?.isEmpty ?? true)
             && (bokeh?.isEmpty ?? true) && (leak?.isEmpty ?? true) && (prism?.isEmpty ?? true) && (damage?.isEmpty ?? true)
             && dateStamp == nil && (glow?.isEmpty ?? true) && (haze?.isEmpty ?? true) && (glitter?.isEmpty ?? true)
-            && (blur?.isEmpty ?? true)
+            && (blur?.isEmpty ?? true) && (layers?.values.allSatisfy(\.isEmpty) ?? true)
     }
 
     /// Changes whenever the picture has to be drawn again.
@@ -88,31 +119,31 @@ struct LightEffects: Equatable, Codable, Sendable {
         let h = haze.map { "h\($0.amount),\($0.colour),\($0.gradient),\($0.softness)" } ?? "-"
         let i = glitter.map { "i\($0.density),\($0.size),\($0.threshold),\($0.points),\($0.intensity),\($0.seed)" } ?? "-"
         let z = blur?.key ?? "-"
-        let w = Effect.allCases.filter { place(of: $0) != .whole }.map { "\($0.rawValue)=\(place(of: $0).rawValue)" }.joined(separator: ",")
-        return [s, t, r, f, b, l, p, d, a, g, h, i, z, w].joined(separator: "|")
+        let w = Layer.allCases.map { layers?[$0.rawValue].map { "[\($0.key)]" } ?? "-" }.joined(separator: ",")
+        let o = places.map { $0.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",") } ?? "-"
+        return [s, t, r, f, b, l, p, d, a, g, h, i, z, w, o].joined(separator: "|")
     }
 
-    /// The values the sliders can make: a stored or typed value is brought inside what the engine takes.
+    /// The values the sliders can make: a stored or typed value is brought inside what the engine takes. Places from 1.0.1(24)
+    /// become layers; a layer keeps only its effects.
     var sanitized: LightEffects {
-        LightEffects(streak: streak?.normalized, star: star?.normalized, sunRays: sunRays?.normalized, flare: flare?.normalized,
-                     bokeh: bokeh?.normalized, leak: leak?.normalized, prism: prism?.normalized, damage: damage?.normalized,
-                     dateStamp: dateStamp?.normalized, glow: glow?.normalized, haze: haze?.normalized, glitter: glitter?.normalized, blur: blur?.normalized,
-                     places: cleanPlaces)
-    }
-
-    /// Only known effects with a part other than the whole picture.
-    private var cleanPlaces: [String: String]? {
-        let kept = Effect.allCases.reduce(into: [String: String]()) { all, e in
-            let p = place(of: e)
-            if p != .whole { all[e.rawValue] = p.rawValue }
+        let from = migrated
+        var clean = LightEffects(streak: from.streak?.normalized, star: from.star?.normalized, sunRays: from.sunRays?.normalized,
+                                 flare: from.flare?.normalized, bokeh: from.bokeh?.normalized, leak: from.leak?.normalized,
+                                 prism: from.prism?.normalized, damage: from.damage?.normalized, dateStamp: from.dateStamp?.normalized,
+                                 glow: from.glow?.normalized, haze: from.haze?.normalized, glitter: from.glitter?.normalized,
+                                 blur: from.blur?.normalized)
+        // Only the layers there are, and each without layers of its own, so this goes one step down and no further.
+        for layer in Layer.allCases {
+            if let own = from.layers?[layer.rawValue] { clean.setLayer(layer, own.effectsOnly.sanitized) }
         }
-        return kept.isEmpty ? nil : kept
+        return clean
     }
 
-    /// The effects as they travel without a picture (the market): no part is chosen there, so every effect is on the whole.
-    var withoutPlaces: LightEffects {
-        var copy = self
-        copy.places = nil
+    /// The effects as they travel without a picture (the market): no part is chosen there, so only the whole picture's.
+    var withoutLayers: LightEffects {
+        var copy = migrated
+        copy.layers = nil
         return copy
     }
 
@@ -125,43 +156,42 @@ struct LightEffects: Equatable, Codable, Sendable {
     }
 
     /// Haze and the lens first (they are the air and the glass), then the lights, then what is on the film, the date last.
-    /// With a chosen part, the effects of the chosen part and of everything else are drawn on two copies and joined along the
-    /// cut-out's soft edge (its Blend width); effects on the whole picture are on both. Without one, every effect is on the whole.
+    /// With a chosen part, the chosen layer (the whole picture's effects, then its own) and the rest (the same with the rest's own)
+    /// are drawn on two copies and joined along the cut-out's soft edge (its Blend width). Without one, only the whole picture's.
     func apply(to image: CIImage, canvas: CGRect, context: Context = Context()) -> CIImage {
+        let me = migrated
         var out = image
-        if let blur, !blur.isEmpty { out = blur.apply(to: out, canvas: canvas, keep: context.keep) }
-        let all = steps(canvas: canvas, context: context)
-        func run(_ chosen: [(Effect, (CIImage) -> CIImage)], on start: CIImage) -> CIImage { chosen.reduce(start) { $1.1($0) } }
-        if let keep = context.keep, all.contains(where: { place(of: $0.0) != .whole }) {
-            let inside = run(all.filter { place(of: $0.0) != .rest }, on: out)
-            let outside = run(all.filter { place(of: $0.0) != .chosen }, on: out)
+        if let blur = me.blur, !blur.isEmpty { out = blur.apply(to: out, canvas: canvas, keep: context.keep) }
+        let whole = me.steps(canvas: canvas, keep: context.keep, faces: context.faces)
+        func run(_ steps: [(CIImage) -> CIImage], on start: CIImage) -> CIImage { steps.reduce(start) { $1($0) } }
+        let chosen = me.layer(.chosen), rest = me.layer(.rest)
+        if let keep = context.keep, !(chosen.isEmpty && rest.isEmpty) {
+            // In its own layer haze and the bokeh's background blur are drawn in full on the chosen part, and keep off it on the rest.
+            let inside = run(whole + chosen.steps(canvas: canvas, keep: nil, faces: context.faces), on: out)
+            let outside = run(whole + rest.steps(canvas: canvas, keep: keep, faces: context.faces), on: out)
             out = inside.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: outside, kCIInputMaskImageKey: keep])
                 .cropped(to: canvas)
         } else {
-            out = run(all, on: out)
+            out = run(whole, on: out)
         }
-        if let dateStamp { out = dateStamp.apply(to: out, canvas: canvas, date: context.date.date, timeZone: context.date.timeZone) }
+        if let dateStamp = me.dateStamp { out = dateStamp.apply(to: out, canvas: canvas, date: context.date.date, timeZone: context.date.timeZone) }
         return out
     }
 
-    /// The effects that are on, in the order they are drawn.
-    private func steps(canvas: CGRect, context: Context) -> [(Effect, (CIImage) -> CIImage)] {
-        var steps: [(Effect, (CIImage) -> CIImage)] = []
-        // Haze and the bokeh's background blur keep off the chosen part, except when they are put on that part: then they are
-        // drawn in full there (the bokeh's background blur has no background to blur).
-        let hazeKeep = place(of: .haze) == .chosen ? nil : context.keep
-        let bokehKeep = place(of: .bokeh) == .chosen ? nil : context.keep
-        if let haze, !haze.isEmpty { steps.append((.haze, { haze.apply(to: $0, canvas: canvas, keep: hazeKeep) })) }
-        if let bokeh, !bokeh.isEmpty { steps.append((.bokeh, { bokeh.apply(to: $0, canvas: canvas, keep: bokehKeep) })) }
-        if let glow, !glow.isEmpty { steps.append((.glow, { glow.apply(to: $0, canvas: canvas) })) }
-        if let sunRays, !sunRays.isEmpty { steps.append((.sunRays, { sunRays.apply(to: $0, canvas: canvas) })) }
-        if let flare, !flare.isEmpty { steps.append((.flare, { flare.apply(to: $0, canvas: canvas) })) }
-        if let streak, !streak.isEmpty { steps.append((.streak, { streak.apply(to: $0, canvas: canvas) })) }
-        if let star, !star.isEmpty { steps.append((.star, { star.apply(to: $0, canvas: canvas) })) }
-        if let glitter, !glitter.isEmpty { steps.append((.glitter, { glitter.apply(to: $0, canvas: canvas) })) }
-        if let prism, !prism.isEmpty { steps.append((.prism, { prism.apply(to: $0, canvas: canvas) })) }
-        if let leak, !leak.isEmpty { steps.append((.leak, { leak.apply(to: $0, canvas: canvas) })) }
-        if let damage, !damage.isEmpty { steps.append((.damage, { damage.apply(to: $0, canvas: canvas, faces: context.faces) })) }
+    /// The effects that are on, in the order they are drawn. `keep` is what haze and the bokeh's background blur keep clear.
+    private func steps(canvas: CGRect, keep: CIImage?, faces: [CGRect]) -> [(CIImage) -> CIImage] {
+        var steps: [(CIImage) -> CIImage] = []
+        if let haze, !haze.isEmpty { steps.append { haze.apply(to: $0, canvas: canvas, keep: keep) } }
+        if let bokeh, !bokeh.isEmpty { steps.append { bokeh.apply(to: $0, canvas: canvas, keep: keep) } }
+        if let glow, !glow.isEmpty { steps.append { glow.apply(to: $0, canvas: canvas) } }
+        if let sunRays, !sunRays.isEmpty { steps.append { sunRays.apply(to: $0, canvas: canvas) } }
+        if let flare, !flare.isEmpty { steps.append { flare.apply(to: $0, canvas: canvas) } }
+        if let streak, !streak.isEmpty { steps.append { streak.apply(to: $0, canvas: canvas) } }
+        if let star, !star.isEmpty { steps.append { star.apply(to: $0, canvas: canvas) } }
+        if let glitter, !glitter.isEmpty { steps.append { glitter.apply(to: $0, canvas: canvas) } }
+        if let prism, !prism.isEmpty { steps.append { prism.apply(to: $0, canvas: canvas) } }
+        if let leak, !leak.isEmpty { steps.append { leak.apply(to: $0, canvas: canvas) } }
+        if let damage, !damage.isEmpty { steps.append { damage.apply(to: $0, canvas: canvas, faces: faces) } }
         return steps
     }
 

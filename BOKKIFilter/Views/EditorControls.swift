@@ -102,11 +102,6 @@ struct LookSign: View {
             if !factsText.isEmpty { facts }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Two looks from a cut-out: a swipe along the name shows the other part's look.
-        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { value in
-            guard model.hasTwoCutoutLooks, abs(value.translation.width) > abs(value.translation.height) else { return }
-            model.cutoutEditing = model.editingPart == .inside ? .outside : .inside
-        })
     }
 
     private var factsText: String {
@@ -172,65 +167,16 @@ struct LookSign: View {
             .lineLimit(1)
     }
 
-    /// Which part's look the tools work on when a cut-out gives the Selected part and the background a look each.
-    private var shownPart: EditorModel.CutoutPart { model.editingPart }
-
+    /// The name of the picked layer's look (the layers are picked with the previews on the picture).
     private func nameRow(_ mainLook: FilterLook?) -> some View {
-        let selectedLook = shownPart == .outside ? model.cutoutLook(.outside) : mainLook
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            if model.hasTwoCutoutLooks {
-                // Selected on the left, Background on the right: tap one to change its look with the list and the slider.
-                HStack(spacing: 8) {
-                    partButton(.inside)
-                    partButton(.outside)
-                }
-            } else {
-                singleName(selectedLook)
-            }
-        }
-        // One height for both layouts (one name, or Selected and Background side by side), so the picture above never changes size when the look changes (대표 2026-11-22).
-        .frame(minHeight: Self.nameRowHeight(nameSize: nameSize, chipSize: chipSize), alignment: .leading)
+        let selectedLook = model.shownLightLayer.part == nil ? mainLook : model.shownLook
+        return HStack(alignment: .firstTextBaseline, spacing: 8) { singleName(selectedLook) }
+            // One height whatever the look offers, so the picture above never changes size when the look changes (대표 2026-11-22).
+            .frame(minHeight: Self.nameRowHeight(nameSize: nameSize, chipSize: chipSize), alignment: .leading)
     }
 
-    /// The tall layout (a cut-out's two looks) decides the height; the one-name layout is padded up to it.
     static func nameRowHeight(nameSize: Double, chipSize: Double) -> Double {
         max(44, chipSize * 1.4 + nameSize * 0.66 * 1.4 + 8)
-    }
-
-    /// One part of a two-look cut-out: its name, with the part above it. The one being changed is filled.
-    private func partButton(_ part: EditorModel.CutoutPart) -> some View {
-        let look = model.cutoutLook(part)
-        let on = model.editingPart == part
-        return Button { model.cutoutEditing = part } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(part == .inside ? "Selected" : "Background")
-                    .font(.system(size: chipSize, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Style.rose)
-                HStack(spacing: 4) {
-                    Text(look?.name ?? "")
-                        .font(.system(size: nameSize * 0.66, weight: .bold, design: .rounded))
-                        .foregroundStyle(on ? Style.ink : Style.faded)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    if let flag = look.flatMap({ CameraLUTPresets.flag(forIdentifier: $0.id) }) {
-                        Text(flag).font(.system(size: nameSize * 0.45))
-                    }
-                    if let look, ProLooks.isPro(look) { ProBadge(size: 9) }
-                }
-            }
-            .padding(.horizontal, 10).padding(.vertical, 4)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(on ? Style.yellow : Color.clear)
-                    .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(on ? Color.clear : Style.track, lineWidth: 1) }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(part == .inside ? "Selected" : "Background"), \(look?.name ?? "")")
-        .accessibilityAddTraits(on ? .isSelected : [])
-        .accessibilityIdentifier("bokki.filter.part.\(part.rawValue)")
     }
 
     private func singleName(_ selectedLook: FilterLook?) -> some View {
@@ -250,7 +196,8 @@ struct LookSign: View {
 
     /// Under the name, so a long name is never cut short by them: the tools for the look and the picture.
     private func toolRow(_ mainLook: FilterLook?, width: CGFloat) -> some View {
-        let selectedLook = shownPart == .outside ? model.cutoutLook(.outside) : mainLook
+        let wholeLayer = model.shownLightLayer == .whole
+        let selectedLook = wholeLayer ? mainLook : model.shownLook
         // Without PRO the tools are dimmed; a tap says why in one line. The colour editor and the save button stay open while the
         // free version still has its one look to make (CustomAllowance).
         let locked = !model.store.hasPro
@@ -300,7 +247,8 @@ struct LookSign: View {
                 .accessibilityHint(locked ? "Part of PRO" : "")
                 .accessibilityIdentifier("bokki.filter.light")
             }
-            if selectedLook != nil, selectedLook?.id != plainLook.id {
+            // The heart, the save button and the trash act on the whole picture's look.
+            if wholeLayer, selectedLook != nil, selectedLook?.id != plainLook.id {
                 let kept = model.selectedFavorite != nil
                 Button { model.toggleFavorite() } label: {
                     Image(systemName: kept ? "heart.fill" : "heart")
@@ -314,7 +262,7 @@ struct LookSign: View {
                 .accessibilityAddTraits(kept ? .isSelected : [])
                 .accessibilityIdentifier("bokki.filter.favorite")
             }
-            if shownPart == .inside, let selectedLook, model.canSaveAs(selectedLook) {
+            if wholeLayer, let selectedLook, model.canSaveAs(selectedLook) {
                 Button { if model.proTool(.saveLook) { model.startSaveAs() } } label: {
                     FloppyIcon()
                         .frame(width: 18, height: 18)
@@ -328,7 +276,7 @@ struct LookSign: View {
                 .accessibilityHint(saveLocked ? "Part of PRO" : "")
                 .accessibilityIdentifier("bokki.filter.save-look")
             }
-            if shownPart == .inside, let selectedLook, model.canDelete(selectedLook) {
+            if wholeLayer, let selectedLook, model.canDelete(selectedLook) {
                 Button { deleting = selectedLook } label: {
                     Image(systemName: "trash")
                         .font(.system(size: 17))
@@ -389,20 +337,24 @@ struct StrengthControl: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            let background = model.editingPart == .outside
-            Slider(value: background ? $model.outsideStrength : $model.strength, in: 1...10, step: 1, onEditingChanged: { model.dragging = $0 })
+            let value: Binding<Double> = switch model.shownLightLayer {
+            case .whole: $model.strength
+            case .selected: $model.insideStrength
+            case .background: $model.outsideStrength
+            }
+            Slider(value: value, in: 1...10, step: 1, onEditingChanged: { model.dragging = $0 })
                 .tint(Style.rose)
-                .accessibilityLabel(background ? "Background filter strength" : "Filter strength")
-            Text(verbatim: "\(Int(background ? model.outsideStrength : model.strength))")
+                .accessibilityLabel(model.shownLightLayer == .whole ? "Filter strength" : "\(model.shownLightLayer.title) filter strength")
+            Text(verbatim: "\(Int(value.wrappedValue))")
                 .font(Style.mono(14))
                 .foregroundStyle(Style.ink)
                 .frame(width: 24, alignment: .trailing)
         }
         .frame(height: 32)
-        .opacity(model.selectedLook?.cube == nil ? 0 : 1)
-        .disabled(model.selectedLook?.cube == nil)
+        .opacity(model.shownLook?.cube == nil ? 0 : 1)
+        .disabled(model.shownLook?.cube == nil)
         // Invisible when the look has nothing to strengthen: not there for VoiceOver either.
-        .accessibilityHidden(model.selectedLook?.cube == nil)
+        .accessibilityHidden(model.shownLook?.cube == nil)
         .sensoryFeedback(.selection, trigger: model.strength)
     }
 }

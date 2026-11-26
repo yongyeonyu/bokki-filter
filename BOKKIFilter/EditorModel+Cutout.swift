@@ -10,25 +10,10 @@ extension EditorModel {
         showsCutout = true
     }
 
-    /// The light panel's Pick tab (PRO, photos only): the same part as the cut-out sheet. A part first chosen here leaves the
-    /// look on the whole picture (Background filter 100%), since it is chosen for the light effects; the sheet can change that.
-    func prepareLightPick() {
-        guard store.hasPro, photo != nil, video == nil else { return }
-        if cutoutCanvas == nil, let size = photo?.preview.extent.size { cutoutCanvas = MaskCanvas(shape: size) }
-        if cutout == nil, let image = cutoutCanvas?.image { cutout = Self.lightPickCutout(mask: image) }
-    }
-
-    /// A new cut-out made from the light panel: the look stays on both parts.
-    nonisolated static func lightPickCutout(mask: CGImage) -> Cutout {
-        var made = Cutout(mask: mask)
-        made.outside = 1
-        return made
-    }
-
     /// A new picture, or nothing open: the cut-out belonged to the one before.
     func resetCutout() {
         cutout = nil
-        cutoutEditing = .inside
+        lightLayer = .whole
         cutoutCanvas = nil
         cutoutOverlay = nil
         samCache = nil
@@ -65,6 +50,7 @@ extension EditorModel {
         }
         restored.insideLook = look(saved.insideLookID)
         restored.outsideLook = look(saved.outsideLookID)
+        restored.style = saved.style?.sanitized ?? CutoutStyle()
         cutout = restored
         commitCutout()
     }
@@ -332,44 +318,57 @@ extension EditorModel {
         (part == .inside ? cutout?.insideLook : cutout?.outsideLook) ?? selectedLook
     }
 
-    /// Gives a part its own look. The Selected part is the main one: its look becomes the picture's look (the one the list, the
-    /// name and a saved project show), and the background keeps the look the picture had, so nothing else changes. A part that
-    /// took none of the look is given all of it, so the choice shows.
+    /// Gives one layer its own look; the whole picture's look (the list, the name and a saved project show it) stays. A layer
+    /// that took none of the look is given all of it, so the choice shows.
     func setCutoutLook(_ part: CutoutPart, to look: FilterLook) {
         guard var current = cutout else { return }
+        let own = look.id == selected ? nil : look
         switch part {
         case .inside:
-            if look.id != selected {
-                if current.outsideLook == nil, let previous = selectedLook { current.outsideLook = previous }
-                selected = look.id
-            }
-            current.insideLook = nil
-            if current.outsideLook?.id == selected { current.outsideLook = nil }
-            if current.inside <= 0 { current.inside = 1 }
+            current.insideLook = own
+            if current.inside <= 0, look.id != plainLook.id { current.inside = 1 }
         case .outside:
-            current.outsideLook = look.id == selected ? nil : look
+            current.outsideLook = own
             if current.outside <= 0, look.id != plainLook.id { current.outside = 1 }
         }
         cutout = current
     }
 
-    /// The part the look list and the strength slider change: the background only while it has a look of its own.
-    var editingPart: CutoutPart { hasTwoCutoutLooks ? cutoutEditing : .inside }
+    /// The backdrop and the outline of the cut-out (nothing to change without one).
+    var cutoutStyle: CutoutStyle {
+        get { cutout?.style ?? CutoutStyle() }
+        set { cutout?.style = newValue.sanitized }
+    }
 
-    /// The look the list marks as chosen: the background's while that part is being changed.
-    var listedLookID: String { editingPart == .outside ? (cutoutLook(.outside)?.id ?? selected) : selected }
+    /// Reset in the Cutout tab: the backdrop belongs to the Background layer, the outline to the Selected one, both to Whole.
+    func resetCutoutStyle() {
+        var style = cutoutStyle
+        if shownLightLayer != .selected { style.backdrop = Backdrop() }
+        if shownLightLayer != .background { style.outline = CutoutOutline() }
+        cutoutStyle = style
+    }
 
-    /// The background's strength on the 1…10 scale of the slider.
+    var shownCutoutStyleIsEmpty: Bool {
+        let style = cutoutStyle
+        return (shownLightLayer == .selected || style.backdrop == Backdrop())
+            && (shownLightLayer == .background || style.outline == CutoutOutline())
+    }
+
+    /// The look of the picked layer: the one the list marks and the name shows.
+    var shownLook: FilterLook? { shownLightLayer.part.map { cutoutLook($0) } ?? selectedLook }
+
+    /// A layer's strength on the 1…10 scale of the slider under the picture.
+    var insideStrength: Double {
+        get { Self.sliderStrength(cutout?.inside ?? 1) }
+        set { setInside(min(max(newValue, 1), 10) / 10) }
+    }
+
     var outsideStrength: Double {
-        get { min(max(((cutout?.outside ?? 1) * 10).rounded(), 1), 10) }
+        get { Self.sliderStrength(cutout?.outside ?? 1) }
         set { setOutside(min(max(newValue, 1), 10) / 10) }
     }
 
-    /// Two looks are at work: the Selected part's (the main look) and a different one on the background.
-    var hasTwoCutoutLooks: Bool {
-        guard let current = activeCutout, let outside = current.outsideLook else { return false }
-        return current.outside > 0 && outside.id != cutoutLook(.inside)?.id
-    }
+    nonisolated static func sliderStrength(_ share: Double) -> Double { min(max((share * 10).rounded(), 1), 10) }
 
     func setOutside(_ strength: Double) {
         guard var current = cutout else { return }

@@ -413,7 +413,7 @@ extension EditorModel {
            let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(finish)) as? [String: Any] {
             object["finish"] = encoded
         }
-        if let light = light?.sanitized.withoutPlaces, !light.isEmpty,
+        if let light = light?.sanitized.withoutLayers, !light.isEmpty,
            let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(light)) as? [String: Any] {
             object["light"] = encoded
         }

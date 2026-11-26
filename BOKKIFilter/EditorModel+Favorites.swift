@@ -38,9 +38,9 @@ extension EditorModel {
 
     /// A look chosen from the list. In the Favorites tab it comes back with the settings it was kept with.
     func choose(_ look: FilterLook) {
-        // Two looks from a cut-out, the background's name tapped: the list changes the background's look.
-        if editingPart == .outside {
-            setCutoutLook(.outside, to: look)
+        // A separated layer is picked: the list changes that layer's look.
+        if let part = shownLightLayer.part {
+            setCutoutLook(part, to: look)
             return
         }
         selected = look.id

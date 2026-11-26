@@ -167,35 +167,47 @@ struct LightEffectsTests {
         #expect(model.showsPaywall && !model.showsLight)
     }
 
-    // MARK: Where an effect lies (2026-11-26)
+    // MARK: Layers (2026-11-26)
 
-    @Test func aPlaceIsKeptPerEffectAndTheWholePictureIsNotStored() throws {
-        var light = LightEffects(star: .default, haze: .default)
-        #expect(light.place(of: .star) == .whole && light.places == nil)
-        let whole = light.key
-        light.setPlace(.rest, of: .star)
-        #expect(light.place(of: .star) == .rest && light.place(of: .haze) == .whole)
-        #expect(light.key != whole, "a new place draws again")
-        light.setPlace(.chosen, of: .haze)
-        #expect(try JSONDecoder().decode(LightEffects.self, from: JSONEncoder().encode(light)) == light)
-        light.setPlace(.whole, of: .star)
-        light.setPlace(.whole, of: .haze)
-        #expect(light.places == nil && light.key == whole)
-    }
-
-    @Test func anUnknownPlaceReadsAsTheWholePictureAndTheMarketDropsPlaces() throws {
-        let odd = try JSONDecoder().decode(LightEffects.self, from: Data(#"{"star":{"points":4,"angleDegrees":0,"length":0.3,"intensity":0.5},"places":{"star":"moon","nope":"rest","glow":"chosen"}}"#.utf8))
-        #expect(odd.place(of: .star) == .whole && odd.place(of: .glow) == .chosen)
-        #expect(odd.sanitized.places == ["glow": "chosen"], "only known effects with a real place")
+    @Test func eachLayerKeepsItsOwnEffectsAndAnEmptyLayerIsNotStored() throws {
         var light = LightEffects(star: .default)
-        light.setPlace(.chosen, of: .star)
-        let data = try EditorModel.marketRecipe(CameraLUTRecipe(warmth: 0.03), finish: nil, light: light)
-        #expect(!String(decoding: data, as: UTF8.self).contains(#""places""#))
+        let whole = light.key
+        var star = CameraStarlight.default
+        star.length = 0.6
+        light.setLayer(.rest, LightEffects(star: star, dateStamp: .default, blur: .default))
+        #expect(light.layer(.rest).star?.length == 0.6 && light.star == .default, "the same effect, its own value on each layer")
+        #expect(light.layer(.rest).dateStamp == nil && light.layer(.rest).blur == nil, "a layer keeps only its effects")
+        #expect(light.layer(.chosen).isEmpty)
+        #expect(light.key != whole, "a layer's effect draws again")
+        #expect(try JSONDecoder().decode(LightEffects.self, from: JSONEncoder().encode(light)) == light)
+        light.setLayer(.rest, .off)
+        #expect(light.layers == nil && light.key == whole)
+        #expect(!LightEffects(layers: ["chosen": LightEffects(glow: .default)]).isEmpty)
     }
 
-    /// Haze on a plain grey picture whose left half is the chosen part: on "Everything else" the left half stays as it came and
-    /// the right half changes; on "Chosen part" the other way round; with no part chosen, the place is ignored.
-    @Test func anEffectLiesOnlyOnItsPart() {
+    @Test func placesFromBuild24BecomeLayersAndTheMarketTakesOnlyTheWholePicture() throws {
+        let old = try JSONDecoder().decode(LightEffects.self, from: Data(#"{"star":{"points":4,"angleDegrees":0,"length":0.3,"intensity":0.5},"glow":{"mode":"diffusion","radius":0.5,"threshold":0.5,"warmth":0,"intensity":0.5},"haze":{"amount":0.5,"colour":0.5,"gradient":0,"softness":0.5},"places":{"star":"rest","glow":"chosen","haze":"moon","nope":"rest"}}"#.utf8))
+        let clean = old.sanitized
+        #expect(clean.places == nil)
+        #expect(clean.star == nil && clean.layer(.rest).star?.points == 4)
+        #expect(clean.glow == nil && clean.layer(.chosen).glow != nil)
+        #expect(clean.haze != nil, "an unknown place stays on the whole picture")
+        var light = LightEffects(star: .default)
+        light.setLayer(.chosen, LightEffects(glow: .default))
+        let data = try EditorModel.marketRecipe(CameraLUTRecipe(warmth: 0.03), finish: nil, light: light)
+        let text = String(decoding: data, as: UTF8.self)
+        #expect(!text.contains(#""layers""#) && !text.contains(#""places""#))
+    }
+
+    @Test func theShownLayerIsTheWholePictureUntilLayersAreSeparated() {
+        #expect(EditorModel.shownLayer(.background, hasPart: false) == .whole)
+        #expect(EditorModel.shownLayer(.background, hasPart: true) == .background)
+        #expect(LightLayer.selected.effects == .chosen && LightLayer.background.part == .outside && LightLayer.whole.effects == nil)
+    }
+
+    /// Haze on a plain grey picture whose left half is the Selected layer: on the Background layer the left half stays as it came
+    /// and the right half changes; on the Selected layer the other way round; with no part chosen, the layers are not drawn.
+    @Test func aLayersEffectLiesOnlyOnThatLayer() {
         let extent = CGRect(x: 0, y: 0, width: 400, height: 300)
         let grey = CIImage(color: CIColor(red: 0.3, green: 0.4, blue: 0.5)).cropped(to: extent)
         let keep = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 200, height: 300))
@@ -209,18 +221,19 @@ struct LightEffectsTests {
         }
         // The blend through the mask may round by one step.
         func same(_ a: [UInt8], _ b: [UInt8]) -> Bool { zip(a, b).allSatisfy { abs(Int($0) - Int($1)) <= 1 } }
-        var light = LightEffects(haze: CameraHaze(amount: 0.8, colour: 0.5, gradient: 0, softness: 0.5))
+        let haze = LightEffects(haze: CameraHaze(amount: 0.8, colour: 0.5, gradient: 0, softness: 0.5))
         let left = pixel(grey, x: 50), right = pixel(grey, x: 350)
-        let everywhere = light.apply(to: grey, canvas: extent)
-        #expect(!same(pixel(everywhere, x: 350), right), "haze shows on a plain picture")
-        light.setPlace(.rest, of: .haze)
+        #expect(!same(pixel(haze.apply(to: grey, canvas: extent), x: 350), right), "haze shows on a plain picture")
+        var light = LightEffects.off
+        light.setLayer(.rest, haze)
         let onRest = light.apply(to: grey, canvas: extent, context: .init(keep: keep))
         #expect(same(pixel(onRest, x: 50), left))
         #expect(!same(pixel(onRest, x: 350), right))
-        light.setPlace(.chosen, of: .haze)
+        #expect(same(pixel(light.apply(to: grey, canvas: extent), x: 350), right), "no part chosen: no layers")
+        light = .off
+        light.setLayer(.chosen, haze)
         let onChosen = light.apply(to: grey, canvas: extent, context: .init(keep: keep))
         #expect(same(pixel(onChosen, x: 350), right))
         #expect(!same(pixel(onChosen, x: 50), left))
-        #expect(!same(pixel(light.apply(to: grey, canvas: extent), x: 350), right), "no part chosen: the whole picture")
     }
 }

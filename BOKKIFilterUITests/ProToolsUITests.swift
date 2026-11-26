@@ -24,6 +24,14 @@ final class ProToolsUITests: XCTestCase {
         // Pick, the first tool, has its Sensitivity slider; Brush swaps it for the brush size.
         XCTAssertTrue(app.sliders["bokki.filter.cutout.sensitivity"].waitForExistence(timeout: 5))
         // Lasso: the Magnetic switch (on) and its own Sensitivity; Pick's slider is gone.
+        // Every tool's settings take the same room: Blend width and the picture do not move when the tool changes.
+        let blendAt = app.sliders["bokki.filter.cutout.blend"].frame.minY
+        let pictureAt = canvas.frame
+        for name in ["Lasso", "Colour", "Brush", "Erase"] {
+            app.segmentedControls["bokki.filter.cutout.tool"].buttons[name].tap()
+            XCTAssertEqual(app.sliders["bokki.filter.cutout.blend"].frame.minY, blendAt, accuracy: 1, "\(name): Blend width stays")
+            XCTAssertEqual(canvas.frame.height, pictureAt.height, accuracy: 1, "\(name): the picture keeps its size")
+        }
         app.segmentedControls["bokki.filter.cutout.tool"].buttons["Lasso"].tap()
         XCTAssertTrue(app.switches["bokki.filter.cutout.magnetic"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.switches["bokki.filter.cutout.magnetic"].value as? String, "1")
@@ -53,57 +61,9 @@ final class ProToolsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["bokki.filter.cutout"].waitForExistence(timeout: 5))
     }
 
-    /// With a part chosen, each light effect can lie on the whole picture, the chosen part, or everything else (2026-11-26).
-    /// Without one, the choice is not shown.
-    func testALightEffectCanLieOnTheChosenPartOrEverythingElse() {
-        let app = XCUIApplication.bokki()
-        app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]
-        app.launch()
-        let light = app.buttons["bokki.filter.light"]
-        XCTAssertTrue(light.waitForExistence(timeout: 60))
-        XCTAssertTrue(app.buttons["bokki.filter.favorite"].waitForExistence(timeout: 60), "the look is chosen")
-        // Nothing chosen yet: Stars has no place to pick.
-        light.tap()
-        let stars = app.switches["bokki.filter.light.stars"]
-        XCTAssertTrue(stars.waitForExistence(timeout: 10))
-        stars.tap()
-        XCTAssertTrue(app.sliders["bokki.filter.light.stars.length"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["bokki.filter.light.stars.place.rest"].exists)
-        app.buttons["bokki.filter.light.done"].tap()
-        // Paint a part with the brush.
-        let cutout = app.buttons["bokki.filter.cutout"]
-        XCTAssertTrue(cutout.waitForExistence(timeout: 10))
-        cutout.tap()
-        let canvas = app.descendants(matching: .any)["bokki.filter.cutout.canvas"]
-        XCTAssertTrue(canvas.waitForExistence(timeout: 10))
-        app.segmentedControls["bokki.filter.cutout.tool"].buttons["Brush"].tap()
-        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
-            .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.6)))
-        XCTAssertTrue(app.buttons["bokki.filter.cutout.clear"].isEnabled, "something is chosen")
-        app.buttons["bokki.filter.cutout.done"].tap()
-        // Now Stars offers the three places, starting on the whole picture.
-        XCTAssertTrue(light.waitForExistence(timeout: 10))
-        light.tap()
-        let fold = app.buttons["bokki.filter.light.stars.fold"]
-        XCTAssertTrue(fold.waitForExistence(timeout: 10))
-        let whole = app.buttons["bokki.filter.light.stars.place.whole"]
-        if !whole.waitForExistence(timeout: 2) { fold.tap() }
-        XCTAssertTrue(whole.waitForExistence(timeout: 5))
-        XCTAssertTrue(whole.isSelected)
-        let rest = app.buttons["bokki.filter.light.stars.place.rest"]
-        XCTAssertTrue(rest.exists && app.buttons["bokki.filter.light.stars.place.chosen"].exists)
-        rest.tap()
-        XCTAssertTrue(rest.isSelected)
-        XCTAssertFalse(whole.isSelected)
-        sleep(2)
-        attach(app, "stars-everything-else")
-        app.buttons["bokki.filter.light.stars.place.chosen"].tap()
-        XCTAssertTrue(app.buttons["bokki.filter.light.stars.place.chosen"].isSelected)
-        sleep(2)
-        attach(app, "stars-chosen-part")
-    }
-
-    func testThePickTabOfTheLightPanelChoosesThePartTheEffectsLieOn() {
+    /// The light panel by layer (2026-11-26): without separated layers only Whole works; after the Lasso separates them, the
+    /// Background and Selected layers each take their own effects and look.
+    func testEachLayerTakesItsOwnLookAndEffectsInTheLightPanel() {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]
         app.launch()
@@ -113,43 +73,94 @@ final class ProToolsUITests: XCTestCase {
         light.tap()
         let tabs = app.segmentedControls["bokki.filter.light.group"]
         XCTAssertTrue(tabs.waitForExistence(timeout: 10))
-        XCTAssertEqual(tabs.buttons.element(boundBy: 0).label, "Pick", "Pick is left of Light")
-        tabs.buttons["Pick"].tap()
-        // The cut-out's own tools, in the panel.
-        let tool = app.segmentedControls["bokki.filter.light.pick.tool"]
-        XCTAssertTrue(tool.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.sliders["bokki.filter.light.pick.sensitivity"].exists, "Pick has its Sensitivity")
-        XCTAssertTrue(app.sliders["bokki.filter.light.pick.blend"].exists)
-        tool.buttons["Brush"].tap()
-        XCTAssertTrue(app.sliders["bokki.filter.light.pick.brush"].waitForExistence(timeout: 5))
-        let pad = app.descendants(matching: .any)["bokki.filter.light.pick.canvas"]
-        XCTAssertTrue(pad.waitForExistence(timeout: 5))
-        pad.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
-            .press(forDuration: 0.1, thenDragTo: pad.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.6)))
-        let clear = app.buttons["bokki.filter.light.pick.clear"]
-        XCTAssertTrue(clear.isEnabled, "something is chosen")
-        XCTAssertTrue(app.buttons["bokki.filter.light.pick.undo"].isEnabled)
-        sleep(1)
-        attach(app, "pick-tab")
-        // Then an effect on the chosen part only.
+        XCTAssertEqual(tabs.buttons.element(boundBy: 0).label, "Cutout")
+        XCTAssertEqual(tabs.buttons.element(boundBy: 1).label, "Filter", "Filter is left of Light")
+        tabs.buttons["Cutout"].tap()
+        XCTAssertTrue(app.buttons["bokki.filter.light.cutout.lasso"].waitForExistence(timeout: 5), "no layers yet: the way to the Lasso")
+        let whole = app.buttons["bokki.filter.layer.whole"]
+        let selected = app.buttons["bokki.filter.layer.selected"]
+        let background = app.buttons["bokki.filter.layer.background"]
+        XCTAssertFalse(whole.exists, "no layers yet, no previews")
+        app.buttons["bokki.filter.light.done"].tap()
+        // Separate the layers with the Lasso: paint a part with the brush.
+        app.buttons["bokki.filter.cutout"].tap()
+        let canvas = app.descendants(matching: .any)["bokki.filter.cutout.canvas"]
+        XCTAssertTrue(canvas.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.sliders["bokki.filter.cutout.inside"].exists, "the Lasso only separates the layers")
+        app.segmentedControls["bokki.filter.cutout.tool"].buttons["Brush"].tap()
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.6)))
+        XCTAssertTrue(app.buttons["bokki.filter.cutout.clear"].isEnabled, "something is chosen")
+        app.buttons["bokki.filter.cutout.done"].tap()
+        // The three previews sit on the picture; the Background gets stars of its own and another look.
+        XCTAssertTrue(background.waitForExistence(timeout: 10))
+        XCTAssertTrue(whole.isSelected)
+        XCTAssertLessThan(whole.frame.maxY, selected.frame.maxY)
+        XCTAssertLessThan(selected.frame.maxY, background.frame.maxY)
+        XCTAssertGreaterThan(whole.frame.minY, app.buttons["bokki.filter.close"].frame.midY)
+        sleep(2)
+        attach(app, "layers-main")
+        light.tap()
+        XCTAssertTrue(tabs.waitForExistence(timeout: 10))
+        tabs.buttons["Filter"].tap()
+        background.tap()
+        XCTAssertTrue(background.isSelected)
+        let looks = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bokki.filter.light.look.shotguide' AND identifier != 'bokki.filter.light.look.shotguide-kyoto_film'"))
+        XCTAssertTrue(looks.firstMatch.waitForExistence(timeout: 5))
+        let onScreen = looks.allElementsBoundByIndex.first { $0.isHittable }
+        XCTAssertNotNil(onScreen, "a look on screen")
+        onScreen?.tap()
+        XCTAssertTrue(app.sliders["bokki.filter.light.look.strength"].exists)
         tabs.buttons["Light"].tap()
         let stars = app.switches["bokki.filter.light.stars"]
         XCTAssertTrue(stars.waitForExistence(timeout: 10))
         stars.tap()
-        let chosen = app.buttons["bokki.filter.light.stars.place.chosen"]
-        XCTAssertTrue(chosen.waitForExistence(timeout: 5), "a part is chosen: the places are offered")
-        chosen.tap()
-        XCTAssertTrue(chosen.isSelected)
-        XCTAssertFalse(pad.exists, "outside the Pick tab the picture is the picture again")
+        XCTAssertTrue(app.sliders["bokki.filter.light.stars.length"].waitForExistence(timeout: 5))
         sleep(2)
-        attach(app, "pick-tab-stars-on-part")
-        // The cut-out sheet shows the same part.
-        app.buttons["bokki.filter.light.done"].tap()
-        let cutout = app.buttons["bokki.filter.cutout"]
-        XCTAssertTrue(cutout.waitForExistence(timeout: 10))
-        cutout.tap()
-        XCTAssertTrue(app.buttons["bokki.filter.cutout.clear"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["bokki.filter.cutout.clear"].isEnabled, "the part chosen in the panel is the cut-out's")
+        attach(app, "background-stars")
+        // Selected and Whole have none of their own.
+        selected.tap()
+        XCTAssertTrue(selected.isSelected)
+        XCTAssertEqual(stars.value as? String, "0", "the Selected layer has its own effects")
+        whole.tap()
+        XCTAssertEqual(stars.value as? String, "0")
+        background.tap()
+        XCTAssertEqual(stars.value as? String, "1", "the Background keeps its stars")
+        tabs.buttons["Film"].tap()
+        XCTAssertFalse(app.switches["bokki.filter.light.date"].waitForExistence(timeout: 2), "the date stamp is on the whole picture only")
+        whole.tap()
+        XCTAssertTrue(app.switches["bokki.filter.light.date"].waitForExistence(timeout: 5))
+        tabs.buttons["Filter"].tap()
+        sleep(1)
+        attach(app, "whole-look")
+        // The Cutout tab: Whole shows both rows; the Background takes a backdrop, the Selected layer an outline.
+        tabs.buttons["Cutout"].tap()
+        let white = app.buttons["bokki.filter.light.cutout.backdrop.white"]
+        let solid = app.buttons["bokki.filter.light.cutout.outline.solid"]
+        XCTAssertTrue(white.waitForExistence(timeout: 5))
+        XCTAssertTrue(solid.exists)
+        let tabsAt = tabs.frame, thumbnailAt = background.frame
+        background.tap()
+        XCTAssertFalse(solid.waitForExistence(timeout: 2), "no outline on the Background")
+        app.buttons["bokki.filter.light.cutout.backdrop.transparent"].tap()
+        sleep(2)
+        attach(app, "transparent")
+        white.tap()
+        XCTAssertTrue(white.isSelected)
+        sleep(2)
+        attach(app, "white-backdrop")
+        selected.tap()
+        XCTAssertTrue(solid.waitForExistence(timeout: 5))
+        XCTAssertFalse(white.exists, "no backdrop on the Selected layer")
+        solid.tap()
+        XCTAssertTrue(app.sliders["bokki.filter.light.cutout.outline.width"].isEnabled)
+        sleep(2)
+        attach(app, "outline")
+        app.buttons["bokki.filter.light.cutout.outline.dashed"].tap()
+        sleep(2)
+        attach(app, "outline-dashed")
+        XCTAssertEqual(tabs.frame, tabsAt, "the frame does not move")
+        XCTAssertEqual(background.frame.origin, thumbnailAt.origin, "the picture does not move")
     }
 
     func testTappingAThingInTheCutOutChoosesItWithMobileSAM() throws {
@@ -183,26 +194,26 @@ final class ProToolsUITests: XCTestCase {
         attach(app, "afterSelect")
         app.buttons["bokki.filter.cutout"].tap()
         XCTAssertTrue(canvas.waitForExistence(timeout: 10))
-        // While a filter slider is held, the chosen part is only an outline.
-        let selected = app.sliders["bokki.filter.cutout.inside"]
-        XCTAssertTrue(selected.exists)
-        selected.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).press(forDuration: 0.3, thenDragTo: selected.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)))
-        // The background gets a look of its own from the list that comes up under the picture.
-        let backgroundLook = app.buttons["bokki.filter.cutout.look.outside"]
-        XCTAssertTrue(backgroundLook.exists)
-        backgroundLook.tap()
-        let done = app.buttons["bokki.filter.cutout.looks.done"]
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
-        let picks = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bokki.filter.cutout.pick.shotguide' AND identifier != 'bokki.filter.cutout.pick.shotguide-kyoto_film'"))
+        // While Blend width is held, the chosen part is only an outline.
+        let blend = app.sliders["bokki.filter.cutout.blend"]
+        XCTAssertTrue(blend.exists)
+        blend.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).press(forDuration: 0.3, thenDragTo: blend.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)))
+        app.buttons["bokki.filter.cutout.done"].tap()
+        // The background gets a look of its own in the light panel's Look tab.
+        let layer = app.buttons["bokki.filter.layer.background"]
+        XCTAssertTrue(layer.waitForExistence(timeout: 10))
+        layer.tap()
+        app.buttons["bokki.filter.light"].tap()
+        app.segmentedControls["bokki.filter.light.group"].buttons["Filter"].tap()
+        let picks = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bokki.filter.light.look.shotguide' AND identifier != 'bokki.filter.light.look.shotguide-kyoto_film'"))
         XCTAssertTrue(picks.firstMatch.waitForExistence(timeout: 5))
         let onScreen = try XCTUnwrap(picks.allElementsBoundByIndex.first { $0.isHittable }, "a look on screen")
         onScreen.tap()
         sleep(3)
         attach(app, "backgroundLook")
-        done.tap()
-        XCTAssertTrue(app.segmentedControls["bokki.filter.cutout.tool"].waitForExistence(timeout: 5))
-        sleep(1)
-        attach(app, "afterLook")
+        app.buttons["bokki.filter.light.done"].tap()
+        app.buttons["bokki.filter.cutout"].tap()
+        XCTAssertTrue(canvas.waitForExistence(timeout: 10))
         // Two fingers zoom in for fine work; the lasso and the brush are there.
         canvas.pinch(withScale: 2.5, velocity: 2)
         XCTAssertTrue((canvas.value as? String ?? "").hasPrefix("Zoomed"), "zoomed in: \(canvas.value ?? "")")
@@ -211,16 +222,14 @@ final class ProToolsUITests: XCTestCase {
         tools.buttons["Lasso"].tap()
         sleep(1)
         attach(app, "zoomed")
-        // Back on the editor: Selected on the left, Background on the right; tapping one makes the list change it.
+        // Back on the editor: the previews pick the layer that the strength slider changes.
         app.buttons["bokki.filter.cutout.done"].tap()
-        let inside = app.buttons["bokki.filter.part.inside"], outside = app.buttons["bokki.filter.part.outside"]
+        let inside = app.buttons["bokki.filter.layer.selected"], outside = app.buttons["bokki.filter.layer.background"]
         XCTAssertTrue(inside.waitForExistence(timeout: 10))
-        XCTAssertTrue(outside.exists)
-        XCTAssertLessThan(inside.frame.midX, outside.frame.midX)
-        XCTAssertTrue(inside.isSelected)
+        XCTAssertLessThan(inside.frame.midY, outside.frame.midY)
         outside.tap()
         XCTAssertTrue(outside.isSelected)
-        XCTAssertEqual(app.sliders["Background filter strength"].exists, true)
+        XCTAssertTrue(app.sliders["Background filter strength"].waitForExistence(timeout: 5))
         sleep(2)
         attach(app, "parts")
     }

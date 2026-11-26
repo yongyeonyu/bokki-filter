@@ -1,0 +1,269 @@
+import SwiftUI
+
+/// The Cutout tab of the light panel (대표 2026-11-26): rows of tiles for the picked layer. The Background layer takes a
+/// backdrop (the photo's own, none, white, black or a colour), the Selected layer an outline; Whole shows both. Before the
+/// layers are separated there is one button that opens the Lasso.
+struct CutoutStylePanel: View {
+    @Bindable var model: EditorModel
+
+    private static let side: CGFloat = 56
+
+    var body: some View {
+        if model.activeCutout == nil {
+            Button { if model.proTool(.cutout) { model.openCutout() } } label: {
+                Label("Separate with Lasso", systemImage: "lasso")
+                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color.white)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(Style.rose, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 8)
+            .accessibilityIdentifier("bokki.filter.light.cutout.lasso")
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                if model.shownLightLayer != .selected { backdrop }
+                if model.shownLightLayer != .background { outline }
+            }
+        }
+    }
+
+    // MARK: Backdrop
+
+    private var backdrop: some View {
+        let chosen = model.cutoutStyle.backdrop.kind
+        return VStack(alignment: .leading, spacing: 6) {
+            heading("Background")
+            row {
+                ForEach(Backdrop.Kind.allCases.filter { $0 != .colour }, id: \.self) { kind in
+                    tile(Self.name(kind), on: chosen == kind, id: "backdrop.\(kind.rawValue)") {
+                        model.cutoutStyle.backdrop.kind = kind
+                    } picture: {
+                        backdropPicture(kind)
+                    }
+                }
+                colourTile("Colour", on: chosen == .colour, id: "backdrop.colour",
+                           colour: Binding(get: { model.cutoutStyle.backdrop.colour.color }, set: {
+                               model.cutoutStyle.backdrop.colour = PaintColour($0)
+                               model.cutoutStyle.backdrop.kind = .colour
+                           }))
+            }
+        }
+    }
+
+    private static func name(_ kind: Backdrop.Kind) -> String {
+        switch kind {
+        case .original: "Original"
+        case .transparent: "Transparent"
+        case .white: "White"
+        case .black: "Black"
+        case .colour: "Colour"
+        }
+    }
+
+    @ViewBuilder
+    private func backdropPicture(_ kind: Backdrop.Kind) -> some View {
+        switch kind {
+        case .original:
+            if let image = model.original { Image(uiImage: image).resizable().scaledToFill() } else { Color.gray }
+        case .transparent: Checkerboard()
+        case .white: Color.white
+        case .black: Color.black
+        case .colour: model.cutoutStyle.backdrop.colour.color
+        }
+    }
+
+    // MARK: Outline
+
+    private var outline: some View {
+        let current = model.cutoutStyle.outline
+        let off = current.style == .off
+        return VStack(alignment: .leading, spacing: 6) {
+            heading("Outline")
+            row {
+                ForEach(CutoutOutline.Style.allCases, id: \.self) { style in
+                    tile(Self.name(style), on: current.style == style, id: "outline.\(style.rawValue)") {
+                        model.cutoutStyle.outline.style = style
+                    } picture: {
+                        OutlinePicture(style: style)
+                    }
+                }
+            }
+            // The colour and the width stay in place while there is no outline, so nothing moves.
+            Group {
+                HStack(spacing: 12) {
+                    label("Colour")
+                    swatch(.white, name: "White", id: "outline.white")
+                    swatch(.black, name: "Black", id: "outline.black")
+                    ColorPicker("Outline colour", selection: Binding(get: { current.colour.color },
+                                                                    set: { model.cutoutStyle.outline.colour = PaintColour($0) }),
+                                supportsOpacity: false)
+                        .labelsHidden()
+                        .frame(width: 44, height: 44)
+                        .accessibilityIdentifier("bokki.filter.light.cutout.outline.pick")
+                    Spacer()
+                }
+                HStack(spacing: 8) {
+                    label("Width")
+                    Slider(value: Binding(get: { current.width }, set: { model.cutoutStyle.outline.width = $0 }),
+                           in: CutoutOutline.widthRange, onEditingChanged: { model.dragging = $0 })
+                        .tint(Style.rose)
+                        .accessibilityLabel("Outline width")
+                        .accessibilityIdentifier("bokki.filter.light.cutout.outline.width")
+                    Text(verbatim: String(format: "%.0f%%", current.width / CutoutOutline.widthRange.upperBound * 100))
+                        .font(Style.mono(12)).foregroundStyle(Style.faded)
+                        .frame(width: 42, alignment: .trailing)
+                }
+                .frame(height: 32)
+            }
+            .disabled(off)
+            .opacity(off ? 0.4 : 1)
+        }
+    }
+
+    private static func name(_ style: CutoutOutline.Style) -> String {
+        switch style {
+        case .off: "None"
+        case .solid: "Solid"
+        case .glow: "Glow"
+        case .dashed: "Dashed"
+        case .double: "Double"
+        case .shadow: "Shadow"
+        }
+    }
+
+    private func swatch(_ colour: PaintColour, name: String, id: String) -> some View {
+        let on = model.cutoutStyle.outline.colour == colour
+        return Button { model.cutoutStyle.outline.colour = colour } label: {
+            Circle().fill(colour.color)
+                .frame(width: 28, height: 28)
+                .overlay(Circle().stroke(on ? Style.rose : Color.black.opacity(0.2), lineWidth: on ? 3 : 1))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(name) outline")
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("bokki.filter.light.cutout.\(id)")
+    }
+
+    // MARK: Pieces
+
+    private func heading(_ text: String) -> some View {
+        Text(text).font(.system(size: 14, weight: .bold, design: .rounded)).foregroundStyle(Style.ink)
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text).font(.system(size: 13, weight: .medium, design: .rounded)).foregroundStyle(Style.faded)
+            .frame(width: 64, alignment: .leading)
+    }
+
+    private func row<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 10) { content() }.padding(2)
+        }
+    }
+
+    private func tile<Picture: View>(_ name: String, on: Bool, id: String, action: @escaping () -> Void,
+                                     @ViewBuilder picture: () -> Picture) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        return Button(action: action) {
+            VStack(spacing: 4) {
+                picture()
+                    .frame(width: Self.side, height: Self.side)
+                    .clipShape(shape)
+                    .overlay(shape.stroke(on ? Style.rose : Color.black.opacity(0.12), lineWidth: on ? 3 : 1))
+                caption(name, on: on)
+            }
+            .frame(width: 66)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("bokki.filter.light.cutout.\(id)")
+    }
+
+    /// The system's colour picker in a tile of the same size.
+    private func colourTile(_ name: String, on: Bool, id: String, colour: Binding<Color>) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        return VStack(spacing: 4) {
+            ColorPicker(name, selection: colour, supportsOpacity: false)
+                .labelsHidden()
+                .frame(width: Self.side, height: Self.side)
+                .background(Color.white.opacity(0.85), in: shape)
+                .overlay(shape.stroke(on ? Style.rose : Color.black.opacity(0.12), lineWidth: on ? 3 : 1))
+                .accessibilityIdentifier("bokki.filter.light.cutout.\(id)")
+            caption(name, on: on)
+        }
+        .frame(width: 66)
+    }
+
+    private func caption(_ name: String, on: Bool) -> some View {
+        Text(name).font(.system(size: 11, weight: on ? .bold : .regular, design: .rounded))
+            .foregroundStyle(on ? Style.ink : Style.faded)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+    }
+}
+
+/// Grey and white squares: nothing behind.
+private struct Checkerboard: View {
+    var body: some View {
+        Canvas { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white))
+            let side: CGFloat = 8
+            for row in 0..<Int((size.height / side).rounded(.up)) {
+                for column in 0..<Int((size.width / side).rounded(.up)) where (row + column) % 2 == 1 {
+                    context.fill(Path(CGRect(x: CGFloat(column) * side, y: CGFloat(row) * side, width: side, height: side)),
+                                 with: .color(Color(white: 0.8)))
+                }
+            }
+        }
+    }
+}
+
+/// A small figure with the outline's shape round it.
+private struct OutlinePicture: View {
+    let style: CutoutOutline.Style
+
+    var body: some View {
+        ZStack {
+            Style.ink.opacity(0.75)
+            Group {
+                switch style {
+                case .off:
+                    EmptyView()
+                case .solid:
+                    Circle().stroke(Color.white, lineWidth: 4)
+                case .glow:
+                    Circle().stroke(Color.white, lineWidth: 6).blur(radius: 4)
+                case .dashed:
+                    Circle().stroke(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [5, 6]))
+                case .double:
+                    ZStack {
+                        Circle().stroke(Color.white, lineWidth: 2)
+                        Circle().stroke(Color.white, lineWidth: 2).padding(5)
+                    }
+                case .shadow:
+                    Circle().fill(Color.black.opacity(0.7)).blur(radius: 2).offset(x: 5, y: 5)
+                }
+            }
+            .padding(9)
+            Image(systemName: "person.fill").font(.system(size: 19)).foregroundStyle(Style.yellow)
+            if style == .off {
+                Image(systemName: "line.diagonal").font(.system(size: 30, weight: .semibold)).foregroundStyle(Color.white)
+            }
+        }
+    }
+}
+
+extension PaintColour {
+    var color: Color { Color(.sRGB, red: red, green: green, blue: blue) }
+
+    /// A picked colour brought into sRGB.
+    init(_ color: Color) {
+        let resolved = color.resolve(in: EnvironmentValues())
+        self = PaintColour(red: Double(resolved.red), green: Double(resolved.green), blue: Double(resolved.blue)).sanitized
+    }
+}

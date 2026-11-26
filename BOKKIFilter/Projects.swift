@@ -47,6 +47,8 @@ struct ProjectCutout: Codable, Equatable, Sendable {
     /// The looks of the two parts when they differ from the project's look (the Selected part's look is the project's look).
     var insideLookID: String?
     var outsideLookID: String?
+    /// The backdrop and the outline; nil in older projects and when there are none.
+    var style: CutoutStyle?
 
     /// Every number inside the ranges the sheet allows, a look name no longer than a look id.
     var sanitized: ProjectCutout {
@@ -55,7 +57,7 @@ struct ProjectCutout: Codable, Equatable, Sendable {
         let range = Cutout.featherRange
         return ProjectCutout(feather: feather.isFinite ? min(max(feather, range.lowerBound), range.upperBound) : 0.02,
                              inside: unit(inside, 1), outside: unit(outside, 0),
-                             insideLookID: name(insideLookID), outsideLookID: name(outsideLookID))
+                             insideLookID: name(insideLookID), outsideLookID: name(outsideLookID), style: style?.sanitized)
     }
 }
 

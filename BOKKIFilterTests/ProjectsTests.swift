@@ -117,22 +117,28 @@ struct ProjectsTests {
         model.paintCutout(from: CGPoint(x: 0.2, y: 0.5), to: CGPoint(x: 0.4, y: 0.5), radius: 0.1, erase: false)
         model.setCutoutLook(.inside, to: a)
         model.setCutoutLook(.outside, to: b)
-        #expect(model.hasTwoCutoutLooks && model.editingPart == .inside && model.listedLookID == a.id)
-        // The background's name tapped: the list and the slider now change the background.
-        model.cutoutEditing = .outside
-        #expect(model.listedLookID == b.id)
+        let main = model.selected
+        #expect(model.shownLightLayer == .whole && model.shownLook?.id == main, "the whole picture is picked first")
+        #expect(model.cutoutLook(.inside)?.id == a.id && model.cutoutLook(.outside)?.id == b.id)
+        // The Background layer picked: the list and the slider change the background alone.
+        model.lightLayer = .background
+        #expect(model.shownLook?.id == b.id)
         model.choose(c)
-        #expect(model.selected == a.id && model.cutout?.outsideLook?.id == c.id, "the Selected part keeps its look")
+        #expect(model.selected == main && model.cutout?.outsideLook?.id == c.id && model.cutout?.insideLook?.id == a.id)
         model.outsideStrength = 4
         #expect(model.cutout?.outside == 0.4 && model.strength == 10)
-        // Back to the Selected part.
-        model.cutoutEditing = .inside
+        model.lightLayer = .selected
         model.choose(b)
-        #expect(model.selected == b.id && model.cutout?.outsideLook?.id == c.id)
+        model.insideStrength = 7
+        #expect(model.cutout?.insideLook?.id == b.id && model.cutout?.inside == 0.7 && model.selected == main)
+        // The whole picture's look changes; a layer with a look of its own keeps it.
+        model.lightLayer = .whole
+        model.choose(a)
+        #expect(model.selected == a.id && model.shownLook?.id == a.id && model.cutout?.outsideLook?.id == c.id)
         // No cut-out: the whole picture again.
-        model.cutoutEditing = .outside
+        model.lightLayer = .background
         model.resetCutout()
-        #expect(model.editingPart == .inside && model.cutoutEditing == .inside)
+        #expect(model.shownLightLayer == .whole && model.lightLayer == .whole)
     }
 
     @Test func theChosenPartAndItsLooksComeBackWithTheProject() async throws {
@@ -143,19 +149,18 @@ struct ProjectsTests {
         let look = try #require(model.looks.first { $0.cube != nil && $0.id != plainLook.id })
         model.openCutout()
         model.paintCutout(from: CGPoint(x: 0.2, y: 0.5), to: CGPoint(x: 0.4, y: 0.5), radius: 0.1, erase: false)
+        model.choose(look)
         model.setCutoutLook(.inside, to: look)
-        #expect(model.selected == look.id, "the Selected part's look is the main look")
-        #expect(model.cutout?.insideLook == nil && model.cutout?.outsideLook?.id == plainLook.id, "the background keeps the look the picture had")
+        #expect(model.cutout?.insideLook == nil, "the whole picture's look is not stored again")
         let other = try #require(model.looks.first { $0.cube != nil && $0.id != plainLook.id && $0.id != look.id })
         model.setCutoutLook(.outside, to: other)
         model.setOutside(0.5)
         model.setBlend(0.05)
-        #expect(model.hasTwoCutoutLooks)
         model.saveProject(named: "Cut")
         await model.projectTask?.value
         let saved = try #require(Projects.list().first)
         let file = try #require(Projects.read(saved.id))
-        #expect(file.lookID == look.id, "the project is left with the Selected look as its look")
+        #expect(file.lookID == look.id, "the project is left with the whole picture's look")
         #expect(file.cutout?.outsideLookID == other.id && file.cutout?.outside == 0.5)
         #expect(Projects.maskImage(in: saved.id) != nil)
 
@@ -165,7 +170,6 @@ struct ProjectsTests {
         #expect(reopened.selected == look.id)
         #expect(reopened.activeCutout != nil && reopened.cutoutHasPixels, "the chosen part is alive again")
         #expect(reopened.cutout?.outsideLook?.id == other.id && reopened.cutout?.outside == 0.5 && reopened.cutout?.feather == 0.05)
-        #expect(reopened.hasTwoCutoutLooks)
     }
 
     @Test func aMissingFileLeavesTheOtherItemsOpenable() async throws {

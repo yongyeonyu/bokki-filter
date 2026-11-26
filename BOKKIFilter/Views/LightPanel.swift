@@ -1,8 +1,9 @@
 import CameraLUTRender
 import SwiftUI
 
-/// The light effects of a photo, in three tabs: Light (trails, stars, sun rays, a lens flare, glitter), Lens (bokeh, prism, glow,
-/// haze) and Film (a light leak, dust and scratches, a date stamp). The panel takes the place of the graphs and the looks under the
+/// The looks and light effects of a photo, by layer (the whole picture, and the Selected and Background layers the Lasso
+/// separates; 대표 2026-11-26), in five tabs: Cutout (a backdrop and an outline), Filter, Light (trails, stars, sun rays, a lens flare, glitter), Lens (blur, bokeh,
+/// prism, glow, haze) and Film (a light leak, dust and scratches, a date stamp on the whole picture). The panel takes the place of the graphs and the looks under the
 /// picture, so the picture stays where it is and every change shows on it at once (대표 2026-11-22). The tabs are chosen by tap or by a
 /// swipe along the panel. Each effect is switched on with its own toggle and starts from the engine's defaults.
 struct LightPanel: View {
@@ -11,10 +12,9 @@ struct LightPanel: View {
     /// The one effect whose controls are open; the others that are on fold to one line (대표 2026-11-22).
     @State private var open: String?
 
-    /// Four tabs, so the panel stays short: the part the effects can lie on (the cut-out's own tools, 대표 2026-11-26), what the
-    /// lights do, what the lens does, what is on the film.
+    /// Five tabs, so the panel stays short: the backdrop and the outline of the layers, the layer's filter, what the lights do, what the lens does, what is on the film.
     enum Group: String, CaseIterable {
-        case pick = "Pick", light = "Light", lens = "Lens", film = "Film"
+        case cutout = "Cutout", look = "Filter", light = "Light", lens = "Lens", film = "Film"
     }
 
     /// A movie has the blur alone, drawn on every frame; the other effects are for photos.
@@ -25,12 +25,12 @@ struct LightPanel: View {
             // One low line: Reset, the tabs, Done.
             HStack(spacing: 10) {
                 Button("Reset") {
-                    // A movie has the blur alone: the other effects belong to a photo and stay as they are.
-                    if isMovie { model.light.blur = nil } else { model.light = .off }
+                    // The shown layer's effects only. A movie has the blur alone: the rest belongs to a photo and stays.
+                    if group == .cutout, !isMovie { model.resetCutoutStyle() } else { model.resetShownLayer() }
                     open = nil
                 }
                     .frame(minHeight: 44).contentShape(Rectangle())
-                    .disabled(model.lightIsEmpty)
+                    .disabled(group == .cutout && !isMovie ? model.shownCutoutStyleIsEmpty : model.shownLayerIsEmpty)
                     .accessibilityIdentifier("bokki.filter.light.reset")
                 if isMovie {
                     Text("Blur").font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(Style.ink)
@@ -80,35 +80,18 @@ struct LightPanel: View {
             }
         }
         .padding(.top, 4)
-        .onAppear {
-            if isMovie, model.light.blur != nil { open = "blur" }
-            picking(group == .pick)
-        }
-        .onChange(of: group) { picking(group == .pick) }
-        .onChange(of: model.cutoutDesk.adjusting) { if group == .pick { model.dragging = model.cutoutDesk.adjusting } }
-        .onDisappear {
-            model.dragging = false
-            model.cutoutDesk.picksOnPicture = false
-            model.cutoutDesk.adjusting = false
-        }
-    }
-
-    /// The Pick tab takes the picture's touches while it is open (photos only).
-    private func picking(_ on: Bool) {
-        let on = on && !isMovie
-        if on { model.prepareLightPick() }
-        model.cutoutDesk.picksOnPicture = on
+        .onAppear { if isMovie, model.light.blur != nil { open = "blur" } }
+        .onChange(of: model.shownLightLayer) { open = nil }
+        .onDisappear { model.dragging = false }
     }
 
     @ViewBuilder
     private func effects(_ g: Group) -> some View {
         switch g {
-        case .pick:
-            Text("Choose a part on the picture. Then each effect can lie on it or on everything else.")
-                .font(.system(.footnote, design: .rounded)).foregroundStyle(Style.faded)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 4)
-            CutoutToolControls(model: model, id: "bokki.filter.light.pick")
+        case .cutout:
+            CutoutStylePanel(model: model)
+        case .look:
+            LayerLooks(model: model)
         case .light:
             trail
             star
@@ -124,15 +107,16 @@ struct LightPanel: View {
         case .film:
             leak
             damage
-            dateStamp
+            // The date stamp is one text on the whole picture.
+            if model.shownLightLayer == .whole { dateStamp }
         }
     }
 
     // MARK: Trail
 
     private var trail: some View {
-        section("Trails", isOn: toggle(\.streak, CameraLightStreak.default), id: "trails", place: .streak) {
-            if model.light.streak != nil {
+        section("Trails", isOn: toggle(\.streak, CameraLightStreak.default), id: "trails") {
+            if model.layerLight.streak != nil {
                 field(\.streak, \.angleDegrees, "Angle", 0...360, id: "trails.angle", unit: "°")
                 field(\.streak, \.length, "Length", 0...CameraLightStreak.maximumLength, id: "trails.length")
                 field(\.streak, \.intensity, "Intensity", 0...1, id: "trails.intensity")
@@ -144,9 +128,9 @@ struct LightPanel: View {
     // MARK: Star
 
     private var star: some View {
-        section("Stars", isOn: toggle(\.star, CameraStarlight.default), id: "stars", place: .star) {
-            if let star = model.light.star {
-                Picker("Rays", selection: Binding(get: { star.points }, set: { model.light.star?.points = $0 })) {
+        section("Stars", isOn: toggle(\.star, CameraStarlight.default), id: "stars") {
+            if let star = model.layerLight.star {
+                Picker("Rays", selection: Binding(get: { star.points }, set: { model.layerLight.star?.points = $0 })) {
                     ForEach(CameraStarlight.allowedPoints, id: \.self) { Text("\($0)").tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -163,9 +147,9 @@ struct LightPanel: View {
     // MARK: Sun rays
 
     private var sunRays: some View {
-        section("Sun rays", isOn: toggle(\.sunRays, CameraSunRays.default), id: "sunrays", place: .sunRays) {
-            if model.light.sunRays != nil {
-                position(\.sunRays, center: model.light.sunRays?.center, id: "sunrays") { $0.center = $1 }
+        section("Sun rays", isOn: toggle(\.sunRays, CameraSunRays.default), id: "sunrays") {
+            if model.layerLight.sunRays != nil {
+                position(\.sunRays, center: model.layerLight.sunRays?.center, id: "sunrays") { $0.center = $1 }
                 field(\.sunRays, \.length, "Length", CameraSunRays.ranges["length"], id: "sunrays.length")
                 field(\.sunRays, \.rays, "Rays", CameraSunRays.ranges["rays"], id: "sunrays.rays")
                 field(\.sunRays, \.warmth, "Warmth", CameraSunRays.ranges["warmth"], id: "sunrays.warmth")
@@ -177,12 +161,12 @@ struct LightPanel: View {
     // MARK: Flare
 
     private var flare: some View {
-        section("Lens flare", isOn: toggle(\.flare, CameraLensFlare.default), id: "flare", place: .flare) {
-            if let flare = model.light.flare {
+        section("Lens flare", isOn: toggle(\.flare, CameraLensFlare.default), id: "flare") {
+            if let flare = model.layerLight.flare {
                 position(\.flare, center: flare.center, id: "flare") { $0.center = $1 }
                 let ghosts = CameraLensFlare.ranges["ghosts"] ?? 0...8
                 slider("Ghosts", value: Double(flare.ghosts), range: ghosts, id: "flare.ghosts", count: true) { v in
-                    model.light.flare?.ghosts = Int(v.rounded())
+                    model.layerLight.flare?.ghosts = Int(v.rounded())
                 }
                 field(\.flare, \.spread, "Spread", CameraLensFlare.ranges["spread"], id: "flare.spread")
                 field(\.flare, \.shape, "Round to hexagon", CameraLensFlare.ranges["shape"], id: "flare.shape")
@@ -202,7 +186,9 @@ struct LightPanel: View {
             if let blur = model.light.blur {
                 // A photo's second layer is what the Lasso chose; a movie's is the people, found in every frame.
                 let chosen = isMovie ? blur.separatesPeople : model.activeCutout != nil
-                blurPart(chosen ? "Everything else" : "Whole picture", \.rest, id: "rest")
+                // On a photo's separated layer only that layer's part; on the whole picture both.
+                let layer = isMovie ? LightLayer.whole : model.shownLightLayer
+                if layer != .selected { blurPart(chosen ? "Background" : "Whole picture", \.rest, id: "rest") }
                 if isMovie {
                     HStack {
                         Text("Separate people").font(Self.labelFont).foregroundStyle(Style.ink)
@@ -219,9 +205,9 @@ struct LightPanel: View {
                         .font(Self.noteFont).foregroundStyle(Style.faded)
                         .accessibilityIdentifier("bokki.filter.light.blur.slower")
                 } else if chosen {
-                    blurPart("Chosen part", \.selected, id: "selected")
+                    if layer != .background { blurPart("Selected", \.selected, id: "selected") }
                 } else {
-                    Text("Choose a part with the Lasso to blur it apart.")
+                    Text("Separate layers with the Lasso to blur one apart.")
                         .font(Self.noteFont).foregroundStyle(Style.faded)
                         .accessibilityIdentifier("bokki.filter.light.blur.note")
                 }
@@ -278,9 +264,9 @@ struct LightPanel: View {
     private static let shapeTitles: [CameraBokeh.Shape: String] = [.circle: "Circle", .hexagon: "Hexagon", .heart: "Heart", .star: "Star"]
 
     private var bokeh: some View {
-        section("Bokeh", isOn: toggle(\.bokeh, CameraBokeh.default), id: "bokeh", place: .bokeh) {
-            if let bokeh = model.light.bokeh {
-                Picker("Shape", selection: Binding(get: { bokeh.shape }, set: { model.light.bokeh?.shape = $0 })) {
+        section("Bokeh", isOn: toggle(\.bokeh, CameraBokeh.default), id: "bokeh") {
+            if let bokeh = model.layerLight.bokeh {
+                Picker("Shape", selection: Binding(get: { bokeh.shape }, set: { model.layerLight.bokeh?.shape = $0 })) {
                     ForEach(CameraBokeh.Shape.allCases, id: \.self) { Text(Self.shapeTitles[$0] ?? $0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -290,9 +276,11 @@ struct LightPanel: View {
                 field(\.bokeh, \.threshold, "From brightness", CameraBokeh.ranges["threshold"], id: "bokeh.threshold")
                 field(\.bokeh, \.intensity, "Intensity", CameraBokeh.ranges["intensity"], id: "bokeh.intensity")
                 // The background blur needs a chosen part to keep sharp.
+                // On the Selected layer there is no background to blur.
+                let blurs = model.activeCutout != nil && model.shownLightLayer != .selected
                 field(\.bokeh, \.backgroundBlur, "Background blur", CameraBokeh.ranges["backgroundBlur"], id: "bokeh.blur")
-                    .disabled(model.activeCutout == nil)
-                    .opacity(model.activeCutout == nil ? 0.45 : 1)
+                    .disabled(!blurs)
+                    .opacity(blurs ? 1 : 0.45)
                 if model.activeCutout == nil {
                     Text("Cut out a subject first (the lasso) to blur only the background.")
                         .font(Self.noteFont).foregroundStyle(Style.faded)
@@ -305,14 +293,14 @@ struct LightPanel: View {
     // MARK: Light leak
 
     private var leak: some View {
-        section("Light leak", isOn: toggle(\.leak, CameraLightLeak.default), id: "leak", place: .leak) {
-            if model.light.leak != nil {
+        section("Light leak", isOn: toggle(\.leak, CameraLightLeak.default), id: "leak") {
+            if model.layerLight.leak != nil {
                 field(\.leak, \.edge, "Where", CameraLightLeak.ranges["edge"], id: "leak.edge")
                 field(\.leak, \.size, "Size", CameraLightLeak.ranges["size"], id: "leak.size")
                 field(\.leak, \.hue, "Colour", CameraLightLeak.ranges["hue"], id: "leak.hue")
                 field(\.leak, \.intensity, "Intensity", CameraLightLeak.ranges["intensity"], id: "leak.intensity")
                 Button {
-                    model.light.leak?.seed = Int.random(in: 1...9_999)
+                    model.layerLight.leak?.seed = Int.random(in: 1...9_999)
                 } label: {
                     Label("Another shape", systemImage: "shuffle").font(Self.buttonFont)
                         .frame(minHeight: 44)
@@ -326,9 +314,9 @@ struct LightPanel: View {
     // MARK: Glitter
 
     private var glitter: some View {
-        section("Glitter", isOn: toggle(\.glitter, CameraGlitter.default), id: "glitter", place: .glitter) {
-            if let glitter = model.light.glitter {
-                Picker("Rays", selection: Binding(get: { glitter.points }, set: { model.light.glitter?.points = $0 })) {
+        section("Glitter", isOn: toggle(\.glitter, CameraGlitter.default), id: "glitter") {
+            if let glitter = model.layerLight.glitter {
+                Picker("Rays", selection: Binding(get: { glitter.points }, set: { model.layerLight.glitter?.points = $0 })) {
                     ForEach(CameraGlitter.allowedPoints, id: \.self) { Text("\($0)").tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -338,7 +326,7 @@ struct LightPanel: View {
                 field(\.glitter, \.size, "Size", CameraGlitter.ranges["size"], id: "glitter.size")
                 field(\.glitter, \.threshold, "From brightness", CameraGlitter.ranges["threshold"], id: "glitter.threshold")
                 field(\.glitter, \.intensity, "Intensity", CameraGlitter.ranges["intensity"], id: "glitter.intensity")
-                shuffle(id: "glitter") { model.light.glitter?.seed = $0 }
+                shuffle(id: "glitter") { model.layerLight.glitter?.seed = $0 }
             }
         }
     }
@@ -346,8 +334,8 @@ struct LightPanel: View {
     // MARK: Prism
 
     private var prism: some View {
-        section("Prism", isOn: toggle(\.prism, CameraPrism.default), id: "prism", place: .prism) {
-            if model.light.prism != nil {
+        section("Prism", isOn: toggle(\.prism, CameraPrism.default), id: "prism") {
+            if model.layerLight.prism != nil {
                 field(\.prism, \.split, "Split", CameraPrism.ranges["split"], id: "prism.split")
                 field(\.prism, \.angle, "Direction", CameraPrism.ranges["angle"], id: "prism.angle", unit: "°")
                 field(\.prism, \.fringe, "Edge fringe", CameraPrism.ranges["fringe"], id: "prism.fringe")
@@ -359,9 +347,9 @@ struct LightPanel: View {
     // MARK: Glow
 
     private var glow: some View {
-        section("Glow", isOn: toggle(\.glow, CameraGlow.default), id: "glow", place: .glow) {
-            if let glow = model.light.glow {
-                Picker("Kind", selection: Binding(get: { glow.mode }, set: { model.light.glow?.mode = $0 })) {
+        section("Glow", isOn: toggle(\.glow, CameraGlow.default), id: "glow") {
+            if let glow = model.layerLight.glow {
+                Picker("Kind", selection: Binding(get: { glow.mode }, set: { model.layerLight.glow?.mode = $0 })) {
                     Text("Diffusion").tag(CameraGlowMode.diffusion)
                     Text("Dreamy").tag(CameraGlowMode.orton)
                 }
@@ -381,14 +369,14 @@ struct LightPanel: View {
     // MARK: Haze
 
     private var haze: some View {
-        section("Haze", isOn: toggle(\.haze, CameraHaze.default), id: "haze", place: .haze) {
-            if model.light.haze != nil {
+        section("Haze", isOn: toggle(\.haze, CameraHaze.default), id: "haze") {
+            if model.layerLight.haze != nil {
                 field(\.haze, \.amount, "Amount", CameraHaze.ranges["amount"], id: "haze.amount")
                 field(\.haze, \.colour, "Blue to warm", CameraHaze.ranges["colour"], id: "haze.colour")
                 field(\.haze, \.gradient, "Thicker at the top", CameraHaze.ranges["gradient"], id: "haze.gradient")
                 field(\.haze, \.softness, "Softness", CameraHaze.ranges["softness"], id: "haze.softness")
-                if model.activeCutout != nil {
-                    Text("The cut-out part stays clear.")
+                if model.activeCutout != nil, model.shownLightLayer != .selected {
+                    Text("The Selected layer stays clear.")
                         .font(Self.noteFont).foregroundStyle(Style.faded)
                 }
             }
@@ -398,13 +386,13 @@ struct LightPanel: View {
     // MARK: Dust and scratches
 
     private var damage: some View {
-        section("Dust and scratches", isOn: toggle(\.damage, CameraFilmDamage.default), id: "damage", place: .damage) {
-            if model.light.damage != nil {
+        section("Dust and scratches", isOn: toggle(\.damage, CameraFilmDamage.default), id: "damage") {
+            if model.layerLight.damage != nil {
                 field(\.damage, \.dust, "Dust", CameraFilmDamage.ranges["dust"], id: "damage.dust")
                 field(\.damage, \.scratches, "Scratches", CameraFilmDamage.ranges["scratches"], id: "damage.scratches")
                 field(\.damage, \.hairs, "Hairs", CameraFilmDamage.ranges["hairs"], id: "damage.hairs")
                 field(\.damage, \.dark, "White to black", CameraFilmDamage.ranges["dark"], id: "damage.dark")
-                shuffle(id: "damage") { model.light.damage?.seed = $0 }
+                shuffle(id: "damage") { model.layerLight.damage?.seed = $0 }
             }
         }
     }
@@ -419,14 +407,14 @@ struct LightPanel: View {
 
     private var dateStamp: some View {
         section("Date stamp", isOn: toggle(\.dateStamp, CameraDateStamp.default), id: "date") {
-            if let stamp = model.light.dateStamp {
-                Picker("Format", selection: Binding(get: { stamp.format }, set: { model.light.dateStamp?.format = $0 })) {
+            if let stamp = model.layerLight.dateStamp {
+                Picker("Format", selection: Binding(get: { stamp.format }, set: { model.layerLight.dateStamp?.format = $0 })) {
                     ForEach(CameraDateStampFormat.allCases, id: \.self) { Text(Self.formatTitles[$0] ?? $0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .controlSize(.small)
                 .accessibilityIdentifier("bokki.filter.light.date.format")
-                Picker("Colour", selection: Binding(get: { stamp.colour }, set: { model.light.dateStamp?.colour = $0 })) {
+                Picker("Colour", selection: Binding(get: { stamp.colour }, set: { model.layerLight.dateStamp?.colour = $0 })) {
                     ForEach(CameraDateStampColour.allCases, id: \.self) { Text(Self.colourTitles[$0] ?? $0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -435,7 +423,7 @@ struct LightPanel: View {
                 HStack {
                     Text("Corner").font(Self.labelFont).foregroundStyle(Style.faded)
                     Spacer()
-                    Picker("Corner", selection: Binding(get: { stamp.corner }, set: { model.light.dateStamp?.corner = $0 })) {
+                    Picker("Corner", selection: Binding(get: { stamp.corner }, set: { model.layerLight.dateStamp?.corner = $0 })) {
                         ForEach(CameraDateStampCorner.allCases, id: \.self) { Text(Self.cornerTitles[$0] ?? $0.rawValue).tag($0) }
                     }
                     .pickerStyle(.menu)
@@ -468,7 +456,7 @@ struct LightPanel: View {
     private func colour<E>(_ path: WritableKeyPath<LightEffects, E?>, tint: WritableKeyPath<E, Double>, hue: WritableKeyPath<E, Double>,
                            id: String) -> some View {
         field(path, tint, "Colour", 0...1, id: "\(id).tint")
-        if let effect = model.light[keyPath: path], effect[keyPath: tint] > 0.001 {
+        if let effect = model.layerLight[keyPath: path], effect[keyPath: tint] > 0.001 {
             VStack(alignment: .leading, spacing: 2) {
                 field(path, hue, "Hue", 0...1, id: "\(id).hue")
                 LinearGradient(colors: (0...12).map { Self.wheel(Double($0) / 12) },
@@ -499,15 +487,15 @@ struct LightPanel: View {
 
     /// The switch of an effect: on starts it from the engine's default, off removes it.
     private func toggle<E>(_ path: WritableKeyPath<LightEffects, E?>, _ start: E) -> Binding<Bool> {
-        Binding(get: { model.light[keyPath: path] != nil }, set: { model.light[keyPath: path] = $0 ? start : nil })
+        Binding(get: { model.layerLight[keyPath: path] != nil }, set: { model.layerLight[keyPath: path] = $0 ? start : nil })
     }
 
     /// One number of an effect, in the range the engine gives for it.
     private func field<E>(_ path: WritableKeyPath<LightEffects, E?>, _ value: WritableKeyPath<E, Double>, _ title: String,
                           _ range: ClosedRange<Double>?, id: String, unit: String = "") -> some View {
         let range = range ?? 0...1
-        let current = model.light[keyPath: path]?[keyPath: value] ?? range.lowerBound
-        return slider(title, value: current, range: range, id: id, unit: unit) { v in model.light[keyPath: path]?[keyPath: value] = v }
+        let current = model.layerLight[keyPath: path]?[keyPath: value] ?? range.lowerBound
+        return slider(title, value: current, range: range, id: id, unit: unit) { v in model.layerLight[keyPath: path]?[keyPath: value] = v }
     }
 
     /// Where the light comes from: the brightest place (Auto), or a point set across and down the picture.
@@ -515,9 +503,9 @@ struct LightPanel: View {
                              set: @escaping (inout E, CGPoint?) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Picker("Position", selection: Binding(get: { center == nil }, set: { auto in
-                guard var effect = model.light[keyPath: path] else { return }
+                guard var effect = model.layerLight[keyPath: path] else { return }
                 set(&effect, auto ? nil : CGPoint(x: 0.5, y: 0.3))
-                model.light[keyPath: path] = effect
+                model.layerLight[keyPath: path] = effect
             })) {
                 Text("Auto").tag(true)
                 Text("Set").tag(false)
@@ -528,14 +516,14 @@ struct LightPanel: View {
             .accessibilityIdentifier("bokki.filter.light.\(id).position")
             if let center {
                 slider("Across", value: center.x, range: 0...1, id: "\(id).x") { v in
-                    guard var effect = model.light[keyPath: path] else { return }
+                    guard var effect = model.layerLight[keyPath: path] else { return }
                     set(&effect, CGPoint(x: v, y: center.y))
-                    model.light[keyPath: path] = effect
+                    model.layerLight[keyPath: path] = effect
                 }
                 slider("Down", value: center.y, range: 0...1, id: "\(id).y") { v in
-                    guard var effect = model.light[keyPath: path] else { return }
+                    guard var effect = model.layerLight[keyPath: path] else { return }
                     set(&effect, CGPoint(x: center.x, y: v))
-                    model.light[keyPath: path] = effect
+                    model.layerLight[keyPath: path] = effect
                 }
             }
         }
@@ -543,7 +531,7 @@ struct LightPanel: View {
 
     /// One effect: its name and switch on a line; when it is on and open, its controls under it. Switching one on opens it and
     /// folds the one that was open; a tap on the name of one that is on opens or folds it.
-    private func section<Content: View>(_ title: String, isOn: Binding<Bool>, id: String, place: LightEffects.Effect? = nil,
+    private func section<Content: View>(_ title: String, isOn: Binding<Bool>, id: String,
                                         @ViewBuilder content: () -> Content) -> some View {
         let expanded = isOn.wrappedValue && open == id
         return VStack(alignment: .leading, spacing: 6) {
@@ -574,42 +562,12 @@ struct LightPanel: View {
                 .accessibilityIdentifier("bokki.filter.light.\(id)")
             }
             if expanded {
-                VStack(alignment: .leading, spacing: 2) {
-                    if let place, !isMovie, model.activeCutout != nil { placePicker(place, id: id) }
-                    content()
-                }
+                VStack(alignment: .leading, spacing: 2) { content() }
                     .padding(.bottom, 4)
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 2)
         .background(Color.white.opacity(0.7), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    /// Where an effect lies once a part is chosen (대표 2026-11-26): the whole picture, the chosen part, or everything else.
-    /// The two parts meet along the cut-out's Blend width.
-    private func placePicker(_ effect: LightEffects.Effect, id: String) -> some View {
-        let current = model.light.place(of: effect)
-        // Three equal buttons that always fit the row: each name may take two short lines.
-        return HStack(spacing: 6) {
-            ForEach(LightEffects.Place.allCases, id: \.self) { place in
-                let on = current == place
-                Button { model.light.setPlace(place, of: effect) } label: {
-                    Text(place.shortTitle).font(Self.buttonFont)
-                        .lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.8)
-                        .foregroundStyle(on ? Color.white : Style.ink)
-                        .padding(.horizontal, 6).padding(.vertical, 4)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(on ? Style.rose : Color.black.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(place.title)
-                .accessibilityAddTraits(on ? .isSelected : [])
-                .accessibilityIdentifier("bokki.filter.light.\(id).place.\(place.rawValue)")
-            }
-        }
-        .padding(.bottom, 4)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Where")
     }
 
     /// One number on one row: the name, the slider, the value. The name column has one width so the sliders line up.
