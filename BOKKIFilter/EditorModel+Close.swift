@@ -18,6 +18,7 @@ extension EditorModel {
         openingSerial += 1
         importProgress = nil
         showsLight = false
+        foldsGraphs = false
         // Files of the batch and the one kept from the library.
         let leftovers = batch
         batch = []

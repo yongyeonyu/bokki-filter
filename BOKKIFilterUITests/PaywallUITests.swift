@@ -16,6 +16,11 @@ final class PaywallUITests: XCTestCase {
         share.tap()
         XCTAssertTrue(app.otherElements["bokki.filter.paywall"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["bokki.filter.paywall.restore"].exists)
+        XCTAssertTrue(app.buttons["bokki.filter.paywall.redeem"].exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "paywall-redeem"
+        shot.lifetime = .keepAlways
+        add(shot)
         let unlock = app.buttons["bokki.filter.paywall.unlock"]
         if !unlock.waitForExistence(timeout: 20), app.buttons["bokki.filter.paywall.retry"].exists {
             // XcodeGen puts the StoreKit file on the scheme's Run action only, so a UI test run

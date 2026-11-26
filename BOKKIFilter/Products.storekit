@@ -18,7 +18,7 @@
       "type" : "NonConsumable"
     },
     {
-      "displayPrice" : "9.99",
+      "displayPrice" : "1.99",
       "familyShareable" : false,
       "internalID" : "6760000002",
       "localizations" : [

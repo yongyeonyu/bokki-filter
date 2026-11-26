@@ -47,7 +47,7 @@ struct EditorView: View {
 
     private func stackedControls(_ metrics: EditorMetrics) -> some View {
         VStack(spacing: 0) {
-            if metrics.showsScopes {
+            if metrics.showsScopes, !model.hidesGraphs {
                 ScopesPanel(model: model).padding(.horizontal, 20).padding(.bottom, 10)
             }
             LookSign(model: model).padding(.horizontal, 20).padding(.bottom, 2)
@@ -93,7 +93,9 @@ struct EditorView: View {
     private func sideControls(_ metrics: EditorMetrics) -> some View {
         VStack(spacing: 0) {
             LookSign(model: model).padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 2)
-            ScopesPanel(model: model).padding(.horizontal, 20).padding(.vertical, 8)
+            if !model.hidesGraphs {
+                ScopesPanel(model: model).padding(.horizontal, 20).padding(.vertical, 8)
+            }
             StrengthControl(model: model).padding(.horizontal, 20)
             RawControl(model: model).padding(.horizontal, 20)
             GroupChips(model: model).padding(.bottom, 4)

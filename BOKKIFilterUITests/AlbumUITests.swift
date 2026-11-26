@@ -32,14 +32,15 @@ final class AlbumUITests: XCTestCase {
         XCTAssertTrue(use.exists)
         use.tap()
         XCTAssertTrue(app.buttons["bokki.filter.share"].waitForExistence(timeout: 90), "the editor is open")
-        XCTAssertTrue(app.staticTexts["Holiday · 5 items"].waitForExistence(timeout: 10), "the facts line names the album and the count")
+        XCTAssertTrue(app.waitForBatch(of: 5, timeout: 10), "the counter has the whole album")
+        XCTAssertTrue(app.staticTexts["Holiday"].exists, "the facts line names the album")
         XCTAssertFalse(app.descendants(matching: .any)["bokki.filter.album.sheet"].exists, "the sheet is closed")
     }
 
     func testTheEditorMenuOffersAlbumOrDayToo() {
         let app = launch(["-BokkiDemoOpenAlbum"])
         XCTAssertTrue(app.buttons["bokki.filter.share"].waitForExistence(timeout: 90), "the album opened by itself")
-        XCTAssertTrue(app.staticTexts["Holiday · 5 items"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.waitForBatch(of: 5, timeout: 10))
         let more = app.buttons["bokki.filter.choose.more"]
         XCTAssertTrue(more.isHittable)
         more.tap()
@@ -49,6 +50,6 @@ final class AlbumUITests: XCTestCase {
         XCTAssertTrue(app.buttons["bokki.filter.album.row.fake-album"].waitForExistence(timeout: 20))
         app.buttons["bokki.filter.album.close"].tap()
         XCTAssertTrue(app.buttons["bokki.filter.album.row.fake-album"].waitForNonExistence(timeout: 10), "Close shuts the sheet")
-        XCTAssertTrue(app.staticTexts["Holiday · 5 items"].exists, "the open batch is unchanged")
+        XCTAssertTrue(app.waitForBatch(of: 5, timeout: 5), "the open batch is unchanged")
     }
 }

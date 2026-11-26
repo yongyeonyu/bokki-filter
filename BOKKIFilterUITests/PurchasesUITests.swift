@@ -20,6 +20,7 @@ final class PurchasesUITests: XCTestCase {
         bag.tap()
         XCTAssertTrue(app.buttons["bokki.filter.purchases.unlock"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["bokki.filter.purchases.restore"].exists)
+        XCTAssertTrue(app.buttons["bokki.filter.purchases.redeem"].exists)
         // The trial goes through Apple's free confirmation; the screen says so under the button.
         XCTAssertTrue(app.buttons["bokki.filter.purchases.trial"].exists)
         XCTAssertTrue(app.staticTexts["bokki.filter.purchases.trialconfirm"].exists)

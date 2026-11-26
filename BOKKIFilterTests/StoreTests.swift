@@ -295,7 +295,7 @@ struct StoreKitTests {
         await store.load()
         #expect(store.trialProduct?.id == Store.trialID)
         #expect(store.unlockProduct?.id == Store.unlockID)
-        #expect(store.unlockProduct?.displayPrice.contains("9.99") == true)
+        #expect(store.unlockProduct?.displayPrice.contains("1.99") == true)
         #expect(store.access == .notStarted)
         #expect(store.canExport == false)
     }
@@ -379,6 +379,7 @@ struct StoreKitTests {
         await store.restore()
         #expect(store.access == .notStarted)
         #expect(store.errorMessage?.contains("No purchases") == true)
+        #expect(store.errorMessage?.contains(Store.codeHint) == true)
     }
 
     @Test func restoreWithOnlyAnExpiredTrialSaysTheTrialEnded() async {
@@ -389,7 +390,29 @@ struct StoreKitTests {
         #expect(await store.allowsExport() == false)
         await store.restore()
         #expect(store.access == .expired)
-        #expect(store.errorMessage == "Your free trial has ended. Unlock to keep saving.")
+        #expect(store.errorMessage == "Your free trial has ended. Unlock to keep saving. Have a code? Tap Redeem Code.")
+    }
+
+    /// An offer code redeemed in the App Store's sheet is a purchase of the unlock: it unlocks when the sheet closes, or, when
+    /// the entitlements lag behind, as soon as the App Store's update arrives.
+    @Test func aRedeemedCodeUnlocksWhenTheSheetCloses() async throws {
+        let store = await makeStore()
+        await store.load()
+        try await session.buyProduct(identifier: Store.unlockID)
+        await store.codeRedemptionEnded(.success(()))
+        await settle(store) { store.access == .unlocked }
+        #expect(store.access == .unlocked)
+        #expect(store.errorMessage == nil)
+    }
+
+    @Test func closingTheCodeSheetSaysNothingAndAFailureSaysSo() async {
+        let store = await makeStore()
+        await store.load()
+        await store.codeRedemptionEnded(.failure(StoreKitError.userCancelled))
+        #expect(store.errorMessage == nil)
+        await store.codeRedemptionEnded(.failure(StoreKitError.unknown))
+        #expect(store.errorMessage == Store.redeemFailedMessage)
+        #expect(store.access == .notStarted)
     }
 
     @Test func aSuccessfulReloadClearsTheError() async {

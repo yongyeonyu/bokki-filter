@@ -28,11 +28,11 @@ final class CompareUITests: XCTestCase {
         XCTAssertTrue(app.trySample(), "the plus and its Sample")
         let close = app.buttons["bokki.filter.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 90))
-        XCTAssertTrue(app.staticTexts["3 items"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.waitForBatch(of: 3, timeout: 10))
         close.tap()
         let add = app.buttons["bokki.filter.add"]
         XCTAssertTrue(add.waitForExistence(timeout: 10), "a plus is left where the picture was")
-        XCTAssertFalse(app.staticTexts["3 items"].exists, "the whole selection is gone")
+        XCTAssertFalse(app.itemCounter.exists, "the whole selection is gone")
         XCTAssertFalse(close.exists)
         add.tap()
         XCTAssertTrue(app.buttons["bokki.filter.add.photos"].waitForExistence(timeout: 5), "the plus offers the sources again")

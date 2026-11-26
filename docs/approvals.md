@@ -30,3 +30,5 @@
 | 2026-11-22 | 여러 장을 가져오면 사진 옆 빈 공간(아래쪽 좌우)에 앞·뒤 항목의 작은 미리보기를 보여 줌(보기만, 누를 수 없음. 넘기기는 사진을 쓸어서). 세로 사진은 좌우, 가로 사진은 아래 빈 공간에 두고, 빈 공간이 없으면 사진 아래쪽 모서리 위에 더 작게 |
 | 2026-11-24 | Light 패널 Lens 탭의 "Blur": 켜기 스위치, 층별("Whole picture" 또는 선택이 있으면 "Everything else"와 "Chosen part") 스위치, 종류 알약 9개(Bokeh·Gaussian·Motion·Hexagon·Pixel·Box·Disc·Zoom·Crystal), "Strength" 슬라이더, Motion일 때 "Direction" 슬라이더(각도), 선택이 없을 때 안내 한 줄 |
 | 2026-11-25 | 영상에도 Blur: 영상을 열면 편집 줄의 반짝이 버튼("Blur")이 Blur만 있는 패널을 연다(탭 없음, "Blur" 제목). 컨트롤은 사진의 Blur와 같고(켜기, 층 스위치, 종류 알약 6개 Gaussian·Motion·Zoom·Box·Hexagon·Pixel, "Strength", Motion의 "Direction"), 영상에만 "Separate people" 스위치("People" 층이 나타남)와 안내 "Blur makes saving a movie slower." 한 줄이 더 있다 |
+| 2026-11-26 | (대표 요청, 화면 표시) 도구 줄 맨 왼쪽(팔레트 왼쪽) 접기/펼치기 화살표 버튼(`bokki.filter.panels`): 그래프와 룩 이름·정보 줄을 숨기고 폄. 같은 줄의 항목 번호 "1 / 3" |
+| 2026-11-26 | (리딤코드 피드백 요청) 구매 화면 두 곳의 "Redeem Code" 버튼: Apple 오퍼 코드 입력 시트를 엶. PRO를 이미 가진 사람의 구매 창에는 없음 |

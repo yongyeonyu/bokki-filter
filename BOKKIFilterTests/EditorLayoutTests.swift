@@ -51,6 +51,12 @@ struct EditorLayoutTests {
         #expect(tall > normal)
     }
 
+    @Test func theGraphsFoldWhenAskedButNeverUnderTheLightPanel() {
+        #expect(EditorModel.hidesGraphs(folded: true, light: false))
+        #expect(!EditorModel.hidesGraphs(folded: false, light: false))
+        #expect(!EditorModel.hidesGraphs(folded: true, light: true))
+    }
+
     @Test func aDegenerateSizeIsStacked() {
         #expect(mode(0, 0) == .stacked)
         #expect(mode(-1, 100) == .stacked)

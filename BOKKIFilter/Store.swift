@@ -315,10 +315,28 @@ final class Store {
         }
         await refreshEntitlements()
         if access == .expired {
-            errorMessage = "Your free trial has ended. Unlock to keep saving."
+            errorMessage = "Your free trial has ended. Unlock to keep saving. \(Self.codeHint)"
         } else if !canExport && access != .unlocked {
-            errorMessage = "No purchases were found for this Apple Account."
+            errorMessage = "No purchases were found for this Apple Account. \(Self.codeHint)"
         }
+    }
+
+    // MARK: Offer codes
+
+    /// Restore finds purchases, not codes that have not been redeemed yet: say where a code goes.
+    static let codeHint = "Have a code? Tap Redeem Code."
+    static let redeemFailedMessage = "The code could not be redeemed. Please try again."
+
+    /// The App Store's code sheet (an offer code of the unlock) has closed. A purchase it made also arrives through
+    /// `Transaction.updates`; reading the entitlements here too unlocks without waiting for that. Closing the sheet says nothing.
+    func codeRedemptionEnded(_ result: Result<Void, any Error>) async {
+        errorMessage = nil
+        if case .failure(let error) = result {
+            if case StoreKitError.userCancelled = error { return }
+            errorMessage = Self.redeemFailedMessage
+        }
+        await refreshEntitlements()
+        if access == .unlocked { errorMessage = nil }
     }
 
     private func purchase(_ product: Product?) async {

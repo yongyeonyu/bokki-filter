@@ -103,7 +103,7 @@ struct AlbumBatchTests {
         #expect(model.batchAlbumTitle == "Holiday · BOKKI")
         #expect(model.batchGroupTitle == "Holiday")
         #expect(reader.fetchedNames == ["a.jpg"], "only the item that is opened is fetched")
-        #expect(EditorModel.batchFactsLine(groupTitle: model.batchGroupTitle, count: model.batch.count) == "Holiday · 3 items")
+        #expect(EditorModel.batchFactsLine(groupTitle: model.batchGroupTitle) == "Holiday")
         #expect(model.importProgress == nil)
     }
 
@@ -379,9 +379,14 @@ struct AlbumBatchTests {
     }
 
     @Test func theFactsLineNamesTheGroupOnlyForAlbumsAndDays() {
-        #expect(EditorModel.batchFactsLine(groupTitle: "Holiday", count: 128) == "Holiday · 128 items")
-        #expect(EditorModel.batchFactsLine(groupTitle: nil, count: 3) == "3 items")
-        #expect(EditorModel.batchFactsLine(groupTitle: "", count: 3) == "3 items")
+        #expect(EditorModel.batchFactsLine(groupTitle: "Holiday") == "Holiday")
+        #expect(EditorModel.batchFactsLine(groupTitle: nil) == "")
+        #expect(EditorModel.batchFactsLine(groupTitle: "") == "")
+    }
+
+    @Test func theCounterSaysTheOpenItemOfAll() {
+        #expect(EditorModel.itemCounterText(position: 0, count: 3) == "1 / 3")
+        #expect(EditorModel.itemCounterText(position: 127, count: 128) == "128 / 128")
     }
 
     // MARK: Match colors in the preview

@@ -26,6 +26,7 @@
 아래 글 뒤에 [app-store-privacy-label.md](app-store-privacy-label.md) 3의 Filter Market 설명(사용자 생성 콘텐츠·포인트)을 붙인다. 2026-11-21에 마켓·워터마크·+ 메뉴 Sample을 반영해 고쳤고, 제출 전에 대표가 읽어 본다.
 
 > BOKKI Filter is free to download. The 7-day trial is the free non-consumable "7-day Trial" (com.bokki.filter.trial7), as described in App Review Guideline 3.1.1. After the trial, previews stay free, a single photo can still be saved or shared with a small BOKKI Filter watermark, and PRO looks, PRO tools (colour editing, light effects, cut-out, projects), videos and batches ask for the one-time unlock (com.bokki.filter.unlock). Purchases, purchase history and Restore Purchases are behind the bag button left of the app name. To try it, tap + in the middle of the screen and choose "Sample" (two photos and a video); Save then offers the free trial. To see the watermark save without the trial, pick one photo from Photos with + instead, keep a look without a PRO badge, and tap Save. Photo and video processing happens on the device. The optional Filter Market (user-shared looks, points) is explained in the notes below.
+- **오퍼 코드(2026-11-26 생성)**: `com.bokki.filter.unlock`의 무료 오퍼 "Friends and testers"(모든 고객·175개 지역, 가격 지점 없음), 직접 정한 코드 1개(500명, 기한 없음). 코드 글자는 저장소에 적지 않고 App Store Connect의 Offer Codes에서 본다. 직접 정한 코드는 등록 링크(`https://apps.apple.com/redeem?ctx=offercodes&id=6835251448&code=…`)나 앱의 "Redeem Code"로 쓴다(App Store의 코드 입력 화면은 일회용 코드용). 남은 인원을 막으려면 오퍼나 코드를 Deactivate한다. 이미 등록한 사람의 PRO는 회수되지 않는다. 자체 코드 방식과 심사 중에만 숨기는 스위치는 만들지 않는다(심사 지침 3.1.1·2.3.1).
 
 ## TestFlight
 

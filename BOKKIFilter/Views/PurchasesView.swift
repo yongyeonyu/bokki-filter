@@ -62,6 +62,7 @@ struct PurchasesView: View {
     @State private var history: [PurchaseRecord]?
     /// The button the person pressed; only it shows the spinner while the App Store works.
     @State private var pressed: PurchaseButton?
+    @State private var redeeming = false
 
     static let night = Color(red: 0.06, green: 0.07, blue: 0.11)
     static let card = Color.white.opacity(0.06)
@@ -118,6 +119,9 @@ struct PurchasesView: View {
             await reload()
         }
         .onChange(of: store.access) { Task { await reload() } }
+        .offerCodeRedemption(isPresented: $redeeming) { result in
+            Task { await store.codeRedemptionEnded(result); await reload() }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bokki.filter.purchases")
     }
@@ -327,6 +331,14 @@ struct PurchasesView: View {
                 }
                     .disabled(store.busy)
                     .accessibilityIdentifier("bokki.filter.purchases.restore")
+                if store.access != .unlocked {
+                    Button("Redeem Code") {
+                        store.errorMessage = nil
+                        redeeming = true
+                    }
+                    .disabled(store.busy)
+                    .accessibilityIdentifier("bokki.filter.purchases.redeem")
+                }
                 Link("Manage", destination: URL(string: "https://apps.apple.com/account/billing")!)
                     .accessibilityIdentifier("bokki.filter.purchases.manage")
             }

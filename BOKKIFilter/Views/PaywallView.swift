@@ -7,6 +7,7 @@ struct PaywallView: View {
     @Environment(\.dismiss) private var dismiss
     /// The button the person pressed; only it shows the spinner while the App Store works.
     @State private var pressed: PurchaseButton?
+    @State private var redeeming = false
 
     private var starting: Bool { store.access != .expired }
 
@@ -68,6 +69,9 @@ struct PaywallView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bokki.filter.paywall")
         .onChange(of: store.canExport) { _, allowed in if allowed { dismiss() } }
+        .offerCodeRedemption(isPresented: $redeeming) { result in
+            Task { await store.codeRedemptionEnded(result) }
+        }
         .task {
             store.errorMessage = nil
             if store.unlockProduct == nil, !store.loadingProducts { await store.loadProducts() }
@@ -106,6 +110,18 @@ struct PaywallView: View {
             .disabled(store.busy)
             .hoverEffect(.highlight)
             .accessibilityIdentifier("bokki.filter.paywall.restore")
+            Button {
+                store.errorMessage = nil
+                redeeming = true
+            } label: {
+                Text("Redeem Code")
+                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                    .foregroundStyle(Style.ink)
+                    .frame(minHeight: 44)
+            }
+            .disabled(store.busy)
+            .hoverEffect(.highlight)
+            .accessibilityIdentifier("bokki.filter.paywall.redeem")
             legalLinks
         }
     }

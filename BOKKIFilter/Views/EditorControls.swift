@@ -80,9 +80,8 @@ struct LookSign: View {
 
     private var sign: some View {
         VStack(alignment: .leading, spacing: 2) {
-            nameAndFacts
-            toolRow(model.selectedLook)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if !model.hidesGraphs { nameAndFacts }
+            toolsAndCounter
         }
         .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible) {
@@ -100,7 +99,7 @@ struct LookSign: View {
         // The facts always sit on their own line under the name (대표 2026-11-20), so the row does not jump between layouts.
         return VStack(alignment: .leading, spacing: 2) {
             nameRow(selectedLook)
-            facts
+            if !factsText.isEmpty { facts }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // Two looks from a cut-out: a swipe along the name shows the other part's look.
@@ -110,8 +109,64 @@ struct LookSign: View {
         })
     }
 
+    private var factsText: String {
+        model.batch.isEmpty ? model.facts : EditorModel.batchFactsLine(groupTitle: model.batchGroupTitle)
+    }
+
+    /// The button that folds the graphs and the name away, the tools, and at the right end where the open item stands in a
+    /// batch (대표 2026-11-26). The sign keeps one height whatever the look offers, so the tools draw closer together before
+    /// the counter goes on a line of its own.
+    private var toolsAndCounter: some View {
+        ViewThatFits(in: .horizontal) {
+            toolsLine(toolWidth: 44, showsCounter: true)
+            toolsLine(toolWidth: 36, showsCounter: true)
+            VStack(alignment: .trailing, spacing: 2) {
+                toolsLine(toolWidth: 36, showsCounter: false)
+                if !model.batch.isEmpty { counter }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func toolsLine(toolWidth: CGFloat, showsCounter: Bool) -> some View {
+        HStack(spacing: 0) {
+            foldButton(width: toolWidth)
+            toolRow(model.selectedLook, width: toolWidth)
+            Spacer(minLength: 0)
+            if showsCounter, !model.batch.isEmpty { counter.padding(.leading, 8) }
+        }
+    }
+
+    /// Hides the graphs and the look's name so the picture is larger, and brings them back.
+    private func foldButton(width: CGFloat) -> some View {
+        let folded = model.hidesGraphs
+        return Button {
+            withAnimation(.easeInOut(duration: 0.2)) { model.foldsGraphs.toggle() }
+        } label: {
+            Image(systemName: folded ? "chevron.up" : "chevron.down")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Style.ink)
+                .frame(minWidth: width, minHeight: 28)
+                .contentShape(MinimumHitShape())
+        }
+        .hoverEffect(.highlight)
+        .accessibilityLabel(folded ? "Show graphs" : "Hide graphs")
+        .accessibilityAddTraits(folded ? .isSelected : [])
+        .accessibilityIdentifier("bokki.filter.panels")
+    }
+
+    private var counter: some View {
+        Text(verbatim: EditorModel.itemCounterText(position: model.batchPosition, count: model.batch.count))
+            .font(Style.mono(factsSize * 1.25))
+            .foregroundStyle(Style.faded)
+            .lineLimit(1)
+            .fixedSize()
+            .accessibilityLabel("Item \(model.batchPosition + 1) of \(model.batch.count)")
+            .accessibilityIdentifier("bokki.filter.itemCounter")
+    }
+
     private var facts: some View {
-        Text(verbatim: model.batch.isEmpty ? model.facts : EditorModel.batchFactsLine(groupTitle: model.batchGroupTitle, count: model.batch.count))
+        Text(verbatim: factsText)
             .font(Style.mono(factsSize))
             .foregroundStyle(Style.faded)
             .lineLimit(1)
@@ -194,7 +249,7 @@ struct LookSign: View {
     }
 
     /// Under the name, so a long name is never cut short by them: the tools for the look and the picture.
-    private func toolRow(_ mainLook: FilterLook?) -> some View {
+    private func toolRow(_ mainLook: FilterLook?, width: CGFloat) -> some View {
         let selectedLook = shownPart == .outside ? model.cutoutLook(.outside) : mainLook
         // Without PRO the tools are dimmed; a tap says why in one line. The colour editor and the save button stay open while the
         // free version still has its one look to make (CustomAllowance).
@@ -207,7 +262,7 @@ struct LookSign: View {
                     Image(systemName: "paintpalette")
                         .font(.system(size: 17))
                         .foregroundStyle(Style.ink)
-                        .frame(minWidth: 44, minHeight: 28)
+                        .frame(minWidth: width, minHeight: 28)
                         .contentShape(MinimumHitShape())
                 }
                 .hoverEffect(.highlight)
@@ -221,7 +276,7 @@ struct LookSign: View {
                     Image(systemName: "lasso")
                         .font(.system(size: 17))
                         .foregroundStyle(model.activeCutout == nil ? Style.ink : Style.rose)
-                        .frame(minWidth: 44, minHeight: 28)
+                        .frame(minWidth: width, minHeight: 28)
                         .contentShape(MinimumHitShape())
                 }
                 .hoverEffect(.highlight)
@@ -236,7 +291,7 @@ struct LookSign: View {
                     Image(systemName: model.lightIsEmpty ? "sparkle" : "sparkles")
                         .font(.system(size: 17))
                         .foregroundStyle(model.lightIsEmpty ? Style.ink : Style.rose)
-                        .frame(minWidth: 44, minHeight: 28)
+                        .frame(minWidth: width, minHeight: 28)
                         .contentShape(MinimumHitShape())
                 }
                 .hoverEffect(.highlight)
@@ -251,7 +306,7 @@ struct LookSign: View {
                     Image(systemName: kept ? "heart.fill" : "heart")
                         .font(.system(size: 17))
                         .foregroundStyle(kept ? Style.rose : Style.ink)
-                        .frame(minWidth: 44, minHeight: 28)
+                        .frame(minWidth: width, minHeight: 28)
                         .contentShape(MinimumHitShape())
                 }
                 .hoverEffect(.highlight)
@@ -264,7 +319,7 @@ struct LookSign: View {
                     FloppyIcon()
                         .frame(width: 18, height: 18)
                         .foregroundStyle(Style.ink)
-                        .frame(minWidth: 44, minHeight: 28)
+                        .frame(minWidth: width, minHeight: 28)
                         .contentShape(MinimumHitShape())
                 }
                 .hoverEffect(.highlight)
@@ -278,7 +333,7 @@ struct LookSign: View {
                     Image(systemName: "trash")
                         .font(.system(size: 17))
                         .foregroundStyle(Style.ink)
-                        .frame(minWidth: 44, minHeight: 28)
+                        .frame(minWidth: width, minHeight: 28)
                         .contentShape(MinimumHitShape())
                 }
                 .hoverEffect(.highlight)
@@ -291,7 +346,7 @@ struct LookSign: View {
                         .font(.system(size: 17))
                         .foregroundStyle(Style.ink)
                         .opacity(model.allows(.colour) ? 1 : 0.35)
-                        .frame(minWidth: 44, minHeight: 28)
+                        .frame(minWidth: width, minHeight: 28)
                         .contentShape(MinimumHitShape())
                 }
                 .hoverEffect(.highlight)

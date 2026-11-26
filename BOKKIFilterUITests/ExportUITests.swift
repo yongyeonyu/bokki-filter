@@ -63,6 +63,6 @@ final class ExportUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.trySample(), "the plus and its Sample")
         XCTAssertTrue(app.buttons["bokki.filter.share"].waitForExistence(timeout: 90), "the editor is open")
-        XCTAssertTrue(app.staticTexts["3 items"].waitForExistence(timeout: 10), "the three samples are a batch")
+        XCTAssertTrue(app.waitForBatch(of: 3, timeout: 10), "the three samples are a batch")
     }
 }

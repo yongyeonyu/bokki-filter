@@ -220,6 +220,8 @@ final class EditorModel {
     var importingCube = false
     /// The light-effects sheet is up.
     var showsLight = false
+    /// The person folded the graphs and the look's name away to see the picture larger (`hidesGraphs` says whether they are).
+    var foldsGraphs = false
     /// The project-name question is up.
     var namingProject = false
     var projectName = ""
@@ -465,6 +467,12 @@ final class EditorModel {
     }
 
     var showsEditor: Bool { photo != nil || player != nil }
+
+    /// Whether the graphs and the look's name are folded away now.
+    var hidesGraphs: Bool { Self.hidesGraphs(folded: foldsGraphs, light: showsLight) }
+
+    /// Never under the light panel: it takes the room of the controls, so they keep their full height while it is open.
+    nonisolated static func hidesGraphs(folded: Bool, light: Bool) -> Bool { folded && !light }
     /// The editor's screen: with something open, or after closing it.
 
     // MARK: Launch

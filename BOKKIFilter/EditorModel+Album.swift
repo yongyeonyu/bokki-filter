@@ -40,12 +40,12 @@ extension EditorModel {
         (error as? LibraryFetchError)?.errorDescription ?? "This photo or video could not be read."
     }
 
-    /// "Holiday · 128 items" for a batch from an album or a day, "128 items" for any other batch.
-    nonisolated static func batchFactsLine(groupTitle: String?, count: Int) -> String {
-        let items = count == 1 ? "1 item" : "\(count) items"
-        guard let groupTitle, !groupTitle.isEmpty else { return items }
-        return "\(groupTitle) · \(items)"
-    }
+    /// Under the name with a batch open: the album or day it came from, nothing for items picked one by one (where the open
+    /// item stands is `itemCounterText`, beside the tools).
+    nonisolated static func batchFactsLine(groupTitle: String?) -> String { groupTitle ?? "" }
+
+    /// Where the open item stands in the batch: "1 / 3".
+    nonisolated static func itemCounterText(position: Int, count: Int) -> String { "\(position + 1) / \(count)" }
 
     // MARK: Large batches
 

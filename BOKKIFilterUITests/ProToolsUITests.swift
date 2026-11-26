@@ -133,7 +133,7 @@ final class ProToolsUITests: XCTestCase {
         XCTAssertTrue(app.trySample(), "the plus and its Sample")
         let save = app.buttons["bokki.filter.project.save"]
         XCTAssertTrue(save.waitForExistence(timeout: 90))
-        XCTAssertTrue(app.staticTexts["3 items"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.waitForBatch(of: 3, timeout: 10))
         save.tap()
         let field = app.textFields["Name"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -153,7 +153,7 @@ final class ProToolsUITests: XCTestCase {
         sleep(1)
         attach(app, "start")
         row.tap()
-        XCTAssertTrue(app.staticTexts["3 items"].waitForExistence(timeout: 90), "the three items are back")
+        XCTAssertTrue(app.waitForBatch(of: 3, timeout: 90), "the three items are back")
         // Tidy up: a project left behind would be listed by every later run.
         app.buttons["bokki.filter.close"].tap()
     }

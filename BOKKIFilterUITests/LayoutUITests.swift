@@ -87,6 +87,46 @@ final class LayoutUITests: XCTestCase {
         }
     }
 
+    /// The arrow at the start of the tool row folds the graphs and the look's name away in both orientations, and brings
+    /// them back with the look still chosen. The tools, the strength and the looks stay.
+    func testTheGraphsAndTheNameFoldAway() {
+        let app = launchEditor()
+        let name = selectSecondLook(app)
+        let picture = app.images["bokki.filter.picture"]
+        let fold = app.buttons["bokki.filter.panels"]
+        // The graphs stand for the folded part: the look's name is also under its picture in the list, so it stays findable.
+        let graph = app.descendants(matching: .any)["Histogram of the picture with this look"]
+        for (orientation, label) in [(UIDeviceOrientation.portrait, "portrait"), (.landscapeLeft, "landscape")] {
+            XCUIDevice.shared.orientation = orientation
+            XCTAssertTrue(graph.waitForExistence(timeout: 10), label)
+            XCTAssertTrue(fold.isHittable, label)
+            let before = picture.frame
+            attach(app, "open-\(label)")
+            fold.tap()
+            XCTAssertTrue(graph.waitForNonExistence(timeout: 10), label)
+            XCTAssertEqual(fold.label, "Show graphs", label)
+            sleep(1)
+            // The sample photo is tall: in one column it grows into the freed room. On its side the picture has its own
+            // column, so there it only keeps its size.
+            let growth = label == "portrait" ? 1.1 : 0.99
+            XCTAssertGreaterThan(picture.frame.width * picture.frame.height, before.width * before.height * growth, label)
+            XCTAssertTrue(app.sliders["Filter strength"].isHittable, "strength stays, \(label)")
+            XCTAssertTrue(app.buttons["bokki.filter.favorite"].isHittable, "the tools stay, \(label)")
+            attach(app, "folded-\(label)")
+            fold.tap()
+            XCTAssertTrue(graph.waitForExistence(timeout: 10), label)
+            XCTAssertTrue(app.staticTexts[name].firstMatch.exists, label)
+        }
+    }
+
+    private func attach(_ app: XCUIApplication, _ name: String) {
+        // The whole screen: the app's own screenshot comes out cut off with the device on its side.
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     func testTheOptionsSheetOpensInLandscape() {
         let app = launchEditor()
         XCUIDevice.shared.orientation = .landscapeLeft

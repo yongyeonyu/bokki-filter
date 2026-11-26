@@ -11,7 +11,11 @@ final class OptionsUITests: XCTestCase {
         app.launchArguments = ["-BokkiAccess", "trial"]
         app.launch()
         XCTAssertTrue(app.trySample(), "the plus and its Sample")
-        XCTAssertTrue(app.staticTexts["3 items"].waitForExistence(timeout: 90), "the samples are a batch")
+        XCTAssertTrue(app.waitForBatch(of: 3, timeout: 90), "the samples are a batch")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "batch-counter"
+        shot.lifetime = .keepAlways
+        add(shot)
         let options = app.buttons["bokki.filter.options"]
         XCTAssertTrue(options.waitForExistence(timeout: 10))
         options.tap()

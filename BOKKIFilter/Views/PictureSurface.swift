@@ -41,7 +41,10 @@ struct PictureSurface: View {
                 }
                 if model.batch.count > 1 {
                     BatchPeek(model: model, rect: rect, bounds: proxy.size)
-                    Text(verbatim: "\(model.batchPosition + 1) / \(model.batch.count)")
+                }
+                // The counter is beside the tools; on the picture only while the light panel covers those.
+                if model.batch.count > 1, model.showsLight {
+                    Text(verbatim: EditorModel.itemCounterText(position: model.batchPosition, count: model.batch.count))
                         .font(.system(size: 11, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 8).padding(.vertical, 3)
