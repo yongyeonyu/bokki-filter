@@ -142,6 +142,21 @@ test("uploading: a city of the base look's country with no look in the app, once
   await photo.arrayBuffer();
 });
 
+test("a market photo is kept in the edge cache, and a hidden filter's photo is refused even when cached", async () => {
+  const maker = await newAccount();
+  const f = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm() })).data;
+  const first = await mf.fetch(`/v1/filters/${f.id}/photo/before`);
+  assert.equal(first.status, 200);
+  const firstBytes = new Uint8Array(await first.arrayBuffer());
+  const second = await mf.fetch(`/v1/filters/${f.id}/photo/before`);
+  assert.equal(second.status, 200);
+  assert.equal(second.headers.get("x-photo-cache"), "hit", "the second read comes from the cache");
+  assert.equal(second.headers.get("content-type"), "image/jpeg");
+  assert.deepEqual(new Uint8Array(await second.arrayBuffer()), firstBytes, "the same bytes");
+  await env.DB.prepare("UPDATE filters SET hidden = 1 WHERE id = ?").bind(f.id).run();
+  assert.equal((await call("GET", `/v1/filters/${f.id}/photo/before`)).status, 404, "hidden: refused before the cache is read");
+});
+
 test("likes and downloads pay the maker once each, held a day for a new account, never for their own", async () => {
   const maker = await newAccount();
   await staff(maker.id);

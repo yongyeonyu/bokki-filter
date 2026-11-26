@@ -32,14 +32,15 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 
 **코드와 빌드**
 - **브랜치**: `main` 하나(로컬·원격 모두). 워크트리·stash 없음.
-- **1.0.1(22)이 TestFlight에 있다**(2026-11-26, ce62ba6, VALID, 내부 그룹). 출시본 이후의 변경(HDR 영상 태그, Blur, App Attest 앱 쪽 등)과 Redeem Code 버튼, 그래프·이름 접기 화살표, 일괄 "1 / N" 표시가 들어갔다. 심사 제출은 아직이다.
+- **1.0.1(22)이 TestFlight에 있다**(2026-11-26, ce62ba6, VALID, 내부 그룹). 출시본 이후의 변경(HDR 영상 태그, Blur, App Attest 앱 쪽 등)과 Redeem Code 버튼, 그래프·이름 접기 화살표, 일괄 "1 / N" 표시가 들어갔다. 심사 제출은 아직이다. App Store 버전 1.0.1을 만들고(PREPARE_FOR_SUBMISSION, 빌드는 아직 붙이지 않음) 18개 언어 "새로운 기능"과 TestFlight "테스트할 내용"을 넣었다(`store/whats-new-1.0.1.json`, `Scripts/testflight/whats_new_upload.py`).
 - **가격**: Pro 잠금 해제를 $1.99(한국 ₩3,300)로 내렸다(2026-11-26, App Store Connect, 대표 결정). 앱은 `displayPrice`만 보여 줘 업데이트 없이 반영된다.
 - **오퍼 코드**: `unlock`에 무료 오퍼 "Friends and testers"와 직접 정한 코드 1개(500명, 기한 없음)를 만들었다(release.md). 만든 직후 등록은 "구입할 수 없음"이었다(반영까지 최대 1시간). 다시 시도한 결과는 아직 모른다.
-- **테스트**(2026-11-26): 단위 781개 중 777개 통과, 실패 0, 건너뜀 4. UI 44개: 전체 실행에서 34개 통과·9개 건너뜀·1개 실패(시험 문제, 고친 뒤 다시 통과). 서버 52개(2026-11-25).
+- **마켓 사진 속도**(2026-11-26): 서버는 사진을 Cloudflare 캐시에서 내준다(배포함). 앱은 받은 사진을 기기에 남긴다(`PhotoShelf`, 다음 빌드부터).
+- **테스트**(2026-11-26): 단위 784개 모두 통과. UI 44개: 전체 실행에서 34개 통과·9개 건너뜀·1개 실패(시험 문제, 고친 뒤 다시 통과). 서버 53개(2026-11-26).
 - **TestFlight**: 마지막 빌드는 1.0.1(22). 기록은 [release.md](release.md) "TestFlight 기록".
 - **대표 아이폰 18 Pro Max**(00008160-000E195A1140000A)에는 2026-11-21 무렵의 디버그 빌드가 깔려 있다(`BOKKI_MARKET_URL` 지정). 그 뒤 새로 깔았는지는 확인하지 않았다.
 
-**서버** (`https://market.bokkiyaw.com`, 마지막 배포 버전 6159e141-a1c9-4a5a-88e2-2af9b890a292(2026-11-25, App Attest 기록 전용, workers.dev 끔), D1 마이그레이션 0006까지, 비밀값 `AVATAR_KEY`·`ATTEST_KEY` 설정됨)
+**서버** (`https://market.bokkiyaw.com`, 마지막 배포 버전 3d39ad7e-31da-473c-b827-5bcc740778b0(2026-11-26, 마켓 사진 엣지 캐시; 그 전 6159e141은 App Attest 기록 전용, workers.dev 끔), D1 마이그레이션 0006까지, 비밀값 `AVATAR_KEY`·`ATTEST_KEY` 설정됨)
 - 포인트: 좋아요·받기는 쌍마다 10점, 하루 1000점까지.
 - Get 가격: BOKKI(staff) 룩은 0, 그 밖은 200포인트이고 만든 사람에게 100이 간다. 다시 받기는 무료.
 - `/v1/me`에 포인트 내역(최근 100줄)이 붙는다. 무료 룩 11개는 포인트로 열 수 없다.

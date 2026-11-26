@@ -564,6 +564,48 @@ struct PhotoMemoTests {
     }
 }
 
+struct PhotoShelfTests {
+    private func shelf(budget: Int = 1_000) -> PhotoShelf {
+        PhotoShelf(folder: FileManager.default.temporaryDirectory.appending(path: "shelf-\(UUID().uuidString)"), budget: budget)
+    }
+
+    private func jpeg(_ size: Int, _ fill: UInt8 = 7) -> Data { Data([0xFF, 0xD8, 0xFF]) + Data(repeating: fill, count: size - 3) }
+
+    @Test func aKeptPhotoComesBackAfterTheClientIsMadeAgain() {
+        let first = shelf()
+        first.write(jpeg(100), for: "https://market.test/v1/filters/a/photo/after")
+        let again = PhotoShelf(folder: first.folder, budget: first.budget)
+        #expect(again.read("https://market.test/v1/filters/a/photo/after") == jpeg(100))
+        #expect(again.read("https://market.test/v1/filters/a/photo/before") == nil)
+        #expect(again.read("https://other.test/v1/filters/a/photo/after") == nil, "another server is another photo")
+        try? FileManager.default.removeItem(at: first.folder)
+    }
+
+    @Test func onlyJPEGsAreKeptAndABrokenFileIsThrownAway() {
+        let s = shelf()
+        s.write(Data("<html>".utf8), for: "a")
+        #expect(s.read("a") == nil)
+        try? FileManager.default.createDirectory(at: s.folder, withIntermediateDirectories: true)
+        try? Data("junk".utf8).write(to: s.file(for: "b"))
+        #expect(s.read("b") == nil)
+        #expect(!FileManager.default.fileExists(atPath: s.file(for: "b").path))
+        try? FileManager.default.removeItem(at: s.folder)
+    }
+
+    @Test func aFullShelfIsEmptiedBeforeTheNextPhoto() {
+        let s = shelf(budget: 250)
+        s.write(jpeg(100, 1), for: "a")
+        s.write(jpeg(100, 2), for: "b")
+        #expect(s.storedBytes() == 200)
+        s.write(jpeg(100, 3), for: "c")
+        #expect(s.read("a") == nil && s.read("b") == nil)
+        #expect(s.read("c") == jpeg(100, 3))
+        s.write(jpeg(300), for: "big")
+        #expect(s.read("big") == nil, "bigger than the whole shelf")
+        try? FileManager.default.removeItem(at: s.folder)
+    }
+}
+
 struct PointsHistoryTests {
     private func entry(_ kind: String, _ points: Int, at: Int, ready: Int? = nil, look: String? = nil, name: String? = nil) -> MarketClient.PointsEntry {
         MarketClient.PointsEntry(kind: kind, points: points, at: at, availableAt: ready ?? at, look: look, name: name)

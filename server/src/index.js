@@ -552,12 +552,31 @@ async function getFilter(env, id) {
   return json(out.price > 0 ? out : { ...out, recipe: JSON.parse(f.recipe) });
 }
 
-async function photo(env, id, which, { admin = false } = {}) {
+/** How long a market photo is kept in Cloudflare's cache near the reader. A filter's photos never change (a new share is a
+ *  new id), so the copy can't go stale; a hidden or deleted filter is turned away by the D1 check before the cache is read. */
+const PHOTO_EDGE_SECONDS = 7 * 24 * 3600;
+
+async function photo(env, id, which, { admin = false, request, ctx } = {}) {
   if (which !== "after" && which !== "before") fail(404, "notFound", "No such photo.");
-  if (!admin) await shownFilter(env, id);
+  if (admin) {
+    const object = await env.PHOTOS.get(`photos/${id}/${which}.jpg`);
+    if (!object) fail(404, "notFound", "No such photo.");
+    return new Response(object.body, { headers: { "content-type": "image/jpeg", "cache-control": "no-store" } });
+  }
+  await shownFilter(env, id);
+  const headers = { "content-type": "image/jpeg", "cache-control": "public, max-age=86400" };
+  const cache = request && globalThis.caches?.default;
+  const key = cache ? new Request(new URL(`/__photo/${id}/${which}.jpg`, request.url).toString()) : null;
+  const hit = cache ? await cache.match(key).catch(() => null) : null;
+  if (hit) return new Response(hit.body, { headers: { ...headers, "x-photo-cache": "hit" } });
   const object = await env.PHOTOS.get(`photos/${id}/${which}.jpg`);
   if (!object) fail(404, "notFound", "No such photo.");
-  return new Response(object.body, { headers: { "content-type": "image/jpeg", "cache-control": admin ? "no-store" : "public, max-age=3600" } });
+  if (!cache) return new Response(object.body, { headers });
+  const bytes = await object.arrayBuffer();
+  const store = cache.put(key, new Response(bytes, { headers: { "content-type": "image/jpeg", "cache-control": `public, max-age=${PHOTO_EDGE_SECONDS}` } }))
+    .catch(() => {});
+  if (ctx?.waitUntil) ctx.waitUntil(store); else await store;
+  return new Response(bytes, { headers: { ...headers, "x-photo-cache": "miss" } });
 }
 
 async function deletePhotos(env, id) {
@@ -1064,7 +1083,7 @@ async function adminRoute(request, env, url, parts) {
 
 // MARK: Routing
 
-async function route(request, env) {
+async function route(request, env, ctx) {
   const url = new URL(request.url);
   const parts = url.pathname.split("/").filter(Boolean);
   const method = request.method;
@@ -1102,7 +1121,7 @@ async function route(request, env) {
   if (what === "filters" && id) {
     if (!sub && method === "GET") return getFilter(env, id);
     if (!sub && method === "DELETE") return deleteFilter(request, env, id);
-    if (sub === "photo" && method === "GET") return photo(env, id, which);
+    if (sub === "photo" && method === "GET") return photo(env, id, which, { request, ctx });
     if (sub === "like" && method === "PUT") return like(request, env, id, true);
     if (sub === "like" && method === "DELETE") return like(request, env, id, false);
     if (sub === "use" && method === "POST") return use(request, env, id);
@@ -1120,9 +1139,9 @@ async function route(request, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     try {
-      return await route(request, env);
+      return await route(request, env, ctx);
     } catch (e) {
       if (e instanceof Failure) return json({ error: e.code, message: e.message }, e.status);
       console.error(e);

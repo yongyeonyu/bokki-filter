@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -134,8 +135,9 @@ actor MarketClient {
     private let attestStore: MarketAttest.Store
 
     init(base: URL? = MarketClient.configuredBase, session: URLSession = .shared, keychain: MarketKeychain = MarketKeychain(),
-         attestor: any DeviceAttesting = AppleAttestor()) {
+         attestor: any DeviceAttesting = AppleAttestor(), shelf: PhotoShelf? = .standard) {
         self.base = base
+        self.shelf = shelf
         self.session = session
         self.keychain = keychain
         self.attestor = attestor
@@ -270,17 +272,26 @@ actor MarketClient {
         let _: Done = try await send(on ? "PUT" : "DELETE", "/v1/blocks/\(safe(id))")
     }
 
-    /// A card's photo. The last few dozen stay in memory, so scrolling back or opening a card again does not download it again.
+    /// A card's photo. The last few dozen stay in memory, so scrolling back or opening a card again does not download it
+    /// again, and every one is kept on the phone (`PhotoShelf`), so the market opens with its photos the next time too. A
+    /// filter's photos never change; the list leaves out a hidden or deleted filter, so its kept photo is not asked for.
     func photo(_ path: String) async throws -> Data {
         guard let base, path.hasPrefix("/v1/filters/"), let url = URL(string: path, relativeTo: base) else { throw Failure.closed }
         if let kept = photos.value(for: path) { return kept }
+        let key = base.absoluteString + path
+        if let kept = shelf?.read(key) {
+            photos.store(kept, for: path)
+            return kept
+        }
         let (data, response) = try await load(URLRequest(url: url))
         guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 2_000_000 else { throw Failure(code: "photo", message: "The photo can't be shown.") }
         photos.store(data, for: path)
+        shelf?.write(data, for: key)
         return data
     }
 
     private var photos = PhotoMemo(budget: 24_000_000)
+    private let shelf: PhotoShelf?
 
     func like(_ id: String, _ on: Bool) async throws -> Int {
         struct Liked: Decodable { let likes: Int; let rekey: Bool? }
@@ -572,6 +583,49 @@ struct MarketKeychain: Sendable {
             return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
         }
         return true
+    }
+}
+
+/// Market photos kept on the phone between launches, in Caches (the system may clear it), up to `budget` bytes. A file that
+/// is not a JPEG is thrown away when read. When a new photo would pass the budget the shelf is emptied and starts again:
+/// simpler than tracking use, and the photos are only a download away.
+struct PhotoShelf: Sendable {
+    let folder: URL
+    let budget: Int
+
+    static let standard: PhotoShelf? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        .map { PhotoShelf(folder: $0.appending(path: "MarketPhotos", directoryHint: .isDirectory), budget: 80_000_000) }
+
+    func file(for key: String) -> URL {
+        let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        return folder.appending(path: digest + ".jpg", directoryHint: .notDirectory)
+    }
+
+    func read(_ key: String) -> Data? {
+        let url = file(for: key)
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        guard Self.looksLikeJPEG(data) else {
+            try? FileManager.default.removeItem(at: url)
+            return nil
+        }
+        return data
+    }
+
+    func write(_ data: Data, for key: String) {
+        guard Self.looksLikeJPEG(data), data.count <= budget else { return }
+        let files = FileManager.default
+        if storedBytes() + data.count > budget { try? files.removeItem(at: folder) }
+        try? files.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? data.write(to: file(for: key), options: .atomic)
+    }
+
+    func storedBytes() -> Int {
+        let names = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        return names.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+    }
+
+    nonisolated static func looksLikeJPEG(_ data: Data) -> Bool {
+        data.count > 3 && data.prefix(3).elementsEqual([0xFF, 0xD8, 0xFF])
     }
 }
 
