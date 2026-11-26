@@ -28,7 +28,7 @@
 
 **마켓 서버·앱 (설계: [community.md](community.md))**
 - [ ] **App Attest 켜기**(서버는 2026-11-25 배포, `ATTEST_REQUIRED=0`. 앱은 아직 출시 전. [community.md](community.md) "App Attest"): 순서대로 한다.
-  - App ID `com.bokki.filter`의 App Attest는 2026-11-26에 켰다(대표 승인, 포털에서; API 조회로 확인). 예전 App Store 프로파일은 INVALID가 됐다. 다음 업로드 때 `testflight_release.sh`가 새로 만드는지와 기기 빌드 서명을 확인한다.
+  - App ID `com.bokki.filter`의 App Attest는 2026-11-26에 켰다(대표 승인, 포털에서; API 조회로 확인). 예전 App Store 프로파일은 INVALID가 됐다. 1.0.1(22) 업로드 때 같은 이름 때문에 새 프로파일을 만들지 못해, 새 프로파일 이름에 날짜를 붙이게 고쳤다(`asc.py`). 예전 INVALID 프로파일은 지우지 않고 남겨 두었다.
   - 새 버전 출시 → 관리 페이지의 증명 비율 확인 → 대표 결정으로 `ATTEST_REQUIRED=1`.
   - 개인정보: 계정에 저장하는 키 식별자·공개키를 라벨·방침에 적을지 새 버전 제출 전에 확인한다.
 - [ ] **올리기 전 기기 내 민감 사진 검사**(`SensitiveContentAnalysis`, 심사 지침 1.2): 서명 권한(entitlement)을 더해야 하므로, TestFlight 서명에 주는 영향을 먼저 확인한다.

@@ -552,7 +552,9 @@ def cmd_signing(args: argparse.Namespace) -> int:
             continue
         profile = profiles_for_bundle(bundle_resource, args.profile_type, certificate)
         if not profile and args.ensure:
-            name = f"{os.environ.get('TF_APP_NAME', 'App')} {identifier.split('.')[-1]} App Store"
+            # Dated, so a profile made invalid by a capability change (same name) never blocks the new one.
+            name = (f"{os.environ.get('TF_APP_NAME', 'App')} {identifier.split('.')[-1]} App Store "
+                    f"{time.strftime('%Y%m%d-%H%M', time.gmtime())}")
             body = {"data": {"type": "profiles",
                              "attributes": {"name": name, "profileType": args.profile_type},
                              "relationships": {
