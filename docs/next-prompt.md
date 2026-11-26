@@ -12,19 +12,11 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 - 승인된 컨트롤은 docs/approvals.md에 있다.
 - 설계는 docs/architecture.md에 있다.
 
-중요: 1.0(빌드 21)은 App Store에서 판매 중이고, 1.0.1(22)이 TestFlight에 있다(심사 제출 전).
+중요: 1.0(빌드 21)은 App Store에서 판매 중이고, 1.0.1(23)이 TestFlight에 있다(심사 제출 전). App Store 버전 1.0.1에는 아직 빌드를 붙이지 않았다.
 
 시작할 때 git status로 다른 세션의 미커밋 변경이 있는지 보고, 외장 볼륨 /Volumes/BOKKIFilterWork가 붙어 있는지 확인해.
 
-이번에 할 일: 1.0.1(23) TestFlight 업로드를 이어서 해 줘. 내가 2026-11-26에 "빌드 23 올리기"를 요청했고, 옆 세션이 시작했다가 넘기는 것이다.
-- 끝난 것: Scripts/testflight_release.sh --check 13개 통과(2913f3b, 작업 트리 깨끗함). 아직 업로드하지 않았다.
-- 돌던 것: 같은 코드로 전체 단위 → 서버 → UI 시험을 15:07에 백그라운드로 시작했다. 로그는 /Volumes/BOKKIFilterWork/tmp/b23-unit.log, b23-server.log, b23-ui.log이다.
-  넘길 때까지의 결과: 단위 784개 실행 통과(조건부 시험은 건너뜀), 서버 53개 통과·실패 0. UI는 실행 중이었다.
-  먼저 /tmp/bokki-filter-build.lock과 pgrep -fl "Scripts/dev.sh"로 아직 도는지 본다. 돌고 있으면 겹쳐 돌리지 말고 기다린다. 중간에 끊겼으면 결과가 없는 것만 다시 돌린다.
-  UI 결과는 /Volumes/BOKKIFilterWork/DerivedData/Logs/Test의 최신 xcresult와 ui-last.txt로 확인한다. 실패한 시험은 그것만 다시 돌리고, 계속 실패하면 원인을 보고 올리기 전에 알려 줘.
-- 남은 것: 시험 통과 → Scripts/testflight_release.sh(백그라운드) → 업로드 성공, VALID, 내부 그룹 "BOKKI Filter Team" 노출, verification.json 확인 → project.yml의 빌드 번호, release.md의 TestFlight 기록 한 줄, 이 파일의 "지금 상태"를 커밋·푸시.
-- TestFlight "테스트할 내용"은 store/whats-new-1.0.1.json과 Scripts/testflight/whats_new_upload.py를 쓴다. 문구에 마켓 사진 기기 저장이 필요한지 먼저 보고, 올리기 전에 --dry-run으로 확인해.
-- 심사 제출과 App Store 버전에 빌드를 붙이는 것은 하지 말고 나에게 물어봐.
+다음 할 일 후보: docs/todo.md 5.2의 실기기 검증(1.0.1(23)으로), 그다음 1.0.1 심사 제출(빌드 붙이기·제출은 나에게 먼저 물어봐).
 
 끝나면 다음을 해 줘.
 - 시험 결과를 통과·실패·건너뜀 숫자로 보고해.
@@ -40,12 +32,12 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 
 **코드와 빌드**
 - **브랜치**: `main` 하나(로컬·원격 모두). 워크트리·stash 없음.
-- **1.0.1(22)이 TestFlight에 있다**(2026-11-26, ce62ba6, VALID, 내부 그룹). 출시본 이후의 변경(HDR 영상 태그, Blur, App Attest 앱 쪽 등)과 Redeem Code 버튼, 그래프·이름 접기 화살표, 일괄 "1 / N" 표시가 들어갔다. 심사 제출은 아직이다. App Store 버전 1.0.1을 만들고(PREPARE_FOR_SUBMISSION, 빌드는 아직 붙이지 않음) 18개 언어 "새로운 기능"과 TestFlight "테스트할 내용"을 넣었다(`store/whats-new-1.0.1.json`, `Scripts/testflight/whats_new_upload.py`).
+- **1.0.1(23)이 TestFlight에 있다**(2026-11-26, d6f5a5d, VALID, 내부 그룹, 22에 마켓 사진 기기 저장을 더한 것). 그 전 1.0.1(22)는 ce62ba6. 출시본 이후의 변경(HDR 영상 태그, Blur, App Attest 앱 쪽 등)과 Redeem Code 버튼, 그래프·이름 접기 화살표, 일괄 "1 / N" 표시가 들어갔다. 심사 제출은 아직이다. App Store 버전 1.0.1을 만들고(PREPARE_FOR_SUBMISSION, 빌드는 아직 붙이지 않음) 18개 언어 "새로운 기능"과 TestFlight "테스트할 내용"을 넣었다(`store/whats-new-1.0.1.json`, `Scripts/testflight/whats_new_upload.py`).
 - **가격**: Pro 잠금 해제를 $1.99(한국 ₩3,300)로 내렸다(2026-11-26, App Store Connect, 대표 결정). 앱은 `displayPrice`만 보여 줘 업데이트 없이 반영된다.
 - **오퍼 코드**: `unlock`에 무료 오퍼 "Friends and testers"와 직접 정한 코드 1개(500명, 기한 없음)를 만들었다(release.md). 만든 직후 등록은 "구입할 수 없음"이었다(반영까지 최대 1시간). 다시 시도한 결과는 아직 모른다.
 - **마켓 사진 속도**(2026-11-26): 서버는 사진을 Cloudflare 캐시에서 내준다(배포함). 앱은 받은 사진을 기기에 남긴다(`PhotoShelf`, 다음 빌드부터).
-- **테스트**(2026-11-26): 단위 784개 모두 통과. UI 44개: 전체 실행에서 34개 통과·9개 건너뜀·1개 실패(시험 문제, 고친 뒤 다시 통과). 서버 53개(2026-11-26).
-- **TestFlight**: 마지막 빌드는 1.0.1(22). 기록은 [release.md](release.md) "TestFlight 기록".
+- **테스트**(2026-11-26, 빌드 23 코드): 단위 784개 통과, UI 44개 중 35개 통과·9개 건너뜀·0개 실패, 서버 53개 통과.
+- **TestFlight**: 마지막 빌드는 1.0.1(23). 기록은 [release.md](release.md) "TestFlight 기록".
 - **대표 아이폰 18 Pro Max**(00008160-000E195A1140000A)에는 2026-11-21 무렵의 디버그 빌드가 깔려 있다(`BOKKI_MARKET_URL` 지정). 그 뒤 새로 깔았는지는 확인하지 않았다.
 
 **서버** (`https://market.bokkiyaw.com`, 마지막 배포 버전 3d39ad7e-31da-473c-b827-5bcc740778b0(2026-11-26, 마켓 사진 엣지 캐시; 그 전 6159e141은 App Attest 기록 전용, workers.dev 끔), D1 마이그레이션 0006까지, 비밀값 `AVATAR_KEY`·`ATTEST_KEY` 설정됨)
