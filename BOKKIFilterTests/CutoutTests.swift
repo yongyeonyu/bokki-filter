@@ -151,6 +151,44 @@ struct CutoutModelTests {
         #expect(model.showsPaywall && !model.showsCutout)
     }
 
+    @Test func theLightPanelsPickTabChoosesTheSamePartAndKeepsTheLookOnBoth() async throws {
+        let model = await proModel()
+        model.prepareLightPick()
+        #expect(model.cutout == nil, "no photo: nothing to choose on")
+        await model.open(try PhotoFixture.make(PhotoFixture.Options()))
+        model.prepareLightPick()
+        let made = try #require(model.cutout)
+        #expect(made.inside == 1 && made.outside == 1, "a part chosen for the effects leaves the look on the whole picture")
+        #expect(!model.showsCutout, "the sheet stays closed")
+        // The desk's brush paints the same part the sheet shows.
+        let desk = model.cutoutDesk
+        desk.tool = .brush
+        desk.draw(.began, CGPoint(x: 0.3, y: 0.5), model: model)
+        desk.draw(.changed, CGPoint(x: 0.6, y: 0.5), model: model)
+        desk.draw(.ended, CGPoint(x: 0.6, y: 0.5), model: model)
+        #expect(model.activeCutout != nil)
+        #expect(desk.trace.brushAt == nil, "the circle goes when the finger lifts")
+        // A cut-out already made in the sheet keeps its own background strength.
+        model.setOutside(0.2)
+        model.prepareLightPick()
+        #expect(model.cutout?.outside == 0.2)
+    }
+
+    @Test func theLassoLineFollowsTheFingerAndGoesWhenTheTouchIsTakenAway() async throws {
+        let model = await proModel()
+        let desk = model.cutoutDesk
+        desk.tool = .lasso
+        desk.draw(.began, CGPoint(x: 0.1, y: 0.1), model: model)
+        desk.draw(.changed, CGPoint(x: 0.5, y: 0.1), model: model)
+        #expect(desk.trace.loop.count == 2)
+        desk.draw(.cancelled, CGPoint(x: 0.5, y: 0.5), model: model)
+        #expect(desk.trace.loop.isEmpty)
+        // Pick and Colour do not draw.
+        desk.tool = .pick
+        desk.draw(.began, CGPoint(x: 0.1, y: 0.1), model: model)
+        #expect(desk.trace.loop.isEmpty && desk.trace.brushAt == nil)
+    }
+
     @Test func paintingChoosesAPartAndAnEmptyCutOutTakesNothingAway() async throws {
         let model = await proModel()
         await model.open(try PhotoFixture.make(PhotoFixture.Options()))
@@ -721,7 +759,7 @@ struct BrushCircleTests {
         let across = (0..<400).filter { canvas.value(at: CGPoint(x: (Double($0) + 0.5) / 400, y: 0.5)) > 0.5 }.count
         // The picture fitted on screen at 200 × 150 points: the circle is the dab at that size.
         let fitted = CGRect(x: 0, y: 0, width: 200, height: 150)
-        let onScreen = CutoutSheet.brushDiameter(0.05, fitted: fitted)
+        let onScreen = CutoutDesk.brushDiameter(0.05, fitted: fitted)
         #expect(abs(onScreen - 15) < 0.001)
         #expect(abs(Double(across) / 400 - onScreen / 200) < 0.01, "\(across) px of 400 vs \(onScreen) of 200")
     }

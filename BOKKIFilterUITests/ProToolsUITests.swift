@@ -103,6 +103,55 @@ final class ProToolsUITests: XCTestCase {
         attach(app, "stars-chosen-part")
     }
 
+    func testThePickTabOfTheLightPanelChoosesThePartTheEffectsLieOn() {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]
+        app.launch()
+        let light = app.buttons["bokki.filter.light"]
+        XCTAssertTrue(light.waitForExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["bokki.filter.favorite"].waitForExistence(timeout: 60), "the look is chosen")
+        light.tap()
+        let tabs = app.segmentedControls["bokki.filter.light.group"]
+        XCTAssertTrue(tabs.waitForExistence(timeout: 10))
+        XCTAssertEqual(tabs.buttons.element(boundBy: 0).label, "Pick", "Pick is left of Light")
+        tabs.buttons["Pick"].tap()
+        // The cut-out's own tools, in the panel.
+        let tool = app.segmentedControls["bokki.filter.light.pick.tool"]
+        XCTAssertTrue(tool.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.sliders["bokki.filter.light.pick.sensitivity"].exists, "Pick has its Sensitivity")
+        XCTAssertTrue(app.sliders["bokki.filter.light.pick.blend"].exists)
+        tool.buttons["Brush"].tap()
+        XCTAssertTrue(app.sliders["bokki.filter.light.pick.brush"].waitForExistence(timeout: 5))
+        let pad = app.descendants(matching: .any)["bokki.filter.light.pick.canvas"]
+        XCTAssertTrue(pad.waitForExistence(timeout: 5))
+        pad.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: pad.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.6)))
+        let clear = app.buttons["bokki.filter.light.pick.clear"]
+        XCTAssertTrue(clear.isEnabled, "something is chosen")
+        XCTAssertTrue(app.buttons["bokki.filter.light.pick.undo"].isEnabled)
+        sleep(1)
+        attach(app, "pick-tab")
+        // Then an effect on the chosen part only.
+        tabs.buttons["Light"].tap()
+        let stars = app.switches["bokki.filter.light.stars"]
+        XCTAssertTrue(stars.waitForExistence(timeout: 10))
+        stars.tap()
+        let chosen = app.buttons["bokki.filter.light.stars.place.chosen"]
+        XCTAssertTrue(chosen.waitForExistence(timeout: 5), "a part is chosen: the places are offered")
+        chosen.tap()
+        XCTAssertTrue(chosen.isSelected)
+        XCTAssertFalse(pad.exists, "outside the Pick tab the picture is the picture again")
+        sleep(2)
+        attach(app, "pick-tab-stars-on-part")
+        // The cut-out sheet shows the same part.
+        app.buttons["bokki.filter.light.done"].tap()
+        let cutout = app.buttons["bokki.filter.cutout"]
+        XCTAssertTrue(cutout.waitForExistence(timeout: 10))
+        cutout.tap()
+        XCTAssertTrue(app.buttons["bokki.filter.cutout.clear"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["bokki.filter.cutout.clear"].isEnabled, "the part chosen in the panel is the cut-out's")
+    }
+
     func testTappingAThingInTheCutOutChoosesItWithMobileSAM() throws {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]

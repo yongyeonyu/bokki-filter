@@ -11,9 +11,10 @@ struct LightPanel: View {
     /// The one effect whose controls are open; the others that are on fold to one line (대표 2026-11-22).
     @State private var open: String?
 
-    /// Three tabs, so the panel stays short: what the lights do, what the lens does, what is on the film.
+    /// Four tabs, so the panel stays short: the part the effects can lie on (the cut-out's own tools, 대표 2026-11-26), what the
+    /// lights do, what the lens does, what is on the film.
     enum Group: String, CaseIterable {
-        case light = "Light", lens = "Lens", film = "Film"
+        case pick = "Pick", light = "Light", lens = "Lens", film = "Film"
     }
 
     /// A movie has the blur alone, drawn on every frame; the other effects are for photos.
@@ -79,13 +80,35 @@ struct LightPanel: View {
             }
         }
         .padding(.top, 4)
-        .onAppear { if isMovie, model.light.blur != nil { open = "blur" } }
-        .onDisappear { model.dragging = false }
+        .onAppear {
+            if isMovie, model.light.blur != nil { open = "blur" }
+            picking(group == .pick)
+        }
+        .onChange(of: group) { picking(group == .pick) }
+        .onChange(of: model.cutoutDesk.adjusting) { if group == .pick { model.dragging = model.cutoutDesk.adjusting } }
+        .onDisappear {
+            model.dragging = false
+            model.cutoutDesk.picksOnPicture = false
+            model.cutoutDesk.adjusting = false
+        }
+    }
+
+    /// The Pick tab takes the picture's touches while it is open (photos only).
+    private func picking(_ on: Bool) {
+        let on = on && !isMovie
+        if on { model.prepareLightPick() }
+        model.cutoutDesk.picksOnPicture = on
     }
 
     @ViewBuilder
     private func effects(_ g: Group) -> some View {
         switch g {
+        case .pick:
+            Text("Choose a part on the picture. Then each effect can lie on it or on everything else.")
+                .font(.system(.footnote, design: .rounded)).foregroundStyle(Style.faded)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 4)
+            CutoutToolControls(model: model, id: "bokki.filter.light.pick")
         case .light:
             trail
             star
@@ -566,20 +589,22 @@ struct LightPanel: View {
     /// The two parts meet along the cut-out's Blend width.
     private func placePicker(_ effect: LightEffects.Effect, id: String) -> some View {
         let current = model.light.place(of: effect)
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 5) {
-                ForEach(LightEffects.Place.allCases, id: \.self) { place in
-                    let on = current == place
-                    Button { model.light.setPlace(place, of: effect) } label: {
-                        Text(place.title).font(Self.buttonFont).lineLimit(1)
-                            .foregroundStyle(on ? Color.white : Style.ink)
-                            .padding(.horizontal, 9).frame(minHeight: 44)
-                            .background(on ? Style.rose : Color.black.opacity(0.06), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                    .accessibilityIdentifier("bokki.filter.light.\(id).place.\(place.rawValue)")
+        // Three equal buttons that always fit the row: each name may take two short lines.
+        return HStack(spacing: 6) {
+            ForEach(LightEffects.Place.allCases, id: \.self) { place in
+                let on = current == place
+                Button { model.light.setPlace(place, of: effect) } label: {
+                    Text(place.shortTitle).font(Self.buttonFont)
+                        .lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.8)
+                        .foregroundStyle(on ? Color.white : Style.ink)
+                        .padding(.horizontal, 6).padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(on ? Style.rose : Color.black.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(place.title)
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityIdentifier("bokki.filter.light.\(id).place.\(place.rawValue)")
             }
         }
         .padding(.bottom, 4)

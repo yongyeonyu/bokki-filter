@@ -10,6 +10,21 @@ extension EditorModel {
         showsCutout = true
     }
 
+    /// The light panel's Pick tab (PRO, photos only): the same part as the cut-out sheet. A part first chosen here leaves the
+    /// look on the whole picture (Background filter 100%), since it is chosen for the light effects; the sheet can change that.
+    func prepareLightPick() {
+        guard store.hasPro, photo != nil, video == nil else { return }
+        if cutoutCanvas == nil, let size = photo?.preview.extent.size { cutoutCanvas = MaskCanvas(shape: size) }
+        if cutout == nil, let image = cutoutCanvas?.image { cutout = Self.lightPickCutout(mask: image) }
+    }
+
+    /// A new cut-out made from the light panel: the look stays on both parts.
+    nonisolated static func lightPickCutout(mask: CGImage) -> Cutout {
+        var made = Cutout(mask: mask)
+        made.outside = 1
+        return made
+    }
+
     /// A new picture, or nothing open: the cut-out belonged to the one before.
     func resetCutout() {
         cutout = nil
@@ -28,6 +43,10 @@ extension EditorModel {
         cutoutHistory.clear()
         cutoutHasPixels = false
         showsCutout = false
+        cutoutDesk.trace.loop = []
+        cutoutDesk.trace.brushAt = nil
+        cutoutDesk.pickingColour = false
+        cutoutDesk.working = false
     }
 
     /// A saved project's chosen part: the mask and the looks of its two parts, as they were left.

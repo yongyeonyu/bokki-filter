@@ -44,6 +44,15 @@ struct LightEffects: Equatable, Codable, Sendable {
             case .rest: "Everything else"
             }
         }
+
+        /// The button's name, on two lines so three buttons fit side by side on a small phone.
+        var shortTitle: String {
+            switch self {
+            case .whole: "Whole\npicture"
+            case .chosen: "Chosen\npart"
+            case .rest: "Everything\nelse"
+            }
+        }
     }
 
     func place(of effect: Effect) -> Place { places?[effect.rawValue].flatMap(Place.init(rawValue:)) ?? .whole }

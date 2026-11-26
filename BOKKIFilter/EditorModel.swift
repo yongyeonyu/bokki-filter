@@ -287,6 +287,8 @@ final class EditorModel {
     /// Undo and redo in the cut-out.
     var cutoutHistory = MaskHistory()
     var showsCutout = false
+    /// The tool in hand and the finger's marks, shared by the cut-out sheet and the light panel's Pick tab.
+    let cutoutDesk = CutoutDesk()
     /// Something is chosen in the cut-out. An empty one takes nothing: the whole picture takes the look again.
     var cutoutHasPixels = false
     /// A brush or eraser stroke is under way (`beginCutoutStroke` … `endCutoutStroke`).
