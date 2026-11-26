@@ -1,4 +1,4 @@
-# App Store 문구 (en-US) — 2026-11-22 이야기형 소개로 고쳐 App Store Connect에 올림
+# App Store 문구 (en-US) — 2026-11-22 이야기형 소개, 2026-11-26 1.0.1에서 기능 설명을 자세히 고쳐 App Store Connect에 올림
 
 18개 언어 번역은 `store/l10n/<로케일>.json`(subtitle·promotionalText·description·keywords)이다. `python3 Scripts/testflight/listing_upload.py`가 심사 준비 중인 버전의 모든 로케일에 올린다(`--dry-run`으로 먼저 본다). 가격은 건드리지 않는다. 스크린샷은 `Scripts/store_shots.py`(캡처 → `store/shots-v2/<로케일>/`)와 `Scripts/testflight/screenshots_upload.py <로케일>`로, 미리보기 영상은 `preview_upload.py`로 18개 언어에 올렸다(2026-11-23). iPad 스크린샷(`STORE_CANVAS=2064x2752`, `--type APP_IPAD_PRO_3GEN_129`)과 iPhone Duo 스크린샷(`--type APP_IPHONE_DUO`)도 18개 언어에 있다.
 
@@ -16,38 +16,48 @@ I kept shooting photos that felt like something was missing, so I built the filt
 ## Description (4000)
 I love taking photos. And every time, something felt missing.
 
-The color was never quite what I saw. The filters I tried looked the same on every picture. So I stopped looking for the perfect filter and built my own.
-
-A year of development and a lot of know-how from real shooting went into BOKKI Filter. Drag the line across the sample photo and see the before and after: it is the look I always wanted, ready for the photos you already have.
+The color was never quite what I saw, and the filters I tried looked the same on every picture. So I stopped looking for the perfect filter and built my own. A year of development and a lot of real shooting went into BOKKI Filter.
 
 PICK A LOOK AND SEE IT AT ONCE
-• Swipe through the looks and watch your own photo change live, with a before/after line you can drag.
-• Set how strong each look is, and keep faces natural: skin tones are protected.
-
-A WHOLE DAY IN ONE GO
-• Choose an album, or one day, like last Saturday's trip, and filter every photo and video taken that day together.
-• Match colors so shots taken in different light end up with one feel. Results go into a new album next to the originals.
+• Swipe through 53 looks and watch your own photo or video change live.
+• Drag the before/after line anywhere across the picture, or touch and hold to see the original.
+• Set how strong each look is. Skin tones are protected, so faces stay natural.
+• Heart the looks you love and find them again in Favorites.
+• Graphs show what a look does to your picture. Tap the arrow by the tools to fold them away for a bigger view.
 
 A LOOK FOR EVERY CITY
-• 53 looks named after cities and countries, from Seoul and Jeju to Paris, Tokyo and New York.
-• Travelled somewhere? Pick the look made for that place and bring home the feeling of it.
+• Looks named after cities and countries, from Seoul and Jeju to Paris, Tokyo and New York.
+• Back from a trip? Pick the look made for that place and bring the feeling home.
 • Many looks are calculated for each picture, not stored as a fixed table.
 
-PHOTOS AND VIDEO
-• Video gets the same looks, with hardware encoding for fast exports, even in 4K.
-• Photos keep their format, bit depth, HDR and metadata. Sizes start at "Same as source".
+A WHOLE DAY IN ONE GO
+• Choose an album, or one day like last Saturday's trip, and filter every photo and video from it together.
+• Swipe between them while you work; the tool row shows where you are, like 1 / 12.
+• Match colors so shots taken in different light end up with one feel.
+• Results go into a new album next to your originals. If something can't be saved, you are told how many and why.
 
-MAKE IT YOURS
-• Tune contrast, warmth, tint, shadows and highlights, and keep the result as your own look.
-• Add light and film effects: light trails, sun rays, lens flare, glitter, bokeh, prism, glow, haze, light leaks, dust and scratches, even a date stamp.
+PHOTOS, RAW AND VIDEO
+• Photos keep their format, bit depth, HDR and metadata. Size always starts at "Same as source".
+• RAW (DNG) photos are developed on your device, with a RAW slider to bring flat light back to life.
+• Video gets the same looks with fast hardware encoding, including 4K, and keeps its sound, timing and HDR.
+
+MAKE IT YOURS (PRO)
+• Color editor: contrast, warmth, tint, shadows, highlights and more, plus finishing touches like vignette and bloom. Keep the result as your own look.
+• Light effects: light trails, sun rays, lens flare, glitter, bokeh, prism, glow, haze, light leaks, dust and scratches, and a date stamp.
+• Blur: nine kinds for photos, from soft bokeh to motion and zoom. On video, blur the background while people stay sharp.
+• Cut-out: tap a subject, draw a loop or paint to select part of a picture, then give that part and the background their own looks or blur.
+• Projects: save your work and pick it up again later.
 
 THE FILTER MARKET
-• Share a look you made and use looks other people made.
-• Earn points when people like or get your looks, and spend them on more looks. No sign-in: an anonymous account is made only when you first use the market. Report and block are on every look.
+• Share a look you made, shown with a before/after photo, and get looks other people made.
+• Earn points when people like or get your looks, and spend them on more looks. Ask to have a favorite look registered under your name.
+• No sign-in: an anonymous account is made only when you first use the market. Report and block are on every look and profile.
 
+PRIVATE BY DESIGN
 Photos and videos are filtered on your device. Only what you share to the Filter Market leaves it.
 
-Try every feature free for 7 days. After that, previews stay free, a single photo saves with a small watermark, and a one-time unlock keeps everything else. No subscription.
+TRY IT FREE
+Try every feature free for 7 days. After that, previews stay free, a single photo saves with a small watermark, and a one-time unlock keeps everything else. No subscription. Have a code? Tap Redeem Code on the purchase screen.
 
 ## Keywords (100)
 filter,photo,video,LUT,film,look,color,grade,batch,HDR,camera,preset,edit,travel,city,cinematic

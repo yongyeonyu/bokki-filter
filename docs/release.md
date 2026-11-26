@@ -102,9 +102,10 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 ## 지금 올라가 있는 것
 
 - **App Store: 1.0(21) 판매 중**(2026-11-25 확인, 2026-11-23 제출). 인앱 상품 2개 승인됨. 앱 무료, 175개 국가.
+- **1.0.1(23) 심사 제출**(2026-11-26, WAITING_FOR_REVIEW, 승인되면 자동 출시). 앱 설명을 기능별로 자세히 고쳐 18개 언어에 올렸고(`listing_upload.py`는 이제 `captions-*.json`을 건너뛰고, 판매 중인 앱 정보는 바뀐 값이 있을 때만 쓴다), "새로운 기능"과 심사 메모에 1.0.1 변경을 넣었다.
 - 스토어 소재: 18개 언어 문구, 스크린샷(iPhone 6.7" 9장·iPad 8장·Duo 3장), 미리보기 영상(문구는 `store/l10n`, `store/listing.md`).
 - 웹사이트: Filter 제품·지원 페이지와 개인정보 방침(2026-11-23 배포). App Store 링크는 아직 없다.
-- TestFlight: 마지막 빌드 1.0(21). 다음 업로드는 `MARKETING_VERSION`을 올린다.
+- TestFlight: 마지막 빌드 1.0.1(23). 다음 업로드는 `MARKETING_VERSION`을 올린다.
 
 ## 남은 일
 

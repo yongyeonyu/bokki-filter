@@ -41,13 +41,15 @@ def main():
     existing = {l["attributes"]["locale"]: l for l in ok(code, locs, "version localizations")["data"]}
     base = existing["en-US"]["attributes"]
     code, infos = asc.api("GET", f"/v1/apps/{APP}/appInfos")
-    info = next(i for i in ok(code, infos, "appInfos")["data"] if i["attributes"].get("appStoreState") in ("PREPARE_FOR_SUBMISSION", None) or True)
+    # The app info being prepared alongside the version, when there is one; the live one can't be changed.
+    all_infos = ok(code, infos, "appInfos")["data"]
+    info = next((i for i in all_infos if i["attributes"].get("appStoreState") not in ("READY_FOR_SALE", "READY_FOR_DISTRIBUTION")), all_infos[0])
     code, ilocs = asc.api("GET", f"/v1/appInfos/{info['id']}/appInfoLocalizations?limit=50")
     iexisting = {l["attributes"]["locale"]: l for l in ok(code, ilocs, "info localizations")["data"]}
     ibase = iexisting["en-US"]["attributes"]
     folder = os.path.join(ROOT, "store", "l10n")
     for name in sorted(os.listdir(folder)):
-        if not name.endswith(".json"):
+        if not name.endswith(".json") or name.startswith("captions-"):
             continue
         locale = name[:-5]
         text = json.load(open(os.path.join(folder, name), encoding="utf-8"))
@@ -67,6 +69,8 @@ def main():
         # Creating a version localization makes the matching app-info localization: look again before writing it.
         code, ilocs = asc.api("GET", f"/v1/appInfos/{info['id']}/appInfoLocalizations?limit=50")
         iexisting = {l["attributes"]["locale"]: l for l in ok(code, ilocs, "info localizations")["data"]}
+        if locale in iexisting and all(iexisting[locale]["attributes"].get(k) == v for k, v in iattrs.items()):
+            continue  # nothing to change, and the live app info refuses even an unchanged write
         if locale in iexisting:
             code, d = asc.api("PATCH", f"/v1/appInfoLocalizations/{iexisting[locale]['id']}", {"data": {"type": "appInfoLocalizations", "id": iexisting[locale]["id"], "attributes": iattrs}})
         else:

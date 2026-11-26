@@ -12,11 +12,11 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 - 승인된 컨트롤은 docs/approvals.md에 있다.
 - 설계는 docs/architecture.md에 있다.
 
-중요: 1.0(빌드 21)은 App Store에서 판매 중이고, 1.0.1(23)이 TestFlight에 있다(심사 제출 전). App Store 버전 1.0.1에는 아직 빌드를 붙이지 않았다.
+중요: 1.0(빌드 21)은 App Store에서 판매 중이고, 1.0.1(23)을 2026-11-26에 심사에 제출했다(WAITING_FOR_REVIEW, 승인되면 자동 출시).
 
 시작할 때 git status로 다른 세션의 미커밋 변경이 있는지 보고, 외장 볼륨 /Volumes/BOKKIFilterWork가 붙어 있는지 확인해.
 
-다음 할 일 후보: docs/todo.md 5.2의 실기기 검증(1.0.1(23)으로), 그다음 1.0.1 심사 제출(빌드 붙이기·제출은 나에게 먼저 물어봐).
+다음 할 일 후보: 1.0.1 심사 결과 확인(거절되면 사유를 보고 나에게 알려 줘), docs/todo.md 5.2의 실기기 검증(1.0.1(23)으로).
 
 끝나면 다음을 해 줘.
 - 시험 결과를 통과·실패·건너뜀 숫자로 보고해.
@@ -32,7 +32,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 
 **코드와 빌드**
 - **브랜치**: `main` 하나(로컬·원격 모두). 워크트리·stash 없음.
-- **1.0.1(23)이 TestFlight에 있다**(2026-11-26, d6f5a5d, VALID, 내부 그룹, 22에 마켓 사진 기기 저장을 더한 것). 그 전 1.0.1(22)는 ce62ba6. 출시본 이후의 변경(HDR 영상 태그, Blur, App Attest 앱 쪽 등)과 Redeem Code 버튼, 그래프·이름 접기 화살표, 일괄 "1 / N" 표시가 들어갔다. 심사 제출은 아직이다. App Store 버전 1.0.1을 만들고(PREPARE_FOR_SUBMISSION, 빌드는 아직 붙이지 않음) 18개 언어 "새로운 기능"과 TestFlight "테스트할 내용"을 넣었다(`store/whats-new-1.0.1.json`, `Scripts/testflight/whats_new_upload.py`).
+- **1.0.1(23)이 TestFlight에 있다**(2026-11-26, d6f5a5d, VALID, 내부 그룹, 22에 마켓 사진 기기 저장을 더한 것). 그 전 1.0.1(22)는 ce62ba6. 출시본 이후의 변경(HDR 영상 태그, Blur, App Attest 앱 쪽 등)과 Redeem Code 버튼, 그래프·이름 접기 화살표, 일괄 "1 / N" 표시가 들어갔다. **2026-11-26 심사 제출**(빌드 23, WAITING_FOR_REVIEW, 출시 방식 AFTER_APPROVAL = 승인되면 자동 출시, reviewSubmission 4e9355db). 18개 언어 "새로운 기능"(친근하고 자세하게)과 기능별로 자세히 고친 앱 설명(`store/l10n/*.json`, `Scripts/testflight/listing_upload.py`), 심사 메모에 1.0.1 변경(Blur, 접기 화살표, 1 / N, Redeem Code = Apple 오퍼 코드 시트)을 더했다.
 - **가격**: Pro 잠금 해제를 $1.99(한국 ₩3,300)로 내렸다(2026-11-26, App Store Connect, 대표 결정). 앱은 `displayPrice`만 보여 줘 업데이트 없이 반영된다.
 - **오퍼 코드**: `unlock`에 무료 오퍼 "Friends and testers"와 직접 정한 코드 1개(500명, 기한 없음)를 만들었다(release.md). 만든 직후 등록은 "구입할 수 없음"이었다(반영까지 최대 1시간). 다시 시도한 결과는 아직 모른다.
 - **마켓 사진 속도**(2026-11-26): 서버는 사진을 Cloudflare 캐시에서 내준다(배포함). 앱은 받은 사진을 기기에 남긴다(`PhotoShelf`, 다음 빌드부터).
@@ -62,5 +62,5 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 ## 바로 할 수 있는 일 (추천 순)
 
 1. 출시 직후 확인: Cloudflare Rate limiting·Access 허용 대상, 마켓 동작, 홈페이지의 App Store 링크.
-2. 1.0.1(23)을 TestFlight에 올리고(위 프롬프트), 그 빌드를 [todo.md](todo.md) 5.2대로 실기기에서 확인한 뒤 심사 제출을 정한다. 제출 전에 App Attest 저장 값의 개인정보 라벨·방침 표기를 확인한다(todo.md 3).
+2. 1.0.1(23) 심사 결과를 확인하고, 그 빌드를 [todo.md](todo.md) 5.2대로 실기기에서 본다. 아직 남은 것: App Attest 저장 값의 개인정보 라벨·방침 표기를 확인한다(todo.md 3).
 3. todo.md 3의 마켓 작업: App Attest 켜기, 기기 내 민감 사진 검사(`SensitiveContentAnalysis`).
