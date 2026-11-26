@@ -16,12 +16,20 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 
 시작할 때 git status로 다른 세션의 미커밋 변경이 있는지 보고, 외장 볼륨 /Volumes/BOKKIFilterWork가 붙어 있는지 확인해.
 
-이번에 할 일: <여기에 적기. 예: todo.md 1의 남은 일(Cloudflare Rate limiting 확인, 홈페이지 App Store 링크) / 1.0 이후 변경의 실기기 검증과 다음 버전 TestFlight / todo.md 3의 App Attest>
+이번에 할 일: 1.0.1(23) TestFlight 업로드를 이어서 해 줘. 내가 2026-11-26에 "빌드 23 올리기"를 요청했고, 옆 세션이 시작했다가 넘기는 것이다.
+- 끝난 것: Scripts/testflight_release.sh --check 13개 통과(2913f3b, 작업 트리 깨끗함). 아직 업로드하지 않았다.
+- 돌던 것: 같은 코드로 전체 단위 → 서버 → UI 시험을 15:07에 백그라운드로 시작했다. 로그는 /Volumes/BOKKIFilterWork/tmp/b23-unit.log, b23-server.log, b23-ui.log이다.
+  넘길 때까지의 결과: 단위 784개 실행 통과(조건부 시험은 건너뜀), 서버 53개 통과·실패 0. UI는 실행 중이었다.
+  먼저 /tmp/bokki-filter-build.lock과 pgrep -fl "Scripts/dev.sh"로 아직 도는지 본다. 돌고 있으면 겹쳐 돌리지 말고 기다린다. 중간에 끊겼으면 결과가 없는 것만 다시 돌린다.
+  UI 결과는 /Volumes/BOKKIFilterWork/DerivedData/Logs/Test의 최신 xcresult와 ui-last.txt로 확인한다. 실패한 시험은 그것만 다시 돌리고, 계속 실패하면 원인을 보고 올리기 전에 알려 줘.
+- 남은 것: 시험 통과 → Scripts/testflight_release.sh(백그라운드) → 업로드 성공, VALID, 내부 그룹 "BOKKI Filter Team" 노출, verification.json 확인 → project.yml의 빌드 번호, release.md의 TestFlight 기록 한 줄, 이 파일의 "지금 상태"를 커밋·푸시.
+- TestFlight "테스트할 내용"은 store/whats-new-1.0.1.json과 Scripts/testflight/whats_new_upload.py를 쓴다. 문구에 마켓 사진 기기 저장이 필요한지 먼저 보고, 올리기 전에 --dry-run으로 확인해.
+- 심사 제출과 App Store 버전에 빌드를 붙이는 것은 하지 말고 나에게 물어봐.
 
 끝나면 다음을 해 줘.
-- 전체 단위·UI 테스트(서버를 고쳤으면 npm test까지)를 돌리고 결과를 숫자로 보고해.
-- 문서를 갱신해: todo에서 끝낸 것을 지우고, architecture를 고치고, 이 파일의 "지금 상태"를 고쳐.
-- 커밋·푸시·TestFlight·서버 배포는 내가 요청할 때만 해.
+- 시험 결과를 통과·실패·건너뜀 숫자로 보고해.
+- 문서를 갱신해: todo에서 끝낸 것을 지우고, 이 파일의 "지금 상태"를 고쳐.
+- 위에 적은 것 밖의 커밋·푸시·서버 배포는 내가 요청할 때만 해.
 ```
 
 ## 지금 상태 (2026-11-26)
@@ -62,5 +70,5 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 ## 바로 할 수 있는 일 (추천 순)
 
 1. 출시 직후 확인: Cloudflare Rate limiting·Access 허용 대상, 마켓 동작, 홈페이지의 App Store 링크.
-2. 출시본 이후 변경(Blur 등)을 [todo.md](todo.md) 5.2대로 실기기에서 확인하고 다음 버전을 TestFlight에 올린다.
+2. 1.0.1(23)을 TestFlight에 올리고(위 프롬프트), 그 빌드를 [todo.md](todo.md) 5.2대로 실기기에서 확인한 뒤 심사 제출을 정한다. 제출 전에 App Attest 저장 값의 개인정보 라벨·방침 표기를 확인한다(todo.md 3).
 3. todo.md 3의 마켓 작업: App Attest 켜기, 기기 내 민감 사진 검사(`SensitiveContentAnalysis`).
