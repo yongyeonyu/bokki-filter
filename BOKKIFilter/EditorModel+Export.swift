@@ -245,8 +245,11 @@ extension EditorModel {
                          light: LightEffects, cutout: Cutout?, deliveredSoFar: DeliveredCount) async throws -> Produced {
         guard let photo else { throw CancellationError() }
         if !batch.isEmpty {
-            run.beginLong(title: "Filtering \(batch.count) items", subtitle: look.name)
-            return try await produceBatch(look: look, run: run, destination: destination, light: light, deliveredSoFar: deliveredSoFar)
+            // The open photo may have its own choice; the batch's items without one are made with what they share.
+            let edits = batchEdits()
+            let shared = savedLook(edits.common.lookID) ?? look
+            run.beginLong(title: "Filtering \(batch.count) items", subtitle: shared.name)
+            return try await produceBatch(edits: edits, look: shared, run: run, destination: destination, deliveredSoFar: deliveredSoFar)
         }
         // A single item ignores Match colors: there is nothing to match it to. A movie that says it is Apple Log is converted
         // by `makeMovie` itself; only the manual D-Log setting is passed.
@@ -416,7 +419,9 @@ extension EditorModel {
     /// corrected with the reference in its own file; an item without one uses the reference shot, if one was chosen.
     /// To Photos, each file is added as it is made and then deleted, so the batch needs room for one item at a time. For
     /// Files and Share the files are kept until the end, so the room for all of them is checked first.
-    private func produceBatch(look: FilterLook, run: ExportRun, destination: SaveDestination, light: LightEffects,
+    private func savedLook(_ id: String) -> FilterLook? { id == plainLook.id ? plainLook : looks.first { $0.id == id } }
+
+    private func produceBatch(edits: BatchEdits, look: FilterLook, run: ExportRun, destination: SaveDestination,
                               deliveredSoFar: DeliveredCount) async throws -> Produced {
         exportProgress = 0
         batchStarted = Date()
@@ -427,7 +432,14 @@ extension EditorModel {
         let folder = Self.pickedFolder.appendingPathComponent("save-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let items = await batchItems(in: folder)
+        var items = await batchItems(in: folder)
+        // `batchItems` keeps the batch's order.
+        for (index, item) in batch.enumerated() where items.indices.contains(index) {
+            guard let edit = edits.own[item.id] else { continue }
+            items[index].own = BatchOwn(look: savedLook(edit.choice.lookID) ?? look,
+                                        intensity: Self.intensity(forStrength: edit.choice.strength),
+                                        usesFaces: edit.choice.usesFaces, light: edit.choice.light, cutout: edit.cutout)
+        }
         try Task.checkCancellation()
 
         let toPhotos = destination == .photos
@@ -448,9 +460,10 @@ extension EditorModel {
 
         let relay = run.relay
         let result = try await BatchExport.run(
-            items: items, look: look, intensity: intensity, usesFaces: usesFaces, engine: engine, settings: exportSettings,
+            items: items, look: look, intensity: Self.intensity(forStrength: edits.common.strength),
+            usesFaces: edits.common.usesFaces, engine: engine, settings: exportSettings,
             usesReference: usesColorReference, fallbackReference: batchReference, conversion: manualLogConversion,
-            openItemStats: await openItemStats(), statsCache: matchStats, light: light, groupSink: groupSink,
+            openItemStats: await openItemStats(), statsCache: matchStats, light: edits.common.light, groupSink: groupSink,
             itemFinished: { [weak self] done, _ in
                 Task { @MainActor in
                     self?.batchDone = done

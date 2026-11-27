@@ -13,7 +13,7 @@ import SwiftUI
     /// Brush or Erase is waiting for a tap on the photo to take its colour.
     var pickingColour = false
     var working = false
-    /// Blend width (or a filter slider in the sheet) is being dragged: the chosen part is shown by its edge only.
+    /// Blend width is being dragged: the picture is drawn smaller so it keeps up.
     var adjusting = false
     /// The lasso's line and the brush's place while a finger moves.
     let trace = StrokeTrace()
@@ -79,7 +79,7 @@ import SwiftUI
     }
 }
 
-/// The switches of the cut-out sheet, above the photo (대표 2026-11-26): the tool row (Pick, Lasso, Colour, Brush, Erase), and
+/// The switches of the cut-out sheet, under the photo and over the sliders (대표 2026-11-27): the tool row (Pick, Lasso, Colour, Brush, Erase), and
 /// under it the chosen tool's own switch with Clear, Undo and Redo, all drawn as the same white capsules. `id` is the start of
 /// the accessibility identifiers (`bokki.filter.cutout`).
 struct CutoutToolSwitches: View {
@@ -249,11 +249,17 @@ private struct ChipLabelStyle: LabelStyle {
     }
 }
 
-/// The sliders of the cut-out sheet, under the photo: the chosen tool's own, and Blend width. Always two rows of one height;
+/// The sliders of the cut-out sheet, under the switches: the chosen tool's own, and Blend width. Always two rows of one height;
 /// a slider with nothing to work on yet stays in its place, dimmed.
 struct CutoutToolSliders: View {
     @Bindable var model: EditorModel
     let id: String
+
+    /// A slider's share of its range, or "Off" at the left end of one that switches off there.
+    nonisolated static func valueText(_ value: Double, in range: ClosedRange<Double>, offAtStart: Bool) -> String {
+        if offAtStart, value <= range.lowerBound { return "Off" }
+        return String(format: "%.0f%%", (value - range.lowerBound) / (range.upperBound - range.lowerBound) * 100)
+    }
 
     /// One height for both rows.
     private static let rowHeight: CGFloat = 40
@@ -288,8 +294,8 @@ struct CutoutToolSliders: View {
                 }
             }
             .frame(height: Self.rowHeight)
-            slider("Blend width", adjusts: true,
-                   value: Binding(get: { model.cutout?.feather ?? 0 }, set: { model.setBlend($0) }),
+            slider("Blend width", adjusts: true, offAtStart: true,
+                   value: Binding(get: { model.cutout?.feather ?? 0 }, set: { model.setBlend(Cutout.snappedFeather($0)) }),
                    range: Cutout.featherRange, name: "blend")
                 .frame(height: Self.rowHeight)
         }
@@ -298,7 +304,8 @@ struct CutoutToolSliders: View {
 
     /// A slider with its name before it, in a column of one width so the tracks line up, and its share after it. `compact`
     /// is for half a row: that name at its own width, and no share.
-    private func slider(_ title: String, compact: String? = nil, adjusts: Bool = false, value: Binding<Double>,
+    /// `offAtStart`: the left end switches it off, and says so.
+    private func slider(_ title: String, compact: String? = nil, adjusts: Bool = false, offAtStart: Bool = false, value: Binding<Double>,
                         range: ClosedRange<Double>, name: String, step: Double? = nil, editing: ((Bool) -> Void)? = nil) -> some View {
         let desk = model.cutoutDesk
         return HStack(spacing: 8) {
@@ -312,16 +319,17 @@ struct CutoutToolSliders: View {
                 else { Slider(value: value, in: range, onEditingChanged: { if adjusts { desk.adjusting = $0 }; editing?($0) }) }
             }
             .accessibilityLabel(title).accessibilityIdentifier("\(id).\(name)")
+            .accessibilityValue(Text(verbatim: Self.valueText(value.wrappedValue, in: range, offAtStart: offAtStart)))
             if compact == nil {
-                Text(verbatim: String(format: "%.0f%%", (value.wrappedValue - range.lowerBound) / (range.upperBound - range.lowerBound) * 100))
+                Text(verbatim: Self.valueText(value.wrappedValue, in: range, offAtStart: offAtStart))
                     .font(.system(.caption, design: .monospaced)).frame(width: 36, alignment: .trailing)
             }
         }
     }
 }
 
-/// The chosen part over a picture drawn at `rect`: in red, or by its edge while Blend width is dragged; the lasso's line and
-/// the brush's circle. `fitted` is where the picture sits unzoomed (the brush's circle keeps that size on screen).
+/// The chosen part over a picture drawn at `rect`: in red, as soft at its edge as Blend width makes the join, with that join
+/// as a white band; the lasso's line and the brush's circle. `fitted` is where the picture sits unzoomed (the brush's circle keeps that size on screen).
 struct CutoutPictureMarks: View {
     let model: EditorModel
     let rect: CGRect
@@ -330,16 +338,17 @@ struct CutoutPictureMarks: View {
     var body: some View {
         let desk = model.cutoutDesk
         ZStack {
-            if desk.adjusting, model.cutoutHasPixels, let outline = model.cutoutOutline() {
-                Image(uiImage: outline).resizable().frame(width: rect.width, height: rect.height)
-                    .position(x: rect.midX, y: rect.midY).allowsHitTesting(false)
-            } else if !desk.adjusting, let overlay = model.cutoutOverlay {
-                Image(uiImage: overlay).resizable().frame(width: rect.width, height: rect.height)
-                    .position(x: rect.midX, y: rect.midY).allowsHitTesting(false)
-            }
+            // The choice and its join together (대표 2026-11-27): the red wash, and over it the band Blend width makes.
+            if let wash = model.blendOverlay() { mark(wash) }
+            if model.cutoutHasPixels, let band = model.blendBand() { mark(band) }
             StrokeMarks(trace: desk.trace, rect: rect, showsBrush: desk.showsBrush, erasing: desk.tool == .erase,
                         sizingBrush: desk.sizingBrush, diameter: CGFloat(CutoutDesk.brushDiameter(desk.brush, fitted: fitted ?? rect)))
         }
+    }
+
+    private func mark(_ image: UIImage) -> some View {
+        Image(uiImage: image).resizable().frame(width: rect.width, height: rect.height)
+            .position(x: rect.midX, y: rect.midY).allowsHitTesting(false)
     }
 }
 

@@ -460,44 +460,40 @@ struct CutoutEditingTests {
         #expect(abs(fitted - 390) < abs(plain - 390), "closer than plain stretching (\(plain))")
     }
 
-    @Test func theOutlineIsOnlyTheEdgeOfTheChosenPart() throws {
-        let canvas = try #require(MaskCanvas(shape: CGSize(width: 200, height: 200), side: 200))
-        canvas.fill(loop: [CGPoint(x: 0.25, y: 0.25), CGPoint(x: 0.75, y: 0.25), CGPoint(x: 0.75, y: 0.75), CGPoint(x: 0.25, y: 0.75)], grow: 0)
-        let mask = try #require(canvas.image)
-        let outline = try #require(EditorModel.outline(of: mask)?.cgImage)
-        func alpha(_ x: Double, _ y: Double) -> Int {
-            var data = [UInt8](repeating: 0, count: 4)
-            let context = CGContext(data: &data, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-            let px = Int(x * Double(outline.width)), py = Int(y * Double(outline.height))
-            context.draw(outline, in: CGRect(x: -px, y: -(outline.height - 1 - py), width: outline.width, height: outline.height))
-            return Int(data[3])
-        }
-        #expect(alpha(0.5, 0.5) < 10, "the inside is clear: the photo shows")
-        #expect(alpha(0.1, 0.1) < 10, "and so is the outside")
-        #expect((0..<8).map { alpha(0.25 + Double($0 - 4) * 0.002, 0.5) }.max()! > 150, "the edge is drawn")
-    }
-
-    @Test func theOutlineIsAsWideAndSoftAsTheBlend() throws {
+    @Test func theRedWashIsAsSoftAsBlendWidth() throws {
         let canvas = try #require(MaskCanvas(shape: CGSize(width: 200, height: 200), side: 200))
         canvas.fill(loop: [CGPoint(x: 0.25, y: 0.25), CGPoint(x: 0.75, y: 0.25), CGPoint(x: 0.75, y: 0.75), CGPoint(x: 0.25, y: 0.75)], grow: 0)
         let mask = try #require(canvas.image)
         func row(_ feather: Double) throws -> [Int] {
-            let outline = try #require(EditorModel.outline(of: mask, feather: feather)?.cgImage)
-            var data = [UInt8](repeating: 0, count: outline.width * 4)
-            let context = try #require(CGContext(data: &data, width: outline.width, height: 1, bitsPerComponent: 8, bytesPerRow: outline.width * 4,
+            let wash = try #require(EditorModel.overlay(of: mask, feather: feather)?.cgImage)
+            var data = [UInt8](repeating: 0, count: wash.width * 4)
+            let context = try #require(CGContext(data: &data, width: wash.width, height: 1, bitsPerComponent: 8, bytesPerRow: wash.width * 4,
                                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-            context.draw(outline, in: CGRect(x: 0, y: -(outline.height / 2), width: outline.width, height: outline.height))
-            return (0..<outline.width).map { Int(data[$0 * 4 + 3]) }
+            context.draw(wash, in: CGRect(x: 0, y: -(wash.height / 2), width: wash.width, height: wash.height))
+            return (0..<wash.width).map { Int(data[$0 * 4 + 3]) }
         }
         let hard = try row(0), soft = try row(0.06)
+        func between(_ alphas: [Int]) -> Int { alphas.filter { $0 > 12 && $0 < 100 }.count }
+        #expect(between(soft) > between(hard) + 10, "a wider blend fades over more pixels (\(between(hard)) → \(between(soft)))")
+        #expect(soft[100] > 100 && soft[2] < 10, "the chosen middle stays red and the far outside clear")
+    }
+
+    @MainActor @Test func theBlendBandIsAsWideAsTheBlend() throws {
+        let canvas = try #require(MaskCanvas(shape: CGSize(width: 200, height: 200), side: 200))
+        canvas.fill(loop: [CGPoint(x: 0.25, y: 0.25), CGPoint(x: 0.75, y: 0.25), CGPoint(x: 0.75, y: 0.75), CGPoint(x: 0.25, y: 0.75)], grow: 0)
+        let mask = try #require(canvas.image)
+        func row(_ feather: Double) throws -> [Int] {
+            let band = try #require(EditorModel.band(of: mask, feather: feather)?.cgImage)
+            var data = [UInt8](repeating: 0, count: band.width * 4)
+            let context = try #require(CGContext(data: &data, width: band.width, height: 1, bitsPerComponent: 8, bytesPerRow: band.width * 4,
+                                                 space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(band, in: CGRect(x: 0, y: -(band.height / 2), width: band.width, height: band.height))
+            return (0..<band.width).map { Int(data[$0 * 4 + 3]) }
+        }
+        let narrow = try row(0.005), wide = try row(0.06)
         func width(_ alphas: [Int]) -> Int { alphas.filter { $0 > 40 }.count }
-        #expect(width(soft) > width(hard) * 3, "a wider blend draws a wider line (\(width(hard)) → \(width(soft)))")
-        #expect(soft[100] < 10 && soft[2] < 10, "the middle and the far outside stay clear")
-        let side = Array(soft[20...80])
-        let peak = try #require(side.max())
-        #expect(peak > 150, "the middle of the join is bright")
-        #expect(side.filter { $0 > 15 && $0 < peak / 2 }.count >= 6, "and it fades out: soft, not a hard band")
+        #expect(width(wide) > width(narrow) * 3, "a wider blend draws a wider band (\(width(narrow)) → \(width(wide)))")
+        #expect(wide[100] < 10 && wide[2] < 10, "the middle and the far outside stay clear")
     }
 
     @Test func theBoxMeanIsTheMeanOfTheWindow() {
@@ -956,13 +952,22 @@ struct ColourModelTests {
 }
 
 struct CutoutSpeedTests {
-    @Test func theOutlineMovesInSmallSteps() {
-        #expect(EditorModel.outlineFeather(0.02) == 0.02)
-        #expect(EditorModel.outlineFeather(0.0201) == 0.02)
-        #expect(abs(EditorModel.outlineFeather(0.0213) - 0.0225) < 1e-12)
-        #expect(EditorModel.outlineFeather(0) == 0)
-        #expect(EditorModel.outlineFeather(.nan) == 0)
+    @Test func theBlendPreviewMovesInSmallSteps() {
+        #expect(EditorModel.previewFeather(0.02) == 0.02)
+        #expect(EditorModel.previewFeather(0.0201) == 0.02)
+        #expect(abs(EditorModel.previewFeather(0.0213) - 0.0225) < 1e-12)
+        #expect(EditorModel.previewFeather(0) == 0)
+        #expect(EditorModel.previewFeather(.nan) == 0)
     }
+
+    @Test func blendWidthIsOffAtTheLeftEnd() {
+        #expect(Cutout.snappedFeather(0) == 0 && Cutout.snappedFeather(0.002) == 0)
+        #expect(Cutout.snappedFeather(0.004) == 0.004 && Cutout.snappedFeather(0.1) == 0.1)
+        #expect(CutoutToolSliders.valueText(0, in: Cutout.featherRange, offAtStart: true) == "Off")
+        #expect(CutoutToolSliders.valueText(0.007, in: Cutout.featherRange, offAtStart: true) == "7%")
+        #expect(CutoutToolSliders.valueText(0, in: 0...1, offAtStart: false) == "0%")
+    }
+
 
     @Test func aCacheKeepsTheNewestPicturesAndKnowsThemByIdentity() {
         let cache = ImageCache<Int>(capacity: 2)

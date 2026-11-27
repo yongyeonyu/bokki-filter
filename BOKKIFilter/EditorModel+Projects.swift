@@ -10,6 +10,8 @@ extension EditorModel {
         guard requirePro(), canSaveProject, projectTask?.isCancelled ?? true else { return }
         let id = UUID().uuidString
         let state = currentProjectState()
+        let edits = batchEdits()
+        let ids = batch.map(\.id)
         let all = projectSources()
         // A project holds at most `itemLimit` items (reading one keeps no more): only those are copied, and the person is told.
         let sources = Array(all.prefix(ProjectFile.itemLimit))
@@ -33,17 +35,17 @@ extension EditorModel {
                 try FileManager.default.createDirectory(at: Projects.folder(id), withIntermediateDirectories: true)
                 for (index, source) in sources.enumerated() {
                     guard !Task.isCancelled else { throw CancellationError() }
-                    if let item = try await self.store(source, index: index, in: id) { items.append(item) }
+                    if var item = try await self.keepSource(source, index: index, in: id) {
+                        if ids.indices.contains(index), let edit = edits.own[ids[index]] {
+                            item.edit = try Self.projectEdit(edit, index: items.count, in: id)
+                        }
+                        items.append(item)
+                    }
                 }
                 guard !Task.isCancelled else { throw CancellationError() }
                 guard !items.isEmpty else { throw CocoaError(.fileReadUnknown) }
                 var cutout: ProjectCutout?
-                if let kept, let png = UIImage(cgImage: kept.mask).pngData() {
-                    try png.write(to: Projects.folder(id).appendingPathComponent(ProjectCutout.maskFile), options: .atomic)
-                    cutout = ProjectCutout(feather: kept.feather, inside: kept.inside, outside: kept.outside,
-                                           insideLookID: kept.insideLook?.id, outsideLookID: kept.outsideLook?.id,
-                                           style: kept.style.isPlain ? nil : kept.style)
-                }
+                if let kept { cutout = try Self.writeCutout(kept, as: ProjectCutout.maskFile, in: id) }
                 guard !Task.isCancelled else { throw CancellationError() }
                 try Projects.write(ProjectFile(name: Projects.cleanName(name), savedAt: Date(), items: items, position: min(position, items.count - 1),
                                                lookID: state.lookID, strength: state.strength, usesFaces: state.usesFaces,
@@ -59,11 +61,32 @@ extension EditorModel {
         }
     }
 
-    private struct ProjectState { var lookID: String; var strength: Double; var usesFaces: Bool; var light: LightEffects; var recipe: CameraLUTRecipe?; var rawBoost: Float? }
+    /// Writes a cut-out's mask into the project and returns the rest of it.
+    static func writeCutout(_ cutout: Cutout, as file: String, in id: String) throws -> ProjectCutout {
+        guard let png = UIImage(cgImage: cutout.mask).pngData() else { throw CocoaError(.fileWriteUnknown) }
+        try png.write(to: Projects.folder(id).appendingPathComponent(file), options: .atomic)
+        return ProjectCutout(feather: cutout.feather, inside: cutout.inside, outside: cutout.outside,
+                             insideLookID: cutout.insideLook?.id, outsideLookID: cutout.outsideLook?.id,
+                             style: cutout.style.isPlain ? nil : cutout.style)
+    }
 
-    private func currentProjectState() -> ProjectState {
-        ProjectState(lookID: selected, strength: strength, usesFaces: usesFaces, light: light,
-                     recipe: selectedLook.flatMap { isColorEditable($0) ? CameraLUTRecipe.recipe(forIdentifier: $0.id) : nil },
+    /// A batch photo's own edit as the project keeps it, its mask written beside it.
+    static func projectEdit(_ edit: PhotoEdit, index: Int, in id: String) throws -> ProjectEdit {
+        let mask = Projects.maskFile(index)
+        let cutout = try edit.cutout.map { try writeCutout($0, as: mask, in: id) }
+        let choice = edit.choice
+        return ProjectEdit(lookID: choice.lookID, strength: choice.strength, usesFaces: choice.usesFaces, light: choice.light,
+                           cutout: cutout, mask: cutout == nil ? nil : mask)
+    }
+
+    struct ProjectState { var lookID: String; var strength: Double; var usesFaces: Bool; var light: LightEffects; var recipe: CameraLUTRecipe?; var rawBoost: Float? }
+
+    func currentProjectState() -> ProjectState {
+        // A batch keeps what its items share; a photo with its own choice carries that on its item.
+        let choice = batch.isEmpty ? currentChoice : batchEdits().common
+        let look = looks.first { $0.id == choice.lookID }
+        return ProjectState(lookID: choice.lookID, strength: choice.strength, usesFaces: choice.usesFaces, light: choice.light,
+                     recipe: look.flatMap { isColorEditable($0) ? CameraLUTRecipe.recipe(forIdentifier: $0.id) : nil },
                      rawBoost: photo?.rawDevelop?.boostAmount)
     }
 
@@ -74,7 +97,7 @@ extension EditorModel {
         case openMovie(URL)
     }
 
-    private func projectSources() -> [ProjectSource] {
+    func projectSources() -> [ProjectSource] {
         if !batch.isEmpty { return batch.map(ProjectSource.imported) }
         if let video { return [.openMovie(video)] }
         if let data = photo?.info.data { return [.openPhoto(data)] }
@@ -82,7 +105,7 @@ extension EditorModel {
     }
 
     /// Keeps one source: a photo or a Files movie is copied in; a library movie is only named.
-    private func store(_ source: ProjectSource, index: Int, in id: String) async throws -> ProjectFile.Item? {
+    func keepSource(_ source: ProjectSource, index: Int, in id: String) async throws -> ProjectFile.Item? {
         func destination(_ ext: String) -> (name: String, url: URL) {
             let name = "item-\(index).\(ext.isEmpty ? "dat" : ext)"
             return (name, Projects.folder(id).appendingPathComponent(name))
@@ -149,6 +172,24 @@ extension EditorModel {
         // Built here, on the main actor as before, so that what is missing is counted and the open item is known by its id.
         let (items, kept) = Self.projectItems(file, id: id)
         let openID = Projects.mappedPosition(file.position, kept: kept).map { items[$0].id }
+        // The photos' own edits are read now, while the project's folder is certainly there, and known by the new items' ids.
+        var unreadable = false
+        var edits: [String: PhotoEdit] = [:]
+        for (item, saved) in zip(items, zip(file.items, kept).filter(\.1).map(\.0)) {
+            guard let edit = saved.edit else { continue }
+            var separated: Cutout?
+            if let part = edit.cutout {
+                if let name = edit.mask, let mask = Projects.maskImage(in: id, file: name) {
+                    separated = cutout(from: part, mask: mask, lookID: edit.lookID)
+                } else {
+                    unreadable = true
+                }
+            }
+            // A look deleted since the project was saved is not put on anything.
+            let lookID = looks.contains { $0.id == edit.lookID } ? edit.lookID : plainLook.id
+            edits[item.id] = PhotoEdit(choice: LookChoice(lookID: lookID, strength: edit.strength,
+                                                          usesFaces: edit.usesFaces, light: edit.light), cutout: separated)
+        }
         let missing = dropped + kept.filter { !$0 }.count
         let generation = importGeneration, openedBefore = opened, messageBefore = message
         beginImport { items }
@@ -160,7 +201,10 @@ extension EditorModel {
             // leaves the looks, the custom recipe and the picture of whatever is open alone.
             guard self.importTask == task else { return }
             let mine = self.importGeneration == generation + 1 && self.opened != openedBefore && self.showsEditor
-            if mine { await self.applyProjectState(file, id: id, openID: openID) }
+            if mine {
+                await self.applyProjectState(file, id: id, openID: openID, edits: edits)
+                if unreadable { self.message = "The chosen part of a photo in this project could not be read." }
+            }
             if let missingText = Projects.missingText(missing), mine || items.isEmpty {
                 let other = self.message != messageBefore ? self.message : nil
                 self.message = [missingText, other].compactMap { $0 }.joined(separator: " ")
@@ -195,7 +239,8 @@ extension EditorModel {
 
     /// `openID`: the batch item the project was left on (`ImportedItem.id`); when it could not be read it is the first one
     /// that opened. Without it, `file.position` is used as it is.
-    func applyProjectState(_ file: ProjectFile, id: String? = nil, openID: String? = nil) async {
+    func applyProjectState(_ file: ProjectFile, id: String? = nil, openID: String? = nil,
+                           edits: [String: PhotoEdit] = [:]) async {
         if let recipe = file.recipe, CameraLUTRecipe.isUserEditable(file.lookID) {
             UserLooks.saveRecipe(recipe, forIdentifier: file.lookID)
             recipeRevision += 1
@@ -208,6 +253,9 @@ extension EditorModel {
             rawBoostDraft = boost
             commitRawBoost()
         }
+        photoEdits = edits
+        // The first item is open already: it takes its own edit before any move, or the move would drop it.
+        if let current = openItemID { enterItem(current, common: currentChoice) }
         let position = openID.map { target in batch.firstIndex { $0.id == target } ?? 0 } ?? file.position
         if position != batchPosition, batch.indices.contains(position) { stepItem(position - batchPosition) }
         // The chosen part comes back with its looks (a photo only).

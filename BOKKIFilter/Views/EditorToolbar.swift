@@ -88,11 +88,18 @@ struct EditorToolbar: View {
             .accessibilityIdentifier("bokki.filter.options")
             ShareButton(model: model)
             Button { model.showsPoints = true } label: {
-                Image(systemName: "person.crop.circle")
-                    .font(.system(size: 21))
-                    .foregroundStyle(Style.ink)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                // The profile photo once there is one; the person symbol until then.
+                Group {
+                    if let photo = model.market.me?.avatar {
+                        MarketAvatar(model: model, path: photo, size: 26, symbolColor: Style.ink)
+                    } else {
+                        Image(systemName: "person.crop.circle")
+                            .font(.system(size: 21))
+                            .foregroundStyle(Style.ink)
+                    }
+                }
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
             }
             .hoverEffect(.highlight)
             .accessibilityLabel("Profile and points")

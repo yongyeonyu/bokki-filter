@@ -27,18 +27,18 @@ final class ProToolsUITests: XCTestCase {
         let mode = app.buttons["bokki.filter.cutout.pick-mode"]
         XCTAssertTrue(mode.waitForExistence(timeout: 5))
         XCTAssertEqual(mode.value as? String, "Add")
-        XCTAssertLessThan(mode.frame.maxY, canvas.frame.minY + 1)
+        XCTAssertGreaterThan(mode.frame.minY, canvas.frame.maxY - 1)
         mode.tap()
         app.buttons["Remove"].tap()
         XCTAssertEqual(mode.value as? String, "Remove")
         attach(app, "tool-Pick")
         // Lasso: the Magnetic switch (on) and its own Sensitivity; Pick's slider is gone.
-        // The switches are above the picture and the sliders under it, and nothing moves when the tool changes.
+        // The switches and then the sliders are under the picture, and nothing moves when the tool changes.
         let blendAt = app.sliders["bokki.filter.cutout.blend"].frame.minY
         let tools = app.segmentedControls["bokki.filter.cutout.tool"]
-        XCTAssertLessThan(tools.frame.maxY, canvas.frame.minY + 1, "the tools are above the picture")
-        XCTAssertLessThan(app.buttons["bokki.filter.cutout.clear"].frame.midY, canvas.frame.minY, "so are the switches")
-        XCTAssertGreaterThan(blendAt, canvas.frame.maxY - 1, "the sliders are under the picture")
+        XCTAssertGreaterThan(tools.frame.minY, canvas.frame.maxY - 1, "the tools are under the picture")
+        XCTAssertGreaterThan(app.buttons["bokki.filter.cutout.clear"].frame.midY, tools.frame.maxY, "so are the switches")
+        XCTAssertGreaterThan(blendAt, app.buttons["bokki.filter.cutout.clear"].frame.midY, "the sliders are under them")
         let pictureAt = canvas.frame
         for name in ["Lasso", "Colour", "Brush", "Erase"] {
             tools.buttons[name].tap()

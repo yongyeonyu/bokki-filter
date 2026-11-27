@@ -25,7 +25,9 @@ extension EditorModel {
 
     private func showItem(at index: Int) {
         let previous = batchPosition
-        let look = selected, faces = usesFaces
+        // A separated photo keeps its own look, layers and effects; the others share one choice.
+        if batch.indices.contains(previous) { keepEdit(of: batch[previous].id) }
+        let common = sharedChoice ?? currentChoice
         // The light panel belongs to the picture it was opened on (the next item may be a movie, which gets no light).
         showsLight = false
         importProgress = 0
@@ -36,15 +38,14 @@ extension EditorModel {
             self.previewTask = nil
             if opened {
                 self.batchPosition = index
-                // `open` starts from the untouched picture; the person's look goes back on (a photo-only look does not suit a movie).
-                if self.video == nil || !CameraLUTPresets.isPhotoOnly(look) { self.selected = look }
-                // A picture opens with the face work on; the person's choice stays for the whole batch.
-                self.usesFaces = faces
+                // `open` starts from the untouched picture; the item's own edit, or the batch's choice, goes back on.
+                if let id = self.openItemID { self.enterItem(id, common: common) }
                 self.refreshMatch()
             } else if self.photo == nil, self.video == nil, previous != index {
                 // A movie that fails has already closed the one that was open: bring that one back.
-                _ = await self.openBatchItem(at: previous, reportsFailure: false)
-                self.selected = look
+                if await self.openBatchItem(at: previous, reportsFailure: false), let id = self.openItemID {
+                    self.enterItem(id, common: common)
+                }
             }
             self.importProgress = nil
         }

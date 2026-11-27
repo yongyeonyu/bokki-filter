@@ -5,6 +5,8 @@ extension EditorModel {
     /// and the editor stays with a plus where the picture was. Not while a save is running: it reads those files.
     func closeAll() {
         guard !exporting else { return }
+        // What was separated or lit stays in the automatic project; it is written before the files go.
+        autosaveNow()
         importTask?.cancel()
         importTask = nil
         previewTask?.cancel()
@@ -34,6 +36,7 @@ extension EditorModel {
         matchAdjustment = nil
         closeVideo()
         resetCutout()
+        forgetPhotoEdits()
         photo = nil
         original = nil
         graded = nil

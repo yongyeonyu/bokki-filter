@@ -2,8 +2,8 @@ import CameraLUTRender
 import SwiftUI
 
 /// Separates the photo into two layers (대표 2026-11-26): tap a thing, draw a loop round it, paint with the brush, take away
-/// with the eraser. Two fingers zoom and move the picture for fine work. The picture shows the chosen part in red; the switches are
-/// above it and the sliders below. Each layer's look and light effects are given in the light panel, not here.
+/// with the eraser. Two fingers zoom and move the picture for fine work. The picture shows the chosen part in red; the switches and
+/// the sliders are under it. Each layer's look and light effects are given in the light panel, not here.
 struct CutoutSheet: View {
     @Bindable var model: EditorModel
     @Environment(\.dismiss) private var dismiss
@@ -21,9 +21,9 @@ struct CutoutSheet: View {
             }
             .font(.system(.subheadline, design: .rounded))
             .frame(minHeight: 44)
-            // The switches above the picture, the sliders under it (대표 2026-11-26).
-            CutoutToolSwitches(model: model, id: "bokki.filter.cutout")
             canvas
+            // The switches and then the sliders, all under the picture (대표 2026-11-27).
+            CutoutToolSwitches(model: model, id: "bokki.filter.cutout")
             CutoutToolSliders(model: model, id: "bokki.filter.cutout")
         }
         .padding(.horizontal, 20)

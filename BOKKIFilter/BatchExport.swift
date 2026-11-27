@@ -30,6 +30,17 @@ struct BatchItem: Sendable {
     let discardSourceAfter: Bool
     /// Names the item for the colour measurements kept between runs; nil when they are not to be kept.
     var cacheKey: String? = nil
+    /// What this photo is made with in place of the batch's choice, when it has its own (its layers were separated).
+    var own: BatchOwn? = nil
+}
+
+/// A batch photo's own look, strength, face work, effects and layers.
+struct BatchOwn: @unchecked Sendable {
+    let look: FilterLook
+    let intensity: Double
+    let usesFaces: Bool
+    let light: LightEffects
+    let cutout: Cutout?
 }
 
 /// Many files, one look, one at a time: a phone has few encoders, and one movie at a time already fills them.
@@ -178,6 +189,7 @@ enum BatchExport {
                     try Task.checkCancellation()
                     var itemOptions = options
                     if item.isMovie { itemOptions.settings = settings.sharingTarget(duration: item.weight, totalDuration: movieSeconds) }
+                    if !item.isMovie, let own = item.own { itemOptions.take(own) }
                     let key = item.cacheKey.map { "\($0)|\(scope)" }
                     let output = try await make(fetched, isMovie: item.isMovie, options: itemOptions, engine: engine, fallback: fallbackReference,
                                                 cache: cache, cacheKey: key) { fraction in
@@ -185,7 +197,7 @@ enum BatchExport {
                                                              fraction: fetchShare + (1 - fetchShare) * fraction, total: total)))
                     }
                     made = output
-                    let kept = try keep(output.url, from: item.name, look: look, in: folder, isOwnCopy: !output.isSource)
+                    let kept = try keep(output.url, from: item.name, look: itemOptions.look, in: folder, isOwnCopy: !output.isSource)
                     made = nil
                     if groupSink != nil {
                         // Counted when the group is handed over: only a file that was saved adds warnings and facts.
@@ -347,9 +359,9 @@ enum BatchExport {
 
     /// What one item is made with; the same for a single export and for every item of a batch.
     struct ItemOptions {
-        let look: FilterLook
-        let intensity: Double
-        let usesFaces: Bool
+        var look: FilterLook
+        var intensity: Double
+        var usesFaces: Bool
         var settings: ExportSettings
         let usesReference: Bool
         /// The conversion switched on by hand (D-Log). A movie whose file says it is Apple Log gets that one instead.
@@ -360,8 +372,12 @@ enum BatchExport {
         var watermarked = false
         /// Light effects are put on photos; a movie is made without them.
         var light = LightEffects.off
-        /// A cut-out belongs to the one open photo: a batch is made without it.
+        /// The layers of this photo (`BatchItem.own` in a batch).
         var cutout: Cutout?
+
+        mutating func take(_ own: BatchOwn) {
+            look = own.look; intensity = own.intensity; usesFaces = own.usesFaces; light = own.light; cutout = own.cutout
+        }
 
         init(look: FilterLook, intensity: Double, usesFaces: Bool, settings: ExportSettings, usesReference: Bool,
              conversion: DLogConversion?, matchTarget: ToneMatch.Stats? = nil) {

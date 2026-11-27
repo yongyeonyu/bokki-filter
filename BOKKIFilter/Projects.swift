@@ -13,6 +13,8 @@ struct ProjectFile: Codable, Equatable, Sendable {
         /// For a library item: `PHAsset.localIdentifier`.
         var libraryID: String?
         var isMovie: Bool
+        /// A batch photo with its own look, effects and layers; nil when it shares the project's.
+        var edit: ProjectEdit?
     }
 
     static let currentVersion = 1
@@ -34,6 +36,24 @@ struct ProjectFile: Codable, Equatable, Sendable {
     var cutout: ProjectCutout?
     /// The RAW slider's boost when the open photo was a DNG / RAW; nil otherwise and in older projects.
     var rawBoost: Float?
+    /// The one project the app keeps by itself; nil for a project the person saved.
+    var auto: Bool?
+}
+
+/// One batch photo's own choice. Its mask is a picture in the project's folder.
+struct ProjectEdit: Codable, Equatable, Sendable {
+    var lookID: String
+    var strength: Double
+    var usesFaces: Bool
+    var light: LightEffects
+    var cutout: ProjectCutout?
+    var mask: String?
+
+    var sanitized: ProjectEdit {
+        ProjectEdit(lookID: lookID.count > 80 ? plainLook.id : lookID,
+                    strength: strength.isFinite ? min(max(strength, 1), 10) : 10, usesFaces: usesFaces, light: light.sanitized,
+                    cutout: cutout?.sanitized, mask: mask.flatMap { Projects.isMaskFile($0) ? $0 : nil })
+    }
 }
 
 /// A project's cut-out: the mask is a picture kept in the project's folder, the rest is numbers and look names.
@@ -75,6 +95,7 @@ enum Projects {
         let name: String
         let savedAt: Date
         let count: Int
+        var isAuto = false
     }
 
     /// The name the person typed: trimmed, at most 40 characters, never empty.
@@ -91,6 +112,18 @@ enum Projects {
         guard name.hasPrefix("item-"), name.count <= 24 else { return false }
         return name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == ".") } && !name.contains("..")
     }
+
+    /// The name of a batch photo's mask, by its place in the project.
+    static func maskFile(_ index: Int) -> String { "cutout-\(index).png" }
+
+    static func isMaskFile(_ name: String) -> Bool {
+        guard name.hasPrefix("cutout-"), name.hasSuffix(".png") else { return false }
+        let number = name.dropFirst(7).dropLast(4)
+        return !number.isEmpty && number.count <= 3 && number.allSatisfy { $0.isASCII && $0.isNumber }
+    }
+
+    /// The name of the project the app keeps by itself.
+    static let autoName = "Autosave"
 
     static func folder(_ id: String) -> URL { root.appendingPathComponent(id, isDirectory: true) }
 
@@ -110,7 +143,11 @@ enum Projects {
             case .library: return !(item.libraryID ?? "").isEmpty && (item.libraryID?.count ?? 0) <= 256
             }
         }
-        clean.items = zip(file.items, kept).filter(\.1).map(\.0)
+        clean.items = zip(file.items, kept).filter(\.1).map(\.0).map {
+            var item = $0
+            item.edit = item.edit?.sanitized
+            return item
+        }
         guard !clean.items.isEmpty, let position = mappedPosition(file.position, kept: kept) else { return nil }
         clean.position = position
         clean.strength = file.strength.isFinite ? min(max(file.strength, 1), 10) : 10
@@ -162,14 +199,14 @@ enum Projects {
     static func list() -> [Summary] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
         return names.compactMap { id in
-            read(id).map { Summary(id: id, name: $0.name, savedAt: $0.savedAt, count: $0.items.count) }
+            read(id).map { Summary(id: id, name: $0.name, savedAt: $0.savedAt, count: $0.items.count, isAuto: $0.auto == true) }
         }.sorted { $0.savedAt > $1.savedAt }
     }
 
     /// The mask of the project's cut-out, if it is there and is a picture.
-    static func maskImage(in id: String) -> CGImage? {
-        guard isProjectID(id) else { return nil }
-        let url = folder(id).appendingPathComponent(ProjectCutout.maskFile)
+    static func maskImage(in id: String, file: String = ProjectCutout.maskFile) -> CGImage? {
+        guard isProjectID(id), file == ProjectCutout.maskFile || isMaskFile(file) else { return nil }
+        let url = folder(id).appendingPathComponent(file)
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(source) == 1,
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width > 0, image.height > 0,
               image.width <= 4096, image.height <= 4096 else { return nil }

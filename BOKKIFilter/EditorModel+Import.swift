@@ -116,6 +116,7 @@ extension EditorModel {
     func beginImport(group: LibraryGroup? = nil, reporting items: @escaping () async -> ([ImportedItem], Skipped)) {
         // Opening something else deletes the copies and the movie that a running export reads.
         guard !exporting else { return }
+        autosaveNow()
         importTask?.cancel()
         previewTask?.cancel()
         previewTask = nil
@@ -206,6 +207,7 @@ extension EditorModel {
                 var committed = mine
                 committed.kept = kept
                 committedBatch = committed
+                forgetPhotoEdits()
                 if isCurrent() {
                     // A movie or a pick can take long: another import may have swapped the batch in the meantime.
                     batch = mine.batch

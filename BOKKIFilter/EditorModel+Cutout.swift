@@ -39,22 +39,32 @@ extension EditorModel {
 
     /// A saved project's chosen part: the mask and the looks of its two parts, as they were left.
     func restoreCutout(_ saved: ProjectCutout, mask: CGImage) {
-        guard let size = photo?.preview.extent.size, let canvas = MaskCanvas(shape: size) else { return }
-        canvas.set(from: mask)
-        cutoutCanvas = canvas
-        cutoutHistory.clear()
+        adoptCutout(cutout(from: saved, mask: mask, lookID: selected))
+    }
+
+    /// A saved cut-out as the editor holds one. `lookID` is the look of the photo it belongs to.
+    func cutout(from saved: ProjectCutout, mask: CGImage, lookID: String) -> Cutout {
         var restored = Cutout(mask: mask)
         restored.feather = saved.feather
         restored.inside = saved.inside
         restored.outside = saved.outside
         func look(_ id: String?) -> FilterLook? {
-            guard let id, id != selected else { return nil }
+            guard let id, id != lookID else { return nil }
             return looks.first { $0.id == id } ?? (id == plainLook.id ? plainLook : nil)
         }
         restored.insideLook = look(saved.insideLookID)
         restored.outsideLook = look(saved.outsideLookID)
         restored.style = saved.style?.sanitized ?? CutoutStyle()
-        cutout = restored
+        return restored
+    }
+
+    /// Puts a kept cut-out on the open photo, with a canvas the tools can go on painting.
+    func adoptCutout(_ kept: Cutout) {
+        guard let size = photo?.preview.extent.size, let canvas = MaskCanvas(shape: size) else { return }
+        canvas.set(from: kept.mask)
+        cutoutCanvas = canvas
+        cutoutHistory.clear()
+        cutout = kept
         commitCutout()
     }
 
@@ -418,52 +428,64 @@ extension EditorModel {
         cutoutOverlay = Self.overlay(of: image)
     }
 
-    /// Only the edge of the chosen part, so the picture under it can be judged while the filter is adjusted. The line is as
-    /// wide and as soft as the join Blend width makes: brightest where the two sides meet half and half, fading out where
-    /// one side takes over.
-    func cutoutOutline() -> UIImage? {
-        guard let canvas = cutoutCanvas, let current = cutout else { return nil }
-        // Blend width moves in small steps for the outline: each drawing is a blur and a read back on the main actor, and a
-        // dragged slider asks for one on every tick. 0.0025 of the short side is under a pixel on the sheet's picture.
-        let feather = Self.outlineFeather(current.feather)
-        if let cache = cutoutOutlineCache, cache.revision == current.revision, cache.feather == feather { return cache.image }
-        let image = canvas.image.flatMap { Self.outline(of: $0, feather: feather) }
-        cutoutOutlineCache = (current.revision, feather, image)
+    /// The red wash with the join as wide and as soft as Blend width makes it, so the setting shows on the picture.
+    func blendOverlay() -> UIImage? {
+        guard let canvas = cutoutCanvas, let current = cutout else { return cutoutOverlay }
+        // Blend width moves in small steps here: each drawing is a blur and a read back on the main actor, and a dragged
+        // slider asks for one on every tick. 0.0025 of the short side is under a pixel on the sheet's picture.
+        let feather = Self.previewFeather(current.feather)
+        guard feather > 0 else { return cutoutOverlay }
+        if let cache = blendOverlayCache, cache.revision == current.revision, cache.feather == feather { return cache.image }
+        let image = canvas.image.flatMap { Self.overlay(of: $0, feather: feather) }
+        blendOverlayCache = (current.revision, feather, image)
         return image
     }
 
-    nonisolated static func outlineFeather(_ feather: Double) -> Double {
+    nonisolated static func previewFeather(_ feather: Double) -> Double {
         guard feather.isFinite else { return 0 }
         return (feather / 0.0025).rounded() * 0.0025
     }
 
-    private nonisolated static let outlineContext = CIContext(options: [.cacheIntermediates: false])
+    private nonisolated static let overlayContext = CIContext(options: [.cacheIntermediates: false])
 
-    /// The join between the chosen part and the rest, in white. `feather` softens the mask the way `Cutout` does on the
-    /// picture (a fraction of the shorter side); 0 still draws a thin line.
-    nonisolated static func outline(of mask: CGImage, feather: Double = 0) -> UIImage? {
+    /// The join Blend width makes, as a white band over the wash: brightest where the two sides meet half and half, fading
+    /// out where one side takes over, as wide as the setting. Nil while Blend width is off.
+    func blendBand() -> UIImage? {
+        guard let canvas = cutoutCanvas, let current = cutout else { return nil }
+        let feather = Self.previewFeather(current.feather)
+        guard feather > 0 else { return nil }
+        if let cache = blendBandCache, cache.revision == current.revision, cache.feather == feather { return cache.image }
+        let image = canvas.image.flatMap { Self.band(of: $0, feather: feather) }
+        blendBandCache = (current.revision, feather, image)
+        return image
+    }
+
+    nonisolated static func band(of mask: CGImage, feather: Double) -> UIImage? {
         let input = CIImage(cgImage: mask, options: [.colorSpace: NSNull()])
         let thin = max(1.5, Double(max(mask.width, mask.height)) / 300)
-        let feather = Cutout.clamped(feather, Cutout.featherRange, 0)
-        let sigma = max(feather * Double(min(mask.width, mask.height)), thin * 0.75)
+        let sigma = max(Cutout.clamped(feather, Cutout.featherRange, 0) * Double(min(mask.width, mask.height)), thin * 0.75)
         let soft = input.clampedToExtent().applyingGaussianBlur(sigma: sigma).cropped(to: input.extent)
         // a·(1 − a): 0 on either side, highest (¼) in the middle of the join.
         let band = soft.applyingFilter("CIColorInvert").applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: soft])
         let drawn = band.applyingFilter("CIColorMatrix", parameters: [
             "inputRVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 0),
-            "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputAVector": CIVector(x: 3.8, y: 0, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputAVector": CIVector(x: 3.4, y: 0, z: 0, w: 0),
             "inputBiasVector": CIVector(x: 1, y: 1, z: 1, w: 0),
         ])
-        return outlineContext.createCGImage(drawn, from: input.extent).map { UIImage(cgImage: $0) }
+        return overlayContext.createCGImage(drawn, from: input.extent).map { UIImage(cgImage: $0) }
     }
 
-    /// The mask as a red wash, for showing where it is.
-    static func overlay(of mask: CGImage) -> UIImage? {
-        let red = CIImage(cgImage: mask, options: [.colorSpace: NSNull()]).applyingFilter("CIColorMatrix", parameters: [
+    /// The mask as a red wash, for showing where it is. `feather` softens it the way `Cutout` joins the two parts on the
+    /// picture (a share of the shorter side).
+    nonisolated static func overlay(of mask: CGImage, feather: Double = 0) -> UIImage? {
+        var input = CIImage(cgImage: mask, options: [.colorSpace: NSNull()])
+        let sigma = Cutout.clamped(feather, Cutout.featherRange, 0) * Double(min(mask.width, mask.height))
+        if sigma > 0.5 { input = input.clampedToExtent().applyingGaussianBlur(sigma: sigma).cropped(to: input.extent) }
+        let red = input.applyingFilter("CIColorMatrix", parameters: [
             "inputRVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 0),
             "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputAVector": CIVector(x: 0.45, y: 0, z: 0, w: 0),
             "inputBiasVector": CIVector(x: 0.95, y: 0.15, z: 0.25, w: 0),
         ])
-        return outlineContext.createCGImage(red, from: red.extent).map { UIImage(cgImage: $0) }
+        return overlayContext.createCGImage(red, from: input.extent).map { UIImage(cgImage: $0) }
     }
 }

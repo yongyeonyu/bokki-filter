@@ -264,8 +264,8 @@ struct LookSign: View {
             }
             if wholeLayer, let selectedLook, model.canSaveAs(selectedLook) {
                 Button { if model.proTool(.saveLook) { model.startSaveAs() } } label: {
-                    FloppyIcon()
-                        .frame(width: 18, height: 18)
+                    Image(systemName: "square.and.arrow.down")
+                        .font(.system(size: 17))
                         .foregroundStyle(Style.ink)
                         .frame(minWidth: width, minHeight: 28)
                         .contentShape(MinimumHitShape())
@@ -406,7 +406,7 @@ struct LookIcons: View {
     }
 }
 
-/// A floppy disk, for the save button (SF Symbols has none).
+/// A floppy disk, for the button that saves the picture (SF Symbols has none).
 struct FloppyIcon: View {
     var body: some View {
         Canvas { context, size in

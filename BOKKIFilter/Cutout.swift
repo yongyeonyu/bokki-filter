@@ -25,6 +25,9 @@ struct Cutout: @unchecked Sendable {
 
     static let featherRange = 0.0...0.1
 
+    /// Blend width as its slider sets it: the last few hundredths at the left end are off, so that end is easy to reach.
+    static func snappedFeather(_ value: Double) -> Double { value < featherRange.upperBound * 0.03 ? 0 : value }
+
     var key: String { "c\(revision),\(feather),\(outside),\(inside),\(insideLook?.id ?? "-"),\(outsideLook?.id ?? "-"),\(style.key)" }
 
     /// `graded` where the mask says so, `original` elsewhere, the two mixed along the edge.

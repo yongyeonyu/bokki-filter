@@ -7,6 +7,8 @@ import SwiftUI
 /// The model lives above, so turning the device or unfolding it keeps the open item, the look and the playback.
 struct EditorView: View {
     let model: EditorModel
+    /// The top row's buttons have room round their marks already, so the row sits closer to the sides than what is under it.
+    static let toolbarMargin: CGFloat = 8
     @ScaledMetric(relativeTo: .body) private var typeScale = 1.0
     @FocusState private var pictureFocused: Bool
 
@@ -25,7 +27,7 @@ struct EditorView: View {
     private func stacked(_ metrics: EditorMetrics) -> some View {
         VStack(spacing: 0) {
             EditorToolbar(model: model)
-                .padding(.horizontal, 20).padding(.top, 6)
+                .padding(.horizontal, Self.toolbarMargin).padding(.top, 6)
                 .frame(maxWidth: metrics.contentWidth)
             picture.padding(.vertical, 10)
             Group {
@@ -65,7 +67,7 @@ struct EditorView: View {
             picture.padding(10)
             Divider().opacity(0.4)
             VStack(spacing: 0) {
-                EditorToolbar(model: model).padding(.horizontal, 20).padding(.top, 6)
+                EditorToolbar(model: model).padding(.horizontal, Self.toolbarMargin).padding(.top, 6)
                 Group {
                     if metrics.pinsControls {
                         VStack(spacing: 0) {

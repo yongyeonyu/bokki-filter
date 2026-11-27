@@ -86,8 +86,9 @@ struct ShareButton: View {
                     Button { model.shareOrCancel(to: .share) } label: { Label("Share", systemImage: "square.and.arrow.up") }
                         .accessibilityIdentifier("bokki.filter.save.share")
                 } label: {
-                    Image(systemName: "square.and.arrow.down")
-                        .font(.system(size: 19))
+                    // Saving the picture is the floppy disk; saving a look is the arrow (대표 2026-11-27).
+                    FloppyIcon()
+                        .frame(width: 20, height: 20)
                         .foregroundStyle(Style.ink)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())

@@ -152,9 +152,16 @@ private struct BatchPromptAlert: ViewModifier {
 /// selection haptic. Read here, in a modifier of their own, so a slider tick does not rebuild `ContentView`.
 private struct EditorDrivers: ViewModifier {
     let model: EditorModel
+    @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
         content
+            // The automatic project follows the edits once they rest, and at once when the app is left.
+            .task(id: model.autosaveKey) {
+                try? await Task.sleep(for: EditorModel.autosaveDelay)
+                if !Task.isCancelled { model.autosaveNow() }
+            }
+            .onChange(of: scenePhase) { _, phase in if phase != .active { model.autosaveNow() } }
             .sensoryFeedback(.selection, trigger: model.selected)
             .task(id: model.renderKey) {
                 await model.renderSelected()

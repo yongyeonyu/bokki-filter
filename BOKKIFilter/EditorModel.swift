@@ -280,8 +280,9 @@ final class EditorModel {
     /// What MobileSAM made of the open photo, so each tap after the first is quick.
     @ObservationIgnored var samCache: (key: ObjectIdentifier, embedding: MobileSAM.Embedding)?
     var cutoutOverlay: UIImage?
-    /// The chosen part's outline alone, for while the filter is being adjusted (made when asked for, once per change).
-    @ObservationIgnored var cutoutOutlineCache: (revision: Int, feather: Double, image: UIImage?)?
+    /// The red wash softened by Blend width (made when asked for, once per change).
+    @ObservationIgnored var blendOverlayCache: (revision: Int, feather: Double, image: UIImage?)?
+    @ObservationIgnored var blendBandCache: (revision: Int, feather: Double, image: UIImage?)?
     @ObservationIgnored var layerCoverageCache: (mask: CGImage, key: String, image: CGImage)?
     /// Undo and redo in the cut-out.
     var cutoutHistory = MaskHistory()
@@ -292,7 +293,22 @@ final class EditorModel {
     /// list, the strength slider and the light panel all change this one.
     var lightLayer = LightLayer.whole
     /// Something is chosen in the cut-out. An empty one takes nothing: the whole picture takes the look again.
-    var cutoutHasPixels = false
+    var cutoutHasPixels = false {
+        didSet {
+            // A batch photo that gets layers takes its own choice from here on; the others keep what was chosen until now.
+            if cutoutHasPixels, !oldValue, !restoringEdit, batch.count > 1, sharedChoice == nil { sharedChoice = currentChoice }
+        }
+    }
+    /// The own edits of the batch's separated photos, by `ImportedItem.id` (the open one's is on screen).
+    @ObservationIgnored var photoEdits: [String: PhotoEdit] = [:]
+    /// While the open photo of a batch has its own choice: what the rest of the batch shares.
+    var sharedChoice: LookChoice?
+    /// A kept edit is being put back: nothing of it is the person's new choice.
+    @ObservationIgnored var restoringEdit = false
+    /// The automatic project (`EditorModel+Autosave`).
+    @ObservationIgnored var autosave: AutosaveSession?
+    @ObservationIgnored var autosaveTask: Task<Void, Never>?
+    @ObservationIgnored var autosaveFailed = false
     /// A brush or eraser stroke is under way (`beginCutoutStroke` … `endCutoutStroke`).
     @ObservationIgnored var cutoutStroking = false
     /// A slider is being dragged: the picture is drawn smaller until the finger lifts, so it keeps up (`draftSide`).
