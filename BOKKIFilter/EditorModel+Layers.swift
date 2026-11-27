@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import SwiftUI
 
 /// The layers of a photo in the light panel (대표 2026-11-26, like a layer app): the whole picture, and the two the Lasso
 /// separates. Each has its own look and its own light effects; the whole picture's lie on both.
@@ -50,6 +51,15 @@ extension EditorModel {
         let image = cutout.style.coverage(cutout)
         layerCoverageCache = (cutout.mask, key, image)
         return image
+    }
+
+    /// The line between the two layers (`LayerEdge`), traced again only when what the Selected layer covers changes.
+    func layerEdge() -> Path? {
+        guard let coverage = layerCoverage() else { return nil }
+        if let cache = layerEdgeCache, cache.coverage === coverage { return cache.path }
+        let path = LayerEdge.path(of: coverage)
+        layerEdgeCache = (coverage, path)
+        return path
     }
 
     /// The effects of the shown layer, for the panel to read and change: the whole picture's (with its blur and date stamp),

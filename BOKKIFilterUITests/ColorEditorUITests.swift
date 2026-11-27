@@ -208,6 +208,48 @@ final class ColorEditorUITests: XCTestCase {
         XCTAssertEqual(app.switches["bokki.filter.light.trails"].value as? String, "1")
     }
 
+    /// Set puts the sun rays or the lens flare under the finger (대표 2026-11-27): no Across and Down, a mark on the photo
+    /// that a drag moves.
+    func testALightIsPlacedByHandOnThePhoto() {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]
+        app.launch()
+        XCTAssertTrue(app.buttons["bokki.filter.favorite"].waitForExistence(timeout: 60), "the look is chosen")
+        app.buttons["bokki.filter.light"].tap()
+        let tabs = app.segmentedControls["bokki.filter.light.group"]
+        XCTAssertTrue(tabs.waitForExistence(timeout: 10))
+        // A drag inside the panel, at its left edge, scrolls it.
+        func scrollPanel() {
+            tabs.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 6))
+                .press(forDuration: 0.05, thenDragTo: tabs.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 1.5)))
+        }
+        for id in ["sunrays", "flare"] {
+            let toggle = app.switches["bokki.filter.light.\(id)"]
+            for _ in 0..<8 where !(toggle.exists && toggle.isHittable) { scrollPanel() }
+            XCTAssertTrue(toggle.waitForExistence(timeout: 10), id)
+            toggle.tap()
+            if toggle.value as? String != "1" { toggle.tap() }
+            let position = app.segmentedControls["bokki.filter.light.\(id).position"]
+            for _ in 0..<4 where !(position.waitForExistence(timeout: 2) && position.isHittable) { scrollPanel() }
+            XCTAssertTrue(position.exists, id)
+            let handle = app.descendants(matching: .any)["bokki.filter.light.\(id).handle"]
+            XCTAssertFalse(handle.exists, "Auto has no mark on the photo")
+            position.buttons["Set"].tap()
+            XCTAssertTrue(handle.waitForExistence(timeout: 10), id)
+            XCTAssertFalse(app.sliders["bokki.filter.light.\(id).x"].exists)
+            XCTAssertFalse(app.sliders["bokki.filter.light.\(id).y"].exists)
+            let before = handle.value as? String
+            let picture = app.images["bokki.filter.picture"].firstMatch
+            picture.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.7))
+                .press(forDuration: 0.1, thenDragTo: picture.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.2)))
+            XCTAssertNotEqual(handle.value as? String, before, "the drag moved the light")
+            sleep(2)
+            attach(app, "\(id)-by-hand")
+            position.buttons["Auto"].tap()
+            XCTAssertTrue(handle.waitForNonExistence(timeout: 10), id)
+        }
+    }
+
     /// Without PRO the tools are dimmed; a tap says they are PRO in one line and opens nothing (대표 2026-11-21).
     func testWithoutPROTheToolsSayTheyArePRO() {
         let app = XCUIApplication.bokki()

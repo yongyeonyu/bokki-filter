@@ -236,4 +236,106 @@ struct LightEffectsTests {
         #expect(same(pixel(onChosen, x: 350), right))
         #expect(!same(pixel(onChosen, x: 50), left))
     }
+
+    // MARK: A light put by hand (2026-11-27)
+
+    private static let flareExtent = CGRect(x: 0, y: 0, width: 400, height: 300)
+
+    private static var night: CIImage { CIImage(color: CIColor(red: 0.05, green: 0.05, blue: 0.08)).cropped(to: flareExtent) }
+
+    private static func floats(_ image: CIImage) -> [Float] {
+        let context = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
+        var data = [Float](repeating: 0, count: 400 * 300 * 4)
+        context.render(image, toBitmap: &data, rowBytes: 400 * 16, bounds: flareExtent, format: .RGBAf, colorSpace: nil)
+        return data
+    }
+
+    private static func gap(_ a: CIImage, _ b: CIImage) -> Float {
+        let first: [Float] = floats(a), second: [Float] = floats(b)
+        var most: Float = 0
+        for i in first.indices { most = max(most, Swift.abs(first[i] - second[i])) }
+        return most
+    }
+
+    @Test func aFlareSetOnADarkPlaceShows() {
+        #expect(HandPlacedLight.join != nil)
+        var flare = CameraLensFlare.default
+        flare.center = CGPoint(x: 0.5, y: 0.3)
+        #expect(Self.gap(flare.apply(to: Self.night, canvas: Self.flareExtent), Self.night) < 0.01,
+                "the engine alone draws nothing over a dim place: the reason Set showed nothing")
+        let lit = flare.drawn(on: Self.night, canvas: Self.flareExtent)
+        #expect(Self.gap(lit, Self.night) > 0.1)
+        #expect(Self.gap(LightEffects(flare: flare).apply(to: Self.night, canvas: Self.flareExtent), lit) < 0.01)
+        #expect(Self.floats(lit)[3] > 0.99, "still opaque")
+    }
+
+    @Test func onABrightLightTheHandPlacedFlareIsTheEnginesOwn() throws {
+        let lamp = CIImage(color: CIColor(red: 1, green: 0.8, blue: 0.6)).cropped(to: CGRect(x: 90, y: 190, width: 24, height: 24))
+        let scene = lamp.composited(over: Self.night)
+        let found = try #require(CameraLensFlare.brightestPoint(in: scene, canvas: Self.flareExtent))
+        var flare = CameraLensFlare.default
+        let auto = flare.drawn(on: scene, canvas: Self.flareExtent)
+        #expect(Self.gap(auto, flare.apply(to: scene, canvas: Self.flareExtent)) == 0, "Auto is left to the engine")
+        flare.center = found
+        #expect(Self.gap(flare.drawn(on: scene, canvas: Self.flareExtent), auto) < 0.03, "switching to Set keeps the picture")
+    }
+
+    @Test func theColourOfAHandPlacedLight() {
+        func colour(_ r: Double, _ g: Double, _ b: Double) -> [Double] {
+            let c = HandPlacedLight.colour(under: CIVector(x: r, y: g, z: b))
+            let values: [Double] = [Double(c.x), Double(c.y), Double(c.z)]
+            return values.map { (v: Double) -> Double in (v * 100).rounded() / 100 }
+        }
+        #expect(colour(0, 0, 0) == [1, 1, 1])
+        #expect(colour(0.1, 0.05, 0.2) == [1, 1, 1], "a dim place counts as a white light")
+        #expect(colour(1, 0.8, 0.6) == [1, 0.8, 0.6], "a bright one keeps its colour")
+        #expect(colour(2, 1, 0) == [2, 1, 0], "above 1 stays")
+        #expect(colour(0.75, 0.375, 0) == [1, 0.75, 0.5], "half way between")
+        #expect(colour(.nan, -1, 0) == [1, 1, 1])
+    }
+
+    /// The engine smears the bright parts away from the point, so sun rays put on a dim place still show from the lights.
+    @Test func sunRaysSetOnADarkPlaceShowFromTheLights() {
+        let lamp = CIImage(color: CIColor(red: 1, green: 0.9, blue: 0.7)).cropped(to: CGRect(x: 180, y: 130, width: 30, height: 30))
+        let scene = lamp.composited(over: Self.night)
+        var rays = CameraSunRays.default
+        rays.center = CGPoint(x: 0.15, y: 0.15)
+        #expect(Self.gap(rays.apply(to: scene, canvas: Self.flareExtent), scene) > 0.05)
+    }
+
+    @Test func aLightIsMarkedOnlyWhileItsControlsAreOpenAndStaysOnThePicture() {
+        let p = CGPoint(x: 0.2, y: 0.4), q = CGPoint(x: 0.6, y: 0.1)
+        var light = LightEffects.off
+        light.flare = .default
+        light.flare?.center = p
+        light.sunRays = .default
+        light.sunRays?.center = q
+        #expect(EditorModel.lightPoint(panel: true, placing: .flare, movie: false, light: light) == p)
+        #expect(EditorModel.lightPoint(panel: true, placing: .sunRays, movie: false, light: light) == q)
+        #expect(EditorModel.lightPoint(panel: false, placing: .flare, movie: false, light: light) == nil)
+        #expect(EditorModel.lightPoint(panel: true, placing: nil, movie: false, light: light) == nil)
+        #expect(EditorModel.lightPoint(panel: true, placing: .flare, movie: true, light: light) == nil)
+        #expect(EditorModel.lightPoint(panel: true, placing: .flare, movie: false, light: .off) == nil)
+        #expect(PlacedLight(rawValue: "sunrays") == .sunRays && PlacedLight(rawValue: "flare") == .flare)
+        #expect(PlacedLight(rawValue: "glitter") == nil)
+        let rect = CGRect(x: 100, y: 50, width: 200, height: 400)
+        #expect(EditorModel.picturePoint(at: CGPoint(x: 150, y: 150), in: rect) == CGPoint(x: 0.25, y: 0.25))
+        #expect(EditorModel.picturePoint(at: CGPoint(x: 0, y: 900), in: rect) == CGPoint(x: 0, y: 1))
+        #expect(LightHandle.spoken(p) == "20 percent across, 40 percent down")
+        let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        model.light.flare = .default
+        model.light.sunRays = .default
+        model.placingLight = .flare
+        model.moveLight(to: p)
+        #expect(model.light.flare?.center == nil, "Auto is not moved")
+        model.light.flare?.center = p
+        model.light.sunRays?.center = q
+        model.moveLight(to: CGPoint(x: 2, y: 0.5))
+        #expect(model.light.flare?.center == CGPoint(x: 1, y: 0.5))
+        #expect(model.light.sunRays?.center == q, "only the light being placed moves")
+        model.placingLight = .sunRays
+        model.moveLight(to: CGPoint(x: -1, y: 0.25))
+        #expect(model.light.sunRays?.center == CGPoint(x: 0, y: 0.25))
+        #expect(model.light.flare?.center == CGPoint(x: 1, y: 0.5))
+    }
 }

@@ -185,7 +185,7 @@ struct LightEffects: Equatable, Codable, Sendable {
         if let bokeh, !bokeh.isEmpty { steps.append { bokeh.apply(to: $0, canvas: canvas, keep: keep) } }
         if let glow, !glow.isEmpty { steps.append { glow.apply(to: $0, canvas: canvas) } }
         if let sunRays, !sunRays.isEmpty { steps.append { sunRays.apply(to: $0, canvas: canvas) } }
-        if let flare, !flare.isEmpty { steps.append { flare.apply(to: $0, canvas: canvas) } }
+        if let flare, !flare.isEmpty { steps.append { flare.drawn(on: $0, canvas: canvas) } }
         if let streak, !streak.isEmpty { steps.append { streak.apply(to: $0, canvas: canvas) } }
         if let star, !star.isEmpty { steps.append { star.apply(to: $0, canvas: canvas) } }
         if let glitter, !glitter.isEmpty { steps.append { glitter.apply(to: $0, canvas: canvas) } }

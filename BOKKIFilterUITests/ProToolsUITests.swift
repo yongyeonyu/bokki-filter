@@ -128,11 +128,11 @@ final class ProToolsUITests: XCTestCase {
         tabs.buttons["Filter"].tap()
         background.tap()
         XCTAssertTrue(background.isSelected)
-        // The picture shows the picked layer alone.
+        // The picture marks the picked layer: the other one is dimmed.
         let shownPicture = app.descendants(matching: .any).matching(identifier: "bokki.filter.picture").firstMatch
-        XCTAssertEqual(shownPicture.value as? String, "Background layer only")
+        XCTAssertEqual(shownPicture.value as? String, "Background layer picked")
         sleep(1)
-        attach(app, "background-only")
+        attach(app, "background-picked")
         let looks = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bokki.filter.light.look.shotguide' AND identifier != 'bokki.filter.light.look.shotguide-kyoto_film'"))
         XCTAssertTrue(looks.firstMatch.waitForExistence(timeout: 5))
         let onScreen = looks.allElementsBoundByIndex.first { $0.isHittable }
@@ -149,14 +149,14 @@ final class ProToolsUITests: XCTestCase {
         // Selected and the whole picture have none of their own.
         selected.tap()
         XCTAssertTrue(selected.isSelected)
-        XCTAssertEqual(shownPicture.value as? String, "Selected layer only")
+        XCTAssertEqual(shownPicture.value as? String, "Selected layer picked")
         sleep(1)
-        attach(app, "selected-only")
+        attach(app, "selected-picked")
         XCTAssertEqual(stars.value as? String, "0", "the Selected layer has its own effects")
         selected.tap() // the picked one again: the whole picture
         XCTAssertFalse(selected.isSelected)
         XCTAssertEqual(stars.value as? String, "0")
-        XCTAssertNotEqual(shownPicture.value as? String, "Selected layer only", "the whole picture shows everything")
+        XCTAssertNotEqual(shownPicture.value as? String, "Selected layer picked", "the whole picture dims nothing")
         background.tap()
         XCTAssertEqual(stars.value as? String, "1", "the Background keeps its stars")
         tabs.buttons["Film"].tap()

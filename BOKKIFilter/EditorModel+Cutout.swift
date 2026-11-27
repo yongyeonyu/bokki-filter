@@ -19,6 +19,7 @@ extension EditorModel {
         cutoutCanvas = nil
         cutoutOverlay = nil
         layerCoverageCache = nil
+        layerEdgeCache = nil
         samCache = nil
         if cutoutStroking { cutoutStroking = false; dragging = false }
         MaskEdges.brightnessCache.removeAll()

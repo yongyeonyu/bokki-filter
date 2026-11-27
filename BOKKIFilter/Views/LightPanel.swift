@@ -82,7 +82,8 @@ struct LightPanel: View {
         .padding(.top, 4)
         .onAppear { if isMovie, model.light.blur != nil { open = "blur" } }
         .onChange(of: model.shownLightLayer) { open = nil }
-        .onDisappear { model.dragging = false }
+        .onChange(of: group == .light ? open.flatMap(PlacedLight.init) : nil, initial: true) { _, light in model.placingLight = light }
+        .onDisappear { model.dragging = false; model.placingLight = nil }
     }
 
     @ViewBuilder
@@ -149,7 +150,7 @@ struct LightPanel: View {
     private var sunRays: some View {
         section("Sun rays", isOn: toggle(\.sunRays, CameraSunRays.default), id: "sunrays") {
             if model.layerLight.sunRays != nil {
-                position(\.sunRays, center: model.layerLight.sunRays?.center, id: "sunrays") { $0.center = $1 }
+                position(\.sunRays, center: model.layerLight.sunRays?.center, light: .sunRays) { $0.center = $1 }
                 field(\.sunRays, \.length, "Length", CameraSunRays.ranges["length"], id: "sunrays.length")
                 field(\.sunRays, \.rays, "Rays", CameraSunRays.ranges["rays"], id: "sunrays.rays")
                 field(\.sunRays, \.warmth, "Warmth", CameraSunRays.ranges["warmth"], id: "sunrays.warmth")
@@ -163,7 +164,7 @@ struct LightPanel: View {
     private var flare: some View {
         section("Lens flare", isOn: toggle(\.flare, CameraLensFlare.default), id: "flare") {
             if let flare = model.layerLight.flare {
-                position(\.flare, center: flare.center, id: "flare") { $0.center = $1 }
+                position(\.flare, center: flare.center, light: .flare) { $0.center = $1 }
                 let ghosts = CameraLensFlare.ranges["ghosts"] ?? 0...8
                 slider("Ghosts", value: Double(flare.ghosts), range: ghosts, id: "flare.ghosts", count: true) { v in
                     model.layerLight.flare?.ghosts = Int(v.rounded())
@@ -498,13 +499,15 @@ struct LightPanel: View {
         return slider(title, value: current, range: range, id: id, unit: unit) { v in model.layerLight[keyPath: path]?[keyPath: value] = v }
     }
 
-    /// Where the light comes from: the brightest place (Auto), or a point set across and down the picture.
-    private func position<E>(_ path: WritableKeyPath<LightEffects, E?>, center: CGPoint?, id: String,
+    /// Where the light comes from: the brightest place (Auto), or a point moved on the photo itself (Set, 대표 2026-11-27).
+    private func position<E>(_ path: WritableKeyPath<LightEffects, E?>, center: CGPoint?, light: PlacedLight,
                              set: @escaping (inout E, CGPoint?) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Picker("Position", selection: Binding(get: { center == nil }, set: { auto in
                 guard var effect = model.layerLight[keyPath: path] else { return }
-                set(&effect, auto ? nil : CGPoint(x: 0.5, y: 0.3))
+                // A second tap on Set keeps the point.
+                guard auto != (center == nil) else { return }
+                set(&effect, auto ? nil : model.lightStart())
                 model.layerLight[keyPath: path] = effect
             })) {
                 Text("Auto").tag(true)
@@ -513,18 +516,11 @@ struct LightPanel: View {
             .pickerStyle(.segmented)
                 .controlSize(.small)
             .padding(.bottom, 4)
-            .accessibilityIdentifier("bokki.filter.light.\(id).position")
-            if let center {
-                slider("Across", value: center.x, range: 0...1, id: "\(id).x") { v in
-                    guard var effect = model.layerLight[keyPath: path] else { return }
-                    set(&effect, CGPoint(x: v, y: center.y))
-                    model.layerLight[keyPath: path] = effect
-                }
-                slider("Down", value: center.y, range: 0...1, id: "\(id).y") { v in
-                    guard var effect = model.layerLight[keyPath: path] else { return }
-                    set(&effect, CGPoint(x: center.x, y: v))
-                    model.layerLight[keyPath: path] = effect
-                }
+            .accessibilityIdentifier("bokki.filter.light.\(light.rawValue).position")
+            if center != nil {
+                Text("Drag on the photo to place the light.")
+                    .font(Self.noteFont).foregroundStyle(Style.faded)
+                    .accessibilityIdentifier("bokki.filter.light.\(light.rawValue).drag")
             }
         }
     }

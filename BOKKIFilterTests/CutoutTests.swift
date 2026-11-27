@@ -1025,6 +1025,28 @@ struct CutoutSpeedTests {
         #expect(!EditorModel.isUnusableShare(0.001) && !EditorModel.isUnusableShare(0.99) && EditorModel.isUnusableShare(.nan))
     }
 
+    @Test func theLineBetweenTheLayersGoesRoundTheChosenPartTopLeftFirst() throws {
+        // A white box high on the left of a 400×300 mask: 10…40 % across, 10…30 % down.
+        let context = try #require(CGContext(data: nil, width: 400, height: 300, bitsPerComponent: 8, bytesPerRow: 400,
+                                             space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        context.setFillColor(gray: 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 400, height: 300))
+        #expect(LayerEdge.path(of: try #require(context.makeImage())).isEmpty, "nothing chosen, no line")
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(x: 40, y: 210, width: 120, height: 60)) // a context counts from the bottom
+        context.fill(CGRect(x: 300, y: 20, width: 3, height: 3)) // a speck
+        let box = LayerEdge.path(of: try #require(context.makeImage())).boundingRect
+        #expect(abs(box.minX - 0.1) < 0.02 && abs(box.maxX - 0.4) < 0.02, "\(box)")
+        #expect(abs(box.minY - 0.1) < 0.02 && abs(box.maxY - 0.3) < 0.02, "\(box)")
+    }
+
+    @Test func theBoxGoesRoundThePictureWhenTheBackgroundIsTheDimmedLayer() {
+        #expect(LayerSpotlight.boxesPicture(picked: .selected))
+        #expect(!LayerSpotlight.boxesPicture(picked: .background))
+        #expect(!LayerSpotlight.boxesPicture(picked: .whole))
+        #expect(LayerSpotlight.dim == 0.5)
+    }
+
     /// A 64×48 grey mask of one value; `blackRows` rows at the top are left black.
     private static func uniform(grey: UInt8, blackRows: Int = 0) throws -> CGImage {
         var bytes = [UInt8](repeating: grey, count: 64 * 48)

@@ -218,6 +218,8 @@ final class EditorModel {
     var importingCube = false
     /// The light-effects sheet is up.
     var showsLight = false
+    /// The effect whose light the photo places now: its controls are open on the Light tab (`lightPoint`).
+    var placingLight: PlacedLight?
     /// The person folded the graphs and the look's name away to see the picture larger (`hidesGraphs` says whether they are).
     var foldsGraphs = false
     /// The project-name question is up.
@@ -284,6 +286,7 @@ final class EditorModel {
     @ObservationIgnored var blendOverlayCache: (revision: Int, feather: Double, image: UIImage?)?
     @ObservationIgnored var blendBandCache: (revision: Int, feather: Double, image: UIImage?)?
     @ObservationIgnored var layerCoverageCache: (mask: CGImage, key: String, image: CGImage)?
+    @ObservationIgnored var layerEdgeCache: (coverage: CGImage, path: Path)?
     /// Undo and redo in the cut-out.
     var cutoutHistory = MaskHistory()
     var showsCutout = false

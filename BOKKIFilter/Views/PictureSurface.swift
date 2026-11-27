@@ -32,11 +32,15 @@ struct PictureSurface: View {
                     Image(uiImage: shown)
                         .resizable()
                         .scaledToFit()
-                        .modifier(shownLayerOnly)
+                        .modifier(layerSpotlight)
                         .accessibilityValue(shownLayerValue)
                         .accessibilityIdentifier("bokki.filter.picture")
                 } else if model.photo == nil, model.importProgress == nil {
                     AddPictureButton(model: model)
+                }
+                // Under the line, so the line is still its own.
+                if let light = model.placingLight, let point = model.lightPoint, !model.comparing, model.original != nil {
+                    LightHandle(model: model, light: light, point: point, rect: rect) { grabbedAt = Date() }
                 }
                 if showsSplit {
                     splitLine(in: rect, bounds: proxy.size)
@@ -105,7 +109,8 @@ struct PictureSurface: View {
         .contentShape(Rectangle())
         // A touch alone changes nothing: the press is reported at once, the comparison waits for a real hold.
         .onLongPressGesture(minimumDuration: 0.12, perform: {}, onPressingChanged: { pressing in
-            model.pressChanged(pressing)
+            // While a light is being placed, a finger on the picture moves it and does not show the original.
+            model.pressChanged(pressing && model.lightPoint == nil)
         })
         // Holding is not possible with VoiceOver: the same comparison as an action.
         .accessibilityAction(named: model.comparing ? "Show with look" : "Show as it came") { model.comparing.toggle() }
@@ -121,14 +126,15 @@ struct PictureSurface: View {
 
     // MARK: Layers
 
-    /// With Selected or Background picked, the picture shows that layer alone (대표 2026-11-26).
-    private var shownLayerOnly: LayerOnly {
+    /// With Selected or Background picked, the other layer is dimmed and ringed (대표 2026-11-28).
+    private var layerSpotlight: LayerSpotlight {
         let layer = model.shownLightLayer
-        return LayerOnly(layer: layer, coverage: layer == .whole ? nil : model.layerCoverage())
+        let picked = layer != .whole
+        return LayerSpotlight(layer: layer, coverage: picked ? model.layerCoverage() : nil, edge: picked ? model.layerEdge() : nil)
     }
 
     private var shownLayerValue: String {
-        model.shownLightLayer == .whole ? "" : "\(model.shownLightLayer.title) layer only"
+        model.shownLightLayer == .whole ? "" : "\(model.shownLightLayer.title) layer picked"
     }
 
     // MARK: Split compare
@@ -159,7 +165,7 @@ struct PictureSurface: View {
                 }
         }
         .frame(width: rect.width, height: rect.height)
-        .modifier(shownLayerOnly)
+        .modifier(layerSpotlight)
         .position(x: rect.midX, y: rect.midY)
     }
 

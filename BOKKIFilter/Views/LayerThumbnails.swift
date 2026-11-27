@@ -77,8 +77,8 @@ struct LayerThumbnails: View {
     }
 }
 
-/// A picture with only one layer of it: what the others have is left as flat grey. The whole picture, or no layers, is the
-/// picture as it is.
+/// A preview with only one layer of the picture: what the other has is left as flat grey. The whole picture, or no layers,
+/// is the picture as it is.
 struct LayerOnly: ViewModifier {
     let layer: LightLayer
     /// `EditorModel.layerCoverage`: white where the Selected layer is.
