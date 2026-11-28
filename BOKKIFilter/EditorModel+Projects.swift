@@ -159,6 +159,15 @@ extension EditorModel {
 
     /// Opens a saved project as if its items had been picked, then puts back the look and settings it was left with.
     func openProject(_ id: String) {
+        // Right after launch the App Store may not have answered yet: wait for it rather than ask a buyer to buy.
+        if store.access == .unknown {
+            Task { [weak self] in
+                await self?.store.refreshEntitlements()
+                if let self, store.access != .unknown { openProject(id) }
+            }
+            return
+        }
+        guard requirePro() else { return }
         guard !exporting, let checked = Projects.readChecked(id) else {
             message = "This project could not be opened."
             return
@@ -191,6 +200,8 @@ extension EditorModel {
                                                           usesFaces: edit.usesFaces, light: edit.light), cutout: separated)
         }
         let missing = dropped + kept.filter { !$0 }.count
+        // Read before the import begins: an automatic project still being written may delete this one's folder.
+        let partMask = file.cutout == nil ? nil : Projects.maskImage(in: id)
         let generation = importGeneration, openedBefore = opened, messageBefore = message
         beginImport { items }
         guard let task = importTask else { return }
@@ -202,7 +213,7 @@ extension EditorModel {
             guard self.importTask == task else { return }
             let mine = self.importGeneration == generation + 1 && self.opened != openedBefore && self.showsEditor
             if mine {
-                await self.applyProjectState(file, id: id, openID: openID, edits: edits)
+                await self.applyProjectState(file, id: id, openID: openID, edits: edits, partMask: partMask)
                 if unreadable { self.message = "The chosen part of a photo in this project could not be read." }
             }
             if let missingText = Projects.missingText(missing), mine || items.isEmpty {
@@ -239,8 +250,8 @@ extension EditorModel {
 
     /// `openID`: the batch item the project was left on (`ImportedItem.id`); when it could not be read it is the first one
     /// that opened. Without it, `file.position` is used as it is.
-    func applyProjectState(_ file: ProjectFile, id: String? = nil, openID: String? = nil,
-                           edits: [String: PhotoEdit] = [:]) async {
+    func applyProjectState(_ file: ProjectFile, id: String? = nil, openID: String? = nil, edits: [String: PhotoEdit] = [:],
+                           partMask: CGImage? = nil) async {
         if let recipe = file.recipe, CameraLUTRecipe.isUserEditable(file.lookID) {
             UserLooks.saveRecipe(recipe, forIdentifier: file.lookID)
             recipeRevision += 1
@@ -255,13 +266,18 @@ extension EditorModel {
         }
         photoEdits = edits
         // The first item is open already: it takes its own edit before any move, or the move would drop it.
-        if let current = openItemID { enterItem(current, common: currentChoice) }
+        if let current = openItemID {
+            enterItem(current, common: currentChoice)
+        } else if file.items.count > 1, let openID, edits[openID] != nil {
+            // Only one item of a batch could be brought back: it keeps its own edit all the same.
+            enterItem(openID, common: currentChoice)
+        }
         let position = openID.map { target in batch.firstIndex { $0.id == target } ?? 0 } ?? file.position
         if position != batchPosition, batch.indices.contains(position) { stepItem(position - batchPosition) }
         // The chosen part comes back with its looks (a photo only).
-        if let saved = file.cutout, let id, batch.count <= 1, video == nil {
-            if let mask = Projects.maskImage(in: id) {
-                restoreCutout(saved, mask: mask)
+        if let saved = file.cutout, batch.count <= 1, video == nil {
+            if let partMask = partMask ?? id.flatMap({ Projects.maskImage(in: $0) }) {
+                restoreCutout(saved, mask: partMask)
             } else {
                 message = "The chosen part of this project could not be read, so the look is on the whole picture."
             }
@@ -271,6 +287,12 @@ extension EditorModel {
 
 extension EditorModel {
     func deleteProject(_ id: String) {
+        // The automatic project still being written stops with it.
+        if autosave?.id == id {
+            autosaveTask?.cancel()
+            autosaveTask = nil
+            autosave = nil
+        }
         Projects.delete(id)
         projects = Projects.list()
     }

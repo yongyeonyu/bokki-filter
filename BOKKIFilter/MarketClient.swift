@@ -133,15 +133,20 @@ actor MarketClient {
     private let keychain: MarketKeychain
     private let attestor: any DeviceAttesting
     private let attestStore: MarketAttest.Store
+    private let attestLimit: TimeInterval
+    private let clock: @Sendable () -> Date
 
     init(base: URL? = MarketClient.configuredBase, session: URLSession = .shared, keychain: MarketKeychain = MarketKeychain(),
-         attestor: any DeviceAttesting = AppleAttestor(), shelf: PhotoShelf? = .standard) {
+         attestor: any DeviceAttesting = AppleAttestor(), shelf: PhotoShelf? = .standard,
+         attestLimit: TimeInterval = MarketAttest.timeLimit, clock: @escaping @Sendable () -> Date = { Date() }) {
         self.base = base
         self.shelf = shelf
         self.session = session
         self.keychain = keychain
         self.attestor = attestor
         attestStore = MarketAttest.Store(service: keychain.service)
+        self.attestLimit = attestLimit
+        self.clock = clock
     }
 
     /// From the app's Info.plist (`BokkiMarketURL`, empty until the server is deployed). A debug build can point elsewhere
@@ -179,7 +184,7 @@ actor MarketClient {
 
     private func createAccount(_ body: [String: Any]) async throws {
         var body = body
-        let proof = await newAttestation()
+        let proof = await attempt { try await self.newAttestation() }
         if let proof { body["attest"] = proof.json }
         let created: Created = try await send("POST", "/v1/accounts", json: body, signed: false)
         guard created.token.count == 64, created.token.allSatisfy(\.isHexDigit) else { throw Failure(code: "server", message: "Something went wrong. Try again.") }
@@ -302,7 +307,7 @@ actor MarketClient {
         let path = "/v1/filters/\(safe(id))/like"
         let liked: Liked = try await inTurn {
             let liked: Liked = try await self.send("PUT", path, headers: await self.proofHeaders("PUT", path))
-            if liked.rekey == true { self.attestStore.save(nil) }
+            if liked.rekey == true { await self.dropKey() }
             return liked
         }
         return liked.likes
@@ -314,7 +319,7 @@ actor MarketClient {
         let path = "/v1/filters/\(safe(id))/use"
         return try await inTurn {
             let got: Both<Download, Hint> = try await self.send("POST", path, headers: await self.proofHeaders("POST", path))
-            if got.second.rekey == true { self.attestStore.save(nil) }
+            if got.second.rekey == true { await self.dropKey() }
             return got.first
         }
     }
@@ -349,25 +354,48 @@ actor MarketClient {
         let json: [String: String]
     }
 
-    /// Accounts already offered a key in this run: one try each, so a refusal is not asked again at every tap.
+    /// Accounts whose offer of a key the server answered in this run: one answer each, so a refusal is not asked again at
+    /// every tap. An offer that got no answer is not marked, and a key that is dropped takes its mark with it.
     private var offered: Set<String> = []
+    /// When proving the app last failed (`MarketAttest.backsOff`).
+    private var attestFailedAt: Date?
 
-    /// A key's attestation for the server's challenge, or nil where there is none to be had (the simulator, no network,
-    /// a server without device checks).
-    private func newAttestation() async -> Attestation? {
-        guard attestor.isSupported else { return nil }
-        struct Challenge: Decodable { let challenge: String }
-        guard let asked: Challenge = try? await send("POST", "/v1/attest/challenge", signed: false) else { return nil }
-        var keyID: String?
+    /// Runs an attestation step within the time limit. Nil where there is no App Attest, while backing off, and when the
+    /// step fails, takes too long or is cancelled: the request it is for then goes without proof.
+    private func attempt<T: Sendable>(_ step: @escaping @Sendable () async throws -> T) async -> T? {
+        guard attestor.isSupported, !MarketAttest.backsOff(failedAt: attestFailedAt, now: clock()) else { return nil }
         do {
-            // A key Apple could not be asked about last time is used again; any other is new.
-            if let kept = attestStore.load(), kept.account == nil { keyID = kept.id } else { keyID = try await attestor.generateKey() }
-            guard let keyID else { return nil }
-            let data = try await attestor.attestKey(keyID, clientDataHash: MarketAttest.sha256(Data(asked.challenge.utf8)))
-            return Attestation(keyID: keyID, json: ["keyId": keyID, "attestation": data.base64EncodedString(), "challenge": asked.challenge])
-        } catch {
-            attestStore.save(MarketAttest.keepsKey(after: error) ? keyID.map { MarketAttest.Key(id: $0, account: nil) } : nil)
+            return try await MarketAttest.within(attestLimit, step)
+        } catch is CancellationError {
             return nil
+        } catch {
+            attestFailedAt = clock()
+            return nil
+        }
+    }
+
+    /// A key's attestation for the server's challenge. Throws where there is none to be had (no network, a server without
+    /// device checks, Apple's refusal).
+    private func newAttestation() async throws -> Attestation {
+        struct Challenge: Decodable { let challenge: String }
+        let asked: Challenge = try await send("POST", "/v1/attest/challenge", signed: false)
+        // A key Apple could not be asked about last time is used again; any other is new.
+        let kept = attestStore.load().flatMap { $0.account == nil ? $0.id : nil }
+        var keyID = kept
+        do {
+            let id: String
+            if let kept { id = kept } else { id = try await attestor.generateKey() }
+            keyID = id
+            try Task.checkCancellation()
+            let data = try await attestor.attestKey(id, clientDataHash: MarketAttest.sha256(Data(asked.challenge.utf8)))
+            try Task.checkCancellation()
+            // Apple attests a key once: it is not to be tried again, whatever happens to this proof.
+            if kept != nil { attestStore.save(nil) }
+            return Attestation(keyID: id, json: ["keyId": id, "attestation": data.base64EncodedString(), "challenge": asked.challenge])
+        } catch {
+            // Given up on (out of time, cancelled): nothing is written, as a later attempt may be under way.
+            if !Task.isCancelled { attestStore.save(MarketAttest.keepsKey(after: error) ? keyID.map { MarketAttest.Key(id: $0, account: nil) } : nil) }
+            throw error
         }
     }
 
@@ -375,31 +403,45 @@ actor MarketClient {
         attestStore.save(accepted ? MarketAttest.Key(id: keyID, account: accountMark(token)) : nil)
     }
 
+    /// Forgets the key, so that a new one can be offered.
+    private func dropKey() {
+        attestStore.save(nil)
+        if let token = keychain.token() { offered.remove(accountMark(token)) }
+    }
+
     private func accountMark(_ token: String) -> String { MarketAttest.hex(MarketAttest.sha256(Data(token.utf8))) }
 
-    /// The key this account's requests are signed with, made and registered now if there is none.
-    private func registeredKey(_ token: String) async -> String? {
+    /// The key this account's requests are signed with, made and registered now if there is none; nil when the server has
+    /// turned this account's offer down.
+    private func registeredKey(_ token: String) async throws -> String? {
         let mark = accountMark(token)
         if let kept = attestStore.load(), kept.account == mark { return kept.id }
-        guard !offered.contains(mark), let proof = await newAttestation() else { return nil }
-        offered.insert(mark)
+        guard !offered.contains(mark) else { return nil }
+        let proof = try await newAttestation()
         struct Done: Decodable { let attested: Bool }
-        guard let done: Done = try? await send("POST", "/v1/me/attest", json: proof.json) else { return nil }
+        let done: Done = try await send("POST", "/v1/me/attest", json: proof.json)
+        offered.insert(mark)
         keep(proof.keyID, accepted: done.attested, token: token)
         return done.attested ? proof.keyID : nil
     }
 
     /// The headers that sign a request with no body; empty when it can't be signed.
     private func proofHeaders(_ method: String, _ path: String) async -> [String: String] {
-        guard attestor.isSupported, let token = keychain.token(), let keyID = await registeredKey(token) else { return [:] }
+        guard let token = keychain.token() else { return [:] }
+        return await attempt { try await self.signedHeaders(method, path, token: token) } ?? [:]
+    }
+
+    private func signedHeaders(_ method: String, _ path: String, token: String) async throws -> [String: String] {
+        guard let keyID = try await registeredKey(token) else { return [:] }
+        try Task.checkCancellation()
         let time = Int(Date().timeIntervalSince1970)
         let text = MarketAttest.signedText(method: method, path: path, body: Data(), token: token, time: time)
         do {
             let assertion = try await attestor.generateAssertion(keyID, clientDataHash: MarketAttest.sha256(Data(text.utf8)))
             return ["X-Bokki-Key": keyID, "X-Bokki-Time": String(time), "X-Bokki-Assertion": assertion.base64EncodedString()]
         } catch {
-            if !MarketAttest.keepsKey(after: error) { attestStore.save(nil) }
-            return [:]
+            if !Task.isCancelled, !MarketAttest.keepsKey(after: error) { dropKey() }
+            throw error
         }
     }
 

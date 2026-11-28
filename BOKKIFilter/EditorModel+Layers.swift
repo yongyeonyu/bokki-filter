@@ -42,24 +42,61 @@ extension EditorModel {
 
     nonisolated static func shownLayer(_ wanted: LightLayer, hasPart: Bool) -> LightLayer { hasPart ? wanted : .whole }
 
-    /// What the Selected layer covers (`CutoutStyle.coverage`), made again only when the part or its outline changes.
+    /// What to hand a view that asks for a layer drawing (the coverage, or the line round it).
+    enum LayerDrawing: Equatable {
+        /// The kept one still fits.
+        case kept
+        /// The kept one, although the part has changed since: it is made again when the finger lifts.
+        case last
+        /// Nothing is kept and a finger is down: whatever costs nothing.
+        case standIn
+        /// Make it now, and keep it.
+        case make
+    }
+
+    /// Making one runs on the main actor from a view's body (with an outline, a trace of its edges), so never while a finger
+    /// paints or drags a slider.
+    nonisolated static func layerDrawing(fits: Bool, hasLast: Bool, fingerDown: Bool) -> LayerDrawing {
+        if fits { return .kept }
+        guard fingerDown else { return .make }
+        return hasLast ? .last : .standIn
+    }
+
+    /// `dragging` is read first and every time: it is observed, so the views that asked are drawn again when the finger lifts.
+    private var fingerIsDown: Bool { dragging || cutoutStroking }
+
+    /// What the Selected layer covers (`CutoutStyle.coverage`), made again only when the part or its outline changes. While
+    /// the finger is down: the last one, or the mask as it is.
     func layerCoverage() -> CGImage? {
         guard let cutout = activeCutout else { return nil }
         let outline = cutout.style.outline
         let key = "\(cutout.feather),\(outline.style.rawValue),\(outline.width),\(outline.angle)"
-        if let cache = layerCoverageCache, cache.mask === cutout.mask, cache.key == key { return cache.image }
-        let image = cutout.style.coverage(cutout)
-        layerCoverageCache = (cutout.mask, key, image)
-        return image
+        let cache = layerCoverageCache
+        let fits = cache.map { $0.mask === cutout.mask && $0.key == key } ?? false
+        switch Self.layerDrawing(fits: fits, hasLast: cache != nil, fingerDown: fingerIsDown) {
+        case .kept, .last: return cache?.image
+        case .standIn: return cutout.mask
+        case .make:
+            let image = cutout.style.coverage(cutout)
+            layerCoverageCache = (cutout.mask, key, image)
+            return image
+        }
     }
 
-    /// The line between the two layers (`LayerEdge`), traced again only when what the Selected layer covers changes.
+    /// The line between the two layers (`LayerEdge`), traced again only when what the Selected layer covers changes. While
+    /// the finger is down: the last one, or none.
     func layerEdge() -> Path? {
         guard let coverage = layerCoverage() else { return nil }
-        if let cache = layerEdgeCache, cache.coverage === coverage { return cache.path }
-        let path = LayerEdge.path(of: coverage)
-        layerEdgeCache = (coverage, path)
-        return path
+        let cache = layerEdgeCache
+        let fits = cache.map { $0.coverage === coverage } ?? false
+        switch Self.layerDrawing(fits: fits, hasLast: cache != nil, fingerDown: fingerIsDown) {
+        case .kept, .last: return cache?.path
+        case .standIn: return nil
+        case .make:
+            let path = LayerEdge.path(of: coverage)
+            layerEdgeCache = (coverage, path)
+            return path
+        }
     }
 
     /// The effects of the shown layer, for the panel to read and change: the whole picture's (with its blur and date stamp),

@@ -30,7 +30,7 @@ extension EditorModel {
     /// Writes the automatic project now. Files are copied at once, so it can be called just before they are closed; only items
     /// picked from the library without a file are read in the background first.
     func autosaveNow() {
-        guard store.hasPro, showsEditor, importProgress == nil, previewTask == nil, importsInFlight == 0 else { return }
+        guard store.hasPro, showsEditor, importProgress == nil, previewTask == nil, importsInFlight == 0, handover?.left != true else { return }
         let edits = batchEdits()
         let keys = autosaveSources
         let running = autosave.flatMap { $0.sources == keys ? $0 : nil }
@@ -55,6 +55,7 @@ extension EditorModel {
             }
             autosave = session
             guard !waiting.isEmpty else { try write(snapshot, session: session); return }
+            let writing = session.id
             autosaveTask = Task { [weak self] in
                 guard let self else { return }
                 do {
@@ -67,7 +68,12 @@ extension EditorModel {
                     }
                     try self.write(snapshot, session: session)
                 } catch {
-                    if !(error is CancellationError) { self.autosaveStopped(error) }
+                    // A cancelled copy can fail with any error. Its folder goes when no newer write is using it.
+                    if Task.isCancelled || error is CancellationError {
+                        if self.autosave?.id != writing, Projects.read(writing) == nil { Projects.delete(writing) }
+                    } else {
+                        self.autosaveStopped(error)
+                    }
                 }
             }
         } catch {

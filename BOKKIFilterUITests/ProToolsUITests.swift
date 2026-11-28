@@ -123,6 +123,15 @@ final class ProToolsUITests: XCTestCase {
         XCTAssertGreaterThan(selected.frame.minY, app.buttons["bokki.filter.close"].frame.midY)
         sleep(2)
         attach(app, "layers-main")
+        // With a layer picked the palette goes, like the heart: both act on the whole picture's look.
+        let palette = app.buttons["bokki.filter.color"]
+        XCTAssertTrue(palette.exists, "the whole picture has the palette")
+        background.tap()
+        XCTAssertTrue(palette.waitForNonExistence(timeout: 5), "no palette on a layer")
+        XCTAssertFalse(app.buttons["bokki.filter.favorite"].exists)
+        attach(app, "layer-tools")
+        background.tap()
+        XCTAssertTrue(palette.waitForExistence(timeout: 5))
         light.tap()
         XCTAssertTrue(tabs.waitForExistence(timeout: 10))
         tabs.buttons["Filter"].tap()

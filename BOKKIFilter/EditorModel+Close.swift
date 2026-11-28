@@ -6,11 +6,20 @@ extension EditorModel {
     func closeAll() {
         guard !exporting else { return }
         // What was separated or lit stays in the automatic project; it is written before the files go.
+        // A swipe still waiting for its file is stopped first: the open picture is whole, so it can be written.
+        if previewTask != nil, handover?.left != true {
+            previewTask?.cancel()
+            previewTask = nil
+            importProgress = nil
+        }
         autosaveNow()
+        // The next work gets a project of its own, even from the same library photos.
+        autosave = nil
         importTask?.cancel()
         importTask = nil
         previewTask?.cancel()
         previewTask = nil
+        handover = nil
         scanTask?.cancel()
         holding?.cancel()
         // A project still being saved belongs to the items that are closing now.
@@ -37,6 +46,7 @@ extension EditorModel {
         closeVideo()
         resetCutout()
         forgetPhotoEdits()
+        if !store.hasPro { clearLockedLight() }
         photo = nil
         original = nil
         graded = nil

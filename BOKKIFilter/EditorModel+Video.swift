@@ -8,6 +8,7 @@ extension EditorModel {
     func open(video url: URL, reportsFailure: Bool = true) async -> OpenOutcome {
         openingSerial += 1
         let token = openingSerial
+        leaveForHandover()
         closeVideo()
         video = url
         // A group of photo-only looks has nothing to show for a movie.
@@ -42,6 +43,7 @@ extension EditorModel {
         thumbnails = [:]
         selected = plainLook.id
         convertsLog = false
+        videoBlur.startMovie()
         // The reference in the movie's own metadata; without one, the batch's reference shot.
         let ownReference = await readReference(url)
         // From here the movie is the open one: only another picture taking its place ends this (a newer open that could not be
@@ -155,8 +157,10 @@ extension EditorModel {
     func compositionKey(_ lookID: String, corrected: Bool = true) -> String {
         let reference = corrected ? referenceKey : "ref-off"
         let match = corrected ? matchKey : "match-off"
+        // The picture as it came never shares a composition with the corrected one: that one carries the blur.
+        let held = corrected ? "" : "|asis"
         return lookID == plainLook.id && logKey == "off" && reference == "ref-off" && match == "match-off"
-            ? lookID : "\(lookID)|\(strength)|\(usesFaces)|\(logKey)|\(reference)|\(match)"
+            ? lookID + held : "\(lookID)|\(strength)|\(usesFaces)|\(logKey)|\(reference)|\(match)\(held)"
     }
 
     func showComparison() async {

@@ -46,7 +46,9 @@ struct CutoutStylePanel: View {
                            colour: Binding(get: { model.cutoutStyle.backdrop.colour.color }, set: {
                                model.cutoutStyle.backdrop.colour = PaintColour($0)
                                model.cutoutStyle.backdrop.kind = .colour
-                           }))
+                           })) {
+                    model.cutoutStyle.backdrop.kind = .colour
+                }
             }
         }
     }
@@ -208,15 +210,18 @@ struct CutoutStylePanel: View {
         .accessibilityIdentifier("bokki.filter.light.cutout.\(id)")
     }
 
-    /// The system's colour picker in a tile of the same size.
-    private func colourTile(_ name: String, on: Bool, id: String, colour: Binding<Color>) -> some View {
+    /// The system's colour picker in a tile of the same size. `tapped`: opening the picker already chooses the tile, so the
+    /// colour it has can be taken without changing it.
+    private func colourTile(_ name: String, on: Bool, id: String, colour: Binding<Color>, tapped: @escaping () -> Void) -> some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         return VStack(spacing: 4) {
             ColorPicker(name, selection: colour, supportsOpacity: false)
                 .labelsHidden()
+                .simultaneousGesture(TapGesture().onEnded { tapped() })
                 .frame(width: Self.side, height: Self.side)
                 .background(Color.white.opacity(0.85), in: shape)
                 .overlay(shape.stroke(on ? Style.rose : Color.black.opacity(0.12), lineWidth: on ? 3 : 1))
+                .accessibilityAddTraits(on ? .isSelected : [])
                 .accessibilityIdentifier("bokki.filter.light.cutout.\(id)")
             caption(name, on: on)
         }

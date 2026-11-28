@@ -223,15 +223,19 @@ enum VideoFilter {
         let lookGrade = try cube.map { try grader($0, intensity: intensity, usesFaces: usesFaces, failures: failures) }
         var grade: (@Sendable (CIImage, Double) -> CIImage)?
         let matte = PersonMatte(quality: .balanced)
+        // The export's frames lie as the file stores them; they are drawn on as they are seen, as the preview's are.
+        let turn = plan.transform
         if lookGrade != nil || conversion != nil || preCorrection != nil || matches || movieBlur != nil {
             // The order: colour reference, Log conversion, colour match, look. The match is one fixed gain for the whole movie.
             grade = { image, time in
-                let corrected = preCorrection?(image) ?? image
-                let converted = conversion?.apply(to: corrected) ?? corrected
-                let matched = match?.apply(to: converted) ?? converted
-                let graded = lookGrade?(matched, time) ?? matched
-                guard let movieBlur else { return graded }
-                return VideoBlur.draw(movieBlur, on: graded, canvas: graded.extent, matte: matte)
+                VideoBlur.upright(image, turned: turn) { frame in
+                    let corrected = preCorrection?(frame) ?? frame
+                    let converted = conversion?.apply(to: corrected) ?? corrected
+                    let matched = match?.apply(to: converted) ?? converted
+                    let graded = lookGrade?(matched, time) ?? matched
+                    guard let movieBlur else { return graded }
+                    return VideoBlur.draw(movieBlur, on: graded, canvas: graded.extent, matte: matte)
+                }
             }
         }
         let output = try ExportFiles.makeURL(look: look?.name ?? "Video", extension: "mov")
@@ -244,7 +248,7 @@ enum VideoFilter {
                 do {
                     let warnings = try await transcode(plan, output: output, grade: finalGrade, metadata: outputMetadata?(plan.metadata), inFlight: inFlight,
                                                         flag: flag, failures: failures, progress: progress)
-                    let all = plan.warnings + warnings
+                    let all = plan.warnings + warnings + [PersonMatte.warning(failedFrames: matte.failedFrames)].compactMap { $0 }
                     return Exported(url: output, isOriginal: false, warnings: all,
                                     facts: exportFacts(of: plan, output: output, source: source, started: started, warnings: all))
                 } catch {

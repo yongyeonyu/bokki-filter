@@ -204,7 +204,8 @@ struct LookSign: View {
         let colourLocked = !model.allows(.colour)
         let saveLocked = !model.allows(.saveLook)
         return HStack(spacing: 0) {
-            if model.photo != nil, model.selectedLook.map({ !model.isColorEditable($0) }) ?? true {
+            // The palette, like the heart, the save button and the trash, acts on the whole picture's look (대표 2026-11-28).
+            if wholeLayer, model.photo != nil, model.selectedLook.map({ !model.isColorEditable($0) }) ?? true {
                 Button { if model.proTool(.colour) { model.openColorEditor() } } label: {
                     Image(systemName: "paintpalette")
                         .font(.system(size: 17))
@@ -247,7 +248,6 @@ struct LookSign: View {
                 .accessibilityHint(locked ? "Part of PRO" : "")
                 .accessibilityIdentifier("bokki.filter.light")
             }
-            // The heart, the save button and the trash act on the whole picture's look.
             if wholeLayer, selectedLook != nil, selectedLook?.id != plainLook.id {
                 let kept = model.selectedFavorite != nil
                 Button { model.toggleFavorite() } label: {

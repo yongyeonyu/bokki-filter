@@ -36,6 +36,7 @@ struct ContentView: View {
         .animation(.easeOut(duration: 0.25), value: model.launchCover)
         .animation(.easeInOut(duration: 0.2), value: model.status)
         // The badge goes away after a few seconds; VoiceOver hears it once when it appears.
+        .onChange(of: model.store.hasPro) { model.accessLost() }
         .onChange(of: model.store.accessNotice) { _, text in
             guard let text else { return }
             model.showStatus(text, failed: true)

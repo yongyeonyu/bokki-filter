@@ -75,10 +75,12 @@ struct ProjectsTests {
 
         model.saveProject(named: "  Trip  ")
         await model.projectTask?.value
-        let saved = try #require(Projects.list().first)
+        // The automatic project may be written after it, so look for it by being saved by hand.
+        let saved = try #require(Projects.list().first { !$0.isAuto })
         #expect(saved.name == "Trip" && saved.count == 3)
         #expect(model.status == "Project saved")
-        #expect(model.projects.count == 1)
+        // Moving to the next item wrote the automatic project as well.
+        #expect(model.projects.filter { $0.name == "Trip" }.count == 1 && model.projects.count == 2)
 
         // A different session: nothing open, other settings.
         let other = await proModel()
@@ -93,7 +95,7 @@ struct ProjectsTests {
         // The project is still whole after being opened.
         #expect(Projects.read(saved.id)?.items.count == 3)
         other.deleteProject(saved.id)
-        #expect(Projects.list().isEmpty && other.projects.isEmpty)
+        #expect(!Projects.list().contains { $0.id == saved.id } && !other.projects.contains { $0.id == saved.id })
     }
 
     @Test func savingNeedsPRO() async throws {

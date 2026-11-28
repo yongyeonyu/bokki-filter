@@ -535,6 +535,62 @@ struct CutoutUndoModelTests {
         #expect(model.cutoutLook(.outside)?.id == plainLook.id)
     }
 
+    /// Another photo's mask can reach the same revision and Blend width: its red wash and band must not come back.
+    @Test func theBlendPicturesNeverOutliveTheirCutOut() async throws {
+        let model = try await proModel()
+        model.paintCutout(from: CGPoint(x: 0.2, y: 0.5), to: CGPoint(x: 0.4, y: 0.5), radius: 0.1, erase: false)
+        model.setBlend(0.03)
+        let kept = try #require(model.cutout)
+        let wash = try #require(model.blendOverlay())
+        let band = try #require(model.blendBand())
+        #expect(model.blendOverlay() === wash && model.blendBand() === band, "made once per change")
+        model.adoptCutout(kept)
+        #expect(model.blendOverlayCache?.revision == nil && model.blendBandCache?.revision == nil)
+        #expect(model.blendOverlay() !== wash && model.blendBand() !== band)
+        model.resetCutout()
+        #expect(model.blendOverlayCache?.revision == nil && model.blendBandCache?.revision == nil)
+        #expect(model.layerCoverageCache?.key == nil && model.layerEdgeCache?.path == nil)
+    }
+
+    @Test func theLayerDrawingsWaitForTheFingerToLift() async throws {
+        let model = try await proModel()
+        model.paintCutout(from: CGPoint(x: 0.2, y: 0.5), to: CGPoint(x: 0.4, y: 0.5), radius: 0.1, erase: false)
+        let before = try #require(model.layerCoverage())
+        let line = try #require(model.layerEdge())
+        model.beginCutoutStroke()
+        model.paintCutout(from: CGPoint(x: 0.6, y: 0.5), to: CGPoint(x: 0.8, y: 0.5), radius: 0.1, erase: false)
+        #expect(model.layerCoverage() === before && model.layerEdge() == line, "the last ones while the finger paints")
+        model.endCutoutStroke()
+        let after = try #require(model.layerCoverage())
+        #expect(after !== before && after === model.cutout?.mask)
+        #expect(model.layerEdge() != line)
+        // A dragged slider with nothing kept yet: the mask as it is, no line, and nothing is kept.
+        model.layerCoverageCache = nil
+        model.layerEdgeCache = nil
+        model.dragging = true
+        model.cutoutStyle.outline.style = .solid
+        #expect(model.layerCoverage() === model.cutout?.mask && model.layerEdge() == nil)
+        #expect(model.layerCoverageCache?.key == nil && model.layerEdgeCache?.path == nil)
+        model.dragging = false
+        #expect(model.layerCoverage() !== model.cutout?.mask, "the outline is part of the layer once the finger lifts")
+        #expect(model.layerEdge() != nil)
+    }
+
+    @Test func theLookListFollowsThePickedLayer() async throws {
+        let model = try await proModel()
+        model.looks = FilterEngine.loadLooks()
+        let main = try #require(model.looks.first { $0.cube != nil })
+        let other = try #require(model.looks.first { $0.cube != nil && $0.id != main.id })
+        model.selected = main.id
+        model.paintCutout(from: CGPoint(x: 0.2, y: 0.5), to: CGPoint(x: 0.4, y: 0.5), radius: 0.1, erase: false)
+        model.setCutoutLook(.outside, to: other)
+        #expect(model.shownLookID == main.id)
+        model.lightLayer = .background
+        #expect(model.shownLookID == other.id)
+        model.lightLayer = .selected
+        #expect(model.shownLookID == main.id)
+    }
+
     @Test func strokesAndClearingCanBeUndoneAndRedone() async throws {
         let model = try await proModel()
         model.beginCutoutStroke()
@@ -1045,6 +1101,25 @@ struct CutoutSpeedTests {
         #expect(!LayerSpotlight.boxesPicture(picked: .background))
         #expect(!LayerSpotlight.boxesPicture(picked: .whole))
         #expect(LayerSpotlight.dim == 0.5)
+    }
+
+    @Test func aLayerDrawingIsMadeOnlyWithNoFingerDown() {
+        for fingerDown in [false, true] {
+            #expect(EditorModel.layerDrawing(fits: true, hasLast: true, fingerDown: fingerDown) == .kept)
+        }
+        #expect(EditorModel.layerDrawing(fits: false, hasLast: true, fingerDown: false) == .make)
+        #expect(EditorModel.layerDrawing(fits: false, hasLast: false, fingerDown: false) == .make)
+        #expect(EditorModel.layerDrawing(fits: false, hasLast: true, fingerDown: true) == .last)
+        #expect(EditorModel.layerDrawing(fits: false, hasLast: false, fingerDown: true) == .standIn)
+    }
+
+    @Test func noLayerIsSetOffWhileTheOriginalIsShown() {
+        for layer in LightLayer.allCases {
+            #expect(PictureSurface.spotlit(layer, comparing: false) == layer)
+            #expect(PictureSurface.spotlit(layer, comparing: true) == .whole)
+        }
+        #expect(PictureSurface.layerValue(.whole) == "")
+        #expect(PictureSurface.layerValue(.background) == "Background layer picked")
     }
 
     /// A 64×48 grey mask of one value; `blackRows` rows at the top are left black.

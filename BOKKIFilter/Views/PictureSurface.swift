@@ -4,6 +4,16 @@ import SwiftUI
 /// The line's dimming while nobody holds it.
 extension PictureSurface { static let idleOpacity = 0.3 }
 
+extension PictureSurface {
+    /// The layer the big picture sets off: none while it is held to show the original.
+    nonisolated static func spotlit(_ shown: LightLayer, comparing: Bool) -> LightLayer { comparing ? .whole : shown }
+
+    /// What VoiceOver says of the picture: the picked layer, if one is set off.
+    nonisolated static func layerValue(_ spotlit: LightLayer) -> String {
+        spotlit == .whole ? "" : "\(spotlit.title) layer picked"
+    }
+}
+
 /// The picture or the playing movie. Hold to see it as it came; swipe to go to the next item of a batch, or the next city.
 struct PictureSurface: View {
     let model: EditorModel
@@ -128,14 +138,14 @@ struct PictureSurface: View {
 
     /// With Selected or Background picked, the other layer is dimmed and ringed (대표 2026-11-28).
     private var layerSpotlight: LayerSpotlight {
-        let layer = model.shownLightLayer
+        let layer = spotlitLayer
         let picked = layer != .whole
         return LayerSpotlight(layer: layer, coverage: picked ? model.layerCoverage() : nil, edge: picked ? model.layerEdge() : nil)
     }
 
-    private var shownLayerValue: String {
-        model.shownLightLayer == .whole ? "" : "\(model.shownLightLayer.title) layer picked"
-    }
+    private var spotlitLayer: LightLayer { Self.spotlit(model.shownLightLayer, comparing: model.comparing) }
+
+    private var shownLayerValue: String { Self.layerValue(spotlitLayer) }
 
     // MARK: Split compare
 

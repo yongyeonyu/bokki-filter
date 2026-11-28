@@ -286,6 +286,7 @@ final class EditorModel {
     @ObservationIgnored var blendOverlayCache: (revision: Int, feather: Double, image: UIImage?)?
     @ObservationIgnored var blendBandCache: (revision: Int, feather: Double, image: UIImage?)?
     @ObservationIgnored var layerCoverageCache: (mask: CGImage, key: String, image: CGImage)?
+    @ObservationIgnored var handover: Handover?
     @ObservationIgnored var layerEdgeCache: (coverage: CGImage, path: Path)?
     /// Undo and redo in the cut-out.
     var cutoutHistory = MaskHistory()
@@ -575,7 +576,9 @@ final class EditorModel {
 
     func step(_ by: Int) {
         let list = visibleLooks
-        guard let index = list.firstIndex(where: { $0.id == selected }) ?? (list.isEmpty ? nil : 0) else { return }
+        // With a layer picked the next look is the one after that layer's own.
+        let current = shownLook?.id ?? selected
+        guard let index = list.firstIndex(where: { $0.id == current }) ?? (list.isEmpty ? nil : 0) else { return }
         choose(list[min(max(index + by, 0), list.count - 1)])
     }
 
@@ -654,6 +657,7 @@ final class EditorModel {
             if reportsFailure { message = "This photo could not be read." }
             return .failed
         }
+        leaveForHandover()
         closeVideo()
         selected = plainLook.id
         facts = "\(loaded.formatLabel) \(Int(loaded.source.extent.width))×\(Int(loaded.source.extent.height))"
@@ -705,6 +709,7 @@ final class EditorModel {
         thumbnailTask?.cancel()
         usesFaces = true
         graded = nil
+        arriveFromHandover()
         // What it came as: never corrected, so holding the picture shows the untouched original.
         let first = await engine.preview(loaded, look: plainLook)
         guard token == openingSerial, !Task.isCancelled else { return }

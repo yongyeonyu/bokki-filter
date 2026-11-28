@@ -186,6 +186,74 @@ test("the admin sees how many actions came proven", async () => {
   assert.ok(data.days.some((d) => d.action === "account" && d.proven === 1));
 });
 
+const stats = async (action) => {
+  const rows = (await db.prepare("SELECT proven, SUM(count) AS n FROM attest_stats WHERE action = ? GROUP BY proven").bind(action).all()).results;
+  return [0, 1].map((p) => rows.find((r) => r.proven === p)?.n ?? 0);
+};
+
+/** Runs `work` while every insert into `table` fails. */
+async function failingInserts(table, work) {
+  await db.prepare(`CREATE TRIGGER broken BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'broken'); END`).run();
+  try {
+    await work();
+  } finally {
+    await db.prepare("DROP TRIGGER broken").run();
+  }
+}
+
+test("bookkeeping that fails never fails the request", async () => {
+  const maker = (await newAccount()).data;
+  const filter = await look(maker);
+  await failingInserts("attest_stats", async () => {
+    const device = await attestation();
+    const made = await newAccount(device);
+    assert.equal(made.status, 201);
+    assert.equal(made.data.attested, true, "the key is kept though the count is not");
+    const path = `/v1/filters/${filter}/like`;
+    assert.equal((await call("PUT", path, { token: made.data.token, headers: sign(device, made.data.token, "PUT", path) })).status, 200);
+    assert.equal(await earned(maker.id), 1, "and the like earns");
+    const use = `/v1/filters/${filter}/use`;
+    assert.equal((await call("POST", use, { token: made.data.token })).status, 200);
+  });
+  await failingInserts("attest_keys", async () => {
+    const made = await newAccount(await attestation());
+    assert.equal(made.status, 201);
+    assert.equal(made.data.attested, false);
+    assert.equal((await call("GET", "/v1/me", { token: made.data.token })).status, 200, "the account is there");
+    const later = await call("POST", "/v1/me/attest", { token: made.data.token, body: wire(await attestation()) });
+    assert.deepEqual([later.status, later.data.attested], [200, false]);
+  });
+});
+
+test("only a new like or get that could earn is counted", async () => {
+  const maker = (await newAccount()).data;
+  const filter = await look(maker);
+  const like = `/v1/filters/${filter}/like`, use = `/v1/filters/${filter}/use`;
+  const person = (await newAccount()).data;
+  const before = { like: await stats("like"), use: await stats("use") };
+  for (let i = 0; i < 3; i++) {
+    assert.equal((await call("PUT", like, { token: person.token })).status, 200);
+    assert.equal((await call("POST", use, { token: person.token })).status, 200);
+  }
+  // The maker's own get, and a get by someone who has not accepted the terms, earn nothing.
+  assert.equal((await call("POST", use, { token: maker.token })).status, 200);
+  const silent = (await call("POST", "/v1/accounts", { body: { country: "KR" } })).data;
+  assert.equal((await call("POST", use, { token: silent.token })).status, 200);
+  assert.deepEqual(await stats("like"), [before.like[0] + 1, before.like[1]]);
+  assert.deepEqual(await stats("use"), [before.use[0] + 1, before.use[1]]);
+});
+
+test("one attestation sent many times at once gives the higher limit to one account", async () => {
+  const ip = "10.9.9.10";
+  for (let i = 0; i < 5; i++) assert.equal((await newAccount(null, ip)).status, 201);
+  const device = await attestation();
+  // The same key id without its padding is the same key.
+  const respelled = { ...device, keyId: device.keyId.replace(/=+$/, "") };
+  const made = await Promise.all([device, device, device, respelled, respelled, device].map((d) => newAccount(d, ip)));
+  assert.deepEqual(made.map((m) => m.status).sort(), [201, 429, 429, 429, 429, 429]);
+  assert.equal(made.find((m) => m.status === 201).data.attested, true);
+});
+
 test("CBOR that is cut short, too deep or has bytes left over is refused", () => {
   for (const bad of [[0x58, 10, 1], [0x81, 0x81, 0x81, 0x81, 0x81, 0x81, 0x81, 0x81, 0], [0x00, 0x00], [0x9f]]) {
     assert.throws(() => cbor(Uint8Array.from(bad)));

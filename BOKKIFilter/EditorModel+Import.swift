@@ -120,6 +120,7 @@ extension EditorModel {
         importTask?.cancel()
         previewTask?.cancel()
         previewTask = nil
+        handover = nil
         referenceSession.cancelScan()
         importProgress = nil
         #if DEBUG
@@ -196,6 +197,7 @@ extension EditorModel {
                                   // Anything but an album or a day clears the album; a group of one keeps it for its single save.
                                   albumTitle: group?.resultAlbumTitle, groupTitle: batched ? group?.title : nil, kept: nil)
             apply(mine)
+            handover = Handover(arrived: { [weak self] in self?.startNewWork() })
             let outcome = await load(shown, keepsCopy: batched, reportsFailure: items.count == 1 && fetched == nil)
             let kept = batched ? fetched.map { (id: rest[0].id, url: $0) } : nil
             switch outcome {
@@ -207,7 +209,8 @@ extension EditorModel {
                 var committed = mine
                 committed.kept = kept
                 committedBatch = committed
-                forgetPhotoEdits()
+                // A movie arrives here; a photo already has, before its thumbnails.
+                arriveFromHandover()
                 if isCurrent() {
                     // A movie or a pick can take long: another import may have swapped the batch in the meantime.
                     batch = mine.batch

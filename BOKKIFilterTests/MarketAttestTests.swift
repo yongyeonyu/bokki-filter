@@ -8,7 +8,8 @@ extension MarketClientTests {
     private static let token = String(repeating: "cd", count: 32)
     private static let filter = "0123456789abcdef01234567"
 
-    private func attesting(_ attestor: AttestorStub) -> (MarketClient, MarketKeychain, MarketAttest.Store) {
+    private func attesting(_ attestor: AttestorStub, limit: TimeInterval = MarketAttest.timeLimit,
+                           clock: ClockStub = ClockStub()) -> (MarketClient, MarketKeychain, MarketAttest.Store) {
         MarketStub.sent = []
         MarketStub.bodies = []
         MarketStub.routes = [
@@ -22,7 +23,7 @@ extension MarketClientTests {
         configuration.protocolClasses = [MarketStub.self]
         let keychain = MarketKeychain(service: "com.bokki.filter.market.tests.\(UUID().uuidString)")
         let client = MarketClient(base: URL(string: "https://market.test")!, session: URLSession(configuration: configuration),
-                                  keychain: keychain, attestor: attestor)
+                                  keychain: keychain, attestor: attestor, attestLimit: limit, clock: { clock.now })
         return (client, keychain, MarketAttest.Store(service: keychain.service))
     }
 
@@ -77,12 +78,14 @@ extension MarketClientTests {
         for (error, kept) in [(DCError(.serverUnavailable), true), (DCError(.invalidKey), false)] {
             let attestor = AttestorStub()
             attestor.attestError = error
-            let (client, keychain, store) = attesting(attestor)
+            let clock = ClockStub()
+            let (client, keychain, store) = attesting(attestor, clock: clock)
             defer { clean(keychain, store) }
             try await client.ensureAccount(country: "KR", nickname: nil)
             #expect(keychain.token() == Self.token, "the account is made either way")
             #expect((store.load() != nil) == kept)
             attestor.attestError = nil
+            clock.pass(MarketAttest.retryAfter)
             _ = try await client.like(Self.filter, true)
             #expect(attestor.made == (kept ? 1 : 2))
         }
@@ -99,6 +102,80 @@ extension MarketClientTests {
         #expect(store.load() == nil)
     }
 
+    @Test func anOfferThatGotNoAnswerIsMadeAgain() async throws {
+        // -1: cancelled, tried again at once. 500: failed, tried again after the wait.
+        for (status, wait) in [(-1, 0), (500, MarketAttest.retryAfter)] {
+            let attestor = AttestorStub()
+            let clock = ClockStub()
+            let (client, keychain, store) = attesting(attestor, clock: clock)
+            defer { clean(keychain, store) }
+            keychain.save(Self.token)
+            MarketStub.routes["POST /v1/me/attest"] = (status, #"{"error":"server","message":"Something went wrong. Try again."}"#)
+            #expect(try await client.like(Self.filter, true) == 1, "the like goes without proof")
+            #expect(MarketStub.sent.last?.value(forHTTPHeaderField: "X-Bokki-Key") == nil)
+            MarketStub.routes["POST /v1/me/attest"] = (200, #"{"attested":true}"#)
+            clock.pass(wait)
+            _ = try await client.like(Self.filter, true)
+            #expect(paths().filter { $0 == "POST /v1/me/attest" }.count == 2)
+            #expect(MarketStub.sent.last?.value(forHTTPHeaderField: "X-Bokki-Key") == "key2")
+        }
+    }
+
+    @Test func aRefusedOfferIsNotMadeAgain() async throws {
+        let attestor = AttestorStub()
+        let clock = ClockStub()
+        let (client, keychain, store) = attesting(attestor, clock: clock)
+        defer { clean(keychain, store) }
+        keychain.save(Self.token)
+        MarketStub.routes["POST /v1/me/attest"] = (200, #"{"attested":false}"#)
+        _ = try await client.like(Self.filter, true)
+        clock.pass(MarketAttest.retryAfter)
+        _ = try await client.like(Self.filter, true)
+        #expect(paths().filter { $0 == "POST /v1/me/attest" }.count == 1)
+    }
+
+    @Test func aDroppedKeyIsOfferedAnew() async throws {
+        let attestor = AttestorStub()
+        let clock = ClockStub()
+        let (client, keychain, store) = attesting(attestor, clock: clock)
+        defer { clean(keychain, store) }
+        keychain.save(Self.token)
+        let like = "PUT /v1/filters/\(Self.filter)/like"
+        MarketStub.routes[like] = (200, #"{"liked":true,"likes":1,"rekey":true}"#)
+        _ = try await client.like(Self.filter, true)
+        MarketStub.routes[like] = (200, #"{"liked":true,"likes":1}"#)
+        attestor.assertionError = DCError(.invalidKey)
+        _ = try await client.like(Self.filter, true)
+        #expect(store.load() == nil)
+        attestor.assertionError = nil
+        clock.pass(MarketAttest.retryAfter)
+        _ = try await client.like(Self.filter, true)
+        #expect(paths().filter { $0 == "POST /v1/me/attest" }.count == 3)
+        #expect(MarketStub.sent.last?.value(forHTTPHeaderField: "X-Bokki-Key") == "key3")
+    }
+
+    @Test func aSlowAppleHoldsNothingUpAndIsLeftAloneForAWhile() async throws {
+        let attestor = AttestorStub()
+        attestor.attestDelay = 3
+        let clock = ClockStub()
+        let (client, keychain, store) = attesting(attestor, limit: 0.5, clock: clock)
+        defer { clean(keychain, store) }
+        let start = ContinuousClock.now
+        try await client.ensureAccount(country: "KR", nickname: nil)
+        _ = try await client.like(Self.filter, true)
+        #expect(ContinuousClock.now - start < .seconds(2.5), "neither waited for Apple")
+        #expect(keychain.token() == Self.token)
+        #expect(paths() == ["POST /v1/attest/challenge", "POST /v1/accounts", "PUT /v1/filters/\(Self.filter)/like"])
+        #expect(attestor.made == 1, "no second try so soon")
+        // The late answer changes nothing.
+        try await Task.sleep(for: .seconds(3))
+        #expect(store.load() == nil && !paths().contains("POST /v1/me/attest"))
+        attestor.attestDelay = 0
+        clock.pass(MarketAttest.retryAfter)
+        _ = try await client.like(Self.filter, true)
+        #expect(MarketStub.sent.last?.value(forHTTPHeaderField: "X-Bokki-Key") == "key2")
+    }
+
     @Test func aFailedSignatureStillSendsTheLike() async throws {
         let attestor = AttestorStub()
         attestor.assertionError = DCError(.invalidKey)
@@ -109,6 +186,37 @@ extension MarketClientTests {
         #expect(likes == 1)
         #expect(MarketStub.sent.last?.value(forHTTPHeaderField: "X-Bokki-Assertion") == nil)
         #expect(store.load() == nil)
+    }
+}
+
+/// The client's clock, moved by hand.
+final class ClockStub: @unchecked Sendable {
+    private(set) var now = Date(timeIntervalSince1970: 1_000_000)
+    func pass(_ seconds: TimeInterval) { now += seconds }
+}
+
+struct MarketAttestTimingTests {
+    @Test func aFailureIsLeftAloneForAFewMinutes() {
+        let failed = Date(timeIntervalSince1970: 1_000_000)
+        func backs(_ after: TimeInterval) -> Bool { MarketAttest.backsOff(failedAt: failed, now: failed + after) }
+        #expect(!MarketAttest.backsOff(failedAt: nil, now: failed))
+        #expect(backs(0) && backs(MarketAttest.retryAfter - 1))
+        #expect(!backs(MarketAttest.retryAfter))
+        #expect(!backs(-60), "a clock set back does not extend the wait")
+    }
+
+    @Test func workInTimeAnswersAndSlowWorkIsGivenUp() async throws {
+        #expect(try await MarketAttest.within(5) { 7 } == 7)
+        await #expect(throws: DCError.self) { try await MarketAttest.within(5) { () -> Int in throw DCError(.invalidKey) } }
+        await #expect(throws: MarketAttest.TimedOut.self) {
+            try await MarketAttest.within(0.05) { try await Task.sleep(for: .seconds(30)) }
+        }
+    }
+
+    @Test func aCancelledCallerStopsWaiting() async {
+        let waiting = Task { try await MarketAttest.within(30) { try await Task.sleep(for: .seconds(30)) } }
+        waiting.cancel()
+        await #expect(throws: CancellationError.self) { try await waiting.value }
     }
 }
 

@@ -18,8 +18,7 @@ extension EditorModel {
         lightLayer = .whole
         cutoutCanvas = nil
         cutoutOverlay = nil
-        layerCoverageCache = nil
-        layerEdgeCache = nil
+        forgetCutoutDrawings()
         samCache = nil
         if cutoutStroking { cutoutStroking = false; dragging = false }
         MaskEdges.brightnessCache.removeAll()
@@ -65,8 +64,18 @@ extension EditorModel {
         canvas.set(from: kept.mask)
         cutoutCanvas = canvas
         cutoutHistory.clear()
+        forgetCutoutDrawings()
         cutout = kept
         commitCutout()
+    }
+
+    /// What was drawn from the mask. A mask of another photo can carry the same revision and Blend width, so these never
+    /// outlive their cut-out.
+    private func forgetCutoutDrawings() {
+        blendOverlayCache = nil
+        blendBandCache = nil
+        layerCoverageCache = nil
+        layerEdgeCache = nil
     }
 
     func clearCutout() {
@@ -391,6 +400,9 @@ extension EditorModel {
 
     /// The look of the picked layer: the one the list marks and the name shows.
     var shownLook: FilterLook? { shownLightLayer.part.map { cutoutLook($0) } ?? selectedLook }
+
+    /// Its id for the look list (the ring, VoiceOver's "selected" and the scroll), the chosen look's while that one is unread.
+    var shownLookID: String { shownLook?.id ?? selected }
 
     /// A layer's strength on the 1…10 scale of the slider under the picture.
     var insideStrength: Double {

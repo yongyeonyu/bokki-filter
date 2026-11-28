@@ -38,6 +38,41 @@ enum MarketAttest {
         (error as? DCError)?.code == .serverUnavailable
     }
 
+    /// How long a like, a get or a new account waits for its proof, Apple and the server together.
+    static let timeLimit: TimeInterval = 5
+    /// After a failed attempt, requests go without proof for this long.
+    static let retryAfter: TimeInterval = 5 * 60
+
+    /// Whether an attempt that failed at `failedAt` is too recent to try again. A clock set back does not extend the wait.
+    static func backsOff(failedAt: Date?, now: Date) -> Bool {
+        guard let failedAt else { return false }
+        let since = now.timeIntervalSince(failedAt)
+        return since >= 0 && since < retryAfter
+    }
+
+    struct TimedOut: Error {}
+
+    /// `work`'s answer if it comes within `seconds`; else `TimedOut`, or `CancellationError` when the caller is cancelled.
+    /// The work is then cancelled but not waited for: App Attest's calls do not stop when asked, and a task group would
+    /// wait for them.
+    static func within<T: Sendable>(_ seconds: TimeInterval, _ work: @escaping @Sendable () async throws -> T) async throws -> T {
+        let (answers, answer) = AsyncStream.makeStream(of: Result<T, any Error>.self)
+        let job = Task {
+            do { answer.yield(.success(try await work())) } catch { answer.yield(.failure(error)) }
+        }
+        let timer = Task {
+            try await Task.sleep(for: .seconds(seconds))
+            answer.yield(.failure(TimedOut()))
+        }
+        defer {
+            job.cancel()
+            timer.cancel()
+        }
+        // The first answer is the one; the stream ends with none when the caller is cancelled.
+        for await first in answers { return try first.get() }
+        throw CancellationError()
+    }
+
     /// This phone's key, and the account (the token's hash) the server has it for; nil account: not yet accepted.
     struct Key: Codable, Equatable, Sendable {
         var id: String

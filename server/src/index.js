@@ -7,7 +7,7 @@ import { MESSAGES, nicknameKey, nicknameProblem, registrationProblem, tidied } f
 import { cleanRecipe, isIdentity, needsHighPerformance } from "./recipe.js";
 import { MAX_BYTES as MAX_PHOTO_BYTES, photoProblem } from "./photo.js";
 import { checkTransaction, confirmUnlock } from "./apple.js";
-import { TIME_SLACK, checkAssertion, checkAttestation, newChallenge, signedText } from "./attest.js";
+import { CHALLENGE_LIFE, TIME_SLACK, checkAssertion, checkAttestation, newChallenge, signedText } from "./attest.js";
 import { AVATAR_MAX_BYTES, avatarKey, avatarObject, avatarPath, avatarProblem, openAvatar, sealAvatar } from "./avatar.js";
 
 export const RULES = {
@@ -132,35 +132,57 @@ async function underLimit(env, key, limit) {
 
 const attestRequired = (env) => env.ATTEST_REQUIRED === "1";
 
+/** One more of `action` in today's numbers. Only a record: a failure is logged and the request goes on. */
 async function count(env, action, proven) {
-  await env.DB.prepare(
-    `INSERT INTO attest_stats (day, action, proven, count) VALUES (?, ?, ?, 1)
-     ON CONFLICT(day, action, proven) DO UPDATE SET count = count + 1`,
-  ).bind(Math.floor(now() / 86400), action, proven ? 1 : 0).run();
+  try {
+    await env.DB.prepare(
+      `INSERT INTO attest_stats (day, action, proven, count) VALUES (?, ?, ?, 1)
+       ON CONFLICT(day, action, proven) DO UPDATE SET count = count + 1`,
+    ).bind(Math.floor(now() / 86400), action, proven ? 1 : 0).run();
+  } catch (e) {
+    console.log("attest count failed:", e.message);
+  }
 }
 
-/** The key an attestation proves, or null: not given, not genuine, or a key already kept. */
+/** The key an attestation proves, or null: not given, not genuine, a key already kept, or one another request has claimed.
+ *  The claim is one statement, so of several requests carrying one attestation at once only one is proven. It goes by the
+ *  public key (a key id can be spelled in more than one way) and outlasts the challenge, after which the attestation is no
+ *  good anyway. */
 async function attestedKey(env, input) {
   if (!input || typeof input !== "object") return null;
   try {
-    const key = await checkAttestation(env, input, now());
+    const t = now();
+    const key = await checkAttestation(env, input, t);
     const kept = await env.DB.prepare("SELECT 1 FROM attest_keys WHERE key_id = ?").bind(key.keyId).first();
-    return kept ? null : key;
+    if (kept) return null;
+    const claim = await env.DB.prepare("INSERT OR IGNORE INTO limits (key, count, expires_at) VALUES (?, 1, ?)")
+      .bind(`attestClaim:${await sha256(key.publicKey)}`, t + 2 * CHALLENGE_LIFE).run();
+    return claim.meta.changes ? key : null;
   } catch (e) {
     console.log("attest refused:", e.message);
     return null;
   }
 }
 
-/** Keeps `key` for the account, dropping its oldest keys past the limit. False when another request kept it first. */
+/** Keeps `key` for the account, dropping its oldest keys past the limit. False when it could not be kept (another request
+ *  kept it first, or the write failed): never an error for the request that carried it. */
 async function keepKey(env, accountId, key) {
-  const added = await env.DB.prepare("INSERT OR IGNORE INTO attest_keys (key_id, account_id, public_key, created_at) VALUES (?, ?, ?, ?)")
-    .bind(key.keyId, accountId, key.publicKey, now()).run();
-  if (!added.meta.changes) return false;
-  await env.DB.prepare(
-    `DELETE FROM attest_keys WHERE account_id = ?1 AND key_id NOT IN
-       (SELECT key_id FROM attest_keys WHERE account_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT ?2)`,
-  ).bind(accountId, RULES.attestKeysPerAccount).run();
+  try {
+    const added = await env.DB.prepare("INSERT OR IGNORE INTO attest_keys (key_id, account_id, public_key, created_at) VALUES (?, ?, ?, ?)")
+      .bind(key.keyId, accountId, key.publicKey, now()).run();
+    if (!added.meta.changes) return false;
+  } catch (e) {
+    console.log("attest key not kept:", e.message);
+    return false;
+  }
+  try {
+    await env.DB.prepare(
+      `DELETE FROM attest_keys WHERE account_id = ?1 AND key_id NOT IN
+         (SELECT key_id FROM attest_keys WHERE account_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT ?2)`,
+    ).bind(accountId, RULES.attestKeysPerAccount).run();
+  } catch (e) {
+    console.log("old attest keys not dropped:", e.message);
+  }
   return true;
 }
 
@@ -179,7 +201,7 @@ async function attest(request, env) {
 
 /** Whether this signed request is proven: a key of this account, a fresh time, this method, path and body, and a counter
  *  never used before. `rekey` asks the app for a new key: the one it signed with is not kept here (any more). */
-async function proven(request, env, a, action) {
+async function proven(request, env, a) {
   let ok = false, rekey = false;
   try {
     const keyId = request.headers.get("x-bokki-key"), assertion = request.headers.get("x-bokki-assertion");
@@ -202,7 +224,6 @@ async function proven(request, env, a, action) {
   } catch (e) {
     console.log("assertion refused:", e.message);
   }
-  await count(env, action, ok);
   return { ok, ...(rekey && { rekey }) };
 }
 
@@ -666,7 +687,10 @@ async function deleteFilter(request, env, id) {
  *  their own filter, not past their 100 for today, not from an account that has not accepted the terms or is banned. A new
  *  account's points wait a day. */
 async function earn(env, f, actor, kind, fromApp) {
-  if (f.account_id === actor.id || !actor.terms_at || actor.banned || (!fromApp && attestRequired(env))) return;
+  if (f.account_id === actor.id || !actor.terms_at || actor.banned) return;
+  // Counted here, for a new like or get that could earn: repeats and ones that never earn would blur the proven share.
+  await count(env, kind, fromApp);
+  if (!fromApp && attestRequired(env)) return;
   const t = now();
   const dayStart = Math.floor(t / 86400) * 86400;
   const availableAt = Math.max(t, actor.created_at + RULES.newAccountHold);
@@ -690,7 +714,7 @@ async function like(request, env, id, on) {
   let rekey;
   if (on && f.account_id === a.id) fail(403, "own", "You can't like your own look.");
   if (on) {
-    const proof = await proven(request, env, a, "like");
+    const proof = await proven(request, env, a);
     rekey = proof.rekey;
     const added = await env.DB.prepare("INSERT OR IGNORE INTO likes (filter_id, account_id, created_at) VALUES (?, ?, ?)").bind(id, a.id, now()).run();
     if (added.meta.changes) {
@@ -712,7 +736,7 @@ async function use(request, env, id) {
   const a = await account(request, env, { write: true });
   const f = await shownFilter(env, id);
   const price = priceOf(f, creatorOf(f));
-  const proof = await proven(request, env, a, "use");
+  const proof = await proven(request, env, a);
   const own = f.account_id === a.id;
   const had = await env.DB.prepare("SELECT 1 FROM uses WHERE filter_id = ? AND account_id = ?").bind(id, a.id).first();
   if (price > 0 && !own && !had) {

@@ -1,3 +1,4 @@
+import CameraLUTRender
 import CoreImage
 import Foundation
 import Testing
@@ -253,5 +254,41 @@ struct CutoutStyleTests {
         let saved = try #require(CIImage(contentsOf: url))
         #expect(pixel(saved, 2, 2)[3] == 0, "the corner is gone")
         #expect(pixel(saved, Int(saved.extent.midX), Int(saved.extent.midY))[3] == 255, "the middle stays")
+    }
+
+    /// The date lies on nothing where the background was, and is still in the file.
+    @MainActor @Test func aDateStampShowsInATransparentPNG() async throws {
+        let engine = FilterEngine()
+        let data = try PhotoFixture.make(PhotoFixture.Options(width: 640, height: 480))
+        let photo = try #require(await engine.load(data))
+        var cutout = try square()
+        cutout.style.backdrop.kind = .transparent
+        var stamp = CameraDateStamp.default
+        stamp.size = 0.06
+        let light = LightEffects(dateStamp: stamp)
+        let url = try await engine.export(photo, look: plainLook, light: light, cutout: cutout)
+        defer { ExportFiles.discard(url) }
+        let saved = try #require(CIImage(contentsOf: url))
+        let box = try #require(light.stampBox(canvas: saved.extent, date: photo.info.stampDate)).integral
+        var bytes = [UInt8](repeating: 0, count: Int(box.width) * Int(box.height) * 4)
+        CIContext().render(saved, toBitmap: &bytes, rowBytes: Int(box.width) * 4, bounds: box, format: .RGBA8,
+                           colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        let alphas = stride(from: 3, to: bytes.count, by: 4).map { bytes[$0] }
+        #expect(alphas.contains { $0 > 240 }, "the digits are solid")
+        #expect(alphas.contains { $0 < 200 }, "between them the picture stays clear or only glows")
+        #expect(pixel(saved, 2, 2)[3] == 0, "away from the date nothing is left")
+    }
+
+    @Test(arguments: [0.0, 0.02])
+    func aPartThatFillsThePictureHasNoClearRim(_ feather: Double) throws {
+        let canvas = try #require(MaskCanvas(shape: CGSize(width: 20, height: 20), side: 20))
+        canvas.fillAll()
+        var cutout = Cutout(mask: try #require(canvas.image))
+        cutout.feather = feather
+        // The mask is stretched tenfold, as a photo is far larger than its mask.
+        let keep = cutout.keep(extent: extent)
+        for (x, y) in [(0, 0), (199, 0), (0, 199), (199, 199), (0, 100), (199, 100), (100, 0), (100, 199)] {
+            #expect(pixel(keep, x, y)[0] >= 254, "\(x), \(y): \(pixel(keep, x, y))")
+        }
     }
 }

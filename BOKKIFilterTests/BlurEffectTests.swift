@@ -47,6 +47,25 @@ struct BlurEffectTests {
         }
     }
 
+    /// A cell at the border whose middle lies outside the picture is not left clear or black.
+    @Test(arguments: BlurKind.allCases)
+    func noKindLeavesAClearOrDarkBorder(_ kind: BlurKind) {
+        let flat = CIImage(color: CIColor(red: 0.5, green: 0.6, blue: 0.7)).cropped(to: Self.canvas)
+        let width = Int(Self.canvas.width), height = Int(Self.canvas.height)
+        let plain = Self.pixels(flat)
+        for strength in [0.4, 0.7, 1.0] {
+            let out = Self.pixels(kind.apply(to: flat, strength: strength, canvas: Self.canvas))
+            var bad = 0
+            for y in 0..<height {
+                for x in 0..<width where x < 8 || y < 8 || x >= width - 8 || y >= height - 8 {
+                    let i = (y * width + x) * 4
+                    if out[i + 3] < 250 || abs(Int(out[i]) - Int(plain[i])) > 6 { bad += 1 }
+                }
+            }
+            #expect(bad == 0, "\(kind.title) at \(strength): \(bad) border pixels")
+        }
+    }
+
     @Test func zeroStrengthLeavesThePictureAsItWas() {
         for kind in BlurKind.allCases {
             let out = kind.apply(to: Self.squares, strength: 0, canvas: Self.canvas)

@@ -44,8 +44,14 @@ final class AttestorStub: DeviceAttesting, @unchecked Sendable {
     var signedHashes: [Data] = []
     var attestError: Error?
     var assertionError: Error?
+    /// How long Apple takes to attest. Like the real call, it does not stop when its task is cancelled.
+    var attestDelay: TimeInterval = 0
     func generateKey() async throws -> String { made += 1; return "key\(made)" }
     func attestKey(_ keyID: String, clientDataHash: Data) async throws -> Data {
+        if attestDelay > 0 {
+            let delay = attestDelay
+            await withCheckedContinuation { done in DispatchQueue.global().asyncAfter(deadline: .now() + delay) { done.resume() } }
+        }
         if let attestError { throw attestError }
         return Data("proof of \(keyID)".utf8)
     }

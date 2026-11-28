@@ -360,10 +360,24 @@ actor FilterEngine {
             out = styled.style.finishing(out.cropped(to: image.extent), cutout: styled)
             if let stamp {
                 let date = photo.info.stampDate
-                out = stamp.apply(to: out, canvas: image.extent, date: date.date, timeZone: date.timeZone)
+                out = styled.style.isTransparent
+                    ? Self.stampedOverClear(stamp, on: out, canvas: image.extent, date: date)
+                    : stamp.apply(to: out, canvas: image.extent, date: date.date, timeZone: date.timeZone)
             }
         }
         return out
+    }
+
+    /// The date stamp on a picture with its background taken away. The stamp keeps the picture's alpha, so where nothing is left
+    /// it would not be seen in the file: it is drawn alone on black and laid over the picture with its own coverage (its red,
+    /// which is full in every LED colour).
+    static func stampedOverClear(_ stamp: CameraDateStamp, on image: CIImage, canvas: CGRect, date: StampDate) -> CIImage {
+        let black = CIImage(color: .black).cropped(to: canvas)
+        let light = stamp.apply(to: black, canvas: canvas, date: date.date, timeZone: date.timeZone)
+        let alone = light.applyingFilter("CIBlendWithRedMask", parameters: [
+            kCIInputBackgroundImageKey: CIImage(color: .clear).cropped(to: canvas), kCIInputMaskImageKey: light,
+        ]).unpremultiplyingAlpha() // the colour is the light itself again, now with the coverage as its alpha
+        return alone.composited(over: image).cropped(to: canvas)
     }
 
     /// Grey and white squares behind a picture whose background was taken away, so that what is gone can be seen.

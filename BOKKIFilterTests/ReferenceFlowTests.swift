@@ -116,7 +116,7 @@ struct ColourPreviewTests {
         // The untouched composition for comparing never carries the correction.
         model.usesColorReference = true
         #expect(model.compositionKey("some", corrected: false) != model.compositionKey("some"))
-        #expect(model.compositionKey(plainLook.id, corrected: false) == plainLook.id)
+        #expect(model.compositionKey(plainLook.id, corrected: false) == "\(plainLook.id)|asis")
         #expect(model.compositionKey(plainLook.id) != plainLook.id)
     }
 

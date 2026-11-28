@@ -91,7 +91,7 @@ private struct LookStation: View {
     @ScaledMetric(relativeTo: .caption) private var labelSize = 12.0
 
     var body: some View {
-        let isOn = look.id == model.shownLook?.id
+        let isOn = look.id == model.shownLookID
         let thumbnail = metrics.thumbnail
         VStack(spacing: 6) {
             ZStack {
@@ -189,7 +189,7 @@ struct LookCarousel: View {
                         .hoverEffect(.highlight)
                         .id(look.id)
                         .accessibilityLabel(look.name)
-                        .accessibilityAddTraits(look.id == model.selected ? .isSelected : [])
+                        .accessibilityAddTraits(look.id == model.shownLookID ? .isSelected : [])
                         .accessibilityIdentifier("bokki.filter.look.\(look.id)")
                     }
                     if model.group == nil || model.group == UserLooks.groupName, !list.isEmpty {
@@ -202,8 +202,8 @@ struct LookCarousel: View {
             .id(model.group ?? "all")
             .frame(height: metrics.carouselHeight)
             .overlay { if list.isEmpty { EmptyLooks(model: model) } }
-            .onAppear { reader.scrollTo(model.selected, anchor: .center) }
-            .onChange(of: model.selected) { _, id in
+            .onAppear { reader.scrollTo(model.shownLookID, anchor: .center) }
+            .onChange(of: model.shownLookID) { _, id in
                 withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(id, anchor: .center) }
             }
         }
@@ -230,7 +230,7 @@ struct LookGrid: View {
                     .hoverEffect(.highlight)
                     .id(look.id)
                     .accessibilityLabel(look.name)
-                    .accessibilityAddTraits(look.id == model.selected ? .isSelected : [])
+                    .accessibilityAddTraits(look.id == model.shownLookID ? .isSelected : [])
                     .accessibilityIdentifier("bokki.filter.look.\(look.id)")
                 }
                 if model.group == nil || model.group == UserLooks.groupName, !list.isEmpty {
@@ -240,8 +240,8 @@ struct LookGrid: View {
             .padding(.horizontal, 8)
             .padding(.bottom, 12)
             .overlay { if list.isEmpty { EmptyLooks(model: model) } }
-            .onAppear { if scrollsToSelection { reader.scrollTo(model.selected, anchor: .center) } }
-            .onChange(of: model.selected) { _, id in
+            .onAppear { if scrollsToSelection { reader.scrollTo(model.shownLookID, anchor: .center) } }
+            .onChange(of: model.shownLookID) { _, id in
                 guard scrollsToSelection else { return }
                 withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(id, anchor: .center) }
             }

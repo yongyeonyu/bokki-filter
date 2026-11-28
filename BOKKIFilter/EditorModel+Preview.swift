@@ -25,27 +25,41 @@ extension EditorModel {
 
     private func showItem(at index: Int) {
         let previous = batchPosition
-        // A separated photo keeps its own look, layers and effects; the others share one choice.
-        if batch.indices.contains(previous) { keepEdit(of: batch[previous].id) }
-        let common = sharedChoice ?? currentChoice
+        // Kept now: a close or leaving the app during a slow item writes nothing.
+        autosaveNow()
         // The light panel belongs to the picture it was opened on (the next item may be a movie, which gets no light).
         showsLight = false
         importProgress = 0
+        // Taken when the item arrives, so what was done while it loaded is not lost. A separated photo keeps its own look,
+        // layers and effects; the others share one choice.
+        var common: LookChoice?
+        func enter(_ position: Int) {
+            batchPosition = position
+            // `open` starts from the untouched picture; the item's own edit, or the batch's choice, goes back on.
+            if let id = openItemID, let common { enterItem(id, common: common) }
+        }
+        handover = Handover(leaving: { [weak self] in
+            guard let self else { return }
+            if batch.indices.contains(previous) { keepEdit(of: batch[previous].id) }
+            common = sharedChoice ?? currentChoice
+        }, arrived: { enter(index) })
         previewTask = Task { [weak self] in
             guard let self else { return }
             let opened = await self.openBatchItem(at: index)
             guard !Task.isCancelled else { return }
-            self.previewTask = nil
             if opened {
-                self.batchPosition = index
-                // `open` starts from the untouched picture; the item's own edit, or the batch's choice, goes back on.
-                if let id = self.openItemID { self.enterItem(id, common: common) }
+                self.arriveFromHandover()
+                self.previewTask = nil
                 self.refreshMatch()
-            } else if self.photo == nil, self.video == nil, previous != index {
+            } else {
                 // A movie that fails has already closed the one that was open: bring that one back.
-                if await self.openBatchItem(at: previous, reportsFailure: false), let id = self.openItemID {
-                    self.enterItem(id, common: common)
+                if self.photo == nil, self.video == nil, previous != index {
+                    self.handover = Handover(arrived: { enter(previous) })
+                    if await self.openBatchItem(at: previous, reportsFailure: false) { self.arriveFromHandover() }
+                    guard !Task.isCancelled else { return }
                 }
+                self.handover = nil
+                self.previewTask = nil
             }
             self.importProgress = nil
         }

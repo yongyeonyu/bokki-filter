@@ -64,6 +64,7 @@ struct Cutout: @unchecked Sendable {
     /// The mask over the picture, softened by `feather`. The mask's numbers are the mask: no colour conversion on the way in.
     private func alpha(extent: CGRect, feather: Double) -> CIImage {
         var alpha = CIImage(cgImage: mask, options: [.colorSpace: NSNull()])
+            .clampedToExtent() // scaled up, the border pixels would otherwise fade into nothing: a half-clear rim on the subject
             .transformed(by: CGAffineTransform(scaleX: extent.width / CGFloat(mask.width), y: extent.height / CGFloat(mask.height)))
             .transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY))
         let sigma = feather * Double(min(extent.width, extent.height))

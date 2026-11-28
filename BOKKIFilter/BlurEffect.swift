@@ -59,11 +59,12 @@ enum BlurKind: String, CaseIterable, Codable, Sendable {
                                                                     "inputRingSize": 0.1, "inputSoftness": 1])
         case .motion: out = held.applyingFilter("CIMotionBlur", parameters: [kCIInputRadiusKey: size, kCIInputAngleKey: angle * .pi / 180])
         case .zoom: out = held.applyingFilter("CIZoomBlur", parameters: [kCIInputCenterKey: center, "inputAmount": size])
-        case .pixel: out = image.applyingFilter("CIPixellate", parameters: [kCIInputCenterKey: center, kCIInputScaleKey: max(2, size)])
+        // Pixel and Crystal read one point per cell, which for a border cell can lie outside the picture: held, not clear.
+        case .pixel: out = held.applyingFilter("CIPixellate", parameters: [kCIInputCenterKey: center, kCIInputScaleKey: max(2, size)])
         case .hexagon:
             out = image.applyingFilter("CIHexagonalPixellate", parameters: [kCIInputCenterKey: center, kCIInputScaleKey: max(2, size)])
         case .crystallize:
-            out = image.applyingFilter("CICrystallize", parameters: [kCIInputCenterKey: center, kCIInputRadiusKey: max(2, size)])
+            out = held.applyingFilter("CICrystallize", parameters: [kCIInputCenterKey: center, kCIInputRadiusKey: max(2, size)])
         }
         return out.cropped(to: canvas)
     }

@@ -29,6 +29,20 @@ struct VideoBlurTests {
         return sum / Double(width * height)
     }
 
+    /// The mean difference of the red channel of two pictures over the canvas, 0…255.
+    private static func apart(_ a: CIImage, _ b: CIImage) -> Double {
+        let width = Int(canvas.width), height = Int(canvas.height)
+        func bytes(_ image: CIImage) -> [UInt8] {
+            var data = [UInt8](repeating: 0, count: width * height * 4)
+            context.render(image, toBitmap: &data, rowBytes: width * 4, bounds: canvas, format: .RGBA8, colorSpace: nil)
+            return data
+        }
+        let pa = bytes(a), pb = bytes(b)
+        var sum = 0.0
+        for i in stride(from: 0, to: pa.count, by: 4) { sum += abs(Double(pa[i]) - Double(pb[i])) }
+        return sum / Double(width * height)
+    }
+
     /// How far apart two frames are, 0…255: the mean difference of their pixels on a small grid.
     private static func difference(_ a: CGImage, _ b: CGImage) -> Double {
         func small(_ image: CGImage) -> [UInt8] {
@@ -100,6 +114,45 @@ struct VideoBlurTests {
         #expect(abs(grey - Self.meanRed(Self.squares)) < 6, "a blur keeps the average light")
         box.layers = nil
         #expect(Self.meanRed(box.apply(to: Self.squares, canvas: Self.canvas)) == before, "taken away, the frame is as it came again")
+    }
+
+    @Test func aStoredFrameIsTurnedUprightAsTheTrackSays() {
+        // A phone's portrait movie: stored 240 x 160, shown 160 x 240, a quarter turn clockwise.
+        let portrait = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 160, ty: 0)
+        let turn = VideoBlur.uprightTurn(portrait)
+        let turned = Self.canvas.applying(turn)
+        // The stored top left (Core Image counts from the bottom) is seen at the top right.
+        let corner = CGPoint(x: 0, y: Self.canvas.height).applying(turn)
+        #expect(turned.size == CGSize(width: 160, height: 240))
+        #expect(corner == CGPoint(x: turned.maxX, y: turned.maxY))
+        #expect(VideoBlur.uprightTurn(.identity).isIdentity)
+        #expect(VideoBlur.uprightTurn(CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 240, ty: 160))
+                == CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 0, ty: 0))
+        #expect(VideoBlur.uprightTurn(CGAffineTransform(rotationAngle: 0.4)).isIdentity, "only quarter turns")
+    }
+
+    @Test func aTurnedMovieIsBlurredTheWayItIsSeen() {
+        let portrait = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 160, ty: 0)
+        let blur = LayerBlur(selected: nil, rest: PartBlur(kind: .motion, strength: 1, angle: 0))
+        let matte = PersonMatte(quality: .fast)
+        var seen = CGRect.null
+        let out = VideoBlur.upright(Self.squares, turned: portrait) { frame in
+            seen = frame.extent
+            return VideoBlur.draw(blur, on: frame, canvas: frame.extent, matte: matte)
+        }
+        #expect(seen == CGRect(x: 0, y: 0, width: Self.canvas.height, height: Self.canvas.width), "drawn on upright")
+        #expect(out.extent == Self.canvas, "it comes back as the file stores it")
+        // Sideways on the screen is up and down in the stored frame.
+        let along = BlurKind.motion.apply(to: Self.squares, strength: 1, angle: 90, canvas: Self.canvas)
+        let across = BlurKind.motion.apply(to: Self.squares, strength: 1, angle: 0, canvas: Self.canvas)
+        #expect(Self.apart(out, along) < 1)
+        #expect(Self.apart(out, across) > 2)
+    }
+
+    @Test func framesWithoutAMatteAreSaid() {
+        #expect(PersonMatte.warning(failedFrames: 0) == nil)
+        #expect(PersonMatte.warning(failedFrames: 1) == "People could not be separated in 1 frame.")
+        #expect(PersonMatte.warning(failedFrames: 12) == "People could not be separated in 12 frames.")
     }
 
     /// Vision's person model does not run reliably in the simulator ("E5RT is not supported"): the people are checked on a device.
