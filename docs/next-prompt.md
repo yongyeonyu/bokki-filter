@@ -30,7 +30,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 - 앞 리뷰 수정과 팔레트(전체일 때만)는 `2d620ff`로 커밋·푸시했다. 그 뒤 앱 전체를 6개 영역(구매·사진·영상·프로젝트/누끼·마켓·화면)으로 리뷰했고 P0는 없었다. 고친 것은 architecture.md의 "2026-11-28 전체 리뷰" 줄들과 community.md에 있다.
 - 대표 결정(2026-11-28): 조정한 가져온 큐브는 PRO, 색 기준표 보정(Chart)은 PRO, RAW를 바꿔 Original로 저장하면 화면대로, 마켓 차단 해제 화면은 나중에.
 - 시험: 단위 893개 중 889개 통과, 실패 0, 건너뜀 4. UI 전체 46개 중 35개 통과, 9개 건너뜀, 2개 실패(부하 중 ProTools 레이어·Swipe)였고, 그 2개만 다시 돌려 모두 통과. 서버 62개 통과.
-- 서버 수정은 배포하지 않았다(스키마 변경 없음, 배포 때 migration 불필요). 실기기 항목은 todo.md 5.2의 "전체 리뷰", 남긴 코드 일은 todo.md 3.
+- 서버 수정은 2026-11-28에 배포했다(버전 c05fedc5-461d-4a46-95f4-f2eca99b8c2f, 스키마 변경 없음, 공개 목록 200). 실기기 항목은 todo.md 5.2의 "전체 리뷰", 남긴 코드 일은 todo.md 3.
 - 대표 결정 대기: App Attest의 "Device ID" 표기(todo.md 2). 웹사이트 방침 보강은 todo.md 1.
 - TestFlight 최신은 1.0.1(26)이고, `d264709` 이후 변경은 아직 TestFlight에 없다.
 
@@ -52,7 +52,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 - **TestFlight**: 마지막 빌드는 1.0.1(26). 기록은 [release.md](release.md) "TestFlight 기록".
 - **대표 아이폰 18 Pro Max**(00008160-000E195A1140000A): 2026-11-27 아침에 Release 빌드를 직접 설치했다(Blend width 미리보기 전 코드). TestFlight 26을 받으면 최신이 된다.
 
-**서버** (`https://market.bokkiyaw.com`, 마지막 배포 버전 3d39ad7e-31da-473c-b827-5bcc740778b0(2026-11-26, 마켓 사진 엣지 캐시; 그 전 6159e141은 App Attest 기록 전용, workers.dev 끔), D1 마이그레이션 0006까지, 비밀값 `AVATAR_KEY`·`ATTEST_KEY` 설정됨)
+**서버** (`https://market.bokkiyaw.com`, 마지막 배포 버전 c05fedc5-461d-4a46-95f4-f2eca99b8c2f(2026-11-28, 전체 리뷰: 숨김·신고·삭제 순서·Apple 네트워크 오류 busy; 그 전 3d39ad7e는 마켓 사진 엣지 캐시; 그 전 6159e141은 App Attest 기록 전용, workers.dev 끔), D1 마이그레이션 0006까지, 비밀값 `AVATAR_KEY`·`ATTEST_KEY` 설정됨)
 - 포인트: 좋아요·받기는 쌍마다 10점, 하루 1000점까지.
 - Get 가격: BOKKI(staff) 룩은 0, 그 밖은 200포인트이고 만든 사람에게 100이 간다. 다시 받기는 무료.
 - `/v1/me`에 포인트 내역(최근 100줄)이 붙는다. 무료 룩 11개는 포인트로 열 수 없다.
