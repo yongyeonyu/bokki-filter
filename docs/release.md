@@ -49,21 +49,22 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 
 ## 개인정보와 심사 필수 항목
 
-- `BOKKIFilter/PrivacyInfo.xcprivacy`: 추적 없음. 수집 데이터는 Filter Market용 네 가지(2026-11-20): User ID(무작위 계정 id·닉네임·나라), Photos(공유한 룩의 미리보기 두 장, 메타데이터 없이 다시 씀), Other User Content(올린 룩·좋아요·내려받기·신고·등록 요청·포인트), Purchase History(등록 요청 전 서명된 구매 거래를 애플에 확인). 모두 계정에 연결, 앱 기능용. 필수 사유 API — UserDefaults(CA92.1), 디스크 용량(E174.1), 시스템 가동 시간(35F9.1, 엔진의 `systemUptime`), 파일 타임스탬프(C617.1). 엔진이나 앱이 새 API를 쓰면 같이 고칩니다.
+- `BOKKIFilter/PrivacyInfo.xcprivacy`: 추적 없음. 수집 데이터는 Filter Market용 다섯 가지(2026-11-20, Device ID는 2026-11-28 추가): User ID(무작위 계정 id·닉네임·나라), Photos(공유한 룩의 미리보기 두 장, 메타데이터 없이 다시 씀), Other User Content(올린 룩·좋아요·내려받기·신고·등록 요청·포인트), Purchase History(등록 요청 전 서명된 구매 거래를 애플에 확인), Device ID(App Attest 키 식별자·공개키). 모두 계정에 연결, 앱 기능용. 필수 사유 API — UserDefaults(CA92.1), 디스크 용량(E174.1), 시스템 가동 시간(35F9.1, 엔진의 `systemUptime`), 파일 타임스탬프(C617.1). 엔진이나 앱이 새 API를 쓰면 같이 고칩니다.
 - 사진 보관함: 저장은 추가 전용 권한(`.addOnly`)만. "Album or day"를 쓸 때만 읽기·쓰기 권한(`.readWrite`)을 요청해 고른 앨범·날짜의 항목을 읽고, 결과를 "<이름> · BOKKI" 앨범에 넣는다. 읽은 항목은 기기 안에서만 처리하고 밖으로 보내지 않는다. 권한이 거부되면 앨범 없이 저장한다.
 - 단축어 "Apply Look"(App Intents): 받은 파일을 기기 안에서 필터해 돌려준다. 새로 저장하거나 보내는 데이터 없음.
 - `Info.plist`: `ITSAppUsesNonExemptEncryption = NO`, `NSPhotoLibraryAddUsageDescription`, `NSPhotoLibraryUsageDescription`, `BGTaskSchedulerPermittedIdentifiers`(`com.bokki.filter.export.*`), `UIBackgroundModes: processing`, 다중 창 끔.
 - 기기에만 남는 사본(2026-11-28 정리): 프로젝트와 자동 저장("Autosave")은 사진·Files 영상의 사본을 `Documents/Projects`에 둔다(사진 앱 영상은 식별자만). 마켓에서 받은 미리보기 사진은 기기에 최대 80MB까지 남긴다(`PhotoShelf`). 어느 것도 밖으로 보내지 않는다.
-- App Attest: 서버는 계정마다 키 식별자·공개키·카운터를 두고(계정 삭제 때 함께 삭제), 앱은 키 이름을 이 기기에만 두는 키체인에 둔다. 라벨에서 "Device ID"로 볼지는 대표 결정 대기([todo.md](todo.md) 2).
+- App Attest: 서버는 계정마다 키 식별자·공개키·카운터를 두고(계정 삭제 때 함께 삭제), 앱은 키 이름을 이 기기에만 두는 키체인에 둔다. 라벨에서는 "Device ID"로 신고한다(2026-11-28 대표 결정).
 - Filter Market 서버(`server/`, Cloudflare): 위 데이터만 저장한다. IP 주소는 저장하지 않고, 계정 만들기 횟수 제한에 날마다 바뀌는 소금을 친 해시만 하루 쓴다. 계정 삭제(앱의 마켓 계정 화면)는 계정·필터·사진·기록을 지운다. 토큰은 해시만 저장한다.
 - 계정 토큰: iCloud 키체인(동기화). 같은 Apple 계정의 다른 기기와만 공유되고 우리 서버·분석에는 보내지 않는다. 서버에는 해시만 있다.
 - Filter Market 서버: 2026-11-20 첫 배포, 2026-11-21 마이그레이션 0004와 Worker 82c3d57c 배포, 같은 날 프로필 사진(마이그레이션 0005, 비밀값 `AVATAR_KEY`, Worker 4d4bc6bb) 배포, 2026-11-25 App Attest(마이그레이션 0006, 비밀값 `ATTEST_KEY`, `workers_dev = false`, Worker 6159e141-a1c9-4a5a-88e2-2af9b890a292) 배포, 주소 `https://market.bokkiyaw.com`(Worker `bokki-filter-market`, D1 `bokki-market`, R2 `bokki-market-photos`). 코드 배포는 `cd server && npx wrangler deploy`, 스키마는 `npx wrangler d1 migrations apply bokki-market --remote`. 빌드 임시 파일은 `TMPDIR=/Volumes/BOKKIFilterWork/tmp/`. 공식 계정 `BOKKI`(KR, id ba264353cac0e278158bd0f2; 사용자 닉네임으로는 막힌 이름이라 D1에서 바꿈), 토큰은 `~/.bokki-filter-market-official-token`(권한 600). 2026-11-20 이 계정으로 일반 LUT 3개(Busan 스플릿 톤, Incheon 차가운 크롬, Daegu 바랜 세이지 매트)를 올림; 사진·레시피는 `BOKKIFilterTests/MarketSeedTests`(`TEST_RUNNER_BOKKI_SEED_OUT`)로 다시 만들 수 있다.
 - Filter Market 서버를 열 때 Cloudflare 대시보드에서(코드 밖 설정): ① Rate limiting 규칙: `/v1/*`에 IP당 분당 120회 정도. ② Cloudflare Access: `/admin*`과 `/v1/admin/*`을 대표 이메일만. ③ 비밀값 `ADMIN_TOKEN`(32자 이상), `IP_SALT`, `ASC_*`, `ATTEST_KEY`(App Attest 도전값 서명, 무작위 32자 이상), `AVATAR_KEY`(32바이트 base64; 바꾸면 올린 프로필 사진을 못 연다. 사본은 `~/.bokki-filter-market-avatar-key`, 권한 600, 내용은 출력하지 않는다).
-- App Privacy(스토어 설문) — 입력 값·연령 등급·심사 메모 글은 [app-store-privacy-label.md](app-store-privacy-label.md). **마켓 주소를 넣은 빌드부터** 아래처럼(2026-11-20 정리, `PrivacyInfo.xcprivacy`와 같은 네 가지): 모두 "사용자에게 연결됨", 목적 "앱 기능", 추적 "아니오".
+- App Privacy(스토어 설문) — 입력 값·연령 등급·심사 메모 글은 [app-store-privacy-label.md](app-store-privacy-label.md). **마켓 주소를 넣은 빌드부터** 아래처럼(2026-11-28 정리, `PrivacyInfo.xcprivacy`와 같은 다섯 가지): 모두 "사용자에게 연결됨", 목적 "앱 기능", 추적 "아니오".
   - User ID: 마켓 계정 ID와 닉네임(핸들).
   - Photos or Videos: 공유한 룩의 미리보기 사진 2장(메타데이터 없이 새로 만든 사본).
   - Other User Content: 공유한 룩, 좋아요·내려받기·신고·차단, 포인트, 등록 요청.
   - Purchase History: 구매 확인에 쓰는 거래 번호(서버가 Apple에 확인).
+  - Device ID: App Attest 키 식별자·공개키.
   - 국가는 사용자가 고르는 프로필 항목이라 Location이 아니라고 본다. 심사에서 물으면 그대로 답하고, 필요하면 Coarse Location을 추가한다 **[결정]**.
   - 그 전 빌드(마켓 주소 없음)는 "데이터를 수집하지 않음" 그대로.
   - 웹 방침: https://bokkiyaw.com/privacy/filter/ 에 "Filter Market (optional)" 구역을 넣었다(영어·한국어, 시행일 2026-11-20, 사이트 저장소에서 수정). 사이트 배포는 2026-11-20 끝(production). 남은 순서: 스토어 라벨 → 마켓 주소를 넣은 빌드.
@@ -104,11 +105,11 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 ## 지금 올라가 있는 것
 
 - **App Store: 1.0(21) 판매 중**(2026-11-25 확인, 2026-11-23 제출). 인앱 상품 2개 승인됨. 앱 무료, 175개 국가.
-- **1.0.1 심사는 제출 뒤 취소했다**(2026-11-26, 대표 요청. 버전 상태 DEVELOPER_REJECTED, 아직 빌드 23이 붙어 있다. 다시 제출할 때 빌드 27로 바꿔 붙인다). 앱 설명을 기능별로 자세히 고쳐 18개 언어에 올렸고(`listing_upload.py`는 이제 `captions-*.json`을 건너뛰고, 판매 중인 앱 정보는 바뀐 값이 있을 때만 쓴다), "새로운 기능"과 심사 메모에 1.0.1 변경을 넣었다.
+- **1.0.1(27) 심사 대기**(2026-11-28 19:43 제출, reviewSubmission f9a9bd71, App Store Connect 조회: WAITING_FOR_REVIEW, 버전 ae4514b3, 출시 방식 AFTER_APPROVAL이라 승인되면 자동 출시). 스크린샷 9장은 1290×2796 슬롯에 있었고, 비어 있던 중형 슬롯에 미리보기 영상 2개(`preview-iphone-101.mp4` 먼저)를 채워 제출했다(제출한 세션의 보고). 2026-11-26의 첫 제출(빌드 23)은 대표 요청으로 취소했다. 앱 설명을 기능별로 자세히 고쳐 18개 언어에 올렸고(`listing_upload.py`는 이제 `captions-*.json`을 건너뛰고, 판매 중인 앱 정보는 바뀐 값이 있을 때만 쓴다), "새로운 기능"과 심사 메모에 1.0.1 변경을 넣었다.
 - 스토어 소재: 18개 언어 문구, 스크린샷(iPhone 6.7" 9장·iPad 8장·Duo 3장), 미리보기 영상(문구는 `store/l10n`, `store/listing.md`).
 - **1.0.1 스토어 갱신**(2026-11-28): 레이어 새 기능 미리보기 영상(23.9초, 886×1920, `store/final/preview-iphone-101.mp4`, git 제외)을 18개 언어 iPhone 6.7" 미리보기의 맨 앞에 넣었다(기존 영상은 두 번째). `StoreShotsUITests.testTheNewLayerToolsForThePreview`를 `simctl io recordVideo`로 찍고, 고정 프레임으로 바꾼 뒤 멈춘 구간을 0.8초로 줄이고 Pick 대기·홈 화면을 잘라 만들었다(`BOKKI_MARKS`가 시작·끝 시각을 남긴다). "새로운 기능"(13줄)과 앱 설명의 PRO 구역(빛 위치 지정·레이어·배경과 테두리·Autosave)을 18개 언어로 고쳐 올렸다. `listing_upload.py`·`preview_upload.py`(`--first`)는 이제 DEVELOPER_REJECTED 버전에도 쓴다. TestFlight 1.0.1(26)의 What to Test도 같은 영어 문구로 바뀌었다(26에 없는 리뷰 수정 몇 줄이 들어 있다).
-- 웹사이트: Filter 제품·지원 페이지와 개인정보 방침(2026-11-23 배포). App Store 링크는 아직 없다.
-- TestFlight: 마지막 빌드 1.0.1(27). 심사를 다시 제출할 때는 빌드 27을 붙인다.
+- 웹사이트: Filter 제품·지원 페이지(2026-11-23 배포)와 개인정보 방침(2026-11-28 배포, 사이트 커밋 53f299b: 기기 안 사본·App Attest). App Store 링크는 아직 없다.
+- TestFlight: 마지막 빌드 1.0.1(27), 심사에 붙인 빌드다.
 
 ## 남은 일
 

@@ -15,14 +15,14 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 지금 상태(2026-11-28):
 - 1.0(빌드 21)은 App Store에서 판매 중이다.
 - 최신 TestFlight는 1.0.1(27)이다(c19190f 코드, 전체 리뷰 수정 포함). main은 origin에 푸시돼 있다.
-- 1.0.1은 DEVELOPER_REJECTED이고 아직 빌드 23이 붙어 있다. 스토어 문구 18개 언어와 새 미리보기 영상(맨 앞)은 올려 두었다.
+- 1.0.1(27)은 심사 대기(WAITING_FOR_REVIEW, 2026-11-28 19:43 제출)이고, 승인되면 자동 출시된다.
 - 서버는 c05fedc5로 배포돼 있다.
 - 빌드 27은 실기기에서 확인하지 않았다.
 
 남은 일(순서대로):
 1. 1.0.1(27) 실기기 검증: docs/todo.md 5.2. 2026-11-28 "리뷰 수정"과 "전체 리뷰" 항목부터 보고, 이어서 레이어 보관·자동 저장·위쪽 줄. 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓰고, 손으로만 볼 수 있는 항목은 나에게 목록으로 알려 줘.
-2. 제출 전에 정할 것: App Attest 키의 "Device ID" 표기(todo.md 2), 웹사이트 개인정보 방침 보강(todo.md 1, ~/Documents/bokkiyaw-site, 배포는 내 승인 후).
-3. 1.0.1 심사 다시 제출(내가 요청할 때만): 빌드 27로 바꿔 붙인다.
+2. 출시 전에 할 것(이미 제출함): App Attest 키는 "Device ID"로 신고하기로 함(2026-11-28, 앱 파일·문서는 반영, App Store Connect 라벨은 내가 직접), 웹사이트 개인정보 방침은 2026-11-28에 배포함.
+3. 심사 결과 확인. 실기기에서 문제가 나오면 승인 전에 나에게 알려 줘(제출 취소는 내가 정한다).
 4. 출시 뒤 코드: todo.md 3(체험 끝난 사진의 PRO 효과 저장 안내, 다이내믹 타입, 넘기기·Save 막힘, HDR Log 변환 색공간 확인, App Attest 켜기, 민감 사진 검사, 필터 링크 공유).
 
 내가 직접 할 일(너는 확인만 알려 줘): App Store Connect 개인정보 라벨, Cloudflare Rate limiting·Access 허용 대상, 홈페이지 App Store 링크.
@@ -42,16 +42,17 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 - 대표 결정(2026-11-28): 조정한 가져온 큐브는 PRO, 색 기준표 보정(Chart)은 PRO, RAW를 바꿔 Original로 저장하면 화면대로, 마켓 차단 해제 화면은 나중에.
 - 시험: 단위 893개 중 889개 통과, 실패 0, 건너뜀 4. UI 전체 46개 중 35개 통과, 9개 건너뜀, 2개 실패(부하 중 ProTools 레이어·Swipe)였고, 그 2개만 다시 돌려 모두 통과. 서버 62개 통과.
 - 서버 수정은 2026-11-28에 배포했다(버전 c05fedc5-461d-4a46-95f4-f2eca99b8c2f, 스키마 변경 없음, 공개 목록 200). 실기기 항목은 todo.md 5.2의 "전체 리뷰", 남긴 코드 일은 todo.md 3.
-- 대표 결정 대기: App Attest의 "Device ID" 표기(todo.md 2). 웹사이트 방침 보강은 todo.md 1.
+- App Attest는 라벨의 "Device ID"로 신고한다(2026-11-28 결정). `PrivacyInfo.xcprivacy`에 더했고(다음 빌드부터), App Store Connect 라벨 게시는 todo.md 1.
 - **1.0.1(27)이 최신 TestFlight다**(2026-11-28, c19190f, VALID, 내부 그룹, What to Test 갱신). 전체 리뷰 수정까지 들어 있다. 시험은 위의 숫자(689e455 코드, 이후 앱·서버 코드 변경 없음)이고 올리기 전에 다시 돌리지 않았다.
 
 **출시**
+- **1.0.1(27) 심사 대기**(2026-11-28 19:43 제출, reviewSubmission f9a9bd71, WAITING_FOR_REVIEW, 버전 ae4514b3, AFTER_APPROVAL). 실기기 검증 전에 제출했다.
 - **1.0(21)이 App Store에서 판매 중이다**(2026-11-25 App Store Connect 조회: READY_FOR_SALE, 인앱 상품 `trial7`·`unlock` APPROVED, 공개 조회에도 1.0이 나온다). 2026-11-23 제출분이고 승인 후 자동 출시였다.
 - 앱은 무료(판매 175개 국가), 7일 체험 + 한 번 구매 잠금 해제.
 
 **코드와 빌드**
 - **브랜치**: `main` 하나(로컬·원격 모두). 워크트리·stash 없음.
-- **1.0.1(23)이 TestFlight에 있다**(2026-11-26, d6f5a5d, VALID, 내부 그룹, 22에 마켓 사진 기기 저장을 더한 것). 그 전 1.0.1(22)는 ce62ba6. 출시본 이후의 변경(HDR 영상 태그, Blur, App Attest 앱 쪽 등)과 Redeem Code 버튼, 그래프·이름 접기 화살표, 일괄 "1 / N" 표시가 들어갔다. 2026-11-26 빌드 23으로 심사 제출(reviewSubmission 4e9355db) 뒤 대표 요청으로 취소했다. 버전 1.0.1(ae4514b3)은 DEVELOPER_REJECTED, 출시 방식 AFTER_APPROVAL, 아직 빌드 23이 붙어 있다.
+- **1.0.1(23)이 TestFlight에 있다**(2026-11-26, d6f5a5d, VALID, 내부 그룹, 22에 마켓 사진 기기 저장을 더한 것). 그 전 1.0.1(22)는 ce62ba6. 출시본 이후의 변경(HDR 영상 태그, Blur, App Attest 앱 쪽 등)과 Redeem Code 버튼, 그래프·이름 접기 화살표, 일괄 "1 / N" 표시가 들어갔다. 2026-11-26 빌드 23으로 심사 제출(reviewSubmission 4e9355db) 뒤 대표 요청으로 취소했다.
 - **1.0.1(26)** TestFlight(2026-11-27, f70746d, VALID, 내부 그룹). 내용은 release.md 기록과 아래 "빌드 26에 들어간 변경". "새로운 기능" 18개 언어와 What to Test를 올렸다. 심사는 다시 제출하지 않았다.
 - **1.0.1(25)**(2026-11-26, 3721664, VALID, 내부 그룹). 24의 "빛 효과의 자리"와 Pick 탭을 레이어 방식으로 바꿨다: 올가미는 나누기만 하고, 사진 위 미리보기(Whole·Selected·Background)로 고른 레이어에 필터와 빛 효과를 따로 주며, Cutout 탭에서 배경(투명·흰색·검정·색)과 테두리(5종)를 넣는다. "새로운 기능" 18개 언어와 What to Test를 갱신했다.
 - **빌드 26에 들어간 변경(2026-11-26 밤~27 아침)**: 올가미 도구 줄과 슬라이더를 사진 아래로, Pick의 Add/Remove, 고른 레이어만 보이기, 미리보기 Selected·Background 둘, 곧고 둥근 테두리, 그림자 Angle, Blend width 미리보기(분홍 면+흰 띠)와 "Off", 분리한 사진은 자기 편집 보관, "Autosave" 자동 프로젝트, 저장 아이콘 맞바꿈, 프로필 사진 버튼, 위쪽 줄 여백 8pt. 시험 결과는 todo.md 6의 맨 위 줄, 실기기 확인은 5.2. 서버는 바꾸지 않았다.
@@ -76,7 +77,8 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 
 **웹사이트** (`~/Documents/bokkiyaw-site`, 별도 저장소)
 - Filter 제품·지원·개인정보 페이지가 배포돼 있다(2026-11-23, d48bb13). 제품 페이지에는 아직 "Coming to the App Store"가 남아 있어 App Store 링크(`https://apps.apple.com/app/id6835251448`)로 바꿔야 한다.
-- 그 저장소의 로컬 `main`은 원격과 갈라져 있었다(2026-11-23). 배포는 `origin/main`의 깨끗한 워크트리에서만 한다. 실제 사이트 배포는 대표 승인 후.
+- **2026-11-28 개인정보 방침 배포**: Filter 방침에 프로젝트·Autosave 사본, 마켓 사진 캐시, App Attest를 넣었다(시행일 2026-11-28). 사이트 커밋 `53f299b`(`~/Documents/bokkiyaw-site-filter-privacy`, 브랜치 `filter-privacy-101`, 배포돼 있던 Plan 커밋 `9a0093d` 위, 푸시 안 함, Pages 096a2237).
+- 그 저장소의 로컬 `main`은 원격과 갈라져 있었다(2026-11-23). 배포 전에는 Pages의 마지막 production 커밋을 확인하고(`wrangler pages deployment list`) 그 커밋을 포함한 깨끗한 커밋에서 올린다. 2026-11-28 현재 `origin/main`(d48bb13)에는 배포된 `9a0093d`·`53f299b`가 없다. 실제 사이트 배포는 대표 승인 후.
 
 **기기·디스크**
 - 외장 볼륨 `/Volumes/BOKKIFilterWork`는 붙어 있고 빌드 잠금은 없다(2026-11-25).
@@ -85,5 +87,5 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 ## 바로 할 수 있는 일 (추천 순)
 
 1. 출시 직후 확인: Cloudflare Rate limiting·Access 허용 대상, 마켓 동작, 홈페이지의 App Store 링크.
-2. 1.0.1(27)을 [todo.md](todo.md) 5.2대로 실기기에서 보고, 대표가 요청하면 빌드 27로 심사를 다시 제출한다. 아직 남은 것: App Attest 저장 값의 개인정보 라벨·방침 표기를 확인한다(todo.md 3).
+2. 심사 대기 중인 1.0.1(27)을 [todo.md](todo.md) 5.2대로 실기기에서 본다. 아직 남은 것: App Store Connect 라벨의 기기 ID(todo.md 1).
 3. todo.md 3의 마켓 작업: App Attest 켜기, 기기 내 민감 사진 검사(`SensitiveContentAnalysis`).
