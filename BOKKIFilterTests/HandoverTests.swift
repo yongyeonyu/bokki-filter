@@ -43,6 +43,23 @@ struct HandoverTests {
         #expect(count == 1 && left)
     }
 
+    @Test func aSwipedPhotoCanBeSavedAndLeftBeforeItsRowOfLooksIsDrawn() async throws {
+        let undo = sandbox()
+        defer { undo() }
+        let model = await model()
+        await model.open(items: try photos(2))
+        model.selected = model.looks[1].id
+        model.stepItem(1)
+        await model.previewTask?.value
+        // On screen with the batch's look: nothing is waiting any more, though the row is still being drawn.
+        #expect(model.batchPosition == 1 && model.selected == model.looks[1].id)
+        #expect(!model.isOpeningItem && model.previewTask == nil)
+        #expect(model.thumbnails.count < model.looks.count)
+        let deadline = ContinuousClock.now + .seconds(60)
+        while model.thumbnails.count < model.looks.count, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(model.thumbnails.count == model.looks.count, "the row is finished on its own")
+    }
+
     @Test func whatIsDoneWhileASwipedPhotoLoadsStaysWithTheOneLeft() async throws {
         let undo = sandbox()
         defer { undo() }

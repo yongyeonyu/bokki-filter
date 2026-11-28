@@ -86,7 +86,7 @@ extension EditorModel {
                 }
             }
         }
-        let outcome = await load(shown, keepsCopy: true, reportsFailure: reportsFailure)
+        let outcome = await load(shown, keepsCopy: true, reportsFailure: reportsFailure, waitsForRow: false)
         switch outcome {
         case .opened:
             if let fetched, case .asset(let library) = item {

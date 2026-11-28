@@ -545,6 +545,7 @@ final class EditorModel {
         await Task.detached(priority: .utility) {
             Self.removeLeftoverVideos()
             ExportFiles.removeAll()
+            BatchExport.removeLeftoversAtLaunch()
         }.value
         UserLooks.installSavedRecipes()
         #if DEBUG
@@ -591,7 +592,7 @@ final class EditorModel {
 
     /// `keepsCopy`: the file is part of a batch that saves later, so it must stay. `reportsFailure` shows the alert on failure.
     @discardableResult
-    func load(_ item: ImportedItem, keepsCopy: Bool = false, reportsFailure: Bool = true) async -> OpenOutcome {
+    func load(_ item: ImportedItem, keepsCopy: Bool = false, reportsFailure: Bool = true, waitsForRow: Bool = true) async -> OpenOutcome {
         defer { if !Task.isCancelled { importProgress = nil } }
         func failed(_ text: String) -> OpenOutcome {
             if reportsFailure, !Task.isCancelled { message = text }
@@ -613,7 +614,7 @@ final class EditorModel {
                     if shown != url { try? FileManager.default.removeItem(at: shown) }
                     return .superseded
                 }
-                return await open(video: shown, reportsFailure: reportsFailure)
+                return await open(video: shown, reportsFailure: reportsFailure, waitsForRow: waitsForRow)
             }
             let data = await Task.detached(priority: .userInitiated, operation: { try? Data(contentsOf: url) }).value
             // The file's date is the date stamp's fallback when the camera wrote none.
@@ -622,11 +623,11 @@ final class EditorModel {
             if !keepsCopy { try? FileManager.default.removeItem(at: url) }
             guard let data else { return failed("This photo could not be read.") }
             guard !Task.isCancelled else { return .superseded }
-            return await open(data, fileDate: fileDate, reportsFailure: reportsFailure)
+            return await open(data, fileDate: fileDate, reportsFailure: reportsFailure, waitsForRow: waitsForRow)
         case .asset(let libraryItem):
             // `open(items:)` fetches the item it opens itself; this is for a caller that loads one directly.
             switch await fetchOpened(libraryItem) {
-            case .success(let url): return await load(.file(url), keepsCopy: keepsCopy, reportsFailure: reportsFailure)
+            case .success(let url): return await load(.file(url), keepsCopy: keepsCopy, reportsFailure: reportsFailure, waitsForRow: waitsForRow)
             case .failure(let error): return failed(Self.libraryText(error))
             }
         case .picker(let item):
@@ -636,12 +637,12 @@ final class EditorModel {
                     try? FileManager.default.removeItem(at: file.url)
                     return .superseded
                 }
-                return await open(video: file.url, reportsFailure: reportsFailure)
+                return await open(video: file.url, reportsFailure: reportsFailure, waitsForRow: waitsForRow)
             }
             // An iCloud photo that cannot be fetched (offline) fails here.
             guard let data = try? await item.loadTransferable(type: Data.self) else { return failed("This photo could not be read.") }
             guard !Task.isCancelled else { return .superseded }
-            return await open(data, reportsFailure: reportsFailure)
+            return await open(data, reportsFailure: reportsFailure, waitsForRow: waitsForRow)
         }
     }
 
@@ -652,7 +653,7 @@ final class EditorModel {
     }
 
     @discardableResult
-    func open(_ data: Data, fileDate: Date? = nil, reportsFailure: Bool = true) async -> OpenOutcome {
+    func open(_ data: Data, fileDate: Date? = nil, reportsFailure: Bool = true, waitsForRow: Bool = true) async -> OpenOutcome {
         openingSerial += 1
         let token = openingSerial
         let loaded = await engine.load(data, fileDate: fileDate)
@@ -668,7 +669,7 @@ final class EditorModel {
         setReference(own: loaded.colorReference)
         // The chart correction is PRO: without it the picture opens as it came.
         usesColorReference = allows(.chart)
-        await show(loaded, token: token)
+        await show(loaded, token: token, waitsForRow: waitsForRow)
         return token == openingSerial ? .opened : .superseded
     }
 
@@ -702,7 +703,9 @@ final class EditorModel {
     // MARK: Pictures
 
     /// `token` is the `openingSerial` of the open that produced `loaded`; when something newer was opened meanwhile, nothing is written.
-    func show(_ loaded: FilterEngine.Photo, token: Int? = nil) async {
+    /// `waitsForRow` false: returns as soon as the picture is on screen and draws the row of looks on its own (a swiped
+    /// item, so Save and the next swipe do not wait for the row).
+    func show(_ loaded: FilterEngine.Photo, token: Int? = nil, waitsForRow: Bool = true) async {
         let token = token ?? openingSerial
         guard token == openingSerial else { return }
         photo = loaded
@@ -727,6 +730,14 @@ final class EditorModel {
         // (it used to stay up until the last one was done). A cancelled import's bar belongs to the newer pick.
         if !Task.isCancelled { importProgress = nil }
         startChartScan()
+        guard waitsForRow else {
+            Task { [weak self] in
+                // A newer picture opened meanwhile draws its own row, which this one must not stop.
+                guard let self, token == self.openingSerial else { return }
+                await self.makeThumbnails(loaded, followsCancellation: false)
+            }
+            return
+        }
         await makeThumbnails(loaded, followsCancellation: false)
     }
 

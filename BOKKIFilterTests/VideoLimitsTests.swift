@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import VideoToolbox
 import CoreGraphics
 import CoreMedia
 import Foundation
@@ -237,6 +238,20 @@ struct VideoLimitsTests {
         let last = ladder[3][AVVideoCompressionPropertiesKey] as? [String: Any]
         #expect(last?[AVVideoProfileLevelKey] == nil)
         #expect((ladder[0][AVVideoCompressionPropertiesKey] as? [String: Any])?[AVVideoProfileLevelKey] != nil)
+    }
+
+    @Test func onlyAChosenSizeGetsACeilingAndTheStepsAfterItAreUnchanged() {
+        let key = kVTCompressionPropertyKey_DataRateLimits as String
+        func limits(_ step: [String: Any]) -> [NSNumber]? { (step[AVVideoCompressionPropertiesKey] as? [String: Any])?[key] as? [NSNumber] }
+        var chosen = spec(tags(), retag: true)
+        let plain = VideoFilter.videoSettingsLadder(chosen)
+        #expect(plain.allSatisfy { limits($0) == nil })
+        chosen.capsRate = true
+        let capped = VideoFilter.videoSettingsLadder(chosen)
+        #expect(capped.count == plain.count + 1)
+        // 8 Mbit/s, one and a half times over, in bytes for one second.
+        #expect(limits(capped[0]) == [1_500_000, 1])
+        #expect(capped.dropFirst().allSatisfy { limits($0) == nil })
     }
 
     @Test func aPassthroughNeverRetagsWhatTheFileLeavesOut() {

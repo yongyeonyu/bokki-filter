@@ -62,6 +62,20 @@ struct ExportFixTests {
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
+    @Test func theLaunchCleanupKeepsAShortcutsRunsResultsForTheirLifetime() throws {
+        let fileManager = FileManager.default
+        let folder = fileManager.temporaryDirectory.appendingPathComponent("cleanup-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fileManager.removeItem(at: folder) }
+        let earlier = folder.appendingPathComponent("\(ExportFiles.folderPrefix)\(UUID().uuidString)")
+        let intent = folder.appendingPathComponent("\(ExportFiles.intentFolderPrefix)\(UUID().uuidString)")
+        for made in [earlier, intent] { try fileManager.createDirectory(at: made, withIntermediateDirectories: true) }
+        ExportFiles.removeAll(in: folder, now: Date())
+        #expect(!fileManager.fileExists(atPath: earlier.path))
+        #expect(fileManager.fileExists(atPath: intent.path))
+        ExportFiles.removeAll(in: folder, now: Date().addingTimeInterval(ExportFiles.intentOutputLifetime + 60))
+        #expect(!fileManager.fileExists(atPath: intent.path))
+    }
+
     // MARK: Saving twice
 
     @Test func aSecondSaveWhileOneIsRunningStopsItInsteadOfStartingAnother() async throws {
@@ -406,6 +420,8 @@ struct BackgroundExportIdentifierTests {
         let first = BackgroundExport.registerLaunchHandler()
         let second = BackgroundExport.registerLaunchHandler()
         #expect(first == second)
+        // The wildcard in Info.plist is enough for the system to take the full identifier.
+        #expect(first)
         #expect(BackgroundExport.isPermittedInBundle)
     }
 }

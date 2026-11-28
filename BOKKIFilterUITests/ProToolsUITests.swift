@@ -324,7 +324,10 @@ final class ProToolsUITests: XCTestCase {
         attach(app, "start")
         row.tap()
         XCTAssertTrue(app.waitForBatch(of: 3, timeout: 90), "the three items are back")
-        // Tidy up: a project left behind would be listed by every later run.
-        app.buttons["bokki.filter.close"].tap()
+        // Tidy up: a project left behind would be listed by every later run. The counter shows while the first item is
+        // still opening; the close button comes with its picture.
+        let tidy = app.buttons["bokki.filter.close"]
+        XCTAssertTrue(tidy.waitForExistence(timeout: 90), "the first item is on screen")
+        tidy.tap()
     }
 }

@@ -137,7 +137,10 @@ struct VideoExportTests {
     }
 
     @Test func aSizePresetSetsTheRate() async throws {
-        let source = try await clip()
+        // Grain like a camera's: the encoder keeps close to the asked rate (the iPhone 11 Pro measured 1.0 to 1.1).
+        var spec = TestClip.Spec()
+        spec.noise = 3
+        let source = try await clip(spec)
         defer { try? FileManager.default.removeItem(at: source) }
         let result = try await run(source, settings: ExportSettings(videoSize: .mid))
         defer { cleanUp(result.url) }
@@ -146,6 +149,24 @@ struct VideoExportTests {
         #expect((0.5...1.6).contains(after.dataRate / wanted), "rate \(after.dataRate) against \(wanted)")
         #expect(after.size == CGSize(width: 640, height: 360))
         print("mid wanted \(wanted) out \(after.dataRate)")
+    }
+
+    @Test func aSizePresetHoldsTheRateOfAVeryNoisyMovie() async throws {
+        // Without a ceiling the iPhone 11 Pro wrote this HEVC movie at 2.2 times the asked rate.
+        var spec = TestClip.Spec()
+        spec.codec = .hevc
+        spec.width = 1920
+        spec.height = 1080
+        spec.bitRate = 20_000_000
+        spec.audio = false
+        let source = try await clip(spec)
+        defer { try? FileManager.default.removeItem(at: source) }
+        let result = try await run(source, settings: ExportSettings(videoSize: .mid))
+        defer { cleanUp(result.url) }
+        let after = try await ClipFacts.read(result.url)
+        let wanted = 1920.0 * 1080 * 30 * 0.075
+        #expect((0.4...VideoFilter.rateCeiling).contains(after.dataRate / wanted), "rate \(after.dataRate) against \(wanted)")
+        print("noisy mid wanted \(wanted) out \(after.dataRate)")
     }
 
     @Test func aTargetSizeSetsTheFileSize() async throws {
@@ -281,7 +302,8 @@ struct VideoExportTests {
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
         let left = ((try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? [])
-            .filter { $0.hasPrefix(ExportFiles.folderPrefix) }
+            // A Shortcuts run's results are kept on purpose.
+            .filter { $0.hasPrefix(ExportFiles.folderPrefix) && !$0.hasPrefix(ExportFiles.intentFolderPrefix) }
         #expect(left.isEmpty)
     }
 

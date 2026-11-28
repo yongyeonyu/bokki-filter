@@ -25,6 +25,8 @@ enum TestClip {
         var reference: CameraColorReference?
         /// Every frame one flat grey (this value, 0...255) and never changing: for tests that follow a picture's level.
         var flat: UInt8?
+        /// How much random grain each frame gets (0, 1, 3, 7 or 15 levels). The full 15 is far harder to compress than any camera.
+        var noise: UInt8 = 15
         /// Frames carry the Apple Log tag on their pixel buffers, to see whether the file ends up declaring it.
         var appleLog = false
         /// BT.2020 colour with the plain BT.709 transfer and no HDR metadata: how a log camera tags its footage.
@@ -146,7 +148,7 @@ enum TestClip {
             var made: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
             guard let buffer = made else { return nil }
-            if spec.hdr { paintTenBit(buffer, frame: index) } else { paint(buffer, frame: index, flat: spec.flat) }
+            if spec.hdr { paintTenBit(buffer, frame: index) } else { paint(buffer, frame: index, flat: spec.flat, noise: spec.noise) }
             if spec.appleLog {
                 CVBufferSetAttachment(buffer, kCVImageBufferLogTransferFunctionKey, kCVImageBufferLogTransferFunction_AppleLog, .shouldPropagate)
             }
@@ -191,7 +193,7 @@ enum TestClip {
     }
 
     /// A moving gradient with noise, so the encoder has something to spend its bit rate on.
-    private static func paint(_ buffer: CVPixelBuffer, frame: Int, flat: UInt8? = nil) {
+    private static func paint(_ buffer: CVPixelBuffer, frame: Int, flat: UInt8? = nil, noise amount: UInt8 = 15) {
         CVPixelBufferLockBaseAddress(buffer, [])
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
         guard let base = CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: UInt8.self) else { return }
@@ -208,7 +210,7 @@ enum TestClip {
             let row = base + y * stride
             for x in 0..<width {
                 seed = seed &* 1_664_525 &+ 1_013_904_223
-                let noise = UInt8(truncatingIfNeeded: seed >> 28)
+                let noise = UInt8(truncatingIfNeeded: seed >> 28) & amount
                 row[x * 4] = UInt8(truncatingIfNeeded: (x * 255 / width + frame * 4)) &+ noise
                 row[x * 4 + 1] = UInt8(truncatingIfNeeded: y * 255 / height) &+ noise
                 row[x * 4 + 2] = UInt8(truncatingIfNeeded: (x + y + frame * 3) / 3) &+ noise

@@ -5,7 +5,7 @@ import SwiftUI
 extension EditorModel {
     /// Plays first; the still that the thumbnails and graphs read comes after, behind the moving picture.
     @discardableResult
-    func open(video url: URL, reportsFailure: Bool = true) async -> OpenOutcome {
+    func open(video url: URL, reportsFailure: Bool = true, waitsForRow: Bool = true) async -> OpenOutcome {
         openingSerial += 1
         let token = openingSerial
         leaveForHandover()
@@ -92,7 +92,7 @@ extension EditorModel {
         #if DEBUG
         FilterBench.importMark("engine_load")
         #endif
-        await show(loaded)
+        await show(loaded, waitsForRow: waitsForRow)
         #if DEBUG
         FilterBench.importMark("thumbnails")
         #endif

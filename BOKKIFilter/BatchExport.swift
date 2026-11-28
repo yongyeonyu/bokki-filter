@@ -565,6 +565,11 @@ enum BatchExport {
         }
     }
 
+    /// At launch: the folders an earlier run left behind (the app ended during a save, or no batch followed). Once per
+    /// process, so a second window opening never takes the finished files of this run.
+    static func removeLeftoversAtLaunch() { _ = launchCleanup }
+    private static let launchCleanup: Void = removeEarlierBatches()
+
     /// The finished files stay until the next batch, because the share sheet is still reading them after this call returns.
     private static func removeEarlierBatches() {
         let temporary = FileManager.default.temporaryDirectory

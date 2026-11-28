@@ -60,12 +60,14 @@ enum ExportFiles {
     }
 
     /// Earlier exports; run at launch. Does nothing while an export is running, so it never takes away a folder in use.
-    static func removeAll() {
+    /// A Shortcuts run's results are kept for their lifetime: Shortcuts may still be taking them when the app is opened.
+    static func removeAll(in temporary: URL = FileManager.default.temporaryDirectory, now: Date = Date()) {
         guard !busy.isBusy else { return }
-        let temporary = FileManager.default.temporaryDirectory
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: temporary.path)) ?? [] where name.hasPrefix(folderPrefix) {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: temporary.path)) ?? []
+        where name.hasPrefix(folderPrefix) && !name.hasPrefix(intentFolderPrefix) {
             try? FileManager.default.removeItem(at: temporary.appendingPathComponent(name))
         }
+        removeIntentOutputs(in: temporary, olderThan: intentOutputLifetime, now: now)
     }
 
     /// The start of a Shortcuts run's output folder (`export-intent-<UUID>`).
