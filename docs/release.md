@@ -106,6 +106,7 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 - **App Store: 1.0(21) 판매 중**(2026-11-25 확인, 2026-11-23 제출). 인앱 상품 2개 승인됨. 앱 무료, 175개 국가.
 - **1.0.1 심사는 제출 뒤 취소했다**(2026-11-26, 대표 요청. 버전 상태 DEVELOPER_REJECTED, 아직 빌드 23이 붙어 있다. 다시 제출할 때 빌드 26으로 바꿔 붙인다). 앱 설명을 기능별로 자세히 고쳐 18개 언어에 올렸고(`listing_upload.py`는 이제 `captions-*.json`을 건너뛰고, 판매 중인 앱 정보는 바뀐 값이 있을 때만 쓴다), "새로운 기능"과 심사 메모에 1.0.1 변경을 넣었다.
 - 스토어 소재: 18개 언어 문구, 스크린샷(iPhone 6.7" 9장·iPad 8장·Duo 3장), 미리보기 영상(문구는 `store/l10n`, `store/listing.md`).
+- **1.0.1 스토어 갱신**(2026-11-28): 레이어 새 기능 미리보기 영상(23.9초, 886×1920, `store/final/preview-iphone-101.mp4`, git 제외)을 18개 언어 iPhone 6.7" 미리보기의 맨 앞에 넣었다(기존 영상은 두 번째). `StoreShotsUITests.testTheNewLayerToolsForThePreview`를 `simctl io recordVideo`로 찍고, 고정 프레임으로 바꾼 뒤 멈춘 구간을 0.8초로 줄이고 Pick 대기·홈 화면을 잘라 만들었다(`BOKKI_MARKS`가 시작·끝 시각을 남긴다). "새로운 기능"(13줄)과 앱 설명의 PRO 구역(빛 위치 지정·레이어·배경과 테두리·Autosave)을 18개 언어로 고쳐 올렸다. `listing_upload.py`·`preview_upload.py`(`--first`)는 이제 DEVELOPER_REJECTED 버전에도 쓴다. TestFlight 1.0.1(26)의 What to Test도 같은 영어 문구로 바뀌었다(26에 없는 리뷰 수정 몇 줄이 들어 있다).
 - 웹사이트: Filter 제품·지원 페이지와 개인정보 방침(2026-11-23 배포). App Store 링크는 아직 없다.
 - TestFlight: 마지막 빌드 1.0.1(26). 다음 업로드는 `MARKETING_VERSION`을 올린다.
 

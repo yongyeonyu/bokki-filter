@@ -35,7 +35,7 @@ def main():
     args = parser.parse_args()
     load_env()
     code, versions = asc.api("GET", f"/v1/apps/{APP}/appStoreVersions?limit=5")
-    version = next(v for v in ok(code, versions, "versions")["data"] if v["attributes"]["appStoreState"] == "PREPARE_FOR_SUBMISSION")
+    version = next(v for v in ok(code, versions, "versions")["data"] if v["attributes"]["appStoreState"] in ("PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED"))
     vid = version["id"]
     code, locs = asc.api("GET", f"/v1/appStoreVersions/{vid}/appStoreVersionLocalizations?limit=50")
     existing = {l["attributes"]["locale"]: l for l in ok(code, locs, "version localizations")["data"]}
