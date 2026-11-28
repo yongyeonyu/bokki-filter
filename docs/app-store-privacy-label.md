@@ -1,6 +1,6 @@
 # App Store Connect: 개인정보 라벨과 심사 메모 (Filter Market 빌드용, 2026-11-28)
 
-> **언제**: `BOKKI_MARKET_URL`을 넣은 첫 빌드를 심사에 내기 전. 그 빌드가 아닌 지금 올라간 빌드까지는 "데이터를 수집하지 않음" 그대로 둔다. 앱 개인정보(App Privacy)는 앱 버전과 별개로 App Store Connect > 앱 > **앱 개인정보**에서 고치고 **게시**를 눌러야 반영된다. 웹 방침(https://bokkiyaw.com/privacy/filter/)은 2026-11-20 배포 끝. `PrivacyInfo.xcprivacy`는 같은 다섯 가지다. **Device ID는 2026-11-28 대표 결정으로 더했다**: App Store Connect에 아직 넣어야 하고, 제출한 1.0.1(27)의 파일에는 네 가지만 있다(다음 빌드부터 다섯 가지).
+> **언제**: `BOKKI_MARKET_URL`을 넣은 첫 빌드를 심사에 내기 전. 그 빌드가 아닌 지금 올라간 빌드까지는 "데이터를 수집하지 않음" 그대로 둔다. 앱 개인정보(App Privacy)는 앱 버전과 별개로 App Store Connect > 앱 > **앱 개인정보**에서 고치고 **게시**를 눌러야 반영된다. 웹 방침(https://bokkiyaw.com/privacy/filter/)은 2026-11-20 배포 끝. `PrivacyInfo.xcprivacy`는 같은 다섯 가지다. **Device ID는 2026-11-28 대표 결정으로 더했다**: App Store Connect에도 2026-11-28에 넣어 게시했다(게시 뒤 화면에서 다섯 가지, 모두 앱 기능·신원에 연결·추적 없음 확인). 제출한 1.0.1(27)의 파일에는 네 가지만 있다(다음 빌드부터 다섯 가지).
 
 ## 1. 설문 답
 

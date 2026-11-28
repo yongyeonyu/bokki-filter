@@ -91,7 +91,8 @@ enum TestClip {
         videoIn.expectsMediaDataInRealTime = false
         videoIn.marksOutputTrackAsEnabled = !spec.firstVideoDisabled
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: videoIn, sourcePixelBufferAttributes: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            // A phone's encoder refuses 8-bit pictures for an HLG movie (-12902 on the iPhone 11 Pro), so HDR is fed 10-bit ones.
+            kCVPixelBufferPixelFormatTypeKey as String: spec.hdr ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_32BGRA,
             kCVPixelBufferWidthKey as String: spec.width, kCVPixelBufferHeightKey as String: spec.height,
         ])
         writer.add(videoIn)
@@ -145,7 +146,7 @@ enum TestClip {
             var made: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
             guard let buffer = made else { return nil }
-            paint(buffer, frame: index, flat: spec.flat)
+            if spec.hdr { paintTenBit(buffer, frame: index) } else { paint(buffer, frame: index, flat: spec.flat) }
             if spec.appleLog {
                 CVBufferSetAttachment(buffer, kCVImageBufferLogTransferFunctionKey, kCVImageBufferLogTransferFunction_AppleLog, .shouldPropagate)
             }
@@ -212,6 +213,23 @@ enum TestClip {
                 row[x * 4 + 1] = UInt8(truncatingIfNeeded: y * 255 / height) &+ noise
                 row[x * 4 + 2] = UInt8(truncatingIfNeeded: (x + y + frame * 3) / 3) &+ noise
                 row[x * 4 + 3] = 255
+            }
+        }
+    }
+
+    /// A moving grey ramp in a 10-bit 4:2:0 buffer (video range, the ten bits at the top of each 16).
+    private static func paintTenBit(_ buffer: CVPixelBuffer, frame: Int) {
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        for plane in 0..<CVPixelBufferGetPlaneCount(buffer) {
+            guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, plane) else { return }
+            let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane)
+            let height = CVPixelBufferGetHeightOfPlane(buffer, plane)
+            // The second plane holds a Cb and a Cr for each of its pixels.
+            let samples = CVPixelBufferGetWidthOfPlane(buffer, plane) * (plane == 0 ? 1 : 2)
+            for y in 0..<height {
+                let row = (base + y * stride).assumingMemoryBound(to: UInt16.self)
+                for x in 0..<samples { row[x] = UInt16(plane == 0 ? 64 + (x + frame * 4) % 877 : 512) << 6 }
             }
         }
     }
