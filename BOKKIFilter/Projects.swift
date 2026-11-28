@@ -38,6 +38,8 @@ struct ProjectFile: Codable, Equatable, Sendable {
     var rawBoost: Float?
     /// The one project the app keeps by itself; nil for a project the person saved.
     var auto: Bool?
+    /// How many items past `itemLimit` were not kept when it was written; nil when none were, and in older projects.
+    var leftOut: Int?
 }
 
 /// One batch photo's own choice. Its mask is a picture in the project's folder.
@@ -154,8 +156,16 @@ enum Projects {
         clean.light = file.light.sanitized
         clean.recipe = file.recipe.map(CustomRecipe.sanitized)
         clean.cutout = file.cutout?.sanitized
+        clean.rawBoost = file.rawBoost.map(sanitizedBoost)
+        clean.leftOut = file.leftOut.flatMap { $0 > 0 ? min($0, 1_000_000) : nil }
         if clean.lookID.count > 80 { clean.lookID = plainLook.id }
         return (clean, kept.filter { !$0 }.count)
+    }
+
+    /// A RAW boost read from a file, inside the slider's range.
+    static func sanitizedBoost(_ boost: Float) -> Float {
+        let range = RawDevelopParams.boostRange
+        return boost.isFinite ? min(max(boost, range.lowerBound), range.upperBound) : RawDevelopParams.defaultBoost
     }
 
     /// Where item `position` of a list is once only the `kept` ones are left: the same item, or when it was left out the next

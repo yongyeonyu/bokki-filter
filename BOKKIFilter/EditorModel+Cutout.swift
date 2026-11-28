@@ -48,9 +48,10 @@ extension EditorModel {
         restored.feather = saved.feather
         restored.inside = saved.inside
         restored.outside = saved.outside
+        // A layer look deleted since is plain on that layer, not the photo's look in its place (`lacksLook` says so).
         func look(_ id: String?) -> FilterLook? {
             guard let id, id != lookID else { return nil }
-            return looks.first { $0.id == id } ?? (id == plainLook.id ? plainLook : nil)
+            return looks.first { $0.id == id } ?? plainLook
         }
         restored.insideLook = look(saved.insideLookID)
         restored.outsideLook = look(saved.outsideLookID)
@@ -234,7 +235,10 @@ extension EditorModel {
         let size = (canvas.width, canvas.height)
         let attempt: (found: CGImage?, embedding: MobileSAM.Embedding?) = await Task.detached(priority: .userInitiated) {
             guard MobileSAM.isAvailable, let embedding = try? cached ?? MobileSAM.shared.embed(image) else { return (nil, nil) }
-            guard let coarse = try? MobileSAM.shared.mask(for: MobileSAM.Prompt(box: box), in: embedding) else { return (nil, embedding) }
+            // A mask of next to nothing or of nearly everything is no answer: the drawn loop is the choice instead.
+            guard let coarse = Self.usableModelMask(try? MobileSAM.shared.mask(for: MobileSAM.Prompt(box: box), in: embedding)) else {
+                return (nil, embedding)
+            }
             return (MaskEdges.refine(coarse, guide: image, width: size.0, height: size.1) ?? coarse, embedding)
         }.value
         if let embedding = attempt.embedding { samCache = (key, embedding) }
@@ -250,6 +254,12 @@ extension EditorModel {
         recordCutoutStep()
         canvas.add(from: result)
         commitCutout()
+    }
+
+    /// The model's mask, unless `isEmptyMask` finds it no answer.
+    nonisolated static func usableModelMask(_ mask: CGImage?) -> CGImage? {
+        guard let mask, !isEmptyMask(mask) else { return nil }
+        return mask
     }
 
     nonisolated static let nothingSelectedText = "Nothing was selected. Try drawing around the subject again."

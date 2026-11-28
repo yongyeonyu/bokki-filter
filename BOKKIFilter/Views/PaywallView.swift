@@ -9,7 +9,11 @@ struct PaywallView: View {
     @State private var pressed: PurchaseButton?
     @State private var redeeming = false
 
-    private var starting: Bool { store.access != .expired }
+    /// The trial is offered only to someone who has never started it; an ended trial offers the unlock alone.
+    private var starting: Bool { store.access == .notStarted }
+    private var ended: Bool { store.access == .expired }
+    /// Before the App Store has answered: neither offer is shown yet, since either could be wrong.
+    private var checking: Bool { store.access == .unknown }
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -17,7 +21,7 @@ struct PaywallView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     BokkiMark(size: 84).padding(.top, 36)
-                    Text(starting ? "Save your filtered photos and videos" : "Your free trial has ended")
+                    Text(ended ? "Your free trial has ended" : "Save your filtered photos and videos")
                         .font(.system(.title, design: .rounded, weight: .bold))
                         .foregroundStyle(Style.ink)
                         .multilineTextAlignment(.center)
@@ -30,7 +34,7 @@ struct PaywallView: View {
                         .multilineTextAlignment(.center)
                         .padding(.top, 12)
                         .accessibilityIdentifier("bokki.filter.paywall.summary")
-                    if !starting {
+                    if ended {
                         Text("You can keep importing, previewing and adjusting looks.")
                             .font(.system(.footnote, design: .rounded))
                             .foregroundStyle(Style.faded)
@@ -74,13 +78,24 @@ struct PaywallView: View {
         }
         .task {
             store.errorMessage = nil
+            if checking { await store.refreshEntitlements() }
             if store.unlockProduct == nil, !store.loadingProducts { await store.loadProducts() }
         }
     }
 
     @ViewBuilder private var buttons: some View {
         VStack(spacing: 12) {
-            if store.loadingProducts && store.unlockProduct == nil {
+            if checking {
+                VStack(spacing: 8) {
+                    ProgressView().tint(Style.ink)
+                    Text("Checking…")
+                        .font(.system(.footnote, design: .rounded))
+                        .foregroundStyle(Style.faded)
+                }
+                .frame(minHeight: 58)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("bokki.filter.paywall.checking")
+            } else if store.loadingProducts && store.unlockProduct == nil {
                 ProgressView().tint(Style.ink).frame(minHeight: 58)
                     .accessibilityIdentifier("bokki.filter.paywall.loading")
             } else if store.unlockProduct == nil && store.trialProduct == nil {

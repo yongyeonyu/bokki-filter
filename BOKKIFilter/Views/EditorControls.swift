@@ -55,6 +55,8 @@ struct LookSign: View {
                     chip("Chart", isOn: model.usesColorReference, id: "bokki.filter.chart", value: model.usesColorReference ? "On" : "Off") {
                         model.toggleColorReference()
                     }
+                    .opacity(model.allows(.chart) ? 1 : 0.35)
+                    .accessibilityHint(model.allows(.chart) ? "" : "Part of PRO")
                 }
             }
             .padding(.top, 2)
@@ -299,6 +301,7 @@ struct LookSign: View {
                 }
                 .hoverEffect(.highlight)
                 .accessibilityLabel("Tune \(selectedLook.name)")
+                .accessibilityHint(model.allows(.colour) ? "" : "Part of PRO")
                 .accessibilityIdentifier("bokki.filter.tune")
             }
         }

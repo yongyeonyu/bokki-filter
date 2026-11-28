@@ -146,6 +146,21 @@ struct ColorReferenceTests {
         #expect(CameraColorReference.reference(in: added)?.appliedToPixels == true)
     }
 
+    @Test func aVideoReferenceThatCannotBeWrittenAgainIsDropped() throws {
+        let old = try Self.reference().quickTimeMetadataItem()
+        let other = AVMutableMetadataItem()
+        other.identifier = .quickTimeMetadataModel
+        other.value = "Phone" as NSString
+        other.dataType = kCMMetadataBaseDataType_UTF8 as String
+        let out = ColorReferences.videoMetadata(replacing: [other, old], active: ActiveColorReference(Self.reference()),
+                                                correctionApplied: true) { _ in throw CocoaError(.fileWriteUnknown) }
+        #expect(out.count == 1 && out.first?.identifier == .quickTimeMetadataModel)
+        #expect(CameraColorReference.reference(in: out) == nil, "the corrected pixels carry no 'not applied' reference")
+        let untouched = ColorReferences.videoMetadata(replacing: [other, old], active: ActiveColorReference(Self.reference()),
+                                                      correctionApplied: false) { _ in throw CocoaError(.fileWriteUnknown) }
+        #expect(untouched.count == 2, "without the correction nothing is rewritten")
+    }
+
     /// A movie made with a look but without the correction must not keep a reference that says "not applied"; one that
     /// says applied, or a movie whose pixels did not change, keeps it.
     @Test func aBakedMovieDropsAReferenceThatWasNotApplied() throws {

@@ -148,6 +148,31 @@ struct CustomLooksStoreTests {
         #expect(CameraLUTRecipe.recipe(forIdentifier: look.id) == nil)
     }
 
+    @Test func looksThatNoLongerReadAreCountedAndKept() throws {
+        let box = try sandbox()
+        defer { box.restore() }
+        let custom = try #require(UserLooks.createCustom(name: "Kept", recipe: CameraLUTRecipe(), light: .off))
+        var cube = "LUT_3D_SIZE 2\n"
+        for b in 0..<2 { for g in 0..<2 { for r in 0..<2 { cube += "\(r) \(g) \(b)\n" } } }
+        let first = box.root.appendingPathComponent("a.cube"), second = box.root.appendingPathComponent("b.cube")
+        try cube.write(to: first, atomically: true, encoding: .utf8)
+        try cube.write(to: second, atomically: true, encoding: .utf8)
+        let a = try UserLooks.importCube(from: first), b = try UserLooks.importCube(from: second)
+        #expect(UserLooks.loadImportedCounting().unreadable == 0)
+        // Both copies go (a restore without them, a damaged disk).
+        let folder = box.root.appendingPathComponent("ImportedLooks", isDirectory: true)
+        try FileManager.default.removeItem(at: folder.appendingPathComponent(a.id).appendingPathExtension("cube"))
+        try Data("not a cube".utf8).write(to: folder.appendingPathComponent(b.id).appendingPathExtension("cube"))
+        let loaded = UserLooks.loadImportedCounting()
+        #expect(loaded.looks.map(\.id) == [custom.id])
+        #expect(loaded.unreadable == 2)
+        #expect(UserLooks.unreadableText(loaded.unreadable) == "2 of your looks could not be read.")
+        #expect(UserLooks.unreadableText(1) == "1 of your looks could not be read." && UserLooks.unreadableText(0) == nil)
+        // The entries stay: a file that comes back reads again.
+        try cube.write(to: folder.appendingPathComponent(a.id).appendingPathExtension("cube"), atomically: true, encoding: .utf8)
+        #expect(UserLooks.loadImportedCounting().unreadable == 1)
+    }
+
     @Test func aBlankNameBecomesCustomAndALongOneIsCut() {
         #expect(UserLooks.customName("   ") == "Custom")
         #expect(UserLooks.customName(String(repeating: "x", count: 40)).count == 40, "as long as a city name may be")

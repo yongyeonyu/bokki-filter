@@ -59,6 +59,7 @@ struct GroupChips: View {
                 .contentShape(Rectangle())
         }
         .hoverEffect(.highlight)
+        .accessibilityValue(badge ? "New points" : "")
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

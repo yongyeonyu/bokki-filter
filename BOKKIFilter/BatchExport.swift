@@ -421,22 +421,56 @@ enum BatchExport {
     }
 
     /// A photo, as a single export and as a batch item: the same correction, size and encoder, so the same bytes.
+    /// The GPU is the app's only while it is on screen: the render waits until the app is back (unless the continued
+    /// background task holds it), and one the app left the screen during is made once more in the foreground.
     static func makePhoto(_ photo: FilterEngine.Photo, active: ActiveColorReference?, options: ItemOptions, engine: FilterEngine,
                           match: ToneMatch.Adjustment? = nil) async throws -> Made {
         try ExportFiles.requireRoom(forBytes: ExportFiles.photoBytesToReserve(sourceBytes: photo.info.data.count))
-        try Task.checkCancellation()
-        let made = try await engine.exportWithFacts(photo, look: options.look, intensity: options.intensity, usesFaces: options.usesFaces,
-                                          maxLongEdge: options.settings.photoLongEdge.pixels.map { Int($0) },
-                                          preCorrection: active?.correction(enabled: options.usesReference), reference: active,
-                                          match: match,
-                                          watermark: options.watermarked
-                                            ? Watermark.spec(lookName: options.look.name, properties: photo.info.properties) : nil,
-                                          light: options.light, cutout: options.cutout)
-        if Task.isCancelled {
-            ExportFiles.discard(made.url)
-            throw CancellationError()
+        let backgroundAllowed = BackgroundExport.isRunning
+        for attempt in 1...photoAttempts {
+            await waitUntilActive(allowBackground: attempt == 1 && backgroundAllowed)
+            try Task.checkCancellation()
+            let leftBefore = BackgroundEntries.shared.count
+            do {
+                let made = try await engine.exportWithFacts(photo, look: options.look, intensity: options.intensity, usesFaces: options.usesFaces,
+                                                  maxLongEdge: options.settings.photoLongEdge.pixels.map { Int($0) },
+                                                  preCorrection: active?.correction(enabled: options.usesReference), reference: active,
+                                                  match: match,
+                                                  watermark: options.watermarked
+                                                    ? Watermark.spec(lookName: options.look.name, properties: photo.info.properties) : nil,
+                                                  light: options.light, cutout: options.cutout)
+                if Task.isCancelled {
+                    ExportFiles.discard(made.url)
+                    throw CancellationError()
+                }
+                if retriesPhoto(attempt: attempt, wentToBackground: await leftScreen(since: leftBefore),
+                                backgroundAllowed: backgroundAllowed, failed: false) {
+                    ExportFiles.discard(made.url)
+                    continue
+                }
+                return Made(url: made.url, isSource: false, warnings: 0, facts: made.facts)
+            } catch where !(error is CancellationError) && !Task.isCancelled {
+                guard retriesPhoto(attempt: attempt, wentToBackground: await leftScreen(since: leftBefore),
+                                   backgroundAllowed: backgroundAllowed, failed: true) else { throw error }
+            }
         }
-        return Made(url: made.url, isSource: false, warnings: 0, facts: made.facts)
+        throw CancellationError()
+    }
+
+    /// A photo is made at most twice: once, and once more in the foreground when the app left the screen during the first.
+    static let photoAttempts = 2
+
+    /// Whether a photo render is made again: only when the app went to the background during it, and only for the first
+    /// attempt. A render that failed is made again; one that finished is made again unless the background was allowed (the
+    /// continued background task holds the GPU), since without it the GPU work may not have been done.
+    static func retriesPhoto(attempt: Int, wentToBackground: Bool, backgroundAllowed: Bool, failed: Bool) -> Bool {
+        attempt < photoAttempts && wentToBackground && (failed || !backgroundAllowed)
+    }
+
+    /// The app went to the background since `count` was read, or is there now.
+    private static func leftScreen(since count: Int) async -> Bool {
+        if BackgroundEntries.shared.count != count { return true }
+        return await UIApplication.shared.applicationState == .background
     }
 
     /// A movie, as a single export and as a batch item. A movie cut off by the phone locking starts again once the app is back.
@@ -662,4 +696,22 @@ final class KeptSources: @unchecked Sendable {
     }
 
     var count: Int { lock.withLock { files.count } }
+}
+
+/// How many times the app has gone to the background since it started; a render compares it before and after.
+final class BackgroundEntries: @unchecked Sendable {
+    static let shared = BackgroundEntries()
+
+    private let lock = NSLock()
+    private var entries = 0
+    private var observer: NSObjectProtocol?
+
+    private init() {
+        observer = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil,
+                                                          queue: nil) { [weak self] _ in self?.entered() }
+    }
+
+    var count: Int { lock.withLock { entries } }
+
+    private func entered() { lock.withLock { entries += 1 } }
 }

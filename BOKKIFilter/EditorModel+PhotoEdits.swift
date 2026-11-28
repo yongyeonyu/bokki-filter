@@ -43,8 +43,12 @@ extension EditorModel {
         strength = choice.strength
         usesFaces = choice.usesFaces
         light = choice.light
+        // A look deleted meanwhile is not put back (as when a project opens): the plain one takes its place. Before the looks
+        // are read there is nothing to tell a deleted look by, so the choice stays.
+        let gone = !looks.isEmpty && choice.lookID != plainLook.id && !looks.contains { $0.id == choice.lookID }
+        let lookID = gone ? plainLook.id : choice.lookID
         // A photo-only look does not suit a movie.
-        if video == nil || !CameraLUTPresets.isPhotoOnly(choice.lookID) { selected = choice.lookID }
+        if video == nil || !CameraLUTPresets.isPhotoOnly(lookID) { selected = lookID }
     }
 
     /// Another batch, or nothing, is open now: the photos' own edits belonged to the one before. What the batch shared comes

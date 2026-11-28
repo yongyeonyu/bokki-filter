@@ -52,10 +52,17 @@ export async function checkTransaction(env, id, fetcher = fetch) {
   if (!env.ASC_PRIVATE_KEY || !env.ASC_KEY_ID || !env.ASC_ISSUER_ID) return { ok: false, reason: "not configured" };
   const token = await appleToken(env);
   for (const host of [PRODUCTION, SANDBOX]) {
-    const response = await fetcher(`${host}/inApps/v1/transactions/${id}`, { headers: { Authorization: `Bearer ${token}` } });
-    if (response.status === 404) continue;
-    if (!response.ok) return { ok: false, reason: `apple ${response.status}` };
-    const info = jwsPayload((await response.json()).signedTransactionInfo);
+    // A network failure or an answer that can't be read is "can't tell now" (the caller's busy path), never a 500.
+    let response, answer;
+    try {
+      response = await fetcher(`${host}/inApps/v1/transactions/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+      if (response.status === 404) continue;
+      if (!response.ok) return { ok: false, reason: `apple ${response.status}` };
+      answer = await response.json();
+    } catch {
+      return { ok: false, reason: "network" };
+    }
+    const info = jwsPayload(answer?.signedTransactionInfo);
     if (!info || info.productId !== env.UNLOCK_PRODUCT_ID || info.bundleId !== env.BUNDLE_ID) return { ok: false, reason: "not the unlock" };
     if (info.revocationDate) return { ok: false, reason: "refunded" };
     return { ok: true, transactionId: id };

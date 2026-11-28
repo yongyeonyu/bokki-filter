@@ -44,11 +44,17 @@ extension EditorModel {
         light = .off
     }
 
-    /// The trial ran out or the unlock is gone while PRO screens are up.
+    /// PRO changed while a picture is open: when it is gone the PRO screens close and the chart correction goes off; when it
+    /// comes (bought, or read after the picture opened) the correction comes on.
     func accessLost() {
-        guard !store.hasPro else { return }
+        guard !store.hasPro else {
+            // Bought, or read after the picture opened: the chart correction comes on as it does with PRO.
+            if !usesColorReference, activeReference != nil { usesColorReference = true; referenceChanged() }
+            return
+        }
         showsLight = false
         showsCutout = false
         tuning = nil
+        if usesColorReference, activeReference != nil { usesColorReference = false; referenceChanged() }
     }
 }

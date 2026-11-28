@@ -37,6 +37,8 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 - 영상 트랙은 어디서나 `mainVideoTrack`(첫 켜진 영상 트랙, 없으면 첫 트랙) 하나로 고른다(정보·Log 판정·포스터·내보내기). 포스터는 첫 프레임 시각에서 뜬다. 내보내는 동안 200ms마다 writer 상태를 보고, writer가 혼자 실패하거나 취소되면 모든 파이프를 끝내 멈춘 채 기다리지 않는다(`Pipes.watch`).
 - 경고로 알리는 것: Dolby Vision이 HLG로 바뀜, 공간(MV-HEVC) 영상이 2D가 됨, H.264 10비트·HDR이 8비트가 됨, 4:2:2/4:4:4가 4:2:0으로 바뀜(H.264 포함), 복사하지 못한 트랙, 일부 프레임 필터 실패(프레임 3개까지는 경고, 그보다 많으면 저장 실패. 전체의 1%를 넘어도 실패지만 프레임이 100개 이상일 때만 본다: `VideoLimits.gradeVerdict`).
 
+- **2026-11-28 전체 리뷰**: 크기를 바꿔 저장하는 영상은 트랙 회전의 이동값을 새 크기에 맞춘다(`VideoFilter.resizedTransform`; 같은 크기는 원래 값 그대로). 저장은 원본 영상 끝(소리가 더 길면 그 끝)에서 세션을 닫는다(`sessionEnd`). 미리보기 합성을 만들지 못하면 저장해 두지 않고 "This look could not be shown on this video."를 띄우며 다음에 다시 만든다. 정보 줄은 파일 확장자(MP4·M4V·MOV). 사진에서 영상으로 넘어가면 사진의 누끼는 그 사진의 편집에 남기고 열린 누끼는 비운다. 영상 색 기준을 새로 쓰지 못하면 옛 "적용 안 됨" 표시를 지운다(두 번 보정 방지).
+
 ## 색 기준 (`ColorReference.swift`, 계약은 엔진의 `CameraColorReference`)
 
 - 사진: XMP 네임스페이스 `https://bokki.app/ns/colorreference/1.0/`, 접두사 `bokkicr`, 속성 `bokkicr:ColorReference`(JSON).
@@ -68,6 +70,8 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 - **코드(2026-11-26)**: 잠금을 푸는 코드는 `com.bokki.filter.unlock`의 **오퍼 코드**뿐이다. App Store Connect의 앱 프로모 코드는 무료 앱을 내려받게 할 뿐 인앱 상품을 풀지 않고, 인앱 상품 프로모 코드는 2026-03-26부터 새로 만들 수 없다. 두 구매 화면의 "Redeem Code"가 Apple의 코드 시트(`offerCodeRedemption`)를 열고, 닫히면 `Store.codeRedemptionEnded`가 권한을 다시 읽는다(앱 밖에서 등록한 것은 `Transaction.updates`와 다음 실행의 `currentEntitlements`가 반영한다). 복원은 이미 등록한 구매만 찾으므로, 못 찾으면 안내에 코드 입력을 덧붙인다(`Store.codeHint`). 앱 자체 코드나 우회 잠금 해제는 두지 않는다(지침 3.1.1).
 - `-BokkiAccess` 등 디버그 실행 인자는 `#if DEBUG` 안에만 있습니다.
 
+- **2026-11-28 전체 리뷰**: 조정값(레시피)이 있는 가져온 큐브(`user-<UUID>`)는 PRO(`ProLooks.isTunedImport`, 조정이 없거나 되돌리면 무료). 색 기준표 보정(Chart)도 PRO: 무료 사용자에게는 꺼진 채 열리고(`usesColorReference = allows(.chart)`), 칩은 흐리며 켜려 하면 "Colour chart correction is part of PRO." 한 줄(끄기는 언제나 됨). 무료 한 장 저장은 보정을 쓰면 워터마크 저장 대신 구매 화면(`freeWatermarkedSave(usesCorrection:)`). PRO가 생기거나 사라지면 `accessLost()`가 보정을 켜고 끈다. 구매 화면은 권한을 읽는 중(`.unknown`)이면 "Checking…"만 보이고 체험 안내를 띄우지 않는다. App Store 서명 시각은 그 답이 판정을 바꿀 수 있을 때만 묻는다(`Access.needsTrustedTime`).
+
 ## 저장 (`EditorModel+Export`, `ExportDelivery`, `ExportFiles`, `BackgroundExport`)
 
 - 내보내기마다 `export-<UUID>` 폴더. 취소·실패 시 지우고, 실행 중인 내보내기 폴더는 정리 대상에서 뺍니다.
@@ -81,6 +85,8 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 - 단축어의 룩 목록(`LookQuery.catalog`)은 프로세스에서 한 번만 읽어 둡니다. 실행하면 이 목록으로 룩 이름부터 확인하고(`isKnown`, 없으면 바로 "This look is not available any more."), 큐브는 저장 잠금과 구매 확인을 지난 뒤에 읽습니다.
 - 단축어 결과는 `export-intent-<UUID>` 폴더에 남겨 단축어 앱이 가져가게 합니다. 다음 단축어 실행이 만든 지 1시간(`ExportFiles.intentOutputLifetime`)이 지난 폴더를 지우고, 그 전이면 앱 시작 정리(`ExportFiles.removeAll`)가 지웁니다.
 - 단축어는 파일마다 따로 처리해(`BatchExport.run`) 성공한 것만 돌려주고, 일부가 실패하면 결과 대화(`ProvidesDialog`)로 "N of M files could not be filtered and are left out. <첫 이유>"를 알립니다(`failureNote`). 전부 성공하면 빈 대화입니다. 전부 실패하면 오류로 끝납니다. 단축어 앱이 이 대화를 실제로 보여 주는지는 실기기 확인 대기([todo.md](todo.md) 5.2).
+
+- **2026-11-28 전체 리뷰**: 한 장 저장도 앱이 앞에 올 때까지 기다린 뒤 그리고, 그리는 중 뒤로 가면 앞에서 한 번 다시 그린다(`BatchExport.retriesPhoto`, `photoAttempts` = 2). RAW를 Original로 저장할 때 RAW 현상값이 기본과 다르면 원본 DNG 대신 화면대로 현상한 사진을 저장한다(`FilterEngine.keepsRawFile`). Hexagon 블러도 가장자리를 붙잡은 그림을 읽어 테두리 칸이 비지 않는다. 룩을 지우면 묶음의 사진별 편집·공유 선택·누끼 레이어에서 그 룩을 Original로 바꾸고, 없는 룩을 가리키는 편집은 Original로 연다.
 
 ## 일괄 처리 (`BatchExport`, `BatchItem`, `ToneMeasure`)
 
@@ -105,6 +111,8 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 - 평균으로 맞추기(`.average`)는 첫 패스에서 모든 항목을 한 번씩 가져와 잽니다. 그때 받은 파일은 디스크 512MB까지 `KeptSources`에 두었다가 그 항목 차례에 그대로 쓰고(다시 받지 않음), 넘치는 것만 지웠다가 다시 받습니다. 끝나거나 멈추면 쓰지 않은 파일은 지웁니다(통계는 `matchStats`에 남음).
 - 미리보기의 Match colors: `.average`이고 일괄의 모든 항목 통계가 `matchStats`에 있을 때만 열린 항목에 평균 쪽 보정(`matchAdjustment`)을 보여 줍니다. 미리보기를 위해 새로 재지 않습니다. `.openItem`은 열린 항목에 변화가 없습니다. 열린 항목은 `batch[batchPosition]`입니다.
 - 디버그: `-BokkiDemoAlbum <Documents 안 폴더>`(없으면 그라디언트 JPEG 5장)와 `-BokkiDemoOpenAlbum`.
+
+- **2026-11-28 전체 리뷰(프로젝트)**: 새로 가져오면 진행 중인 프로젝트 저장을 멈춘다. 저장 중 읽지 못한 항목은 건너뛰고 개수와 첫 이유를 "Project saved" 옆에 알리며, 하나도 못 남겼을 때만 실패한다. 프로젝트의 룩이 지워졌으면 Original로 열고 "A look in this project was removed."를 알린다. 200개로 줄여 저장한 프로젝트(자동 저장 포함)는 `leftOut`을 남겨 열 때 알린다(없는 옛 파일도 열림). 같은 자동 저장 폴더에 다시 복사할 때는 먼저 지운다. 파일의 `rawBoost`는 슬라이더 범위로 자른다. 올가미는 거의 전부를 덮는 모델 마스크를 버리고 그린 고리를 쓴다. 읽지 못한 내 룩은 지우지 않고 실행 때 "N of your looks could not be read."로 알린다.
 
 ## 즐겨찾기 (`Favorites.swift`, `EditorModel+Favorites.swift`)
 
@@ -159,6 +167,9 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 - **편집 시작점**: 룩을 고른 채 열면 그 룩의 레시피(`startingRecipe`)와 마감(`UserFinish.starting`)에서 시작하고, 첫 변경(마감만 바꿔도)이 그 룩의 커스텀을 만든다. 아무 룩도 고르지 않고(Original) 열면 커스텀 슬롯을 비우고 아무것도 없는 상태에서 시작한다. 슬롯 자체를 고른 채 열면 그대로.
 - **마켓의 레시피**: 레시피 JSON 안의 `finish` 키에 마감을 담는다(`EditorModel.marketRecipe`/`marketLook`, 서버 `cleanFinish`; 범위·스타일 이름은 `Shared/recipe-ranges.json`의 `finish`·`styles`, 스타일 값 범위는 `stylize`; 스타일은 이름 또는 값 객체로 오고 서버 `cleanStyle`이 같은 범위로 자른다). 마감만 바꾼 룩도 올릴 수 있다. 미리보기는 사용자 사진만: 앱 샘플("Try a sample", `sampleItemIDs`)이 열려 있으면 공유를 막는다.
 - **아직 없는 것**: 승인된 룩을 앱에 넣는 `Scripts/community_pull.py`와 "User filters" 그룹.
+
+- **2026-11-28 전체 리뷰(마켓)**: 목록은 세대 번호로 새로고침·정렬 바꾸기 중 늦게 온 페이지를 버린다. 확정 거절(`purchaseUsed`·`notPaid`)된 구매 확인은 이번 실행에서 다시 보내지 않는다. 서버 쪽 변경(관리자 "보이기" 뒤 신고 초기화, 숨긴 룩 등록·승인 거부, 계정 생성 한도는 성공 뒤에만 셈, 신고한 사람에게는 그 룩·사진을 빼고 보여 줌, D1 다음 R2 삭제, 계정 삭제 때 다른 사람 포인트 기록의 id 지움, Apple 연결 오류는 503 busy)은 [community.md](community.md). 배포 전에는 적용되지 않는다.
+- **접근성(2026-11-28)**: 사진에 "Photo"/"Video" + 룩 이름 라벨, VoiceOver의 "Next item"/"Previous item"(묶음) 또는 "Next look"/"Previous look" 동작과 세 손가락 쓸기(`accessibilityScrollAction`). 구매 화면 아래 버튼은 각각 44pt이고 큰 글씨에서는 세로로 쌓인다.
 
 ## 첫 화면과 부분별 룩 (2026-11-20)
 

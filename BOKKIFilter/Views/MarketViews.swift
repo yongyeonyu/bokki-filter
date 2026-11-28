@@ -81,6 +81,7 @@ struct MarketView: View {
                         }
                     }
                     .accessibilityLabel("Your account")
+                    .accessibilityValue(model.market.me.map { "\($0.points.available) points" } ?? "")
                     .accessibilityIdentifier("bokki.filter.market.account")
                 }
             }

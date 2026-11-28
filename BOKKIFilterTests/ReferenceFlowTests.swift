@@ -62,13 +62,27 @@ private func photoFile(reference: CameraColorReference?, type: UTType = .jpeg) t
 
 @MainActor
 struct ColourPreviewTests {
-    private func makeModel(reference: CameraColorReference?) async throws -> EditorModel {
-        let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+    /// The chart correction is PRO (대표 2026-11-28): these models have it unless `pro` is false.
+    private func makeModel(reference: CameraColorReference?, pro: Bool = true) async throws -> EditorModel {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = Store(clock: { now }, floor: .memory(),
+                          entitlements: { Store.Entitlements(trialStart: nil, unlocked: pro) }, trustedTime: { nil })
+        await store.refreshEntitlements()
+        let model = EditorModel(store: store, defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
         model.looks = FilterEngine.loadLooks()
         var options = PhotoFixture.Options()
         options.reference = reference
         await model.open(try PhotoFixture.make(options))
         return model
+    }
+
+    @Test func withoutPROThePictureOpensUncorrectedAndTheChartSaysItIsPRO() async throws {
+        let model = try await makeModel(reference: PhotoFixture.sample, pro: false)
+        #expect(model.activeReference != nil && model.canCorrect)
+        #expect(!model.usesColorReference, "opens as it came")
+        model.toggleColorReference()
+        #expect(!model.usesColorReference)
+        #expect(model.status == EditorModel.ProTool.chart.notice)
     }
 
     @Test func theCorrectionChangesTheOriginalLooksPreviewOnlyWhenOn() async throws {
@@ -281,6 +295,8 @@ struct SavingTests {
         await model.open(items: [good, plain, broken].map { ImportedItem.file($0) })
         #expect(model.batch.count == 3)
         #expect(model.activeReference?.reference == PhotoFixture.sample)
+        // The save gate is open here but the store has no PRO, so the chart correction (PRO) is turned on by hand.
+        model.usesColorReference = true
         await model.save(to: .photos)
         #expect(saver.copies.count == 2)
         // The first reason comes after the count, e.g. "2 saved, 1 could not be saved (This file could not be read.)".

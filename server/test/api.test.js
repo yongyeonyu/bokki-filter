@@ -663,3 +663,123 @@ test("removing the photo, or the whole account, takes the stored photo away", as
   assert.equal((await call("DELETE", "/v1/me", { token: b.token })).status, 200);
   assert.equal(await env.PHOTOS.get(`avatars/${b.id}.bin`), null);
 });
+
+// MARK: Review fixes (2026-11-28)
+
+const grownAccount = async () => { const a = await newAccount(); await age(a.id, 2); return a; };
+
+test("after the admin shows a reported look or photo again, one more report does not hide it", async () => {
+  const maker = await newAccount();
+  const f = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: 1835235, recipe: { warmth: 0.011 } }) })).data;
+  for (let i = 0; i < 3; i++) await call("POST", `/v1/filters/${f.id}/report`, { token: (await grownAccount()).token, body: { reason: "spam" } });
+  assert.equal((await call("GET", `/v1/filters/${f.id}`)).status, 404, "hidden by three reports");
+  await call("POST", `/v1/admin/filters/${f.id}`, { token: ADMIN, body: { action: "show" } });
+  assert.equal((await db.prepare("SELECT reports FROM filters WHERE id = ?").bind(f.id).first()).reports, 0, "the reviewed reports are done with");
+  await call("POST", `/v1/filters/${f.id}/report`, { token: (await grownAccount()).token, body: { reason: "spam" } });
+  assert.equal((await call("GET", `/v1/filters/${f.id}`)).status, 200, "one new report is not three");
+
+  const owner = await newAccount();
+  const set = await call("PUT", "/v1/me/avatar", { token: owner.token, raw: jpeg(512, 512) });
+  for (let i = 0; i < 3; i++) await call("POST", `/v1/creators/${owner.id}/avatar/report`, { token: (await grownAccount()).token, body: { reason: "offensive" } });
+  assert.equal((await mf.fetch(set.data.avatar)).status, 404);
+  await call("POST", `/v1/admin/avatars/${owner.id}`, { token: ADMIN, body: { action: "show" } });
+  await call("POST", `/v1/creators/${owner.id}/avatar/report`, { token: (await grownAccount()).token, body: { reason: "offensive" } });
+  assert.equal((await mf.fetch(set.data.avatar)).status, 200, "the photo stays shown");
+});
+
+test("a hidden look can't be registered or approved, and the admin's list says it is hidden", async () => {
+  const a = await newAccount();
+  await db.prepare("UPDATE accounts SET paid = 1, paid_transaction = '2000000555' WHERE id = ?").bind(a.id).run();
+  await give(a.id, 400);
+  const hiddenLook = (await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ cityId: 1835553, recipe: { warmth: 0.012 } }) })).data;
+  await db.prepare("UPDATE filters SET hidden = 1 WHERE id = ?").bind(hiddenLook.id).run();
+  const refused = await call("POST", "/v1/registrations", { token: a.token, body: { filterId: hiddenLook.id, name: "Quiet Hill", country: "KR" } });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.data.error, "hidden");
+  assert.equal((await call("GET", "/v1/me", { token: a.token })).data.points.available, 400, "nothing taken");
+
+  const later = (await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ cityId: 1833747, recipe: { warmth: 0.012 } }) })).data;
+  const r = (await call("POST", "/v1/registrations", { token: a.token, body: { filterId: later.id, name: "Soft Harbor", country: "KR" } })).data;
+  // Reported into hiding while the request waits.
+  for (let i = 0; i < 3; i++) await call("POST", `/v1/filters/${later.id}/report`, { token: (await grownAccount()).token, body: { reason: "spam" } });
+  const listed = (await call("GET", "/v1/admin/registrations", { token: ADMIN })).data.registrations.find((x) => x.id === r.id);
+  assert.equal(listed.hidden, true);
+  assert.equal(listed.reports, 3);
+  const approve = await call("POST", `/v1/admin/registrations/${r.id}`, { token: ADMIN, body: { action: "approve" } });
+  assert.equal(approve.status, 409);
+  assert.equal(approve.data.error, "hidden");
+  assert.equal((await db.prepare("SELECT status FROM registrations WHERE id = ?").bind(r.id).first()).status, "pending");
+  await call("POST", `/v1/admin/filters/${later.id}`, { token: ADMIN, body: { action: "show" } });
+  assert.equal((await call("POST", `/v1/admin/registrations/${r.id}`, { token: ADMIN, body: { action: "approve" } })).status, 200, "shown again, it can be approved");
+});
+
+test("wrong or taken sign-ups from one place don't use up its accounts for the day", async () => {
+  const ip = "192.0.2.77";
+  await newAccount({ nickname: "Taken_Name" });
+  for (let i = 0; i < 6; i++) {
+    assert.equal((await call("POST", "/v1/accounts", { body: { country: "ZZ" }, ip })).status, 400);
+    assert.equal((await call("POST", "/v1/accounts", { body: { nickname: "sh1thead" }, ip })).status, 400);
+    assert.equal((await call("POST", "/v1/accounts", { body: { nickname: "taken_name" }, ip })).status, 409);
+  }
+  const made = await call("POST", "/v1/accounts", { body: { country: "KR" }, ip });
+  assert.equal(made.status, 201, JSON.stringify(made.data));
+  for (let i = 0; i < 4; i++) assert.equal((await call("POST", "/v1/accounts", { body: {}, ip })).status, 201);
+  assert.equal((await call("POST", "/v1/accounts", { body: {}, ip })).status, 429, "five made: the sixth is still turned away");
+});
+
+test("a look or photo someone reported stays gone for them after a reload, and only for them", async () => {
+  const maker = await newAccount();
+  await call("PUT", "/v1/me/avatar", { token: maker.token, raw: jpeg(512, 512) });
+  const f = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: 1835329, recipe: { warmth: 0.013 } }) })).data;
+  const g = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: 1835553, recipe: { warmth: 0.013 } }) })).data;
+  const reporter = await newAccount();
+  await call("POST", `/v1/filters/${f.id}/report`, { token: reporter.token, body: { reason: "spam" } });
+  await call("POST", `/v1/creators/${maker.id}/avatar/report`, { token: reporter.token, body: { reason: "offensive" } });
+  for (const sort of ["new", "popular"]) {
+    const mine = (await call("GET", `/v1/filters?sort=${sort}`, { token: reporter.token })).data.filters;
+    assert.ok(!mine.some((x) => x.id === f.id), `${sort}: the reported look is left out`);
+    const other = mine.find((x) => x.id === g.id);
+    assert.ok(other, `${sort}: the maker's other look is still there`);
+    assert.equal(other.creator.avatar, null, "without the reported photo");
+  }
+  const page = (await call("GET", `/v1/creators/${maker.id}`, { token: reporter.token })).data;
+  assert.ok(!page.filters.some((x) => x.id === f.id) && page.filters.some((x) => x.id === g.id));
+  assert.equal(page.creator.avatar, null);
+  const everyone = (await call("GET", "/v1/filters?sort=new")).data.filters.find((x) => x.id === f.id);
+  assert.ok(everyone && everyone.creator.avatar, "everyone else still sees the look and the photo");
+});
+
+test("a deleted account's id is gone from other people's points, which stay once each", async () => {
+  const maker = await newAccount();
+  const look = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: BUSAN, recipe: { warmth: 0.014 } }) })).data;
+  const fan = await grownAccount();
+  await give(fan.id, 200);
+  await call("PUT", `/v1/filters/${look.id}/like`, { token: fan.token });
+  assert.equal((await call("POST", `/v1/filters/${look.id}/use`, { token: fan.token })).status, 200);
+  // The fan's own look, got by a buyer: the buyer's purchase names the fan's filter.
+  const fanLook = (await call("POST", "/v1/filters", { token: fan.token, form: uploadForm({ cityId: DAEGU, recipe: { warmth: 0.014 } }) })).data;
+  const buyer = await newAccount();
+  await give(buyer.id, 200);
+  assert.equal((await call("POST", `/v1/filters/${fanLook.id}/use`, { token: buyer.token })).status, 200);
+  const before = await db.prepare("SELECT COUNT(*) AS n FROM points WHERE ref LIKE ?").bind(`%${fan.id}%`).first();
+  assert.ok(before.n >= 3, "like, sale and purchase all name the fan");
+  assert.equal((await call("DELETE", "/v1/me", { token: fan.token })).status, 200);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM points WHERE ref LIKE ?").bind(`%${fan.id}%`).first()).n, 0);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM points WHERE ref LIKE ?").bind(`%${fanLook.id}%`).first()).n, 0, "nor the fan's filter");
+  const makerMe = (await call("GET", "/v1/me", { token: maker.token })).data;
+  assert.equal(makerMe.points.available + makerMe.points.pending, 110, "the maker keeps the like and the sale");
+  assert.equal(makerMe.history.find((h) => h.kind === "sale").name, "Busan", "a sale still names the look");
+  const refs = (await db.prepare("SELECT ref FROM points WHERE account_id IN (?, ?)").bind(maker.id, buyer.id).all()).results.map((r) => r.ref);
+  assert.equal(new Set(refs).size, refs.length);
+  assert.ok(refs.filter((x) => x.includes("deleted-")).length >= 3);
+  assert.equal((await call("GET", "/v1/me", { token: buyer.token })).data.points.available, 0, "the buyer's spend stays");
+});
+
+test("an App Store that can't be reached is a busy answer, not a server error", async () => {
+  const { checkTransaction } = await import("../src/apple.js");
+  const key = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
+  const pem = `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey("pkcs8", key.privateKey))))}\n-----END PRIVATE KEY-----`;
+  const config = { ASC_PRIVATE_KEY: pem, ASC_KEY_ID: "K", ASC_ISSUER_ID: "I", BUNDLE_ID: "com.bokki.filter", UNLOCK_PRODUCT_ID: "com.bokki.filter.unlock" };
+  assert.deepEqual(await checkTransaction(config, "42", async () => { throw new TypeError("fetch failed"); }), { ok: false, reason: "network" });
+  assert.deepEqual(await checkTransaction(config, "42", async () => new Response("not json", { status: 200 })), { ok: false, reason: "network" });
+});

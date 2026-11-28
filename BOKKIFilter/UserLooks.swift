@@ -133,9 +133,15 @@ enum UserLooks {
     }
 
     /// The imported looks, in the order they came. A file that no longer reads is left out, not fatal.
-    static func loadImported(bases: [FilterLook] = []) -> [FilterLook] {
-        guard let folder else { return [] }
-        return entries.compactMap { entry in
+    static func loadImported(bases: [FilterLook] = []) -> [FilterLook] { loadImportedCounting(bases: bases).looks }
+
+    /// `loadImported`, and how many of the stored looks could not be read (a missing or damaged cube, an id this app did not
+    /// make), so the app can say so (`unreadableText`). Their entries stay: the person's data is not deleted behind their back,
+    /// and a file that comes back (an iCloud restore) reads again.
+    static func loadImportedCounting(bases: [FilterLook] = []) -> (looks: [FilterLook], unreadable: Int) {
+        let all = entries
+        guard let folder else { return ([], all.count) }
+        let looks: [FilterLook] = all.compactMap { entry in
             if entry.custom == true, isOurID(entry.id) {
                 return customFilterLook(id: entry.id, name: entry.name,
                                         base: entry.base.flatMap { id in id == slotBase ? nil : bases.first { $0.id == id } })
@@ -144,6 +150,13 @@ enum UserLooks {
                   let cube = try? parse(data, id: entry.id, name: entry.name) else { return nil }
             return FilterLook(id: entry.id, name: entry.name, group: groupName, cube: cube)
         }
+        return (looks, all.count - looks.count)
+    }
+
+    /// One line for looks of the person's own that did not load at launch; nil when all of them did.
+    static func unreadableText(_ count: Int) -> String? {
+        guard count > 0 else { return nil }
+        return count == 1 ? "1 of your looks could not be read." : "\(count) of your looks could not be read."
     }
 
     /// Reads a picked file, keeps a copy and returns the new look. Slow on a large cube: call it off the main thread.

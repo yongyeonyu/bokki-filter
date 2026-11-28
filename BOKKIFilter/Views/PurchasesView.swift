@@ -324,36 +324,53 @@ struct PurchasesView: View {
 
     private var footer: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 22) {
-                Button("Restore Purchases") {
-                    pressed = nil
-                    Task { await store.restore(); await reload() }
-                }
-                    .disabled(store.busy)
-                    .accessibilityIdentifier("bokki.filter.purchases.restore")
-                if store.access != .unlocked {
-                    Button("Redeem Code") {
-                        store.errorMessage = nil
-                        redeeming = true
-                    }
-                    .disabled(store.busy)
-                    .accessibilityIdentifier("bokki.filter.purchases.redeem")
-                }
-                Link("Manage", destination: URL(string: "https://apps.apple.com/account/billing")!)
-                    .accessibilityIdentifier("bokki.filter.purchases.manage")
+            // One row while it fits; at large text the controls stack.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 22) { storeControls }
+                VStack(spacing: 0) { storeControls }
             }
             .font(.system(.footnote, design: .rounded, weight: .semibold))
             .foregroundStyle(.white)
-            HStack(spacing: 16) {
-                Link("Privacy Policy", destination: AppLinks.privacy)
-                Link("Terms of Use", destination: AppLinks.terms)
-                Link("Support", destination: AppLinks.support)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) { legalLinks }
+                VStack(spacing: 0) { legalLinks }
             }
             .font(.system(.caption, design: .rounded))
             .foregroundStyle(Self.soft)
         }
         .frame(maxWidth: .infinity)
         .frame(minHeight: 44)
+    }
+
+    @ViewBuilder private var storeControls: some View {
+        Button("Restore Purchases") {
+            pressed = nil
+            Task { await store.restore(); await reload() }
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .disabled(store.busy)
+        .accessibilityIdentifier("bokki.filter.purchases.restore")
+        if store.access != .unlocked {
+            Button("Redeem Code") {
+                store.errorMessage = nil
+                redeeming = true
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .disabled(store.busy)
+            .accessibilityIdentifier("bokki.filter.purchases.redeem")
+        }
+        Link("Manage", destination: URL(string: "https://apps.apple.com/account/billing")!)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .accessibilityIdentifier("bokki.filter.purchases.manage")
+    }
+
+    @ViewBuilder private var legalLinks: some View {
+        Link("Privacy Policy", destination: AppLinks.privacy).frame(minHeight: 44).contentShape(Rectangle())
+        Link("Terms of Use", destination: AppLinks.terms).frame(minHeight: 44).contentShape(Rectangle())
+        Link("Support", destination: AppLinks.support).frame(minHeight: 44).contentShape(Rectangle())
     }
 
     private func reload() async {

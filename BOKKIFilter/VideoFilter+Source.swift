@@ -374,12 +374,35 @@ extension VideoFilter {
         let warnings: [String]
         /// When the movie was made, for a file whose own metadata does not say.
         let creationDate: Date?
+        /// Where the source ends: the later of its picture's end and the movie's length, so a sound that runs on past the
+        /// picture is not cut.
+        var sourceEnd: CMTime = .invalid
+        /// How long one frame of the picture lasts; invalid when the file does not say.
+        var frameDuration: CMTime = .invalid
 
         /// The tracks other than the picture that go through untouched.
         static let carriedTypes: [AVMediaType] = [.audio, .timecode, .metadata, .text, .subtitle, .closedCaption]
 
         /// A length in seconds that is a real number: an indefinite or invalid time (NaN, infinity) and a negative one are 0.
         static func finiteSeconds(_ seconds: Double) -> Double { seconds.isFinite ? max(seconds, 0) : 0 }
+
+        /// The later of the picture's end and the movie's length; a time that is not a real number is left out.
+        static func sourceEnd(videoEnd: CMTime, movieLength: CMTime) -> CMTime {
+            switch (videoEnd.isNumeric, movieLength.isNumeric) {
+            case (true, true): return max(videoEnd, movieLength)
+            case (true, false): return videoEnd
+            case (false, true): return movieLength
+            case (false, false): return .invalid
+            }
+        }
+
+        /// The file's shortest frame time, else one over the frame rate in the track's own time scale; invalid when neither is known.
+        static func frameDuration(minimum: CMTime, frameRate: Float, timescale: CMTimeScale) -> CMTime {
+            if minimum.isNumeric, minimum > .zero { return minimum }
+            guard frameRate.isFinite, frameRate > 0 else { return .invalid }
+            let scale = timescale > 0 ? timescale : 600
+            return CMTime(seconds: 1 / Double(frameRate), preferredTimescale: scale)
+        }
 
         /// About how many frames a track holds; 0 when the rate or the length is not a real number (never a crash).
         static func frameCount(frameRate: Double, seconds: Double) -> Int {
@@ -404,6 +427,7 @@ extension VideoFilter {
 
             let (size, transform, rate, frameRate) = try await track.load(.naturalSize, .preferredTransform, .estimatedDataRate, .nominalFrameRate)
             let (formats, segments, range, timescale) = try await track.load(.formatDescriptions, .segments, .timeRange, .naturalTimeScale)
+            let minFrameDuration = (try? await track.load(.minFrameDuration)) ?? .invalid
             let sourceColor = SourceColor(formats.first)
             let color = convertsToRec709 ? sourceColor.convertedToRec709 : sourceColor
             let firstFrame = segments.first { !$0.isEmpty }?.timeMapping.target.start ?? .zero
@@ -433,7 +457,9 @@ extension VideoFilter {
                         firstFrame: firstFrame, duration: duration,
                         movieTimeScale: assetDuration.timescale > 0 ? assetDuration.timescale : 0,
                         mediaTimeScale: timescale > 0 ? timescale : 0, estimatedBytes: bytes, warnings: warnings,
-                        creationDate: creationDate ?? nil)
+                        creationDate: creationDate ?? nil,
+                        sourceEnd: sourceEnd(videoEnd: range.end, movieLength: assetDuration),
+                        frameDuration: frameDuration(minimum: minFrameDuration, frameRate: frameRate, timescale: timescale))
         }
     }
 }

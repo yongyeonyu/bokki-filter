@@ -44,6 +44,8 @@ export const RULES = {
 };
 
 const REPORT_REASONS = new Set(["offensive", "sexual", "personal", "spam", "other"]);
+// What Apple's answer (src/apple.js) says for good: asking again with the same purchase won't change it.
+const DEFINITE_REFUSALS = new Set(["refunded", "unknown transaction", "not the unlock"]);
 const cities = new Map(cityFile.cities.map(([id, name, country]) => [id, { id, name, country }]));
 const bases = new Map(baseFile.looks.map((l) => [l.id, l]));
 const bundledNames = new Set(baseFile.looks.map((l) => l.name.toLowerCase()));
@@ -115,6 +117,12 @@ function constantTimeEqual(a, b) {
 }
 
 const bearer = (request) => (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+
+/** How many of `key` were counted today, counting nothing. */
+async function countToday(env, key) {
+  const row = await env.DB.prepare("SELECT count FROM limits WHERE key = ?").bind(`${key}:${Math.floor(now() / 86400)}`).first();
+  return row?.count ?? 0;
+}
 
 /** Counts one more of `key` today; false when that is over `limit`. */
 async function underLimit(env, key, limit) {
@@ -268,22 +276,27 @@ function checkNickname(text) {
 
 async function createAccount(request, env) {
   const input = await body(request);
-  const ip = request.headers.get("cf-connecting-ip") ?? "local";
-  const day = Math.floor(now() / 86400);
-  // The IP is kept only as a hash salted by the day, to count accounts; it can't be read back.
-  const key = await attestedKey(env, input.attest);
-  const limit = key && attestRequired(env) ? RULES.provenAccountsPerIPPerDay : RULES.accountsPerIPPerDay;
-  if (!(await underLimit(env, `account:${await sha256(`${env.IP_SALT ?? ""}:${day}:${ip}`)}`, limit))) {
-    fail(429, "tooMany", "Too many new accounts today. Try again tomorrow.");
-  }
+  // What the person typed is checked first: a wrong country, a nickname against the rules or one already taken is
+  // answered without counting toward the day's accounts or using up the device check.
   const country = checkCountry(input.country ?? "US");
   let nickname, isDefault = 1;
   if (input.nickname) {
     nickname = checkNickname(input.nickname);
     isDefault = 0;
-  } else {
-    nickname = await defaultNickname(env);
+    if (await env.DB.prepare("SELECT 1 FROM accounts WHERE nickname_key = ?").bind(nicknameKey(nickname)).first()) fail(409, "taken", MESSAGES.taken);
   }
+  const ip = request.headers.get("cf-connecting-ip") ?? "local";
+  const day = Math.floor(now() / 86400);
+  // The IP is kept only as a hash salted by the day, to count accounts; it can't be read back. Only accounts made count.
+  const ipKey = `account:${await sha256(`${env.IP_SALT ?? ""}:${day}:${ip}`)}`;
+  const made = await countToday(env, ipKey);
+  const tooMany = () => fail(429, "tooMany", "Too many new accounts today. Try again tomorrow.");
+  // Past even the proven room, the attestation is not looked at, so its claim is not spent on a refusal.
+  if (made >= (attestRequired(env) ? RULES.provenAccountsPerIPPerDay : RULES.accountsPerIPPerDay)) tooMany();
+  const key = await attestedKey(env, input.attest);
+  const limit = key && attestRequired(env) ? RULES.provenAccountsPerIPPerDay : RULES.accountsPerIPPerDay;
+  if (made >= limit) tooMany();
+  if (!nickname) nickname = await defaultNickname(env);
   const token = randomHex(32);
   const id = randomHex(12);
   const t = now();
@@ -296,6 +309,12 @@ async function createAccount(request, env) {
   } catch (e) {
     if (String(e).includes("UNIQUE")) fail(409, "taken", MESSAGES.taken);
     throw e;
+  }
+  // Counted now that it is made. Several at once can all pass the look above: the count is one statement, and an account
+  // past the day's room is taken back out.
+  if (!(await underLimit(env, ipKey, limit))) {
+    await env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(id).run();
+    tooMany();
   }
   const attested = !!key && (await keepKey(env, id, key));
   await count(env, "account", attested);
@@ -387,13 +406,22 @@ async function updateMe(request, env) {
 async function deleteMe(request, env) {
   const a = await account(request, env);
   const filters = await env.DB.prepare("SELECT id FROM filters WHERE account_id = ?").bind(a.id).all();
-  for (const f of filters.results) await deletePhotos(env, f.id);
-  await env.PHOTOS.delete(avatarObject(a.id));
   // Other people's filters this account liked, used or reported lose those counts.
   const touched = await env.DB.prepare(
     `SELECT filter_id FROM likes WHERE account_id = ?1 UNION SELECT filter_id FROM uses WHERE account_id = ?1 UNION SELECT filter_id FROM reports WHERE account_id = ?1`,
   ).bind(a.id).all();
   await env.DB.batch([
+    // Other people's points name this account in their ref (maker:actor for a like or a get, filter:buyer for a sale or a
+    // purchase): the id is swapped for "deleted-" and a random part, which keeps each ref one of a kind (UNIQUE(kind, ref)).
+    // A sale keeps its filter id, so the maker's history still names the look.
+    env.DB.prepare(
+      `UPDATE points SET ref = substr(ref, 1, length(ref) - 24) || 'deleted-' || lower(hex(randomblob(8)))
+       WHERE account_id != ?1 AND kind IN ('like', 'use', 'sale') AND length(ref) > 24 AND substr(ref, -25) = ':' || ?1`,
+    ).bind(a.id),
+    env.DB.prepare(
+      `UPDATE points SET ref = 'deleted-' || lower(hex(randomblob(8))) || substr(ref, 25)
+       WHERE account_id != ?1 AND kind IN ('purchase', 'sale') AND substr(ref, 1, 24) IN (SELECT id FROM filters WHERE account_id = ?1)`,
+    ).bind(a.id),
     ...["likes", "uses", "reports"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE account_id = ?1 OR filter_id IN (SELECT id FROM filters WHERE account_id = ?1)`).bind(a.id)),
     ...touched.results.map((t) => recount(env, t.filter_id)),
     // A request still open ends with the account; one the admin approved or shipped stays, without the nickname.
@@ -403,9 +431,18 @@ async function deleteMe(request, env) {
     env.DB.prepare("DELETE FROM points WHERE account_id = ?").bind(a.id),
     env.DB.prepare("DELETE FROM unlocks WHERE account_id = ?").bind(a.id),
     env.DB.prepare("DELETE FROM attest_keys WHERE account_id = ?").bind(a.id),
+    env.DB.prepare("DELETE FROM blocks WHERE account_id = ?1 OR blocked_id = ?1").bind(a.id),
     env.DB.prepare("DELETE FROM filters WHERE account_id = ?").bind(a.id),
     env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(a.id),
   ]);
+  // The records go first, then the stored photos: a failed batch leaves nothing half gone, and a photo with no record is
+  // never served (every read checks D1 first).
+  try {
+    for (const f of filters.results) await deletePhotos(env, f.id);
+    await env.PHOTOS.delete(avatarObject(a.id));
+  } catch (e) {
+    console.log("photos of a deleted account not removed:", e.message);
+  }
   return json({ deleted: true });
 }
 
@@ -413,7 +450,12 @@ async function confirmPaid(request, env) {
   const a = await account(request, env);
   const input = await body(request);
   const result = await confirmUnlock(env, input.signedTransaction);
-  if (!result.ok) fail(result.reason === "not configured" ? 503 : 403, "notPaid", "The unlock could not be confirmed with the App Store.");
+  // A definite no is notPaid (the app stops sending that purchase); anything else (Apple busy or unreachable, no key set
+  // up) is busy, to try again later.
+  if (!result.ok) {
+    if (DEFINITE_REFUSALS.has(result.reason)) fail(403, "notPaid", "The unlock could not be confirmed with the App Store.");
+    fail(503, "busy", "The App Store can't be reached right now. Try again in a moment.");
+  }
   // One purchase opens a few accounts (a reinstall, a new phone), not any number. One statement counts and writes, so
   // several at once cannot all pass the count.
   const marked = await env.DB.prepare(
@@ -491,12 +533,15 @@ async function listFilters(request, env, url) {
     : `(f.likes + f.uses + ? * ((SELECT COUNT(*) FROM likes l WHERE l.filter_id = f.id AND l.created_at >= ?)
          + (SELECT COUNT(*) FROM uses u WHERE u.filter_id = f.id AND u.created_at >= ?))) DESC, f.created_at DESC, f.id`;
   const binds = sort === "new" ? [] : [RULES.recentWeight, recent, recent];
-  // A person's blocks hold on every list, whatever nickname the blocked account takes.
-  const blocked = viewer ? "AND f.account_id NOT IN (SELECT blocked_id FROM blocks WHERE account_id = ?)" : "";
+  // A person's blocks hold on every list, whatever nickname the blocked account takes; a look they reported stays gone for
+  // them, as it went from their screen when they reported it.
+  const blocked = viewer
+    ? "AND f.account_id NOT IN (SELECT blocked_id FROM blocks WHERE account_id = ?) AND f.id NOT IN (SELECT filter_id FROM reports WHERE account_id = ?)"
+    : "";
   const rows = await env.DB.prepare(
     `SELECT f.*, a.nickname, a.country AS creator_country, a.staff AS creator_staff, a.avatar_version AS creator_avatar, a.avatar_hidden AS creator_avatar_hidden FROM filters f JOIN accounts a ON a.id = f.account_id
      WHERE f.hidden = 0 AND a.banned = 0 ${blocked} ORDER BY ${order} LIMIT ? OFFSET ?`,
-  ).bind(...(viewer ? [viewer.id] : []), ...binds, RULES.pageSize + 1, offset).all();
+  ).bind(...(viewer ? [viewer.id, viewer.id] : []), ...binds, RULES.pageSize + 1, offset).all();
   const page = rows.results.slice(0, RULES.pageSize);
   let liked = new Set();
   if (page.length && viewer) {
@@ -505,11 +550,24 @@ async function listFilters(request, env, url) {
     liked = new Set(marks.results.map((m) => m.filter_id));
   }
   const owned = await ownedOf(env, viewer, page);
+  const unseen = await reportedAvatars(env, viewer, page.map((f) => f.account_id));
   return json({
-    filters: page.map((f) => ({ ...summary(f, creatorOf(f)), liked: liked.has(f.id), owned: owned.has(f.id) })),
+    filters: page.map((f) => ({ ...summary(f, creatorFor(f, unseen)), liked: liked.has(f.id), owned: owned.has(f.id) })),
     next: rows.results.length > RULES.pageSize ? String(offset + RULES.pageSize) : null,
   });
 }
+
+/** The makers among `ids` whose profile photo the viewer reported: it stays gone for them, as it went when they reported. */
+async function reportedAvatars(env, viewer, ids) {
+  const unique = [...new Set(ids)];
+  if (!viewer || !unique.length) return new Set();
+  const rows = await env.DB.prepare(`SELECT owner_id FROM avatar_reports WHERE account_id = ? AND owner_id IN (${unique.map(() => "?").join(",")})`)
+    .bind(viewer.id, ...unique).all();
+  return new Set(rows.results.map((r) => r.owner_id));
+}
+
+/** `creatorOf(f)`, without the photo when the viewer reported it. */
+const creatorFor = (f, unseen) => (unseen.has(f.account_id) ? { ...creatorOf(f), avatar: null } : creatorOf(f));
 
 /** The looks among `filters` the viewer can get again without paying: their own, and the ones they got before. */
 async function ownedOf(env, viewer, filters) {
@@ -531,6 +589,14 @@ async function creatorPage(request, env, id) {
   const token = bearer(request);
   const viewer = /^[0-9a-f]{64}$/.test(token)
     ? await env.DB.prepare("SELECT id FROM accounts WHERE token_hash = ?").bind(await sha256(token)).first() : null;
+  if (viewer && rows.results.length) {
+    // As on the lists: the looks this viewer reported stay gone for them.
+    const reported = await env.DB.prepare(`SELECT filter_id FROM reports WHERE account_id = ? AND filter_id IN (${rows.results.map(() => "?").join(",")})`)
+      .bind(viewer.id, ...rows.results.map((f) => f.id)).all();
+    const gone = new Set(reported.results.map((r) => r.filter_id));
+    rows.results = rows.results.filter((f) => !gone.has(f.id));
+  }
+  const unseen = await reportedAvatars(env, viewer, [maker.id]);
   let liked = new Set();
   if (rows.results.length && viewer) {
     const marks = await env.DB.prepare(`SELECT filter_id FROM likes WHERE account_id = ? AND filter_id IN (${rows.results.map(() => "?").join(",")})`)
@@ -539,8 +605,8 @@ async function creatorPage(request, env, id) {
   }
   const owned = await ownedOf(env, viewer, rows.results);
   return json({
-    creator: { id: maker.id, nickname: maker.nickname, country: maker.country, avatar: creatorAvatar(maker) },
-    filters: rows.results.map((f) => ({ ...summary(f, creatorOf(f)), liked: liked.has(f.id), owned: owned.has(f.id) })),
+    creator: { id: maker.id, nickname: maker.nickname, country: maker.country, avatar: unseen.has(maker.id) ? null : creatorAvatar(maker) },
+    filters: rows.results.map((f) => ({ ...summary(f, creatorFor(f, unseen)), liked: liked.has(f.id), owned: owned.has(f.id) })),
   });
 }
 
@@ -669,7 +735,6 @@ async function deleteFilter(request, env, id) {
   if (!f) fail(404, "notFound", "That filter is gone.");
   // A request still waiting is given its points back.
   const open = await env.DB.prepare("SELECT id FROM registrations WHERE filter_id = ? AND status IN ('pending', 'needs_rename')").bind(id).all();
-  await deletePhotos(env, id);
   await env.DB.batch([
     ...open.results.map((r) => refund(env, a.id, r.id)),
     ...["likes", "uses", "reports"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE filter_id = ?`).bind(id)),
@@ -677,6 +742,8 @@ async function deleteFilter(request, env, id) {
     env.DB.prepare("DELETE FROM registrations WHERE filter_id = ? AND status NOT IN ('approved', 'shipped')").bind(id),
     env.DB.prepare("DELETE FROM filters WHERE id = ?").bind(id),
   ]);
+  // After the records, as for a deleted account: the photos of a filter that is gone are never served.
+  await deletePhotos(env, id).catch((e) => console.log("photos of a deleted filter not removed:", e.message));
   return json({ deleted: true });
 }
 
@@ -931,10 +998,12 @@ async function register(request, env) {
   const country = checkCountry(input.country);
   const f = await env.DB.prepare("SELECT * FROM filters WHERE id = ? AND account_id = ?").bind(input.filterId ?? "", a.id).first();
   if (!f) fail(404, "notFound", "That filter is gone.");
+  // A look hidden by reports or by the admin can't go toward the app until the admin shows it again.
+  if (f.hidden) fail(409, "hidden", "That look is hidden while it is reviewed, so it can't be registered now.");
   // The purchase must still stand (a refund takes the market's paid side away).
   const standing = await checkTransaction(env, a.paid_transaction);
   if (!standing.ok) {
-    if (standing.reason === "refunded" || standing.reason === "unknown transaction" || standing.reason === "not the unlock") {
+    if (DEFINITE_REFUSALS.has(standing.reason)) {
       await env.DB.prepare("UPDATE accounts SET paid = 0 WHERE id = ?").bind(a.id).run();
       fail(403, "notPaid", "Registering a filter is for people who bought BOKKI Filter.");
     }
@@ -988,8 +1057,7 @@ async function adminRoute(request, env, url, parts) {
   if (what === "registrations" && method === "GET" && !id) {
     const status = url.searchParams.get("status") ?? "pending";
     const rows = await env.DB.prepare(
-      `SELECT r.*, (SELECT likes FROM filters WHERE id = r.filter_id) AS likes, (SELECT uses FROM filters WHERE id = r.filter_id) AS uses
-       FROM registrations r WHERE r.status = ? ORDER BY r.created_at LIMIT 200`,
+      `SELECT r.*, f.likes, f.uses, f.hidden, f.reports FROM registrations r LEFT JOIN filters f ON f.id = r.filter_id WHERE r.status = ? ORDER BY r.created_at LIMIT 200`,
     ).bind(status).all();
     const out = [];
     for (const r of rows.results) {
@@ -998,7 +1066,7 @@ async function adminRoute(request, env, url, parts) {
       else if (await env.DB.prepare("SELECT 1 FROM registrations WHERE lower(name) = lower(?) AND id != ? AND status IN ('pending', 'approved', 'shipped')").bind(r.name, r.id).first()) {
         duplicate = "another request or an approved filter has this name";
       }
-      out.push({ ...registrationOut(r), city: r.city, baseId: r.base_id, recipe: JSON.parse(r.recipe), likes: r.likes ?? 0, uses: r.uses ?? 0, nickname: r.creator ?? "(account deleted)", duplicate });
+      out.push({ ...registrationOut(r), city: r.city, baseId: r.base_id, recipe: JSON.parse(r.recipe), likes: r.likes ?? 0, uses: r.uses ?? 0, hidden: !!r.hidden, reports: r.reports ?? 0, nickname: r.creator ?? "(account deleted)", duplicate });
     }
     return json({ registrations: out });
   }
@@ -1010,6 +1078,8 @@ async function adminRoute(request, env, url, parts) {
     const t = now();
     if (input.action === "approve") {
       if (r.status !== "pending") fail(409, "state", "Only a waiting request can be approved.");
+      const market = await env.DB.prepare("SELECT hidden FROM filters WHERE id = ?").bind(r.filter_id ?? "").first();
+      if (market?.hidden) fail(409, "hidden", "The look is hidden on the market. Show it again first, or turn the request down.");
       await env.DB.batch([
         env.DB.prepare("UPDATE registrations SET status = 'approved', note = ?, updated_at = ? WHERE id = ?").bind(note, t, id),
         // The market copy takes the registered name: "U_MO_C · Daegu" becomes "U_MO_C · Hwarang".
@@ -1054,7 +1124,15 @@ async function adminRoute(request, env, url, parts) {
   if (what === "filters" && id && method === "POST") {
     const input = await body(request);
     if (!["hide", "show"].includes(input.action)) fail(400, "action", "hide or show");
-    await env.DB.prepare("UPDATE filters SET hidden = ? WHERE id = ?").bind(input.action === "hide" ? 2 : 0, id).run();
+    if (input.action === "hide") {
+      await env.DB.prepare("UPDATE filters SET hidden = 2 WHERE id = ?").bind(id).run();
+    } else {
+      // Shown after a look: the reports it was hidden for are done with, so it takes three new ones to hide it again.
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM reports WHERE filter_id = ?").bind(id),
+        env.DB.prepare("UPDATE filters SET hidden = 0, reports = 0 WHERE id = ?").bind(id),
+      ]);
+    }
     return json({ ok: true });
   }
   if (what === "accounts" && id && method === "POST") {
@@ -1083,8 +1161,14 @@ async function adminRoute(request, env, url, parts) {
         env.DB.prepare("UPDATE accounts SET avatar_version = NULL, avatar_hidden = 0, avatar_reports = 0 WHERE id = ?").bind(id),
         env.DB.prepare("DELETE FROM avatar_reports WHERE owner_id = ?").bind(id),
       ]);
-    } else if (["hide", "show"].includes(input.action)) {
-      await env.DB.prepare("UPDATE accounts SET avatar_hidden = ? WHERE id = ?").bind(input.action === "hide" ? 2 : 0, id).run();
+    } else if (input.action === "hide") {
+      await env.DB.prepare("UPDATE accounts SET avatar_hidden = 2 WHERE id = ?").bind(id).run();
+    } else if (input.action === "show") {
+      // As for a look: the reports are done with once the admin has looked.
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM avatar_reports WHERE owner_id = ?").bind(id),
+        env.DB.prepare("UPDATE accounts SET avatar_hidden = 0, avatar_reports = 0 WHERE id = ?").bind(id),
+      ]);
     } else fail(400, "action", "hide, show or remove");
     return json({ ok: true });
   }

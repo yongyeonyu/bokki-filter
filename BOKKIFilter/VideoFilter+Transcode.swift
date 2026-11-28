@@ -20,6 +20,38 @@ extension VideoFilter {
         return items + [item]
     }
 
+    // MARK: Orientation
+
+    /// The track's turn for a frame resized to `outputSize`: the quarter turn or mirror of the source's `transform` (signs
+    /// only, as `VideoBlur.uprightTurn` reads it), moved so the turned frame starts at (0, 0) again. The source's own move
+    /// matches its own size, so a resized portrait frame would otherwise be shown off its place. Anything other than a quarter
+    /// turn or mirror keeps its turn as it is and is only moved.
+    static func resizedTransform(_ transform: CGAffineTransform, outputSize: CGSize) -> CGAffineTransform {
+        func sign(_ value: CGFloat) -> CGFloat { value > 0.001 ? 1 : value < -0.001 ? -1 : 0 }
+        let a = sign(transform.a), b = sign(transform.b), c = sign(transform.c), d = sign(transform.d)
+        let straight = a != 0 && d != 0 && b == 0 && c == 0
+        let quarter = a == 0 && d == 0 && b != 0 && c != 0
+        var turn = straight || quarter ? CGAffineTransform(a: a, b: b, c: c, d: d, tx: 0, ty: 0)
+            : CGAffineTransform(a: transform.a, b: transform.b, c: transform.c, d: transform.d, tx: 0, ty: 0)
+        let turned = CGRect(origin: .zero, size: outputSize).applying(turn)
+        guard turned.minX.isFinite, turned.minY.isFinite else { return transform }
+        turn.tx = -turned.minX
+        turn.ty = -turned.minY
+        return turn
+    }
+
+    /// Where the written movie ends: the source's end, or the end of the last frame when that is later. Nil when neither is a
+    /// real time, and the writer is left to decide.
+    static func sessionEnd(sourceEnd: CMTime, lastFrame: CMTime, frameDuration: CMTime) -> CMTime? {
+        let frameEnd = lastFrame.isNumeric && frameDuration.isNumeric && frameDuration > .zero ? lastFrame + frameDuration : CMTime.invalid
+        switch (sourceEnd.isNumeric && sourceEnd > .zero, frameEnd.isNumeric) {
+        case (true, true): return max(sourceEnd, frameEnd)
+        case (true, false): return sourceEnd
+        case (false, true): return frameEnd
+        case (false, false): return nil
+        }
+    }
+
     // MARK: Transcode
 
     /// Reads the source, grades and resizes the picture, writes it with everything else carried over as it was.
@@ -47,7 +79,8 @@ extension VideoFilter {
         let accepted = settings.first { writer.canApply(outputSettings: $0, forMediaType: .video) } ?? settings[settings.count - 1]
         let videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: accepted)
         videoIn.expectsMediaDataInRealTime = false
-        videoIn.transform = plan.transform
+        // Through as it is, the source's own turn exactly; at a new size its move is set for that size.
+        videoIn.transform = plan.size == plan.outputSize ? plan.transform : resizedTransform(plan.transform, outputSize: plan.outputSize)
         if plan.mediaTimeScale > 0 { videoIn.mediaTimeScale = plan.mediaTimeScale }
         videoIn.languageCode = plan.video.language
         videoIn.extendedLanguageTag = plan.video.languageTag
@@ -147,6 +180,10 @@ extension VideoFilter {
             reader.cancelReading()
             writer.cancelWriting()
             throw ExportError.lookFailed
+        }
+        // The last frame lasts until the source's end (or its own frame time when later), not however long the writer guesses.
+        if let end = sessionEnd(sourceEnd: plan.sourceEnd, lastFrame: loop.lastTime, frameDuration: plan.frameDuration) {
+            writer.endSession(atSourceTime: end)
         }
         await writer.finishWriting()
         guard writer.status == .completed else { throw failure(writer.error) }

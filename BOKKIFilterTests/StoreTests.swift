@@ -242,6 +242,43 @@ struct StoreClockTests {
         #expect(store.access == .unlocked)
         #expect(await asked.value == 0)
     }
+
+    /// The App Store's time is asked for (it can bring up a sign-in) only when it could change the answer.
+    @Test func aTrustedTimeIsWantedOnlyWhenItCouldChangeTheAnswer() {
+        let end = start.addingTimeInterval(Access.trialLength)
+        let setBack = start.addingTimeInterval(-365 * 86_400)
+        // Mid-trial with the clock set back: yes.
+        #expect(Access.needsTrustedTime(trialStart: start, unlocked: false, clock: setBack, floor: start.addingTimeInterval(86_400)))
+        // A right clock: no.
+        #expect(!Access.needsTrustedTime(trialStart: start, unlocked: false, clock: start.addingTimeInterval(86_400),
+                                         floor: start.addingTimeInterval(86_400)))
+        // Never started: not started whatever the time.
+        #expect(!Access.needsTrustedTime(trialStart: nil, unlocked: false, clock: setBack, floor: start))
+        // Unlocked: nothing to decide.
+        #expect(!Access.needsTrustedTime(trialStart: start, unlocked: true, clock: setBack, floor: start))
+        // The trial had ended by the floor: it stays over.
+        #expect(!Access.needsTrustedTime(trialStart: start, unlocked: false, clock: setBack, floor: end))
+        #expect(!Access.needsTrustedTime(trialStart: start, unlocked: false, clock: setBack, floor: end.addingTimeInterval(86_400)))
+        // A second before the end it could still be running.
+        #expect(Access.needsTrustedTime(trialStart: start, unlocked: false, clock: setBack, floor: end.addingTimeInterval(-1)))
+    }
+
+    @Test func noTrialOrAnEndedOneNeverTriggersAnAsk() async {
+        let asked = Counter()
+        let start = self.start
+        let setBack = start.addingTimeInterval(-365 * 86_400)
+        let fresh = Store(clock: { setBack }, floor: .memory(start),
+                          entitlements: { Store.Entitlements(trialStart: nil, unlocked: false) },
+                          trustedTime: { _ = await asked.next(); return nil })
+        #expect(await fresh.allowsExport() == false)
+        #expect(fresh.access == .notStarted)
+        let ended = Store(clock: { setBack }, floor: .memory(start.addingTimeInterval(30 * 86_400)),
+                          entitlements: { Store.Entitlements(trialStart: start, unlocked: false) },
+                          trustedTime: { _ = await asked.next(); return nil })
+        #expect(await ended.allowsExport() == false)
+        #expect(ended.access == .expired)
+        #expect(await asked.value == 0)
+    }
 }
 
 final class TestClock: @unchecked Sendable {

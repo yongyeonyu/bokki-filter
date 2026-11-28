@@ -1081,6 +1081,13 @@ struct CutoutSpeedTests {
         #expect(!EditorModel.isUnusableShare(0.001) && !EditorModel.isUnusableShare(0.99) && EditorModel.isUnusableShare(.nan))
     }
 
+    @Test func theLassoDropsAModelMaskOfNearlyEverything() throws {
+        #expect(EditorModel.usableModelMask(nil) == nil)
+        #expect(EditorModel.usableModelMask(try Self.uniform(grey: 255)) == nil, "everything chosen: the drawn loop wins")
+        #expect(EditorModel.usableModelMask(try Self.uniform(grey: 2)) == nil, "a faint wash: the drawn loop wins")
+        #expect(EditorModel.usableModelMask(try Self.uniform(grey: 255, blackRows: 4)) != nil, "a real answer is kept")
+    }
+
     @Test func theLineBetweenTheLayersGoesRoundTheChosenPartTopLeftFirst() throws {
         // A white box high on the left of a 400×300 mask: 10…40 % across, 10…30 % down.
         let context = try #require(CGContext(data: nil, width: 400, height: 300, bitsPerComponent: 8, bytesPerRow: 400,

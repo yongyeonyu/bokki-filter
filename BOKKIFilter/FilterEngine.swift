@@ -511,7 +511,7 @@ actor FilterEngine {
         let data: Data
         var facts: ExportFacts
         let matches = match.map { !$0.isIdentity } ?? false
-        if isOriginal, preCorrection == nil, !matches, !resizes, watermark == nil, light.isEmpty {
+        if isOriginal, Self.keepsRawFile(photo.rawDevelop), preCorrection == nil, !matches, !resizes, watermark == nil, light.isEmpty {
             data = info.data
             url = try ExportFiles.makeURL(look: look.name, extension: Self.originalExtension(for: info))
             facts = ExportFacts(kind: .photo, format: ExportFacts.photoName(info.format), bitDepth: info.bitDepth > 0 ? info.bitDepth : 8,
@@ -552,6 +552,13 @@ actor FilterEngine {
         facts.sourceBytes = Int64(info.data.count)
         facts.outputBytes = Int64(data.count)
         return PhotoExport(url: url, facts: facts)
+    }
+
+    /// Whether an untouched save may hand back the file itself: not for a RAW developed with other values than it opens with,
+    /// since the picture on screen is that development (대표 2026-11-28). Any photo that is not RAW (nil) may.
+    nonisolated static func keepsRawFile(_ develop: RawDevelopParams?) -> Bool {
+        guard let develop else { return true }
+        return develop.clamped == RawDevelopParams.standard.clamped
     }
 
     static func flattenedOnWhite(_ image: CIImage) -> CIImage {

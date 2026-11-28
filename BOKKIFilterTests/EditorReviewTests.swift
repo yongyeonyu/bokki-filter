@@ -247,8 +247,10 @@ struct EditorReviewTests {
     @Test func theSignedTimeIsAskedForOncePerRunNotAtEveryRefresh() async {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let asked = Counter()
+        // A trial whose end is after the floor: only then can the signed time change the answer.
+        let start = now.addingTimeInterval(28 * 86_400)
         let store = Store(clock: { now }, floor: floorInFuture(clock: now),
-                          entitlements: { Store.Entitlements(trialStart: nil, unlocked: false) },
+                          entitlements: { Store.Entitlements(trialStart: start, unlocked: false) },
                           trustedTime: { _ = await asked.next(); return nil })
         await store.refreshEntitlements()
         await store.refreshEntitlements()

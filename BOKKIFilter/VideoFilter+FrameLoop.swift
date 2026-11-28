@@ -57,6 +57,8 @@ extension VideoFilter {
         let context = CIContext(options: [.cacheIntermediates: false])
         var pending: [Pending] = []
         var frames = 0
+        /// The time of the last frame appended; invalid before the first.
+        var lastTime = CMTime.invalid
         var readerDone = false
         var finished = false
 
@@ -104,6 +106,7 @@ extension VideoFilter {
                         pending.removeFirst()
                         guard adaptor.append(next.buffer, withPresentationTime: next.time) else { throw VideoFilter.failure(writer.error) }
                         frames += 1
+                        lastTime = next.time
                         if frames % VideoLimits.progressStep == 0, plan.duration > 0 { progress(min(1, next.time.seconds / plan.duration)) }
                         // A look that keeps failing is not worth rendering the rest of the movie for.
                         if let failures, failures.count > VideoLimits.gradeFailureCount { throw ExportError.lookFailed }

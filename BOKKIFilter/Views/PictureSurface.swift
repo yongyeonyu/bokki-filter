@@ -12,6 +12,18 @@ extension PictureSurface {
     nonisolated static func layerValue(_ spotlit: LightLayer) -> String {
         spotlit == .whole ? "" : "\(spotlit.title) layer picked"
     }
+
+    /// What VoiceOver calls the picture: what it is, and the look on it.
+    nonisolated static func pictureLabel(isVideo: Bool, lookName: String?) -> String {
+        let kind = isVideo ? "Video" : "Photo"
+        guard let lookName, !lookName.isEmpty else { return kind }
+        return "\(kind), \(lookName)"
+    }
+
+    /// The names of the actions that do what the sideways swipe does: turn the pages of a batch, or step through the looks.
+    nonisolated static func stepActionNames(batch: Bool) -> (next: String, previous: String) {
+        batch ? ("Next item", "Previous item") : ("Next look", "Previous look")
+    }
 }
 
 /// The picture or the playing movie. Hold to see it as it came; swipe to go to the next item of a batch, or the next city.
@@ -35,6 +47,7 @@ struct PictureSurface: View {
             ZStack {
                 if let player = model.player {
                     VideoSurface(player: player, firstFrame: model.firstFrame).allowsHitTesting(false)
+                        .modifier(pictureAccessibility)
                         .accessibilityIdentifier("bokki.filter.picture")
                 } else if showsSplit, let original = model.original {
                     splitPhoto(original: original, graded: model.graded ?? original, rect: rect)
@@ -44,6 +57,7 @@ struct PictureSurface: View {
                         .scaledToFit()
                         .modifier(layerSpotlight)
                         .accessibilityValue(shownLayerValue)
+                        .modifier(pictureAccessibility)
                         .accessibilityIdentifier("bokki.filter.picture")
                 } else if model.photo == nil, model.importProgress == nil {
                     AddPictureButton(model: model)
@@ -122,16 +136,27 @@ struct PictureSurface: View {
             // While a light is being placed, a finger on the picture moves it and does not show the original.
             model.pressChanged(pressing && model.lightPoint == nil)
         })
-        // Holding is not possible with VoiceOver: the same comparison as an action.
-        .accessibilityAction(named: model.comparing ? "Show with look" : "Show as it came") { model.comparing.toggle() }
         .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
             // A touch that took the split line is the line's.
             if let touched = grabbedAt, Date().timeIntervalSince(touched) < Self.grabHold { return }
             guard abs(value.translation.width) > abs(value.translation.height) else { return }
-            let direction = value.translation.width < 0 ? 1 : -1
-            // Several items picked: the swipe turns the pages. One item: it goes to the next look.
-            if model.batch.count > 1 { model.stepItem(direction) } else { model.step(direction) }
+            stepSideways(value.translation.width < 0 ? 1 : -1)
         })
+    }
+
+    /// Several items picked: a sideways step turns the pages. One item: it goes to the next look.
+    private func stepSideways(_ direction: Int) {
+        if model.batch.count > 1 { model.stepItem(direction) } else { model.step(direction) }
+    }
+
+    /// On the picture itself, so VoiceOver and Switch Control reach it: its name, and as actions what the hold and the swipe do.
+    private var pictureAccessibility: PictureAccessibility {
+        PictureAccessibility(
+            label: Self.pictureLabel(isVideo: model.player != nil, lookName: model.selectedLook?.name),
+            comparing: model.comparing,
+            names: Self.stepActionNames(batch: model.batch.count > 1),
+            compare: { model.comparing.toggle() },
+            step: stepSideways)
     }
 
     // MARK: Layers
@@ -167,6 +192,7 @@ struct PictureSurface: View {
             // One picture to the eye and to VoiceOver: the two layers are not two pictures.
             Image(uiImage: graded).resizable().frame(width: rect.width, height: rect.height)
                 .accessibilityValue(shownLayerValue)
+                .modifier(pictureAccessibility)
                 .accessibilityIdentifier("bokki.filter.picture")
             Image(uiImage: original).resizable().frame(width: rect.width, height: rect.height)
                 .accessibilityHidden(true)
@@ -360,5 +386,30 @@ struct RecentProjects: View {
             }
         }
         .padding(.leading, 12).padding(.top, 8)
+    }
+}
+
+/// The picture's accessibility: a label, the comparison (holding is not possible with VoiceOver) and the sideways steps.
+private struct PictureAccessibility: ViewModifier {
+    let label: String
+    let comparing: Bool
+    let names: (next: String, previous: String)
+    let compare: () -> Void
+    let step: (Int) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityLabel(label)
+            .accessibilityAction(named: comparing ? "Show with look" : "Show as it came", compare)
+            .accessibilityAction(named: names.next) { step(1) }
+            .accessibilityAction(named: names.previous) { step(-1) }
+            // A three-finger swipe does what the finger's swipe does.
+            .accessibilityScrollAction { edge in
+                switch edge {
+                case .trailing: step(1)
+                case .leading: step(-1)
+                default: break
+                }
+            }
     }
 }

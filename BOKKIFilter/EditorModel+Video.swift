@@ -37,6 +37,9 @@ extension EditorModel {
         guard isCurrent(true) else { return supersededOutcome() }
         self.player = player
         photo = nil
+        // The movie takes the photo's place. The photo has stored its own edit (with its cut-out) in `leaveForHandover`;
+        // the cut-out it had open goes, so the movie is not kept or autosaved as a layered picture.
+        resetCutout()
         graded = nil
         original = nil
         scopes = nil
@@ -50,7 +53,7 @@ extension EditorModel {
         // read leaves it where it is).
         guard isCurrent(false) else { return supersededOutcome() }
         setReference(own: ownReference)
-        usesColorReference = true
+        usesColorReference = allows(.chart)
         // Apple Log is read from the file before the first picture is drawn, so it is never shown unconverted.
         let kind = await LogDetection.kind(of: AVURLAsset(url: url))
         guard isCurrent(false) else { return supersededOutcome() }
@@ -75,7 +78,7 @@ extension EditorModel {
         #if DEBUG
         FilterBench.importMark("info")
         #endif
-        facts = "MOV \(Int(info.size.width))×\(Int(info.size.height))"
+        facts = Self.videoFacts(url, size: info.size)
         videoSize = info.size
         // "Opening" stays until the still is in place (`show` ends it): until then there is no photo, and a save would
         // stop without a word.
@@ -94,6 +97,12 @@ extension EditorModel {
         FilterBench.importMark("thumbnails")
         #endif
         return video == url ? .opened : .superseded
+    }
+
+    /// The line under the picture for a movie: its container (the file's extension, MOV when it has none) and stored size.
+    nonisolated static func videoFacts(_ url: URL, size: CGSize) -> String {
+        let kind = url.pathExtension.isEmpty ? "MOV" : url.pathExtension.uppercased()
+        return "\(kind) \(Int(size.width))×\(Int(size.height))"
     }
 
     /// The colour reference in a movie's own metadata.
@@ -126,12 +135,21 @@ extension EditorModel {
         syncVideoBlur()
         let key = compositionKey(lookID, corrected: corrected)
         if compositions[key] == nil {
-            let built = try? await VideoFilter.previewComposition(video, look: look, intensity: intensity, usesFaces: usesFaces,
+            let built: AVVideoComposition
+            do {
+                built = try await VideoFilter.previewComposition(video, look: look, intensity: intensity, usesFaces: usesFaces,
                                                                          conversion: logConversion,
                                                                          preCorrection: corrected ? correction : nil,
                                                                          match: corrected ? matchAdjustment : nil,
                                                                          split: split,
                                                                          blur: corrected ? videoBlur : nil)
+            } catch {
+                // Not marked as shown and not kept, so the next choice of it tries again; the movie is not left playing
+                // without its look (or its Log conversion) without a word.
+                guard self.video == video, !Task.isCancelled else { return }
+                message = "This look could not be shown on this video."
+                return
+            }
             // A movie opened meanwhile has its own compositions: this one is for the one that was open.
             guard self.video == video else { return }
             compositions[key] = built

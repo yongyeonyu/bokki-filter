@@ -324,4 +324,153 @@ struct ProjectsTests {
         #expect(Projects.list().map(\.id) == [id], "the stopped save left nothing behind")
         #expect(model.status != "Project saved")
     }
+
+    @Test func aNewImportStopsAProjectSaveStillCopying() async throws {
+        let undo = sandbox()
+        defer { undo() }
+        let model = await proModel()
+        await model.open(try PhotoFixture.make(PhotoFixture.Options()))
+        model.saveProject(named: "Half")
+        let saving = try #require(model.projectTask)
+        let newer = try photoFile()
+        model.beginImport { [.file(newer)] }
+        #expect(model.projectTask == nil && saving.isCancelled)
+        await saving.value
+        #expect(model.importProgress != nil || model.importTask == nil, "the stopped save leaves the new import's badge alone")
+        await model.importTask?.value
+        #expect(model.photo != nil && model.importProgress == nil)
+        #expect(!Projects.list().contains { !$0.isAuto }, "the stopped save left nothing behind")
+        #expect(model.status != "Project saved" && !(model.message ?? "").contains("could not be saved"))
+    }
+
+    @Test func anItemThatCannotBeReadIsLeftOutAndTheRestIsSaved() async throws {
+        let undo = sandbox()
+        defer { undo() }
+        let model = await proModel()
+        let files = [try photoFile(), try photoFile(), try photoFile()]
+        defer { files.forEach { try? FileManager.default.removeItem(at: $0) } }
+        await model.open(items: files.map(ImportedItem.file))
+        #expect(model.batch.count == 3)
+        // The last item's file goes (a library photo deleted, an iCloud download that failed) before the save reads it.
+        guard case .file(let gone) = model.batch[2] else { Issue.record("a file item"); return }
+        try FileManager.default.removeItem(at: gone)
+        model.saveProject(named: "Two of three")
+        await model.projectTask?.value
+        let saved = try #require(Projects.list().first { !$0.isAuto })
+        #expect(saved.count == 2)
+        #expect(model.status == "Project saved")
+        #expect(model.message?.hasPrefix("1 item could not be read and was skipped") == true, "\(model.message ?? "nil")")
+        model.batch.forEach(model.removeCopy)
+    }
+
+    @Test func keepingAFileThatIsGoneThrows() async throws {
+        let undo = sandbox()
+        defer { undo() }
+        let model = await proModel()
+        let id = UUID().uuidString
+        try FileManager.default.createDirectory(at: Projects.folder(id), withIntermediateDirectories: true)
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent("gone-\(UUID().uuidString).jpg")
+        await #expect(throws: (any Error).self) { _ = try await model.keepSource(.imported(.file(missing)), index: 0, in: id) }
+    }
+
+    @Test func keepingASourceAgainReplacesTheEarlierCopy() async throws {
+        let undo = sandbox()
+        defer { undo() }
+        let model = await proModel()
+        let id = UUID().uuidString
+        try FileManager.default.createDirectory(at: Projects.folder(id), withIntermediateDirectories: true)
+        let file = try photoFile()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let first = try await model.keepSource(.imported(.file(file)), index: 0, in: id)
+        let again = try await model.keepSource(.imported(.file(file)), index: 0, in: id)
+        #expect(first == again && again?.file == "item-0.jpg", "the reused autosave folder takes the copy again")
+        let movie = try await model.keepSource(.openMovie(file), index: 1, in: id)
+        #expect(try await model.keepSource(.openMovie(file), index: 1, in: id) == movie)
+    }
+
+    @Test func aLookRemovedSinceLeavesThePicturePlainAndSaysSo() async throws {
+        let undo = sandbox()
+        defer { undo() }
+        let model = await proModel()
+        await model.open(try PhotoFixture.make(PhotoFixture.Options()))
+        let cubes = model.looks.filter { $0.cube != nil && $0.id != plainLook.id }
+        model.choose(cubes[0])
+        var file = ProjectFile(name: "Gone", savedAt: Date(), items: [.init(kind: .file, file: "item-0.img", libraryID: nil, isMovie: false)],
+                               position: 0, lookID: "user-custom-deleted", strength: 10, usesFaces: true, light: .off, recipe: nil)
+        await model.applyProjectState(file)
+        #expect(model.selected == plainLook.id, "not the look that was open before")
+        #expect(model.message == EditorModel.removedLookText)
+
+        // A layer's look gone: that layer is plain, not the photo's look in its place.
+        model.message = nil
+        model.openCutout()
+        model.paintCutout(from: CGPoint(x: 0.2, y: 0.5), to: CGPoint(x: 0.4, y: 0.5), radius: 0.1, erase: false)
+        let mask = try #require(model.cutout?.mask)
+        model.resetCutout()
+        file.lookID = cubes[1].id
+        file.cutout = ProjectCutout(feather: 0.02, inside: 1, outside: 1, insideLookID: nil, outsideLookID: "user-gone")
+        await model.applyProjectState(file, partMask: mask)
+        #expect(model.selected == cubes[1].id)
+        #expect(model.cutout?.outsideLook?.id == plainLook.id)
+        #expect(model.message == EditorModel.removedLookText)
+
+        // Every look there: nothing is said.
+        model.message = nil
+        file.cutout?.outsideLookID = cubes[0].id
+        model.resetCutout()
+        await model.applyProjectState(file, partMask: mask)
+        #expect(model.message == nil && model.cutout?.outsideLook?.id == cubes[0].id)
+    }
+
+    @Test func whatWasLeftOutIsKeptInTheFileAndSaidWhenItOpens() async throws {
+        let undo = sandbox()
+        defer { undo() }
+        let model = await proModel()
+        let id = UUID().uuidString
+        try FileManager.default.createDirectory(at: Projects.folder(id), withIntermediateDirectories: true)
+        try PhotoFixture.make(PhotoFixture.Options()).write(to: Projects.folder(id).appendingPathComponent("item-0.img"))
+        try Projects.write(ProjectFile(name: Projects.autoName, savedAt: Date(), items: [.init(kind: .file, file: "item-0.img", libraryID: nil, isMovie: false)],
+                                       position: 0, lookID: plainLook.id, strength: 10, usesFaces: true, light: .off, recipe: nil,
+                                       auto: true, leftOut: 12), id: id)
+        #expect(Projects.read(id)?.leftOut == 12)
+        model.openProject(id)
+        await model.importTask?.value
+        for _ in 0..<100 where model.message == nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(model.message == Projects.cappedText)
+        model.batch.forEach(model.removeCopy)
+    }
+
+    @Test func anOlderFileWithoutTheNewFieldsStillOpens() throws {
+        // Written as an older version did: no `leftOut` and no `rawBoost` key at all.
+        let old = ProjectFile(name: "Old", savedAt: Date(timeIntervalSince1970: 1_800_000_000),
+                              items: [.init(kind: .file, file: "item-0.img", libraryID: nil, isMovie: false)],
+                              position: 0, lookID: plainLook.id, strength: 10, usesFaces: true, light: .off, recipe: nil)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(old)
+        let text = String(decoding: data, as: UTF8.self)
+        #expect(!text.contains("leftOut") && !text.contains("rawBoost"))
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let file = try decoder.decode(ProjectFile.self, from: data)
+        let checked = try #require(Projects.checked(file))
+        #expect(checked.file.leftOut == nil && checked.file.rawBoost == nil)
+        var wild = file
+        wild.leftOut = -4
+        #expect(Projects.checked(wild)?.file.leftOut == nil)
+    }
+
+    @Test func aRawBoostReadFromAFileStaysInTheSlidersRange() throws {
+        var file = ProjectFile(name: "Raw", savedAt: Date(), items: [.init(kind: .file, file: "item-0.img", libraryID: nil, isMovie: false)],
+                               position: 0, lookID: plainLook.id, strength: 10, usesFaces: true, light: .off, recipe: nil)
+        let range = RawDevelopParams.boostRange
+        file.rawBoost = 1e6
+        #expect(Projects.checked(file)?.file.rawBoost == range.upperBound)
+        file.rawBoost = -3
+        #expect(Projects.checked(file)?.file.rawBoost == range.lowerBound)
+        file.rawBoost = .nan
+        #expect(Projects.checked(file)?.file.rawBoost == RawDevelopParams.defaultBoost)
+        file.rawBoost = 0.1
+        #expect(Projects.checked(file)?.file.rawBoost == 0.1)
+    }
 }

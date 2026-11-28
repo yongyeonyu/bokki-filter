@@ -446,7 +446,9 @@ final class EditorModel {
         referenceSession.setOwn(own)
     }
 
+    /// Turning the correction off is always allowed; turning it on is PRO (대표 2026-11-28).
     func toggleColorReference() {
+        guard usesColorReference || proTool(.chart) else { return }
         usesColorReference.toggle()
         referenceChanged()
     }
@@ -466,7 +468,7 @@ final class EditorModel {
         chartCandidate = nil
         referenceSession.cancelScan()
         setReference(own: ownReference)
-        usesColorReference = true
+        usesColorReference = allows(.chart)
         referenceChanged()
     }
 
@@ -556,10 +558,12 @@ final class EditorModel {
         looks = await Task.detached(priority: .userInitiated) { FilterEngine.loadLooks() + [UserLooks.customLook] }.value
         // After the cities, so a large imported cube does not hold up the list.
         let bundled = looks
-        let imported = await Task.detached(priority: .userInitiated) { UserLooks.loadImported(bases: bundled) }.value
+        let loaded = await Task.detached(priority: .userInitiated) { UserLooks.loadImportedCounting(bases: bundled) }.value
         // A look imported while these were loading is already in the list.
         let known = Set(looks.map(\.id))
-        looks += imported.filter { !known.contains($0.id) }
+        looks += loaded.looks.filter { !known.contains($0.id) }
+        // A look of one's own that no longer reads is said once, not dropped without a word.
+        if message == nil, let text = UserLooks.unreadableText(loaded.unreadable) { message = text }
         #if DEBUG
         await FilterBench.runIfAsked(looks: looks, engine: engine)
         #endif
@@ -662,7 +666,8 @@ final class EditorModel {
         selected = plainLook.id
         facts = "\(loaded.formatLabel) \(Int(loaded.source.extent.width))×\(Int(loaded.source.extent.height))"
         setReference(own: loaded.colorReference)
-        usesColorReference = true
+        // The chart correction is PRO: without it the picture opens as it came.
+        usesColorReference = allows(.chart)
         await show(loaded, token: token)
         return token == openingSerial ? .opened : .superseded
     }
@@ -711,19 +716,24 @@ final class EditorModel {
         graded = nil
         arriveFromHandover()
         // What it came as: never corrected, so holding the picture shows the untouched original.
-        let first = await engine.preview(loaded, look: plainLook)
-        guard token == openingSerial, !Task.isCancelled else { return }
+        // From here on `loaded` is the open photo (the one before is gone), so a cancelled import (a newer pick still being
+        // fetched, which may yet fail) does not leave it half drawn: the picture and the row are finished; only a newer open
+        // (`token`) stops them.
+        let engine = engine
+        let first = await Task { await engine.preview(loaded, look: plainLook) }.value
+        guard token == openingSerial else { return }
         original = first
         // The picture is on screen: "Opening" is over, and saving is possible, while the row of thumbnails is still being drawn
-        // (it used to stay up until the last one was done).
+        // (it used to stay up until the last one was done). A cancelled import's bar belongs to the newer pick.
         if !Task.isCancelled { importProgress = nil }
         startChartScan()
-        await makeThumbnails(loaded)
+        await makeThumbnails(loaded, followsCancellation: false)
     }
 
     /// Thumbnails of the looks that have none yet. One task at a time: a new call stops the one before it. They are
-    /// written a few at a time, because every write redraws the stations.
-    func makeThumbnails(_ loaded: FilterEngine.Photo) async {
+    /// written a few at a time, because every write redraws the stations. `followsCancellation`: false when the caller's
+    /// cancellation must not stop the row (`show`); the next call still does.
+    func makeThumbnails(_ loaded: FilterEngine.Photo, followsCancellation: Bool = true) async {
         // The picture the row is drawn from: the open one, or (nothing open) the bundled sample.
         let isCurrent: @MainActor () -> Bool = { [weak self] in
             guard let self else { return false }
@@ -749,7 +759,11 @@ final class EditorModel {
             flush()
         }
         thumbnailTask = task
-        await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        if followsCancellation {
+            await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        } else {
+            await task.value
+        }
     }
 
     nonisolated static let thumbnailBatch = 4
@@ -854,6 +868,29 @@ final class EditorModel {
         looks.removeAll { $0.id == look.id }
         thumbnails[look.id] = nil
         if selected == look.id { selected = plainLook.id }
+        // The batch's shared choice, the separated photos' own edits and the cut-out's layers may hold it too: a save would
+        // otherwise quietly draw the shared look in its place. Each goes to the plain one.
+        let id = look.id
+        if sharedChoice?.lookID == id { sharedChoice?.lookID = plainLook.id }
+        photoEdits = photoEdits.mapValues { Self.edit($0, without: id) }
+        if let current = cutout, let fixed = Self.cutout(current, without: id) { cutout = fixed }
+    }
+
+    /// `edit` with every use of the look `id` changed to the plain one.
+    nonisolated static func edit(_ edit: PhotoEdit, without id: String) -> PhotoEdit {
+        var fixed = edit
+        if fixed.choice.lookID == id { fixed.choice.lookID = plainLook.id }
+        if let cutout = fixed.cutout, let layers = Self.cutout(cutout, without: id) { fixed.cutout = layers }
+        return fixed
+    }
+
+    /// `cutout` with a layer that has the look `id` given the plain one; nil when no layer has it.
+    nonisolated static func cutout(_ cutout: Cutout, without id: String) -> Cutout? {
+        guard cutout.insideLook?.id == id || cutout.outsideLook?.id == id else { return nil }
+        var fixed = cutout
+        if fixed.insideLook?.id == id { fixed.insideLook = plainLook }
+        if fixed.outsideLook?.id == id { fixed.outsideLook = plainLook }
+        return fixed
     }
 
     func refreshTunedThumbnail() {

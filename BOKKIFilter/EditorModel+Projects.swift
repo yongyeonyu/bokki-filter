@@ -20,45 +20,75 @@ extension EditorModel {
         // The chosen part belongs to one photo: a batch or a movie keeps none.
         let kept = (batch.count <= 1 && video == nil) ? activeCutout : nil
         importProgress = 0
+        // The import running now, if any: a newer one owns the progress badge, and this save leaves it alone.
+        let importBefore = importTask
         projectTask = Task { [weak self] in
             guard let self else { return }
             defer {
-                // A save is stopped only by something that opens (or closes): that has already let go of this task and owns
-                // the progress badge from then on, and a newer save may be under way.
+                // A save is stopped by anything that opens (or closes): that has already let go of this task, owns the progress
+                // badge from then on, and may have begun a newer save. A save that ran to the end lets go of both itself.
                 if !Task.isCancelled {
                     self.projectTask = nil
-                    self.importProgress = nil
+                    if self.importTask == importBefore { self.importProgress = nil }
                 }
             }
             do {
                 var items: [ProjectFile.Item] = []
+                var keptFlags: [Bool] = []
+                var skipped = 0
+                var firstError: Error?
                 try FileManager.default.createDirectory(at: Projects.folder(id), withIntermediateDirectories: true)
                 for (index, source) in sources.enumerated() {
                     guard !Task.isCancelled else { throw CancellationError() }
-                    if var item = try await self.keepSource(source, index: index, in: id) {
+                    // One item that cannot be read (deleted from the library, an iCloud download that failed) is left out and
+                    // counted: the rest of the project is still kept.
+                    let found: ProjectFile.Item?
+                    do {
+                        found = try await self.keepSource(source, index: index, in: id)
+                    } catch {
+                        guard !Task.isCancelled, !(error is CancellationError) else { throw CancellationError() }
+                        skipped += 1
+                        if firstError == nil { firstError = error }
+                        keptFlags.append(false)
+                        continue
+                    }
+                    if var item = found {
                         if ids.indices.contains(index), let edit = edits.own[ids[index]] {
                             item.edit = try Self.projectEdit(edit, index: items.count, in: id)
                         }
                         items.append(item)
                     }
+                    keptFlags.append(found != nil)
                 }
                 guard !Task.isCancelled else { throw CancellationError() }
-                guard !items.isEmpty else { throw CocoaError(.fileReadUnknown) }
+                guard !items.isEmpty else { throw firstError ?? CocoaError(.fileReadUnknown) }
                 var cutout: ProjectCutout?
                 if let kept { cutout = try Self.writeCutout(kept, as: ProjectCutout.maskFile, in: id) }
                 guard !Task.isCancelled else { throw CancellationError() }
-                try Projects.write(ProjectFile(name: Projects.cleanName(name), savedAt: Date(), items: items, position: min(position, items.count - 1),
+                let left = all.count - sources.count
+                try Projects.write(ProjectFile(name: Projects.cleanName(name), savedAt: Date(), items: items,
+                                               position: Projects.mappedPosition(position, kept: keptFlags) ?? 0,
                                                lookID: state.lookID, strength: state.strength, usesFaces: state.usesFaces,
                                                light: state.light, recipe: state.recipe, cutout: cutout,
-                                               rawBoost: state.rawBoost), id: id)
+                                               rawBoost: state.rawBoost, leftOut: left > 0 ? left : nil), id: id)
                 self.projects = Projects.list()
                 self.showStatus("Project saved")
-                if capped { self.message = Projects.cappedText }
+                let notes = [skipped > 0 ? Self.skippedText(count: skipped, reason: firstError.map(Self.keepFailureText)) : nil,
+                             capped ? Projects.cappedText : nil].compactMap { $0 }
+                if !notes.isEmpty { self.message = notes.joined(separator: " ") }
             } catch {
                 Projects.delete(id)
-                if !(error is CancellationError) { self.message = "The project could not be saved. \(error.localizedDescription)" }
+                if !(error is CancellationError), !Task.isCancelled {
+                    self.message = "The project could not be saved. \(Self.keepFailureText(error))"
+                }
             }
         }
+    }
+
+    /// Why an item could not be kept, in the person's words.
+    static func keepFailureText(_ error: Error) -> String {
+        if error is LibraryFetchError { return libraryText(error) }
+        return error.localizedDescription
     }
 
     /// Writes a cut-out's mask into the project and returns the rest of it.
@@ -108,7 +138,10 @@ extension EditorModel {
     func keepSource(_ source: ProjectSource, index: Int, in id: String) async throws -> ProjectFile.Item? {
         func destination(_ ext: String) -> (name: String, url: URL) {
             let name = "item-\(index).\(ext.isEmpty ? "dat" : ext)"
-            return (name, Projects.folder(id).appendingPathComponent(name))
+            let url = Projects.folder(id).appendingPathComponent(name)
+            // The automatic project's folder is used again: a copy left from an earlier write would make the copy throw.
+            try? FileManager.default.removeItem(at: url)
+            return (name, url)
         }
         switch source {
         case .openPhoto(let data):
@@ -183,6 +216,7 @@ extension EditorModel {
         let openID = Projects.mappedPosition(file.position, kept: kept).map { items[$0].id }
         // The photos' own edits are read now, while the project's folder is certainly there, and known by the new items' ids.
         var unreadable = false
+        var removed = false
         var edits: [String: PhotoEdit] = [:]
         for (item, saved) in zip(items, zip(file.items, kept).filter(\.1).map(\.0)) {
             guard let edit = saved.edit else { continue }
@@ -190,12 +224,15 @@ extension EditorModel {
             if let part = edit.cutout {
                 if let name = edit.mask, let mask = Projects.maskImage(in: id, file: name) {
                     separated = cutout(from: part, mask: mask, lookID: edit.lookID)
+                    if lacksLook(part) { removed = true }
                 } else {
                     unreadable = true
                 }
             }
-            // A look deleted since the project was saved is not put on anything.
-            let lookID = looks.contains { $0.id == edit.lookID } ? edit.lookID : plainLook.id
+            // A look deleted since the project was saved is not put on anything: the photo is left plain, and the person told.
+            let exists = hasLook(edit.lookID)
+            if !exists { removed = true }
+            let lookID = exists ? edit.lookID : plainLook.id
             edits[item.id] = PhotoEdit(choice: LookChoice(lookID: lookID, strength: edit.strength,
                                                           usesFaces: edit.usesFaces, light: edit.light), cutout: separated)
         }
@@ -212,13 +249,18 @@ extension EditorModel {
             // leaves the looks, the custom recipe and the picture of whatever is open alone.
             guard self.importTask == task else { return }
             let mine = self.importGeneration == generation + 1 && self.opened != openedBefore && self.showsEditor
+            // What the import said (items it could not read) is kept, with what putting the state back says, in one message.
+            let importSaid = self.message != messageBefore ? self.message : nil
+            var notes: [String] = []
             if mine {
-                await self.applyProjectState(file, id: id, openID: openID, edits: edits, partMask: partMask)
-                if unreadable { self.message = "The chosen part of a photo in this project could not be read." }
+                await self.applyProjectState(file, id: id, openID: openID, edits: edits, partMask: partMask, removedLook: removed)
+                if self.message != importSaid, let said = self.message { notes.append(said) }
+                if unreadable { notes.append(Self.unreadablePartText) }
+                if file.leftOut != nil { notes.append(Projects.cappedText) }
             }
-            if let missingText = Projects.missingText(missing), mine || items.isEmpty {
-                let other = self.message != messageBefore ? self.message : nil
-                self.message = [missingText, other].compactMap { $0 }.joined(separator: " ")
+            let missingText = (mine || items.isEmpty) ? Projects.missingText(missing) : nil
+            if missingText != nil || !notes.isEmpty {
+                self.message = ([missingText, importSaid].compactMap { $0 } + notes).joined(separator: " ")
             }
         }
     }
@@ -250,13 +292,22 @@ extension EditorModel {
 
     /// `openID`: the batch item the project was left on (`ImportedItem.id`); when it could not be read it is the first one
     /// that opened. Without it, `file.position` is used as it is.
+    /// `removedLook`: a photo's own look, or one of its layers', was deleted since the project was saved (found by the caller).
     func applyProjectState(_ file: ProjectFile, id: String? = nil, openID: String? = nil, edits: [String: PhotoEdit] = [:],
-                           partMask: CGImage? = nil) async {
+                           partMask: CGImage? = nil, removedLook: Bool = false) async {
+        var notes: [String] = []
+        var removed = removedLook
         if let recipe = file.recipe, CameraLUTRecipe.isUserEditable(file.lookID) {
             UserLooks.saveRecipe(recipe, forIdentifier: file.lookID)
             recipeRevision += 1
         }
-        if looks.contains(where: { $0.id == file.lookID }) || file.lookID == plainLook.id { selected = file.lookID }
+        // A look deleted since: the picture is left plain rather than with whatever look was open before.
+        if hasLook(file.lookID) {
+            selected = file.lookID
+        } else {
+            selected = plainLook.id
+            removed = true
+        }
         strength = file.strength
         usesFaces = file.usesFaces
         light = file.light
@@ -278,10 +329,24 @@ extension EditorModel {
         if let saved = file.cutout, batch.count <= 1, video == nil {
             if let partMask = partMask ?? id.flatMap({ Projects.maskImage(in: $0) }) {
                 restoreCutout(saved, mask: partMask)
+                if lacksLook(saved) { removed = true }
             } else {
-                message = "The chosen part of this project could not be read, so the look is on the whole picture."
+                notes.append("The chosen part of this project could not be read, so the look is on the whole picture.")
             }
         }
+        if removed { notes.insert(Self.removedLookText, at: 0) }
+        if !notes.isEmpty { message = notes.joined(separator: " ") }
+    }
+
+    nonisolated static let removedLookText = "A look in this project was removed."
+    nonisolated static let unreadablePartText = "The chosen part of a photo in this project could not be read."
+
+    /// A look this app has now (plain always is).
+    func hasLook(_ id: String) -> Bool { id == plainLook.id || looks.contains { $0.id == id } }
+
+    /// A saved cut-out names a layer look that is no longer there (`cutout(from:)` puts plain on that layer).
+    func lacksLook(_ saved: ProjectCutout) -> Bool {
+        [saved.insideLookID, saved.outsideLookID].contains { $0.map { !hasLook($0) } ?? false }
     }
 }
 

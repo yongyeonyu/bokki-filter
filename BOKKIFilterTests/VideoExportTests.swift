@@ -113,7 +113,9 @@ struct VideoExportTests {
         defer { cleanUp(result.url) }
         let after = try await ClipFacts.read(result.url)
         #expect(after.size == CGSize(width: 854, height: 480))
-        #expect(after.transform == before.transform)
+        // The same quarter turn, moved for the new size, so the turned frame starts at its corner.
+        #expect(after.transform == VideoFilter.resizedTransform(before.transform, outputSize: after.size))
+        #expect(after.transform.tx == 480 && after.transform.ty == 0)
         #expect(after.frames == before.frames)
     }
 

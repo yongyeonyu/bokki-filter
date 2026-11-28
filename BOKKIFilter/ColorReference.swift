@@ -119,9 +119,17 @@ enum ColorReferences {
     /// the `appliedToPixels` one when Filter applied the correction, otherwise returned unchanged.
     /// Pure; the video path passes the result to its writer.
     static func videoMetadata(replacing items: [AVMetadataItem], active: ActiveColorReference?, correctionApplied: Bool) -> [AVMetadataItem] {
-        guard correctionApplied, let active,
-              let item = try? active.output(correctionApplied: true).quickTimeMetadataItem() else { return items }
-        return items.filter { !isReferenceItem($0) } + [item]
+        videoMetadata(replacing: items, active: active, correctionApplied: correctionApplied) { try $0.quickTimeMetadataItem() }
+    }
+
+    /// The same, with the item builder given (tests make it fail). When the applied reference cannot be built, the old
+    /// reference item goes all the same, as for a photo: the corrected pixels never carry a reference that says "not applied".
+    static func videoMetadata(replacing items: [AVMetadataItem], active: ActiveColorReference?, correctionApplied: Bool,
+                              building: (CameraColorReference) throws -> AVMetadataItem) -> [AVMetadataItem] {
+        guard correctionApplied, let active else { return items }
+        let others = items.filter { !isReferenceItem($0) }
+        guard let item = try? building(active.output(correctionApplied: true)) else { return others }
+        return others + [item]
     }
 
     /// What a movie export's `outputMetadata` takes: with the correction applied, the items with the reference re-written as

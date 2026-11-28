@@ -1,7 +1,8 @@
 import CameraLUTRender
 import SwiftUI
 
-/// Which looks are PRO: the ones a plain `.cube` file cannot make. A look that is only a table is free; one that is a formula,
+/// Which looks are PRO: the ones a plain `.cube` file cannot make. A look that is only a table is free (an imported cube too,
+/// until it is tuned: `isTunedImport`); one that is a formula,
 /// a finish (vignette, glow, paper, stylize) or the custom slot belongs to PRO. Of the person's custom looks (made here or
 /// brought from the Filter Market) the free version keeps one, the oldest brought from the Filter Market (`UserLooks.keptFreeIDs`),
 /// whatever it stands on; every other custom look, and every one made here, is PRO (대표 2026-11-22).
@@ -32,11 +33,21 @@ enum ProLooks {
             // The one the free version keeps (brought from the Filter Market): free, even on a PRO look. Every other one is PRO.
             return !UserLooks.keptFreeIDs.contains(id)
         }
+        // An imported `.cube` stays free as it came; tuned with the sliders it is more than a table, so PRO (대표 2026-11-28).
+        if isTunedImport(id) { return true }
         guard id.hasPrefix("shotguide-") else { return false }
         if alsoFree.contains(id) { return false }
         if CameraLUTRecipe.recipe(forIdentifier: id) != nil { return true }
         if let finish = CameraLUTFinish.finish(forIdentifier: id), !finish.isEmpty { return true }
         return false
+    }
+
+    /// An imported cube (`user-<UUID>`, also when frozen for a take) whose recipe the tuning sheet changed.
+    static func isTunedImport(_ id: String) -> Bool {
+        let base = CameraLUTRecipe.baseIdentifier(id)
+        guard base.hasPrefix("user-"), !UserLooks.isNamedCustom(base) else { return false }
+        guard let recipe = CameraLUTRecipe.recipe(forIdentifier: id) else { return false }
+        return !recipe.isIdentity
     }
 }
 

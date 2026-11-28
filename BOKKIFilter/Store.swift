@@ -34,6 +34,16 @@ enum Access: Equatable, Sendable {
         let now = floor.advance(clock, trusted: trusted)
         return (resolve(trialStartedAt: trialStartedAt, unlocked: unlocked, now: now, clockIsSuspect: suspect), now)
     }
+
+    /// Whether a time signed by the App Store could change the answer, so that it is worth asking for one (asking can bring
+    /// up an Apple Account prompt). Never for an unlocked buyer, nor before a trial was started (not started stays not
+    /// started whatever the time), nor for a trial that had already ended by the floor (it stays over); otherwise only
+    /// when the clock looks set back.
+    static func needsTrustedTime(trialStart: Date?, unlocked: Bool, clock: Date, floor: Date?) -> Bool {
+        guard !unlocked, let trialStart else { return false }
+        if let floor, trialStart.addingTimeInterval(trialLength) <= floor { return false }
+        return TimeFloor.clockIsSuspect(clock: clock, floor: floor, trialStart: trialStart)
+    }
 }
 
 /// A time the App Store signed, kept with the moment it came in on a clock nobody can set (it counts while the phone sleeps).
@@ -230,11 +240,11 @@ final class Store {
     private var freshTrustedTime: Date? { trustedAt?.now(at: uptime()) }
 
     /// A clock behind the floor or behind the trial's start is either set back or was once set too far forward. Only a time
-    /// freshly signed by the App Store can tell them apart, so ask for one: only then, never for an unlocked buyer, and at
-    /// most once per `trustedAskInterval`.
+    /// freshly signed by the App Store can tell them apart, so ask for one: only then, only when it could change the answer
+    /// (`Access.needsTrustedTime`), and at most once per `trustedAskInterval`.
     private func askForTrustedTimeIfNeeded(trialStart: Date?, unlocked: Bool) async {
-        guard !unlocked, !askingForTrustedTime, freshTrustedTime == nil,
-              TimeFloor.clockIsSuspect(clock: clock(), floor: floor.load(), trialStart: trialStart) else { return }
+        guard !askingForTrustedTime, freshTrustedTime == nil,
+              Access.needsTrustedTime(trialStart: trialStart, unlocked: unlocked, clock: clock(), floor: floor.load()) else { return }
         let started = uptime()
         if let last = lastTrustedAsk, started - last < Self.trustedAskInterval, started >= last { return }
         lastTrustedAsk = started

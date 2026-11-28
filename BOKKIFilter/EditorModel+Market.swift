@@ -12,7 +12,16 @@ struct MarketState {
     /// The looks on the maker's page that is open: kept here, so a like or a report there shows the same as on the market.
     var creatorFilters: [MarketClient.Filter] = []
     var next: String?
-    var loading = false
+    /// Which list is shown: a reload (a new sort, pull to refresh) makes a new one, and a page of an older list that comes
+    /// back late is dropped, so it can't empty the new list or land out of order in it.
+    private(set) var generation = 0
+    /// The list whose next page is on its way, if any.
+    private var loadingGeneration: Int?
+    /// A page of the list shown now is on its way.
+    var loading: Bool { loadingGeneration == generation }
+    /// The signed purchase the server turned down for good this run (already used on other accounts, or not the unlock):
+    /// not sent again on every refresh. A different purchase is still sent.
+    var refusedPurchase: String?
     var me: MarketClient.Me?
     /// What went wrong last, in the server's words.
     var error: String?
@@ -27,6 +36,45 @@ struct MarketState {
     var avatarBusy = false
     /// What went wrong with the profile photo last, in the server's words; shown under the circle.
     var avatarError: String?
+
+    /// Starts the list again, empty. Any page still on its way belongs to the old list from now on.
+    mutating func startReload() {
+        generation += 1
+        error = nil
+        next = nil
+        filters = []
+    }
+
+    /// A page may be asked for: none of the shown list is on its way. Gives the list it belongs to.
+    mutating func beginPage() -> Int? {
+        guard loadingGeneration != generation else { return nil }
+        loadingGeneration = generation
+        return generation
+    }
+
+    /// The page asked for under `page` came back. Kept only while that list is still the one shown; false when dropped.
+    @discardableResult
+    mutating func finishPage(_ page: Int, filters more: [MarketClient.Filter], next: String?, blocked: Set<String>) -> Bool {
+        guard page == generation, loadingGeneration == page else { return false }
+        loadingGeneration = nil
+        let shown = Set(filters.map(\.id))
+        filters += more.filter { f in !shown.contains(f.id) && (f.creator.id.map { !blocked.contains($0) } ?? true) }
+        self.next = next
+        return true
+    }
+
+    /// The page asked for under `page` failed (or was cancelled, with no error to show). Only the shown list says so.
+    mutating func failPage(_ page: Int, error: String?) {
+        guard page == generation, loadingGeneration == page else { return }
+        loadingGeneration = nil
+        if let error { self.error = error }
+    }
+
+    /// Server answers that won't change by asking again with the same purchase.
+    nonisolated static func isDefinitivePaidRefusal(_ error: Error) -> Bool {
+        guard let failure = error as? MarketClient.Failure else { return false }
+        return failure.code == "purchaseUsed" || failure.code == "notPaid"
+    }
 }
 
 extension EditorModel {
@@ -86,28 +134,23 @@ extension EditorModel {
         #if DEBUG
         if Self.demoMarket { return }
         #endif
-        market.error = nil
-        market.next = nil
-        market.filters = []
+        // Goes ahead even while a page is loading: that page is of the old list now and is dropped when it comes back.
+        market.startReload()
         await loadMoreMarket()
         await refreshMarketAccount()
     }
 
     func loadMoreMarket() async {
-        guard !market.loading else { return }
-        market.loading = true
-        defer { market.loading = false }
+        guard let page = market.beginPage() else { return }
         let sort = market.sort
         do {
-            let page = try await marketClient.filters(sort: sort.rawValue, cursor: market.next)
-            guard market.sort == sort else { return }
-            let blocked = blockedCreators
-            market.filters += page.filters.filter { $0.creator.id.map { !blocked.contains($0) } ?? true }
-            market.next = page.next
+            let result = try await marketClient.filters(sort: sort.rawValue, cursor: market.next)
+            guard market.sort == sort else { market.failPage(page, error: nil); return }
+            market.finishPage(page, filters: result.filters, next: result.next, blocked: blockedCreators)
         } catch is CancellationError {
-            return
+            market.failPage(page, error: nil)
         } catch {
-            market.error = error.localizedDescription
+            market.failPage(page, error: error.localizedDescription)
         }
     }
 
@@ -118,9 +161,18 @@ extension EditorModel {
             var me = try await marketClient.me()
             MarketUnlocks.set(me.unlocks)
             // A copy bought here, not yet confirmed to the server: confirm it, so registering a look is open.
-            if case .unlocked = store.access, !me.paid, let jws = await Store.unlockTransactionJWS() {
-                try? await marketClient.confirmPaid(signedTransaction: jws)
-                me = try await marketClient.me()
+            // A purchase the server turned down for good is not sent again this run; a busy App Store is tried next time.
+            if case .unlocked = store.access, !me.paid, let jws = await Store.unlockTransactionJWS(), jws != market.refusedPurchase {
+                var confirmed = false
+                do {
+                    try await marketClient.confirmPaid(signedTransaction: jws)
+                    confirmed = true
+                } catch is CancellationError {
+                    return
+                } catch where MarketState.isDefinitivePaidRefusal(error) {
+                    market.refusedPurchase = jws
+                } catch {}
+                if confirmed { me = try await marketClient.me() }
             }
             market.me = me
             markMarketSeen()

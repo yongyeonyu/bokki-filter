@@ -117,6 +117,9 @@ extension EditorModel {
         // Opening something else deletes the copies and the movie that a running export reads.
         guard !exporting else { return }
         autosaveNow()
+        // A project save still copying is stopped, as closing does: the new import deletes the copies it reads from.
+        projectTask?.cancel()
+        projectTask = nil
         importTask?.cancel()
         previewTask?.cancel()
         previewTask = nil

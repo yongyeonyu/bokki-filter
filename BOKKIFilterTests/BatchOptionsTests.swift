@@ -141,3 +141,21 @@ struct BatchOptionsTests {
         #expect(EditorModel.remainingText(done: -1, total: 12, elapsed: 0, fraction: 0) == "0 of 12")
     }
 }
+
+/// A photo render the app left the screen during is made once more in the foreground.
+struct PhotoRenderRetryTests {
+    @Test func aRenderInterruptedByTheBackgroundIsMadeAgainOnce() {
+        // Stayed on screen: never again.
+        #expect(!BatchExport.retriesPhoto(attempt: 1, wentToBackground: false, backgroundAllowed: false, failed: false))
+        #expect(!BatchExport.retriesPhoto(attempt: 1, wentToBackground: false, backgroundAllowed: false, failed: true))
+        // Left the screen without the continued task: again, finished or failed.
+        #expect(BatchExport.retriesPhoto(attempt: 1, wentToBackground: true, backgroundAllowed: false, failed: false))
+        #expect(BatchExport.retriesPhoto(attempt: 1, wentToBackground: true, backgroundAllowed: false, failed: true))
+        // The continued task holds the GPU: a finished render stands, a failed one is made again.
+        #expect(!BatchExport.retriesPhoto(attempt: 1, wentToBackground: true, backgroundAllowed: true, failed: false))
+        #expect(BatchExport.retriesPhoto(attempt: 1, wentToBackground: true, backgroundAllowed: true, failed: true))
+        // Only once.
+        #expect(!BatchExport.retriesPhoto(attempt: BatchExport.photoAttempts, wentToBackground: true, backgroundAllowed: false,
+                                          failed: true))
+    }
+}

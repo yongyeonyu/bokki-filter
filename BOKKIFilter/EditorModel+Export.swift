@@ -99,6 +99,9 @@ extension EditorModel {
         // What the watermark decision depends on is read once, here: the same light and cut-out are then made into the file,
         // even if they change on screen during the awaits below.
         let light = light, cutout = activeCutout
+        // The colour chart correction is PRO too: whether it is on is read with the rest, and the file is made with this answer.
+        let usesReference = usesColorReference
+        let corrects = activeReference?.correction(enabled: usesReference) != nil
         var allowed = false
         #if DEBUG
         if let gate = exportGate { allowed = await gate() } else { allowed = await store.allowsExport() }
@@ -108,7 +111,8 @@ extension EditorModel {
         guard !Task.isCancelled else { return }
         // Without an unlock a single photo is still saved, with the mark; movies and batches ask for the unlock.
         let watermarked = Self.freeWatermarkedSave(allowed: allowed, batchEmpty: batch.isEmpty, isVideo: video != nil,
-                                                   isProLook: ProLooks.isPro(look), lightEmpty: light.isEmpty, hasCutout: cutout != nil)
+                                                   isProLook: ProLooks.isPro(look), lightEmpty: light.isEmpty, hasCutout: cutout != nil,
+                                                   usesCorrection: corrects)
         guard allowed || watermarked else {
             pendingDestination = destination
             exportWaitsForPaywall = true
@@ -145,7 +149,7 @@ extension EditorModel {
         let deliveredSoFar = DeliveredCount()
         do {
             let made = try await produce(look: look, run: current, destination: destination, watermarked: watermarked,
-                                         light: light, cutout: cutout, deliveredSoFar: deliveredSoFar)
+                                         light: light, cutout: cutout, usesReference: usesReference, deliveredSoFar: deliveredSoFar)
             produced = made
             try Task.checkCancellation()
             try await deliver(made, to: destination)
@@ -197,10 +201,11 @@ extension EditorModel {
     }
 
     /// Whether a save without an unlock goes ahead as a watermarked single photo: only a photo on its own, with a free look and
-    /// no light effects or cut-out. False when the person has the unlock (nothing is marked) and for everything that asks for it.
+    /// no light effects, cut-out or colour chart correction. False when the person has the unlock (nothing is marked) and for
+    /// everything that asks for it.
     nonisolated static func freeWatermarkedSave(allowed: Bool, batchEmpty: Bool, isVideo: Bool, isProLook: Bool,
-                                                lightEmpty: Bool, hasCutout: Bool) -> Bool {
-        !allowed && batchEmpty && !isVideo && !isProLook && lightEmpty && !hasCutout
+                                                lightEmpty: Bool, hasCutout: Bool, usesCorrection: Bool = false) -> Bool {
+        !allowed && batchEmpty && !isVideo && !isProLook && lightEmpty && !hasCutout && !usesCorrection
     }
 
     /// The bar only moves forward.
@@ -242,7 +247,8 @@ extension EditorModel {
 
     /// The files for the open item, or for the whole batch. A single export is a batch of one: the same per-item work.
     private func produce(look: FilterLook, run: ExportRun, destination: SaveDestination, watermarked: Bool = false,
-                         light: LightEffects, cutout: Cutout?, deliveredSoFar: DeliveredCount) async throws -> Produced {
+                         light: LightEffects, cutout: Cutout?, usesReference: Bool,
+                         deliveredSoFar: DeliveredCount) async throws -> Produced {
         guard let photo else { throw CancellationError() }
         if !batch.isEmpty {
             // The open photo may have its own choice; the batch's items without one are made with what they share.
@@ -256,7 +262,7 @@ extension EditorModel {
         var single = exportSettings
         single.toneMatch = .off
         var options = BatchExport.ItemOptions(look: look, intensity: intensity, usesFaces: usesFaces, settings: single,
-                                              usesReference: usesColorReference, conversion: manualLogConversion)
+                                              usesReference: usesReference, conversion: manualLogConversion)
         options.watermarked = watermarked
         options.light = light
         options.cutout = cutout

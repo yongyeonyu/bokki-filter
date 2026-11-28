@@ -10,6 +10,64 @@ struct ProLooksTests {
         #expect(!ProLooks.isPro(identifier: "user-\(UUID().uuidString)"))
     }
 
+    /// An imported cube is free as it came; tuned with the sliders it is PRO (대표 2026-11-28), frozen for a take as well.
+    @Test func aTunedImportedCubeIsProAndAnUntunedOneIsFree() {
+        let id = "user-\(UUID().uuidString)"
+        defer { CameraLUTRecipe.setUserRecipe(nil, forIdentifier: id) }
+        #expect(!ProLooks.isPro(identifier: id))
+        CameraLUTRecipe.setUserRecipe(CameraLUTRecipe(), forIdentifier: id)
+        #expect(!ProLooks.isPro(identifier: id), "a recipe left untouched is still the plain table")
+        var tuned = CameraLUTRecipe()
+        tuned.contrast = 0.2
+        CameraLUTRecipe.setUserRecipe(tuned, forIdentifier: id)
+        #expect(ProLooks.isPro(identifier: id))
+        #expect(ProLooks.isTunedImport(id))
+        let frozen = CameraLUTRecipe.frozenIdentifier(base: id, recipe: tuned)
+        #expect(ProLooks.isPro(identifier: frozen))
+        CameraLUTRecipe.setUserRecipe(nil, forIdentifier: id)
+        #expect(!ProLooks.isPro(identifier: id), "back to untouched, free again")
+    }
+
+    /// The custom looks keep their own rule: tuning an imported cube does not touch a named custom look's allowance.
+    @Test func aNamedCustomLookIsNotATunedImport() {
+        let id = UserLooks.customPrefix + UUID().uuidString
+        #expect(!ProLooks.isTunedImport(id))
+        #expect(!ProLooks.isTunedImport(CameraLUTRecipe.customIdentifier))
+        #expect(!ProLooks.isTunedImport("shotguide-hero_cinema"))
+    }
+
+    /// A free save with the colour chart correction on asks for the unlock; with it off (or without a reference) it is marked.
+    @Test func theChartCorrectionIsPro() {
+        #expect(!EditorModel.freeWatermarkedSave(allowed: false, batchEmpty: true, isVideo: false, isProLook: false,
+                                                 lightEmpty: true, hasCutout: false, usesCorrection: true))
+        #expect(EditorModel.freeWatermarkedSave(allowed: false, batchEmpty: true, isVideo: false, isProLook: false,
+                                                lightEmpty: true, hasCutout: false, usesCorrection: false))
+        #expect(!EditorModel.freeWatermarkedSave(allowed: true, batchEmpty: true, isVideo: false, isProLook: false,
+                                                 lightEmpty: true, hasCutout: false, usesCorrection: true), "PRO saves unmarked")
+    }
+
+    @Test func aFreeSaveWithTheChartCorrectionOnOpensThePurchaseScreen() async throws {
+        let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        model.looks = FilterEngine.loadLooks()
+        await model.open(try PhotoFixture.make(PhotoFixture.Options()))
+        model.selected = plainLook.id
+        let saver = FakePhotoSaver()
+        defer { saver.cleanUp() }
+        model.photoSaver = saver
+        model.exportGate = { false }
+        model.activeReference = ActiveColorReference(PhotoFixture.sample)
+        model.usesColorReference = true
+        await model.save(to: .photos)
+        #expect(model.showsPaywall, "the colour chart correction is PRO")
+        #expect(saver.copies.isEmpty)
+        model.showsPaywall = false
+        model.exportWaitsForPaywall = false
+        model.toggleColorReference()
+        await model.save(to: .photos)
+        #expect(!model.showsPaywall, "with the correction off the free photo is saved with the mark")
+        #expect(saver.copies.count == 1)
+    }
+
     @Test func theCustomSlotIsPro() {
         #expect(ProLooks.isPro(identifier: CameraLUTRecipe.customIdentifier))
     }

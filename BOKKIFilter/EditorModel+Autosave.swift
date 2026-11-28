@@ -36,12 +36,15 @@ extension EditorModel {
         let running = autosave.flatMap { $0.sources == keys ? $0 : nil }
         // Work with nothing separated or lit leaves the last automatic project alone.
         guard running != nil || worthKeeping(edits) else { return }
-        let sources = Array(projectSources().prefix(ProjectFile.itemLimit))
+        let all = projectSources()
+        // Like a saved project, it keeps at most `itemLimit` items; how many were left is written down and said when it opens.
+        let sources = Array(all.prefix(ProjectFile.itemLimit))
         guard !sources.isEmpty, sources.count == keys.count else { return }
         var session = running ?? AutosaveSession(id: UUID().uuidString, sources: keys)
         let snapshot = AutosaveSnapshot(state: currentProjectState(), edits: edits, ids: batch.map(\.id),
                                         position: batch.isEmpty ? 0 : batchPosition,
-                                        cutout: batch.isEmpty && video == nil ? activeCutout : nil)
+                                        cutout: batch.isEmpty && video == nil ? activeCutout : nil,
+                                        leftOut: all.count - sources.count)
         autosaveTask?.cancel()
         autosaveTask = nil
         do {
@@ -87,6 +90,7 @@ extension EditorModel {
         let ids: [String]
         let position: Int
         let cutout: Cutout?
+        let leftOut: Int
     }
 
     /// A source that can be kept without waiting: a file is copied, a library item is only named. Nil for a pick.
@@ -130,7 +134,8 @@ extension EditorModel {
         try Projects.write(ProjectFile(name: Projects.autoName, savedAt: Date(), items: items,
                                        position: min(max(snapshot.position, 0), items.count - 1), lookID: state.lookID,
                                        strength: state.strength, usesFaces: state.usesFaces, light: state.light,
-                                       recipe: state.recipe, cutout: cutout, rawBoost: state.rawBoost, auto: true), id: session.id)
+                                       recipe: state.recipe, cutout: cutout, rawBoost: state.rawBoost, auto: true,
+                                       leftOut: snapshot.leftOut > 0 ? snapshot.leftOut : nil), id: session.id)
         // One automatic project: the one before goes only now that this one is written.
         for other in Projects.list() where other.isAuto && other.id != session.id { Projects.delete(other.id) }
         projects = Projects.list()
