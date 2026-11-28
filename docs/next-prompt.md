@@ -17,7 +17,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 - 최신 TestFlight는 1.0.1(27)이다(c19190f 코드, 전체 리뷰 수정 포함). main은 origin에 푸시돼 있다.
 - 1.0.1(27)은 심사 대기(WAITING_FOR_REVIEW, 2026-11-28 19:43 제출)이고, 승인되면 자동 출시된다.
 - 서버는 c05fedc5로 배포돼 있다.
-- 빌드 27은 실기기에서 확인하지 않았다.
+- 빌드 27은 손으로 확인하지 않았다. 실기기 단위 시험만 돌렸다(todo.md 5.1, 2026-11-28).
 
 남은 일(순서대로):
 1. 1.0.1(27) 실기기 검증: docs/todo.md 5.2. 2026-11-28 "리뷰 수정"과 "전체 리뷰" 항목부터 보고, 이어서 레이어 보관·자동 저장·위쪽 줄. 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓰고, 손으로만 볼 수 있는 항목은 나에게 목록으로 알려 줘.
@@ -77,8 +77,8 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 
 **웹사이트** (`~/Documents/bokkiyaw-site`, 별도 저장소)
 - Filter 제품·지원·개인정보 페이지가 배포돼 있다(2026-11-23, d48bb13). 제품 페이지에는 아직 "Coming to the App Store"가 남아 있어 App Store 링크(`https://apps.apple.com/app/id6835251448`)로 바꿔야 한다.
-- **2026-11-28 개인정보 방침 배포**: Filter 방침에 프로젝트·Autosave 사본, 마켓 사진 캐시, App Attest를 넣었다(시행일 2026-11-28). 사이트 커밋 `53f299b`(`~/Documents/bokkiyaw-site-filter-privacy`, 브랜치 `filter-privacy-101`, 배포돼 있던 Plan 커밋 `9a0093d` 위, 푸시 안 함, Pages 096a2237).
-- 그 저장소의 로컬 `main`은 원격과 갈라져 있었다(2026-11-23). 배포 전에는 Pages의 마지막 production 커밋을 확인하고(`wrangler pages deployment list`) 그 커밋을 포함한 깨끗한 커밋에서 올린다. 2026-11-28 현재 `origin/main`(d48bb13)에는 배포된 `9a0093d`·`53f299b`가 없다. 실제 사이트 배포는 대표 승인 후.
+- **2026-11-28 개인정보 방침 배포**: Filter 방침에 프로젝트·Autosave 사본, 마켓 사진 캐시, App Attest를 넣었다(시행일 2026-11-28). 사이트 커밋 `53f299b`(`~/Documents/bokkiyaw-site-filter-privacy`, 브랜치 `filter-privacy-101`, 배포돼 있던 Plan 커밋 `9a0093d` 위, `origin/main`에 푸시, Pages 096a2237).
+- 그 저장소의 로컬 `main`은 원격과 갈라져 있었다(2026-11-23). 배포 전에는 Pages의 마지막 production 커밋을 확인하고(`wrangler pages deployment list`) 그 커밋을 포함한 깨끗한 커밋에서 올린다. 2026-11-28에 `origin/main`을 배포 커밋 `53f299b`까지 푸시했다. 실제 사이트 배포는 대표 승인 후.
 
 **기기·디스크**
 - 외장 볼륨 `/Volumes/BOKKIFilterWork`는 붙어 있고 빌드 잠금은 없다(2026-11-25).

@@ -158,7 +158,8 @@ enum TestClip {
             feed(secondIn, label: "second") {
                 guard second < frames else { return nil }
                 var plain: CVPixelBuffer?
-                CVPixelBufferCreate(nil, 320, 180, kCVPixelFormatType_32BGRA, nil, &plain)
+                CVPixelBufferCreate(nil, 320, 180, kCVPixelFormatType_32BGRA,
+                                    [kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()] as CFDictionary, &plain)
                 defer { second += 1 }
                 return plain.flatMap { sampleBuffer($0, time: CMTime(value: Int64(second), timescale: spec.fps), fps: spec.fps) }
             }
