@@ -16,6 +16,11 @@
 | 색 보정 | BOKKI CAM이 기록한 색 기준(XMP / QuickTime 메타데이터) 자동 사용, BOKKI Chart 화면을 찍은 "기준 컷" 지정 |
 | 일괄 | 사진·영상을 섞어 개수 제한 없이(50개 초과는 시작 전에 확인), 항목을 하나씩 받아 처리. 항목별 실패는 건너뛰고 요약. 사진 보관함의 앨범·날짜를 통째로 골라 "<이름> · BOKKI" 앨범에 저장 |
 | 색감 맞추기 | Match colors: 묶음의 노출·화이트밸런스를 연 항목이나 묶음의 중앙값에 맞춘 뒤 룩 |
+| 색 편집 (PRO) | 곡선·색 범위·마감 스타일 등으로 룩을 고쳐 저장 |
+| 누끼·레이어 (PRO) | 올가미·Pick(MobileSAM, Vision)으로 나눠 레이어마다 룩·빛 효과, 배경(투명·흰색·검정·색)과 테두리 |
+| 빛 효과 (PRO) | Light·Lens·Film 패널(햇살·플레어·보케·Blur 등). 영상에는 Blur |
+| RAW | DNG 현상과 "RAW" 슬라이더 |
+| 프로젝트 (PRO) | 편집 상태 저장·다시 열기, 자동 저장("Autosave") |
 | 비교 | 전후 비교 세로선(사진, 재생 중 영상), 길게 눌러 원본 보기 |
 | 크기 | 영상 해상도(원본·4K·1440p·1080p·720p·480p), 영상 용량(원본·Low·Medium·High·목표 MB), 맞춤(fit·fill·stretch), 사진 긴 변(원본·4096·2048·1080). 기본값은 항상 원본 |
 | 저장 | 사진 보관함(추가 전용 권한), 파일 앱, 공유. 긴 영상은 `BGContinuedProcessingTask`로 백그라운드 계속 |
@@ -41,7 +46,7 @@ BOKKIFilterUITests/     UI 테스트 (XCTest)
 Scripts/                dev.sh(빌드·테스트·정리), TestFlight 파이프라인(BOKKI CAM 것을 옮김), make_*.py(Shared/ 데이터 만들기)
 Shared/                 앱과 서버가 같이 읽는 규칙 데이터(이름 규칙, 도시, 레시피 범위, 번들 룩)
 server/                 Filter Market 서버 (Cloudflare Workers + D1 + R2, `npm test`)
-docs/                   next-prompt.md(지금 상태·다음 프롬프트), todo.md(할 일·검증), approvals.md(승인된 컨트롤), architecture.md, community.md(마켓 설계), release.md, idea.md, dlog-action6.md
+docs/                   next-prompt.md(지금 상태·다음 프롬프트), todo.md(할 일·검증), approvals.md(승인된 컨트롤), architecture.md, community.md(마켓 설계), release.md, app-store-privacy-label.md, idea.md, dlog-action6.md
 store/                  스토어 소재 (source/, qa-layout/은 git에 넣지 않음)
 tools/dlog_fit.py       D-Log 짝 영상 맞춤 스크립트
 ```
