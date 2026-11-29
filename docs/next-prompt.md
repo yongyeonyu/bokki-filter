@@ -12,7 +12,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 - 승인된 컨트롤은 docs/approvals.md에 있다.
 - 설계는 docs/architecture.md에 있다.
 
-지금 상태(2026-11-29 08:58 조회):
+지금 상태(2026-11-29 09:01 심사 상태 조회, 바뀌었을 수 있으니 먼저 다시 확인해):
 - 1.0(빌드 21)은 App Store에서 판매 중이다.
 - 최신 TestFlight는 1.0.1(28)이다(78b2003 코드). main은 origin에 푸시돼 있다.
 - 1.0.1(28)은 심사 대기(WAITING_FOR_REVIEW, 2026-11-29 00:39 제출, 빌드 27 제출을 취소하고 교체)이고, 승인되면 자동 출시된다.
@@ -20,13 +20,14 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 - 빌드 27·28은 손으로 확인하지 않았다. 실기기 단위 시험만 돌렸다(todo.md 5.1, 2026-11-28. 28은 전체가 아니라 관련 묶음). HDR 영상 저장은 합성 영상 시험으로 아이폰 11 Pro에서 통과했고, 직접 찍은 영상의 밝기·색은 아직 안 봤다.
 
 남은 일(순서대로):
+0. 1.0.1(28) 심사 상태 확인(읽기 전용): Scripts/testflight.env를 불러온 뒤 Scripts/testflight/asc.py의 api("GET", ...)로 앱 6835251448의 appStoreVersions·reviewSubmissions를 본다. 승인돼 출시됐으면 next-prompt·release.md를 고치고 마켓 동작을 확인해.
 1. 1.0.1(28) 실기기 검증: docs/todo.md 5.2. 2026-11-28 "리뷰 수정"과 "전체 리뷰" 항목부터 보고, 이어서 레이어 보관·자동 저장·위쪽 줄. 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓰고, 손으로만 볼 수 있는 항목은 나에게 목록으로 알려 줘.
-2. 심사 결과 확인. 실기기에서 문제가 나오면 승인 전에 나에게 알려 줘(제출 취소는 내가 정한다).
+2. 실기기에서 문제가 나오면 승인 전에 곧바로 나에게 알려 줘(승인되면 자동 출시, 제출 취소는 내가 정한다).
 3. 출시 뒤 코드: todo.md 3(체험 끝난 사진의 PRO 효과 저장 안내, 다이내믹 타입, HDR Log 변환 색공간 확인, App Attest 켜기, 민감 사진 검사, 필터 링크 공유).
 
 내가 직접 할 일(너는 확인만 알려 줘): Cloudflare Rate limiting·Access 허용 대상, 홈페이지 App Store 링크.
 
-시작할 때 git status로 다른 세션의 미커밋 변경이 있는지 보고, 외장 볼륨 /Volumes/BOKKIFilterWork가 붙어 있는지 확인해.
+시작할 때 git status로 다른 세션의 미커밋 변경이 있는지 보고, 외장 볼륨 /Volumes/BOKKIFilterWork가 붙어 있는지 확인해. 2026-11-29에 빌드·임시 파일 약 5GB를 지워 다음 빌드는 처음부터라 오래 걸린다.
 
 끝나면 다음을 해 줘.
 - 시험 결과를 통과·실패·건너뜀 숫자로 보고해. 돌리지 않은 것은 돌리지 않았다고 써.
@@ -36,7 +37,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 
 ## 지금 상태 (2026-11-29)
 
-2026-11-29 08:58에 App Store Connect, 공개 조회, 서버를 읽기 전용으로 확인했다.
+2026-11-29 08:58에 App Store Connect, 공개 조회, 서버를 읽기 전용으로 확인했고, 09:01에 심사 상태(WAITING_FOR_REVIEW, 공개 버전 1.0)를 다시 확인했다.
 
 **출시**
 - **1.0.1(28) 심사 대기**: WAITING_FOR_REVIEW(2026-11-29 00:39 제출, reviewSubmission c7869790, 버전 ae4514b3, AFTER_APPROVAL이라 승인되면 자동 출시). 빌드 27 제출(f9a9bd71)은 취소했다. 실기기 검증 전에 제출했다.
