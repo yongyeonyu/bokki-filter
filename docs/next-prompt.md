@@ -14,7 +14,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 
 지금 상태(2026-11-29 09:04 심사 상태 조회, 바뀌었을 수 있으니 먼저 다시 확인해):
 - 1.0(빌드 21)은 App Store에서 판매 중이다.
-- 최신 TestFlight는 1.0.1(28)이다(78b2003 코드). main은 origin에 푸시돼 있다.
+- 최신 TestFlight는 1.0.1(29)이다(98c3822 코드, 심사에는 붙이지 않음). 심사 중인 것은 1.0.1(28)(78b2003). main은 origin에 푸시돼 있다.
 - 1.0.1(28)은 심사 대기(WAITING_FOR_REVIEW, 2026-11-29 00:39 제출, 빌드 27 제출을 취소하고 교체)이고, 승인되면 자동 출시된다.
 - 서버는 c05fedc5로 배포돼 있다.
 - 빌드 27·28은 손으로 확인하지 않았다. 실기기 단위 시험만 돌렸다(todo.md 5.1, 2026-11-28. 28은 전체가 아니라 관련 묶음). HDR 영상 저장은 합성 영상 시험으로 아이폰 11 Pro에서 통과했고, 직접 찍은 영상의 밝기·색은 아직 안 봤다.
@@ -47,7 +47,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 
 **코드와 빌드**
 - 브랜치는 `main` 하나, 워크트리 없음.
-- 마지막 TestFlight는 **1.0.1(28)**(78b2003, VALID, 내부 그룹). 빌드 기록은 [release.md](release.md) "TestFlight 기록". What to Test는 27의 문구 그대로다.
+- 마지막 TestFlight는 **1.0.1(29)**(98c3822, VALID, 내부 그룹 "BOKKI Filter Team", 2026-11-29 14:58 영수증). 심사에는 28이 붙어 있다. 빌드 기록은 [release.md](release.md) "TestFlight 기록". What to Test는 27의 문구 그대로다.
 - 빌드 27·28은 손으로 확인하지 않았다(실기기는 단위 시험만).
 - 시험 숫자는 [todo.md](todo.md) 5.1에만 적는다.
 
@@ -57,7 +57,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 - 앱 실행 정리가 1시간 안의 단축어 결과를 남기고, 남은 `batch-` 폴더를 지운다.
 - 외부 코드 리뷰의 "앞 사진의 룩으로 열림"은 코드상 재현되지 않아 고치지 않았다. 남긴 제안은 todo.md 3.
 
-**커밋했고 아직 올리지 않은 작업 (2026-11-29, 다음 빌드용)**
+**빌드 29의 변경 (2026-11-29, TestFlight만; 확인 항목은 todo.md 5.2 맨 위 셋)**
 - 마무리 시험: 전체 단위 902개 중 890 통과·0 실패·12 건너뜀(RAW 8개는 `/Volumes/photo`가 없어 건너뜀), 전체 UI 49개 중 39 통과·10 건너뜀·0 실패. 서버는 바꾸지 않아 서버 시험은 돌리지 않았다. 실기기 확인은 하지 않았다.
 - 무료 사용자의 한 장이 빛 효과·누끼·Chart 때문에만 막히면 구매 화면에 이유 한 줄과 "Save Without PRO Effects"(대표 승인, approvals.md). 단위 `ProLooksTests` 11개 통과, UI `PaywallUITests` 2개 통과. 실기기 확인은 todo.md 5.2 맨 위.
 - 빛 효과·Cutout·Filter 패널 글자가 글자 크기 설정을 따른다(xxxLarge에서 멈춤, `PanelType`). 단위 `EditorLayoutTests` 11개 통과, 큰 글씨 UI 시험 1개 통과(스크린샷 확인).
