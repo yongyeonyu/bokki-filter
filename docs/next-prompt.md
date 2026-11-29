@@ -63,13 +63,13 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 - 빛 효과·Cutout·Filter 패널 글자가 글자 크기 설정을 따른다(xxxLarge에서 멈춤, `PanelType`). 단위 `EditorLayoutTests` 11개 통과, 큰 글씨 UI 시험 1개 통과(스크린샷 확인).
 - HDR(HLG) 영상에 Log 변환을 켜면 재생 미리보기가 저장본보다 훨씬 어둡던 것을 고쳤다(한 프레임 비교 시험으로 확인: 고치기 전 차이 84, 뒤 1 미만). 썸네일 줄·그래프·Match colors 측정도 같은 값에서 출발하게 맞췄다.
 
-**미커밋 작업 (2026-11-29 저녁, 빌드 29 뒤)**
+**커밋했고 아직 올리지 않은 작업 (2026-11-29 저녁, 3e5f281, 빌드 29 뒤)**
 - 자동 저장: 파일은 하드 링크로 바로 남기고 사진 바이트·마스크·project.json은 뒤에서 차례로 쓴다. 실행 때 project.json 없는 폴더를 지운다. 프로젝트 폴더를 쓰는 시험 네 묶음은 `ProjectsDisk` 아래에서 차례로 돈다.
 - 누끼 화면 도구 줄 글자가 `PanelType` 상한으로 커진다(큰 글씨 UI 시험에 스크린샷 추가).
 - 내려받은 룩에 만든 사람 나라 국기(`UserLooks.flag(forLook:)`).
 - 마켓 서명 시각을 서버 `Date` 헤더 기준으로(`MarketClient.signingTime`). 서버는 그대로.
 - 관리 페이지 요청 카드에 숨김·신고 한 줄(`server/src/admin.html`, 배포 전).
-- 시험: 전체 단위 909개 중 897 통과·0 실패·12 건너뜀(RAW 8개는 `/Volumes/photo` 없음), 서버 62개 통과, 큰 글씨 UI 시험 1개 통과. 전체 UI는 돌리지 않았다.
+- 시험: 전체 단위 909개 중 897 통과·0 실패·12 건너뜀(RAW 8개는 `/Volumes/photo` 없음), 서버 62개 통과, 전체 UI 49개 중 39 통과·0 실패·10 건너뜀. 푸시·서버 배포는 하지 않았다.
 
 **서버** (`https://market.bokkiyaw.com`, 2026-11-29 공개 목록 200)
 - 배포 버전 c05fedc5-461d-4a46-95f4-f2eca99b8c2f(2026-11-28, 전체 리뷰 수정; `wrangler deployments list`로 확인). D1 마이그레이션 0006까지, 비밀값 `AVATAR_KEY`·`ATTEST_KEY` 설정됨. App Attest는 기록만 한다.

@@ -68,11 +68,11 @@
 
 ### 5.1 자동 테스트 현황과 실행
 
-- 단위(Swift Testing, 2026-11-29, PRO 효과를 뺀 저장·패널 글자 크기·HDR Log 색 맞춤 코드): 902개(114묶음) 중 890 통과·0 실패·12 건너뜀. 약 27분(부하 25 안팎). 건너뛴 12개: 계측 2(`photoTimings`, `movieToneTiming`, `TEST_RUNNER_BOKKI_PERF=1`), 마켓 E2E 1(`Scripts/market_e2e.sh`), 실기기 전용 사람 분리 1, 실제 DNG 파일이 있을 때만 도는 RAW 8개(`RawDevelopTests`의 `hasRealDNG`: `/Volumes/photo` 드라이브가 붙어 있지 않았다).
+- 단위(Swift Testing, 2026-11-29 저녁, 3e5f281): 909개(116묶음) 중 897 통과·0 실패·12 건너뜀. 약 4분. 건너뛴 12개: 계측 2(`photoTimings`, `movieToneTiming`, `TEST_RUNNER_BOKKI_PERF=1`), 마켓 E2E 1(`Scripts/market_e2e.sh`), 실기기 전용 사람 분리 1, 실제 DNG 파일이 있을 때만 도는 RAW 8개(`RawDevelopTests`의 `hasRealDNG`: `/Volumes/photo` 드라이브가 붙어 있지 않았다).
 - 실기기 단위(아이폰 11 Pro iOS 27.2.1, 디버그 빌드, 2026-11-28): c19190f 코드에서 `StoreKitTests`를 뺀 880개 중 859 통과·10 실패·11 건너뜀. 시험 영상 탓이던 영상 트랙 둘 3개·HDR 2개와 `aSizePresetSetsTheRate`는 고쳐 통과했고, 남은 4개는 3의 "실기기에서 실패하는 시험". `StoreKitTests` 13개는 1 통과·1 실패(`productsLoadWithLocalizedPrices`: 가격 문자열에 "1.99"를 기대)·1개에서 멈춰 10개는 못 돌렸다. 빌드 28 변경 뒤에는 전체가 아니라 영상 4묶음 70개, 넘기기·정리 6묶음 58개를 돌려 모두 통과. 저장 용량(심한 노이즈 HEVC)은 상한을 건 뒤 2.22배 → 1.00배.
 - 마켓 E2E는 `Scripts/market_e2e.sh`로 따로 1개 통과(2026-11-25).
-- UI(XCTest, 2026-11-29, 같은 코드): 49개 중 39 통과·10 건너뜀(스토어 캡처 5, 레이아웃 투어 3, 아이패드 전용 1 등)·0 실패. 약 28분.
-- 서버(`cd server && npm test`): 62개 통과(2026-11-28, 배포한 코드). 그 뒤 서버는 바꾸지 않았다. 프로필 사진 시험 1개가 한 번 실패한 적이 있다(2026-11-26, 네 번 재실행 통과).
+- UI(XCTest, 2026-11-29 저녁, 3e5f281): 49개 중 39 통과·10 건너뜀(스토어 캡처 5, 레이아웃 투어 3, 아이패드 전용 1 등)·0 실패. 약 19분.
+- 서버(`cd server && npm test`): 62개 통과(2026-11-29 저녁, admin.html 변경 포함, 배포 전). 프로필 사진 시험 1개가 한 번 실패한 적이 있다(2026-11-26, 네 번 재실행 통과).
 - 실행 방법과 함정은 [AGENTS.md](../AGENTS.md)의 "명령어"와 "알려진 함정"에 있다.
 
 ### 5.2 실기기 검증 (TestFlight 최신 빌드, 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다)
