@@ -566,6 +566,7 @@ final class EditorModel {
             Self.removeLeftoverVideos()
             ExportFiles.removeAll()
             BatchExport.removeLeftoversAtLaunch()
+            Projects.removeUnfinished()
         }.value
         UserLooks.installSavedRecipes()
         #if DEBUG

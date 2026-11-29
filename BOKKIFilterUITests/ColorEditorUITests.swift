@@ -119,6 +119,13 @@ final class ColorEditorUITests: XCTestCase {
         app.segmentedControls["bokki.filter.cutout.tool"].buttons["Brush"].tap()
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.6)))
+        // The cut-out sheet's own tool rows follow the text size too, with room left for the sliders.
+        let blend = app.sliders["bokki.filter.cutout.blend"]
+        XCTAssertTrue(blend.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(blend.frame.width, 80, "the Blend width slider keeps room beside its name and value")
+        XCTAssertTrue(app.buttons["bokki.filter.cutout.done"].isHittable)
+        sleep(1)
+        attach(app, "cutout-tools-axxxl")
         app.buttons["bokki.filter.cutout.done"].tap()
         let light = app.buttons["bokki.filter.light"]
         XCTAssertTrue(light.waitForExistence(timeout: 10))

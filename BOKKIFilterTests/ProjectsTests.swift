@@ -3,6 +3,7 @@ import Foundation
 import Testing
 @testable import BOKKIFilter
 
+extension ProjectsDisk {
 @MainActor @Suite(.serialized)
 struct ProjectsTests {
     private func sandbox() -> () -> Void {
@@ -79,7 +80,8 @@ struct ProjectsTests {
         let saved = try #require(Projects.list().first { !$0.isAuto })
         #expect(saved.name == "Trip" && saved.count == 3)
         #expect(model.status == "Project saved")
-        // Moving to the next item wrote the automatic project as well.
+        // Moving to the next item wrote the automatic project as well (in the background).
+        await model.autosaveTask?.value
         #expect(model.projects.filter { $0.name == "Trip" }.count == 1 && model.projects.count == 2)
 
         // A different session: nothing open, other settings.
@@ -473,4 +475,27 @@ struct ProjectsTests {
         file.rawBoost = 0.1
         #expect(Projects.checked(file)?.file.rawBoost == 0.1)
     }
+
+    @Test func aFolderLeftWithoutItsProjectFileGoesAtLaunch() throws {
+        let undo = sandbox()
+        defer { undo() }
+        let manager = FileManager.default
+        let unfinished = UUID().uuidString, finished = UUID().uuidString, newer = UUID().uuidString
+        try manager.createDirectory(at: Projects.folder(unfinished), withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: Projects.folder(unfinished).appendingPathComponent("item-0.img"))
+        try Projects.write(ProjectFile(name: "Kept", savedAt: Date(), items: [ProjectFile.Item(kind: .library, file: nil, libraryID: "a", isMovie: false)],
+                                       position: 0, lookID: plainLook.id, strength: 10, usesFaces: true, light: .off), id: finished)
+        try manager.createDirectory(at: Projects.folder(newer), withIntermediateDirectories: true)
+        try Data("{\"version\": 99}".utf8).write(to: Projects.folder(newer).appendingPathComponent(Projects.fileName))
+        let other = Projects.root.appendingPathComponent("not-a-project", isDirectory: true)
+        try manager.createDirectory(at: other, withIntermediateDirectories: true)
+
+        #expect(Projects.removeUnfinished() == 1)
+        #expect(!manager.fileExists(atPath: Projects.folder(unfinished).path))
+        #expect(Projects.read(finished) != nil, "a finished project stays")
+        #expect(manager.fileExists(atPath: Projects.folder(newer).path), "a file that does not read is not taken for a missing one")
+        #expect(manager.fileExists(atPath: other.path), "only folders this app names")
+        #expect(Projects.removeUnfinished() == 0)
+    }
+}
 }

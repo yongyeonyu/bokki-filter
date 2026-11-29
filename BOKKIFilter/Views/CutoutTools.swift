@@ -85,6 +85,7 @@ import SwiftUI
 struct CutoutToolSwitches: View {
     @Bindable var model: EditorModel
     let id: String
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         @Bindable var desk = model.cutoutDesk
@@ -93,6 +94,8 @@ struct CutoutToolSwitches: View {
                 ForEach(CutoutDesk.Tool.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
+            // Five tool names share the phone's width: they stay at the default size, as the light panel's do.
+            .dynamicTypeSize(...DynamicTypeSize.large)
             .accessibilityIdentifier("\(id).tool")
             // One row whatever the tool, so the photo never moves.
             HStack(spacing: 8) {
@@ -104,7 +107,7 @@ struct CutoutToolSwitches: View {
                 case .colour:
                     swatch
                     if model.cutoutColour == nil {
-                        Text("Tap a colour in the photo.").font(.system(.footnote, design: .rounded)).foregroundStyle(Style.faded)
+                        Text("Tap a colour in the photo.").font(PanelType.font(13, typeSize)).foregroundStyle(Style.faded)
                             .lineLimit(1).minimumScaleFactor(0.7)
                     }
                 case .brush, .erase:
@@ -113,7 +116,8 @@ struct CutoutToolSwitches: View {
                 Spacer(minLength: 0)
                 editBar
             }
-            .frame(height: 44)
+            // One height for every tool, grown a little with the text size.
+            .frame(height: PanelType.column(44, typeSize))
         }
         .tint(Style.rose)
     }
@@ -254,6 +258,7 @@ private struct ChipLabelStyle: LabelStyle {
 struct CutoutToolSliders: View {
     @Bindable var model: EditorModel
     let id: String
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// A slider's share of its range, or "Off" at the left end of one that switches off there.
     nonisolated static func valueText(_ value: Double, in range: ClosedRange<Double>, offAtStart: Bool) -> String {
@@ -261,8 +266,8 @@ struct CutoutToolSliders: View {
         return String(format: "%.0f%%", (value - range.lowerBound) / (range.upperBound - range.lowerBound) * 100)
     }
 
-    /// One height for both rows.
-    private static let rowHeight: CGFloat = 40
+    /// One height for both rows, grown a little with the text size.
+    private var rowHeight: CGFloat { PanelType.column(40, typeSize) }
 
     var body: some View {
         @Bindable var desk = model.cutoutDesk
@@ -293,11 +298,11 @@ struct CutoutToolSliders: View {
                     }
                 }
             }
-            .frame(height: Self.rowHeight)
+            .frame(height: rowHeight)
             slider("Blend width", adjusts: true, offAtStart: true,
                    value: Binding(get: { model.cutout?.feather ?? 0 }, set: { model.setBlend(Cutout.snappedFeather($0)) }),
                    range: Cutout.featherRange, name: "blend")
-                .frame(height: Self.rowHeight)
+                .frame(height: rowHeight)
         }
         .tint(Style.rose)
     }
@@ -311,9 +316,10 @@ struct CutoutToolSliders: View {
         return HStack(spacing: 8) {
             Group {
                 if let compact { Text(compact).fixedSize() }
-                else { Text(title).lineLimit(1).minimumScaleFactor(0.7).frame(width: 84, alignment: .leading) }
+                else { Text(title).lineLimit(1).minimumScaleFactor(0.7).frame(width: PanelType.column(84, typeSize), alignment: .leading) }
             }
-            .font(.system(.footnote, design: .rounded))
+            // The panel's text follows the text size up to a cap, like the light and cut-out style panels.
+            .font(PanelType.font(13, typeSize))
             Group {
                 if let step { Slider(value: value, in: range, step: step, onEditingChanged: { if adjusts { desk.adjusting = $0 }; editing?($0) }) }
                 else { Slider(value: value, in: range, onEditingChanged: { if adjusts { desk.adjusting = $0 }; editing?($0) }) }
@@ -322,7 +328,7 @@ struct CutoutToolSliders: View {
             .accessibilityValue(Text(verbatim: Self.valueText(value.wrappedValue, in: range, offAtStart: offAtStart)))
             if compact == nil {
                 Text(verbatim: Self.valueText(value.wrappedValue, in: range, offAtStart: offAtStart))
-                    .font(.system(.caption, design: .monospaced)).frame(width: 36, alignment: .trailing)
+                    .font(PanelType.mono(12, typeSize)).frame(width: PanelType.column(36, typeSize), alignment: .trailing)
             }
         }
     }

@@ -4,6 +4,7 @@ import Testing
 @testable import BOKKIFilter
 
 /// What happens to the work when another picture takes the open one's place (review 2026-11-28).
+extension ProjectsDisk {
 @MainActor @Suite(.serialized)
 struct HandoverTests {
     private func sandbox() -> () -> Void {
@@ -83,12 +84,14 @@ struct HandoverTests {
         await model.open(items: try photos(1))
         model.light = streak
         model.autosaveNow()
+        await model.autosaveTask?.value
         let kept = try #require(Projects.list().first { $0.isAuto })
         model.closeAll()
         #expect(model.autosave == nil)
         model.light = .off
         await model.open(items: try photos(1))
         model.autosaveNow()
+        await model.autosaveTask?.value
         #expect(Projects.list().filter(\.isAuto).map(\.id) == [kept.id])
     }
 
@@ -120,4 +123,5 @@ struct HandoverTests {
         free.openProject(UUID().uuidString)
         #expect(free.showsPaywall && free.importTask == nil)
     }
+}
 }

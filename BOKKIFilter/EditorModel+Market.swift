@@ -330,7 +330,7 @@ extension EditorModel {
         // Light effects are not part of a look (2026-11-20): one shared with them comes down without them.
         let (recipe, finish, _) = try Self.marketLook(from: download.recipe.data)
         guard let made = UserLooks.createDownloaded(marketID: download.id, name: download.name, creator: download.creator.nickname,
-                                                    recipe: recipe, finish: finish, base: bundledBase(download.baseId)) else {
+                                                    creatorCountry: download.creator.country, recipe: recipe, finish: finish, base: bundledBase(download.baseId)) else {
             if let have = UserLooks.downloaded(marketID: download.id), let look = looks.first(where: { $0.id == have }) {
                 choose(look)
                 market.shows = false

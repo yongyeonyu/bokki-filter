@@ -883,7 +883,7 @@ struct MarketAccountView: View {
             ForEach(pro.prefix(60)) { look in
                 Button { Task { await model.unlockWithPoints(look) } } label: {
                     HStack {
-                        Text("\(CameraLUTPresets.flag(forIdentifier: look.id) ?? "") \(look.name)").foregroundStyle(Style.ink)
+                        Text("\(UserLooks.flag(forLook: look.id) ?? "") \(look.name)").foregroundStyle(Style.ink)
                         Spacer()
                         Text("\(cost) points").font(.footnote).foregroundStyle(Style.faded)
                     }

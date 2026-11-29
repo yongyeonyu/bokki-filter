@@ -53,6 +53,19 @@ extension MarketClientTests {
         #expect(MarketStub.sent.last?.value(forHTTPHeaderField: "X-Bokki-Key") == nil, "taking a like back earns nothing")
     }
 
+    @Test func aSignedRequestCarriesTheServersTimeNotAWrongDeviceClock() async throws {
+        let attestor = AttestorStub()
+        // The device thinks it is 1970-01-12; the server's answers say 2026-11-29 05:12:00 GMT.
+        let (client, keychain, store) = attesting(attestor)
+        defer { clean(keychain, store); MarketStub.date = nil }
+        MarketStub.date = "Sun, 29 Nov 2026 05:12:00 GMT"
+        try await client.ensureAccount(country: "KR", nickname: nil)
+        _ = try await client.like(Self.filter, true)
+        let time = try #require(MarketStub.sent.last?.value(forHTTPHeaderField: "X-Bokki-Time").flatMap { Int($0) })
+        let server = try #require(MarketClient.serverTime("Sun, 29 Nov 2026 05:12:00 GMT"))
+        #expect(abs(time - Int(server.timeIntervalSince1970)) <= 1, "signed at the server's time, within the 5-minute window")
+    }
+
     @Test func anAccountFromBeforeRegistersAKeyOnItsFirstLike() async throws {
         let attestor = AttestorStub()
         let (client, keychain, store) = attesting(attestor)
@@ -225,5 +238,20 @@ struct MarketAttestTextTests {
     @Test func theSignedTextIsTheServers() {
         let text = MarketAttest.signedText(method: "PUT", path: "/v1/filters/ab/like", body: Data(), token: "t", time: 5)
         #expect(text == "PUT\n/v1/filters/ab/like\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\ne3b98a4da31a127d4bde6e43033f66ba274cab0eb7eb1c70ec41402bf6273dd8\n5")
+    }
+}
+
+struct MarketClockTests {
+    @Test func theServersDateHeaderIsReadAndOnlyThat() {
+        let date = MarketClient.serverTime("Sun, 29 Nov 2026 05:12:00 GMT")
+        #expect(date?.timeIntervalSince1970 == 1_795_929_120)
+        #expect(MarketClient.serverTime("29/11/2026") == nil && MarketClient.serverTime("") == nil)
+    }
+
+    @Test func theSigningTimeIsTheDeviceClockMovedByTheOffset() {
+        let device = Date(timeIntervalSince1970: 1_000)
+        #expect(MarketClient.signingTime(device: device, offset: 0) == 1_000)
+        #expect(MarketClient.signingTime(device: device, offset: 3_600.4) == 4_600)
+        #expect(MarketClient.signingTime(device: device, offset: .nan) == 1_000)
     }
 }

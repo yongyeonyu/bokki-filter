@@ -5,6 +5,7 @@ import Testing
 
 /// Review findings of 2026-11-28: a cancelled open, a developed RAW saved untouched, the hexagon cells at the border, and a
 /// deleted look still held by a batch's edits.
+extension ProjectsDisk {
 @MainActor @Suite(.serialized)
 struct EditorReviewFixTests {
     private func sandbox() -> () -> Void {
@@ -172,4 +173,5 @@ struct EditorReviewFixTests {
         #expect(model.selected == plainLook.id)
         #expect(model.batchEdits().own[first]?.choice.lookID == plainLook.id, "a save takes what is on screen")
     }
+}
 }

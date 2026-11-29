@@ -2,9 +2,12 @@ import Foundation
 import SwiftUI
 
 /// The automatic project being written: its folder, the items it was made for and what has been kept of each.
-struct AutosaveSession {
+struct AutosaveSession: Sendable {
     let id: String
     let sources: [String]
+    /// Where the projects were when it began: the background write finishes there even if that changes meanwhile (tests).
+    var root = Projects.root
+    var folder: URL { root.appendingPathComponent(id, isDirectory: true) }
     var stored: [Int: ProjectFile.Item] = [:]
 }
 
@@ -27,8 +30,10 @@ extension EditorModel {
 
     private var autosaveSources: [String] { batch.isEmpty ? ["open-\(opened)"] : batch.prefix(ProjectFile.itemLimit).map(\.id) }
 
-    /// Writes the automatic project now. Files are copied at once, so it can be called just before they are closed; only items
-    /// picked from the library without a file are read in the background first.
+    /// Writes the automatic project now. Files the work was opened from are kept at once (a link, or a copy on another disk), so
+    /// it can be called just before they are closed. What is held in memory (an open photo's bytes, the masks, the project file)
+    /// and items picked from the library without a file are written in the background. Writes run one after another: a newer
+    /// write of the same work replaces one still waiting, and another work's write (the one closing) is let finish first.
     func autosaveNow() {
         guard store.hasPro, showsEditor, importProgress == nil, previewTask == nil, importsInFlight == 0, handover?.left != true else { return }
         let edits = batchEdits()
@@ -45,8 +50,8 @@ extension EditorModel {
                                         position: batch.isEmpty ? 0 : batchPosition,
                                         cutout: batch.isEmpty && video == nil ? activeCutout : nil,
                                         leftOut: all.count - sources.count)
-        autosaveTask?.cancel()
-        autosaveTask = nil
+        let before = autosaveTask
+        if running != nil { before?.cancel() }
         do {
             try FileManager.default.createDirectory(at: Projects.folder(session.id), withIntermediateDirectories: true)
             var waiting: [(Int, ProjectSource)] = []
@@ -57,34 +62,50 @@ extension EditorModel {
                 else { waiting.append((index, source)) }
             }
             autosave = session
-            guard !waiting.isEmpty else { try write(snapshot, session: session); return }
-            let writing = session.id
+            let writing = session.id, root = session.root
+            // Asked for now: the app may be leaving the screen, and the task below starts a moment later.
+            let hold = AutosaveHold()
             autosaveTask = Task { [weak self] in
+                defer { hold.end() }
+                // The one before finishes first, or its clean-up could take away this one.
+                await before?.value
                 guard let self else { return }
                 do {
+                    try Task.checkCancellation()
                     var session = session
                     for (index, source) in waiting {
-                        let item = try await self.keepSource(source, index: index, in: session.id)
+                        let item: ProjectFile.Item?
+                        if case .openPhoto(let data) = source { item = try await Self.writeOpenPhoto(data, index: index, inFolder: session.folder) }
+                        else { item = try await self.keepSource(source, index: index, in: session.id) }
                         try Task.checkCancellation()
                         session.stored[index] = item
                         if self.autosave?.id == session.id { self.autosave = session }
                     }
-                    try self.write(snapshot, session: session)
+                    let file = try await Task.detached(priority: .utility) { try Self.writeFiles(snapshot, session: session) }.value
+                    // A newer write of the same work took over while this one was writing: it writes the project file itself.
+                    try Task.checkCancellation()
+                    try Projects.write(file, toFolder: session.folder)
+                    // One automatic project: the one before goes only now that this one is written.
+                    if Projects.root == root {
+                        for other in Projects.list() where other.isAuto && other.id != session.id { Projects.delete(other.id) }
+                        self.projects = Projects.list()
+                    }
+                    self.autosaveFailed = false
                 } catch {
                     // A cancelled copy can fail with any error. Its folder goes when no newer write is using it.
                     if Task.isCancelled || error is CancellationError {
-                        if self.autosave?.id != writing, Projects.read(writing) == nil { Projects.delete(writing) }
-                    } else {
-                        self.autosaveStopped(error)
+                        if Projects.root == root, self.autosave?.id != writing, Projects.read(writing) == nil { Projects.delete(writing) }
+                    } else if Projects.root == root {
+                        self.autosaveStopped(error, id: writing)
                     }
                 }
             }
         } catch {
-            autosaveStopped(error)
+            autosaveStopped(error, id: session.id)
         }
     }
 
-    private struct AutosaveSnapshot {
+    struct AutosaveSnapshot: @unchecked Sendable {
         let state: ProjectState
         let edits: BatchEdits
         let ids: [String]
@@ -93,25 +114,23 @@ extension EditorModel {
         let leftOut: Int
     }
 
-    /// A source that can be kept without waiting: a file is copied, a library item is only named. Nil for a pick.
+    /// Kept without waiting: a file is linked in (or copied when the link cannot be made), a library item is only named. Nil
+    /// for what is written in the background: an open photo's bytes, a pick.
     private func storeNow(_ source: ProjectSource, index: Int, in id: String) throws -> ProjectFile.Item? {
-        func copy(_ write: (URL) throws -> Void, ext: String, isMovie: Bool) throws -> ProjectFile.Item {
+        func keep(_ url: URL, ext: String, isMovie: Bool) throws -> ProjectFile.Item {
             let name = "item-\(index).\(ext.isEmpty ? "dat" : ext)"
-            let target = Projects.folder(id).appendingPathComponent(name)
-            try? FileManager.default.removeItem(at: target)
-            try write(target)
+            try Self.linkOrCopy(url, to: Projects.folder(id).appendingPathComponent(name))
             return ProjectFile.Item(kind: .file, file: name, libraryID: nil, isMovie: isMovie)
         }
         switch source {
-        case .openPhoto(let data):
-            return try copy({ try data.write(to: $0, options: .atomic) }, ext: "img", isMovie: false)
+        case .openPhoto:
+            return nil
         case .openMovie(let url):
-            return try copy({ try FileManager.default.copyItem(at: url, to: $0) }, ext: url.pathExtension.isEmpty ? "mov" : url.pathExtension,
-                            isMovie: true)
+            return try keep(url, ext: url.pathExtension.isEmpty ? "mov" : url.pathExtension, isMovie: true)
         case .imported(let item):
             switch item {
             case .file(let url):
-                return try copy({ try FileManager.default.copyItem(at: url, to: $0) }, ext: url.pathExtension, isMovie: item.isMovie)
+                return try keep(url, ext: url.pathExtension, isMovie: item.isMovie)
             case .asset(let library):
                 return ProjectFile.Item(kind: .library, file: nil, libraryID: library.id, isMovie: library.isMovie)
             case .picker:
@@ -120,36 +139,64 @@ extension EditorModel {
         }
     }
 
-    private func write(_ snapshot: AutosaveSnapshot, session: AutosaveSession) throws {
+    /// A second name for the same file costs nothing and stays when the first name is removed; on another disk it is a copy.
+    nonisolated static func linkOrCopy(_ source: URL, to target: URL) throws {
+        try? FileManager.default.removeItem(at: target)
+        do { try FileManager.default.linkItem(at: source, to: target) }
+        catch { try FileManager.default.copyItem(at: source, to: target) }
+    }
+
+    /// The open photo's bytes, written off the main thread.
+    nonisolated static func writeOpenPhoto(_ data: Data, index: Int, inFolder folder: URL) async throws -> ProjectFile.Item {
+        let name = "item-\(index).img"
+        let target = folder.appendingPathComponent(name)
+        try await Task.detached(priority: .utility) { try data.write(to: target, options: .atomic) }.value
+        return ProjectFile.Item(kind: .file, file: name, libraryID: nil, isMovie: false)
+    }
+
+    /// The masks, and the project file as it is to be written. Off the main thread: a mask is a picture to encode.
+    nonisolated static func writeFiles(_ snapshot: AutosaveSnapshot, session: AutosaveSession) throws -> ProjectFile {
         var items: [ProjectFile.Item] = []
         for index in session.sources.indices {
             guard var item = session.stored[index] else { throw CocoaError(.fileReadUnknown) }
             if snapshot.ids.indices.contains(index), let edit = snapshot.edits.own[snapshot.ids[index]] {
-                item.edit = try Self.projectEdit(edit, index: index, in: session.id)
+                item.edit = try projectEdit(edit, index: index, inFolder: session.folder)
             }
             items.append(item)
         }
-        let cutout = try snapshot.cutout.map { try Self.writeCutout($0, as: ProjectCutout.maskFile, in: session.id) }
+        let cutout = try snapshot.cutout.map { try writeCutout($0, as: ProjectCutout.maskFile, inFolder: session.folder) }
         let state = snapshot.state
-        try Projects.write(ProjectFile(name: Projects.autoName, savedAt: Date(), items: items,
-                                       position: min(max(snapshot.position, 0), items.count - 1), lookID: state.lookID,
-                                       strength: state.strength, usesFaces: state.usesFaces, light: state.light,
-                                       recipe: state.recipe, cutout: cutout, rawBoost: state.rawBoost, auto: true,
-                                       leftOut: snapshot.leftOut > 0 ? snapshot.leftOut : nil), id: session.id)
-        // One automatic project: the one before goes only now that this one is written.
-        for other in Projects.list() where other.isAuto && other.id != session.id { Projects.delete(other.id) }
-        projects = Projects.list()
-        autosaveFailed = false
+        return ProjectFile(name: Projects.autoName, savedAt: Date(), items: items,
+                           position: min(max(snapshot.position, 0), items.count - 1), lookID: state.lookID,
+                           strength: state.strength, usesFaces: state.usesFaces, light: state.light,
+                           recipe: state.recipe, cutout: cutout, rawBoost: state.rawBoost, auto: true,
+                           leftOut: snapshot.leftOut > 0 ? snapshot.leftOut : nil)
     }
 
     /// Said once, until a later write works.
-    private func autosaveStopped(_ error: Error) {
-        if let session = autosave, Projects.read(session.id) == nil {
-            Projects.delete(session.id)
-            autosave = nil
+    private func autosaveStopped(_ error: Error, id: String) {
+        if Projects.read(id) == nil {
+            Projects.delete(id)
+            if autosave?.id == id { autosave = nil }
         }
         guard !autosaveFailed else { return }
         autosaveFailed = true
         showStatus("Autosave failed. \(error.localizedDescription)", failed: true)
+    }
+}
+
+/// Asks for a little time when the app leaves the screen in the middle of a write, so the automatic project is finished.
+@MainActor
+final class AutosaveHold {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init() {
+        id = UIApplication.shared.beginBackgroundTask(withName: "BOKKI Filter autosave") { [weak self] in self?.end() }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }

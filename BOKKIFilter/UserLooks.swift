@@ -38,6 +38,8 @@ enum UserLooks {
         var creator: String?
         /// The Filter Market filter it came from, so it is not brought twice.
         var market: String?
+        /// The country of the person who made a brought look (two letters), for its flag; nil in looks brought before.
+        var creatorCountry: String?
     }
 
     /// What the six sliders of the tuning sheet can set. A stored recipe is brought back inside these.
@@ -269,19 +271,29 @@ enum UserLooks {
 
     /// A look brought from the Filter Market, named "U_MO_C · Daegu" (the watermark carries that name too). Nil when it is
     /// here already.
-    static func createDownloaded(marketID: String, name: String, creator: String, recipe: CameraLUTRecipe, finish: UserFinish? = nil,
-                                 light: LightEffects? = nil, base: FilterLook?) -> FilterLook? {
+    static func createDownloaded(marketID: String, name: String, creator: String, creatorCountry: String? = nil, recipe: CameraLUTRecipe,
+                                 finish: UserFinish? = nil, light: LightEffects? = nil, base: FilterLook?) -> FilterLook? {
         guard !entries.contains(where: { $0.market == marketID }) else { return nil }
         let id = customPrefix + UUID().uuidString
         let shown = String("\(creator) · \(name)".prefix(40))
         let root = base.flatMap { isNamedCustom($0.id) || $0.id == CameraLUTRecipe.customIdentifier ? nil : $0 }
         var clean = CustomRecipe.sanitized(recipe)
         clean.replacesCube = false
-        entries.append(Entry(id: id, name: shown, custom: true, base: root?.id, creator: creator, market: marketID))
+        let country = creatorCountry.map { $0.uppercased() }.flatMap { CityNames.flag(for: $0).isEmpty ? nil : $0 }
+        entries.append(Entry(id: id, name: shown, custom: true, base: root?.id, creator: creator, market: marketID, creatorCountry: country))
         saveRecipe(clean, forIdentifier: id)
         saveFinish(finish, forIdentifier: id)
         saveLight(light.flatMap { $0.isEmpty ? nil : $0 }, forIdentifier: id)
         return customFilterLook(id: id, name: shown, base: root)
+    }
+
+    /// The flag shown beside a look's name: for a look brought from the Filter Market, its maker's country (nil when that was
+    /// not kept); for the others, the flag of the look's city.
+    static func flag(forLook id: String) -> String? {
+        if let entry = entries.first(where: { $0.id == id && $0.creator != nil }) {
+            return entry.creatorCountry.map(CityNames.flag(for:)).flatMap { $0.isEmpty ? nil : $0 }
+        }
+        return CameraLUTPresets.flag(forIdentifier: id)
     }
 
     /// The look brought from this Filter Market filter, if it is here.

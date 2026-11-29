@@ -135,6 +135,9 @@ actor MarketClient {
     private let attestStore: MarketAttest.Store
     private let attestLimit: TimeInterval
     private let clock: @Sendable () -> Date
+    /// How far the server's clock is ahead of this device's, from the last answer's Date header. A signed request carries the
+    /// server's time, so a phone whose clock is wrong is not refused for it.
+    private var clockOffset: TimeInterval = 0
 
     init(base: URL? = MarketClient.configuredBase, session: URLSession = .shared, keychain: MarketKeychain = MarketKeychain(),
          attestor: any DeviceAttesting = AppleAttestor(), shelf: PhotoShelf? = .standard,
@@ -434,7 +437,7 @@ actor MarketClient {
     private func signedHeaders(_ method: String, _ path: String, token: String) async throws -> [String: String] {
         guard let keyID = try await registeredKey(token) else { return [:] }
         try Task.checkCancellation()
-        let time = Int(Date().timeIntervalSince1970)
+        let time = Self.signingTime(device: clock(), offset: clockOffset)
         let text = MarketAttest.signedText(method: method, path: path, body: Data(), token: token, time: time)
         do {
             let assertion = try await attestor.generateAssertion(keyID, clientDataHash: MarketAttest.sha256(Data(text.utf8)))
@@ -489,6 +492,20 @@ actor MarketClient {
 
     // MARK: Plumbing
 
+    /// The time a request is signed with: this device's clock moved by what the server's last answer said it is off by.
+    nonisolated static func signingTime(device: Date, offset: TimeInterval) -> Int {
+        Int((device.timeIntervalSince1970 + (offset.isFinite ? offset : 0)).rounded())
+    }
+
+    /// An HTTP Date header ("Sun, 29 Nov 2026 05:12:00 GMT"); nil for anything else.
+    nonisolated static func serverTime(_ header: String) -> Date? {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(identifier: "GMT")
+        format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return format.date(from: header.trimmingCharacters(in: .whitespaces))
+    }
+
     private func safe(_ id: String) -> String { id.filter { $0.isHexDigit } }
 
     private func send<T: Decodable>(_ method: String, _ path: String, json: [String: Any]? = nil, body: Data? = nil,
@@ -529,7 +546,11 @@ actor MarketClient {
 
     private func load(_ request: URLRequest) async throws -> (Data, URLResponse) {
         do {
-            return try await session.data(for: request)
+            let answer = try await session.data(for: request)
+            if let header = (answer.1 as? HTTPURLResponse)?.value(forHTTPHeaderField: "Date"), let server = Self.serverTime(header) {
+                clockOffset = server.timeIntervalSince(clock())
+            }
+            return answer
         } catch let error as URLError where error.code == .cancelled {
             // A request that was cancelled (a closed sheet, a newer sort) is not a lost connection.
             throw CancellationError()

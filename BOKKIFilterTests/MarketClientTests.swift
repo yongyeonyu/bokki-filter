@@ -10,6 +10,8 @@ final class MarketStub: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var routes: [String: (Int, String)] = [:]
     nonisolated(unsafe) static var sent: [URLRequest] = []
     nonisolated(unsafe) static var bodies: [Data] = []
+    /// The server's clock as its answers' Date header says it; none when nil.
+    nonisolated(unsafe) static var date: String?
 
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "market.test" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -28,7 +30,7 @@ final class MarketStub: URLProtocol, @unchecked Sendable {
         let (status, json) = Self.routes[key] ?? (404, #"{"error":"notFound","message":"No such page."}"#)
         // -1: the request is cancelled, as when the Task that asked for it is.
         if status == -1 { client?.urlProtocol(self, didFailWithError: URLError(.cancelled)); return }
-        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"].merging(Self.date.map { ["Date": $0] } ?? [:]) { a, _ in a })!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(json.utf8))
         client?.urlProtocolDidFinishLoading(self)
@@ -319,6 +321,21 @@ struct MarketLooksTests {
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: root)
         }
+    }
+
+    @Test func aBroughtLookShowsItsMakersFlag() throws {
+        let restore = try sandbox()
+        defer { restore() }
+        let seoul = try #require(FilterEngine.loadLooks().first { $0.name == "Seoul" })
+        let made = try #require(UserLooks.createDownloaded(marketID: "f1", name: "Daegu", creator: "Ami", creatorCountry: "jp",
+                                                           recipe: CameraLUTRecipe(), base: seoul))
+        #expect(UserLooks.flag(forLook: made.id) == "🇯🇵", "the maker's country, not the Seoul look's")
+        let older = try #require(UserLooks.createDownloaded(marketID: "f2", name: "Busan", creator: "U_MO_C", recipe: CameraLUTRecipe(), base: seoul))
+        #expect(UserLooks.flag(forLook: older.id) == nil, "brought before the country was kept: no flag rather than a wrong one")
+        let odd = try #require(UserLooks.createDownloaded(marketID: "f3", name: "Ulsan", creator: "X", creatorCountry: "K1",
+                                                          recipe: CameraLUTRecipe(), base: nil))
+        #expect(UserLooks.flag(forLook: odd.id) == nil, "a country that is not two letters is not kept")
+        #expect(UserLooks.flag(forLook: seoul.id) == CameraLUTPresets.flag(forIdentifier: seoul.id), "the app's looks keep their city's flag")
     }
 
     @Test func aLookFromTheMarketCarriesItsMakersNameIsUsedAsItIsAndFillsTheFreeOne() async throws {

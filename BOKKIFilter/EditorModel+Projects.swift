@@ -92,24 +92,33 @@ extension EditorModel {
     }
 
     /// Writes a cut-out's mask into the project and returns the rest of it.
-    static func writeCutout(_ cutout: Cutout, as file: String, in id: String) throws -> ProjectCutout {
+    nonisolated static func writeCutout(_ cutout: Cutout, as file: String, in id: String) throws -> ProjectCutout {
+        try writeCutout(cutout, as: file, inFolder: Projects.folder(id))
+    }
+
+    /// `writeCutout` into a folder named when the write began.
+    nonisolated static func writeCutout(_ cutout: Cutout, as file: String, inFolder folder: URL) throws -> ProjectCutout {
         guard let png = UIImage(cgImage: cutout.mask).pngData() else { throw CocoaError(.fileWriteUnknown) }
-        try png.write(to: Projects.folder(id).appendingPathComponent(file), options: .atomic)
+        try png.write(to: folder.appendingPathComponent(file), options: .atomic)
         return ProjectCutout(feather: cutout.feather, inside: cutout.inside, outside: cutout.outside,
                              insideLookID: cutout.insideLook?.id, outsideLookID: cutout.outsideLook?.id,
                              style: cutout.style.isPlain ? nil : cutout.style)
     }
 
     /// A batch photo's own edit as the project keeps it, its mask written beside it.
-    static func projectEdit(_ edit: PhotoEdit, index: Int, in id: String) throws -> ProjectEdit {
+    nonisolated static func projectEdit(_ edit: PhotoEdit, index: Int, in id: String) throws -> ProjectEdit {
+        try projectEdit(edit, index: index, inFolder: Projects.folder(id))
+    }
+
+    nonisolated static func projectEdit(_ edit: PhotoEdit, index: Int, inFolder folder: URL) throws -> ProjectEdit {
         let mask = Projects.maskFile(index)
-        let cutout = try edit.cutout.map { try writeCutout($0, as: mask, in: id) }
+        let cutout = try edit.cutout.map { try writeCutout($0, as: mask, inFolder: folder) }
         let choice = edit.choice
         return ProjectEdit(lookID: choice.lookID, strength: choice.strength, usesFaces: choice.usesFaces, light: choice.light,
                            cutout: cutout, mask: cutout == nil ? nil : mask)
     }
 
-    struct ProjectState { var lookID: String; var strength: Double; var usesFaces: Bool; var light: LightEffects; var recipe: CameraLUTRecipe?; var rawBoost: Float? }
+    struct ProjectState: Sendable { var lookID: String; var strength: Double; var usesFaces: Bool; var light: LightEffects; var recipe: CameraLUTRecipe?; var rawBoost: Float? }
 
     func currentProjectState() -> ProjectState {
         // A batch keeps what its items share; a photo with its own choice carries that on its item.

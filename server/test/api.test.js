@@ -336,7 +336,9 @@ test("the admin page needs its token and is not framed or cached", async () => {
   const page = await mf.fetch("/admin");
   assert.equal(page.status, 200);
   assert.match(page.headers.get("content-security-policy"), /frame-ancestors 'none'/);
-  assert.match(await page.text(), /Filter Market Admin/);
+  const html = await page.text();
+  assert.match(html, /Filter Market Admin/);
+  assert.match(html, /Hidden on the market/, "a request's card says when its look is hidden, and how many reports it has");
   assert.equal((await call("GET", "/v1/admin/points")).status, 401);
   assert.equal((await call("GET", "/v1/admin/points", { token: ADMIN })).status, 200);
 });

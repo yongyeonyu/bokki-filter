@@ -82,6 +82,14 @@ function login() {
     el("h2", {}, "Sign in"), input, el("button", { type: "submit", class: "on" }, "Open")));
 }
 
+/** What moderation says about the look a request is for: hidden on the market (it can't be approved until shown again), reports. */
+function moderation(r) {
+  const parts = [];
+  if (r.hidden) parts.push("Hidden on the market: show it again in Reported before approving");
+  if (r.reports > 0) parts.push(`${r.reports} report${r.reports === 1 ? "" : "s"}`);
+  return parts.join(" · ");
+}
+
 async function requests(status) {
   const { registrations } = await api(`/v1/admin/registrations?status=${status}`);
   if (!registrations.length) return [el("p", { class: "meta" }, "Nothing here.")];
@@ -98,6 +106,7 @@ async function requests(status) {
     return el("div", { class: "card" },
       el("div", { class: "name" }, r.name),
       r.duplicate ? el("div", { class: "meta", style: "color: var(--rose)" }, `Careful: ${r.duplicate}`) : null,
+      moderation(r) ? el("div", { class: "meta", style: "color: var(--rose)" }, moderation(r)) : null,
       el("div", { class: "meta" }, `${r.country} · by ${r.nickname} · market name ${r.city} · base ${r.baseId || "Original"} · ${r.likes} likes · ${r.uses} downloads · ${new Date(r.createdAt * 1000).toLocaleString()}`),
       el("div", { class: "meta" }, `Filter id ${r.filterId}: open it in the app's Filter Market to try it on your own photos.`),
       el("div", { class: "photos" }, await photo(r.filterId, "after"), await photo(r.filterId, "before")),

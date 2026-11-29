@@ -30,7 +30,7 @@ struct LayerLooks: View {
                                     .frame(width: 60, height: 60).clipShape(Circle())
                                     .overlay(Circle().stroke(isOn ? Style.rose : .white, lineWidth: isOn ? 3 : 2))
                                     HStack(spacing: 2) {
-                                        if let flag = CameraLUTPresets.flag(forIdentifier: look.id) { Text(flag).font(PanelType.font(11, design: .default, typeSize)) }
+                                        if let flag = UserLooks.flag(forLook: look.id) { Text(flag).font(PanelType.font(11, design: .default, typeSize)) }
                                         Text(look.name).font(PanelType.font(12, weight: isOn ? .bold : .regular, typeSize))
                                             .foregroundStyle(isOn ? Style.ink : Style.faded).lineLimit(1).minimumScaleFactor(0.8)
                                     }

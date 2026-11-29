@@ -188,7 +188,7 @@ struct LookSign: View {
                 .foregroundStyle(Style.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
-            if let flag = selectedLook.flatMap({ CameraLUTPresets.flag(forIdentifier: $0.id) }) {
+            if let flag = selectedLook.flatMap({ UserLooks.flag(forLook: $0.id) }) {
                 Text(flag).font(.system(size: nameSize * 2 / 3))
             }
             if let selectedLook, ProLooks.isPro(selectedLook) { ProBadge(size: 10) }

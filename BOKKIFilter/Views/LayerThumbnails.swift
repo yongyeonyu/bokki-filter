@@ -63,7 +63,7 @@ struct LayerThumbnails: View {
     /// The filter's country flag (its kind's mark when it has none).
     private func badge(_ look: FilterLook) -> some View {
         Group {
-            if let flag = CameraLUTPresets.flag(forIdentifier: look.id) {
+            if let flag = UserLooks.flag(forLook: look.id) {
                 Text(flag).font(.system(size: 13))
             } else {
                 Image(systemName: LookKind.symbol(for: look)?.symbol ?? "camera.filters")

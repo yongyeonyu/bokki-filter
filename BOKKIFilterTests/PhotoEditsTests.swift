@@ -4,6 +4,7 @@ import Testing
 @testable import BOKKIFilter
 
 /// Each separated photo of a batch keeps its own edit, and the work is kept in the automatic project (대표 2026-11-27).
+extension ProjectsDisk {
 @MainActor @Suite(.serialized)
 struct PhotoEditsTests {
     private func sandbox() -> () -> Void {
@@ -155,16 +156,49 @@ struct PhotoEditsTests {
         #expect(Projects.list().first?.id != first.id)
     }
 
-    @Test func aSinglePhotosLayersAreWrittenAtOnceWhenItCloses() async throws {
+    @Test func aSinglePhotosLayersAreWrittenWhenItCloses() async throws {
         let undo = sandbox()
         defer { undo() }
         let model = await model()
         await model.open(try PhotoFixture.make(PhotoFixture.Options()))
         separate(model)
         model.closeAll()
+        await model.autosaveTask?.value
         let saved = try #require(Projects.list().first)
         #expect(saved.isAuto && saved.count == 1)
         #expect(Projects.read(saved.id)?.cutout != nil && Projects.maskImage(in: saved.id) != nil)
+    }
+
+    @Test func aKeptFileIsLinkedAndStaysWhenTheOpenedOneGoes() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("link-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = folder.appendingPathComponent("opened.mov"), target = folder.appendingPathComponent("item-0.mov")
+        try Data(repeating: 7, count: 4096).write(to: source)
+        try Data([1]).write(to: target)
+        try EditorModel.linkOrCopy(source, to: target)
+        func number(_ url: URL) throws -> Int? { try url.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier.map { "\($0)".hashValue } }
+        #expect(try number(source) == number(target), "the same file under a second name, not a copy")
+        try FileManager.default.removeItem(at: source)
+        #expect(try Data(contentsOf: target) == Data(repeating: 7, count: 4096))
+    }
+
+    @Test func closingAndOpeningOtherWorkAtOnceLeavesOnlyTheNewAutomaticProject() async throws {
+        let undo = sandbox()
+        defer { undo() }
+        let model = await model()
+        await model.open(items: try photos(2))
+        separate(model)
+        model.closeAll()
+        let closing = model.autosaveTask
+        await model.open(try PhotoFixture.make(PhotoFixture.Options()))
+        model.light = streak
+        model.autosaveNow()
+        await model.autosaveTask?.value
+        await closing?.value
+        let kept = Projects.list().filter(\.isAuto)
+        #expect(kept.count == 1 && kept.first?.count == 1, "the closing write finished first, and the new one replaced it")
+        #expect(kept.first?.id == model.autosave?.id)
     }
 
     @Test func withoutPRONothingIsKept() async throws {
@@ -181,4 +215,5 @@ struct PhotoEditsTests {
         #expect(Projects.isMaskFile(Projects.maskFile(12)))
         #expect(!Projects.isMaskFile("cutout-.png") && !Projects.isMaskFile("../cutout-1.png") && !Projects.isMaskFile("cutout-1234.png"))
     }
+}
 }

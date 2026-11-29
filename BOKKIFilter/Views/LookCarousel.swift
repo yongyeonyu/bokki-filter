@@ -123,7 +123,7 @@ private struct LookStation: View {
             }
             .frame(height: thumbnail * 78 / 62)
             HStack(spacing: 2) {
-                if let flag = CameraLUTPresets.flag(forIdentifier: look.id) {
+                if let flag = UserLooks.flag(forLook: look.id) {
                     Text(flag).font(.system(size: labelSize * 0.9))
                 }
                 Text(look.name)

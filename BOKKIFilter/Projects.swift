@@ -186,12 +186,15 @@ enum Projects {
     /// What a save that met more than `ProjectFile.itemLimit` items says.
     static let cappedText = "Only the first \(ProjectFile.itemLimit) items were kept in the project."
 
-    static func write(_ file: ProjectFile, id: String) throws {
+    static func write(_ file: ProjectFile, id: String) throws { try write(file, toFolder: folder(id)) }
+
+    /// `write` into a folder named when the write began (the automatic project is finished in the background).
+    static func write(_ file: ProjectFile, toFolder folder: URL) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys]
-        try FileManager.default.createDirectory(at: folder(id), withIntermediateDirectories: true)
-        try encoder.encode(file).write(to: folder(id).appendingPathComponent(fileName), options: .atomic)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try encoder.encode(file).write(to: folder.appendingPathComponent(fileName), options: .atomic)
     }
 
     static func read(_ id: String) -> ProjectFile? { readChecked(id)?.file }
@@ -221,6 +224,22 @@ enum Projects {
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width > 0, image.height > 0,
               image.width <= 4096, image.height <= 4096 else { return nil }
         return image
+    }
+
+    /// Folders an earlier run began and never finished (the app ended while the automatic project was being written): a project
+    /// folder with no project file in it. Only at launch, when nothing is being written. A file that is there but does not read
+    /// (a newer version) is left alone. Returns how many went.
+    @discardableResult
+    static func removeUnfinished() -> Int {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        var removed = 0
+        for id in names where isProjectID(id) {
+            var isFolder: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: folder(id).path, isDirectory: &isFolder), isFolder.boolValue,
+                  !FileManager.default.fileExists(atPath: folder(id).appendingPathComponent(fileName).path) else { continue }
+            if (try? FileManager.default.removeItem(at: folder(id))) != nil { removed += 1 }
+        }
+        return removed
     }
 
     static func delete(_ id: String) {
