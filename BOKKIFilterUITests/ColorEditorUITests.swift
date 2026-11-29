@@ -104,6 +104,44 @@ final class ColorEditorUITests: XCTestCase {
         attach(app, "finish")
     }
 
+    /// At the largest text size the panel's names grow up to xxxLarge and its sliders stay usable (2026-11-29).
+    func testTheLightPanelAtTheLargestTextSize() {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        // Separate the layers first, so the Cutout tab has its rows.
+        let cutout = app.buttons["bokki.filter.cutout"]
+        XCTAssertTrue(cutout.waitForExistence(timeout: 60))
+        cutout.tap()
+        let canvas = app.descendants(matching: .any)["bokki.filter.cutout.canvas"]
+        XCTAssertTrue(canvas.waitForExistence(timeout: 10))
+        app.segmentedControls["bokki.filter.cutout.tool"].buttons["Brush"].tap()
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.6)))
+        app.buttons["bokki.filter.cutout.done"].tap()
+        let light = app.buttons["bokki.filter.light"]
+        XCTAssertTrue(light.waitForExistence(timeout: 10))
+        light.tap()
+        let trails = app.switches["bokki.filter.light.trails"]
+        XCTAssertTrue(trails.waitForExistence(timeout: 10))
+        trails.tap()
+        let length = app.sliders["bokki.filter.light.trails.length"]
+        XCTAssertTrue(length.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(length.frame.width, 80, "the slider keeps room beside its name and value")
+        sleep(2)
+        attach(app, "light-axxxl")
+        let tabs = app.segmentedControls["bokki.filter.light.group"]
+        tabs.buttons["Filter"].tap()
+        XCTAssertTrue(app.sliders["bokki.filter.light.look.strength"].waitForExistence(timeout: 5))
+        sleep(1)
+        attach(app, "filter-axxxl")
+        tabs.buttons["Cutout"].tap()
+        XCTAssertTrue(app.sliders["bokki.filter.light.cutout.outline.width"].waitForExistence(timeout: 5))
+        sleep(1)
+        attach(app, "cutout-axxxl")
+    }
+
     func testTheLightSheetOpensAndTurnsTrailsOn() {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto"]

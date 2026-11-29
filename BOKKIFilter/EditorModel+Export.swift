@@ -46,10 +46,10 @@ extension EditorModel {
 
     /// `exporting` is set before anything is awaited, so a second tap or shortcut sees the first save.
     /// Nothing is saved while a picture is still coming in: the views disable the button, and this holds for every other way here.
-    private func startSave(to destination: SaveDestination) {
+    private func startSave(to destination: SaveDestination, leavingOutPro: Bool = false) {
         guard !isOpeningItem else { return }
         exporting = true
-        exportTask = Task { await perform(destination) }
+        exportTask = Task { await perform(destination, leavingOutPro: leavingOutPro) }
     }
 
     func save(to destination: SaveDestination) async {
@@ -64,7 +64,7 @@ extension EditorModel {
 
     /// One save, from the gate to the delivery. `exporting` is already set. The whole app (and Shortcuts) exports one at a time:
     /// the gate is taken first and given back on every way out.
-    private func perform(_ destination: SaveDestination) async {
+    private func perform(_ destination: SaveDestination, leavingOutPro: Bool = false) async {
         let gate = processGate
         guard await gate.begin() else {
             exportProgress = nil
@@ -73,11 +73,13 @@ extension EditorModel {
             showStatus(Self.busyText, failed: true)
             return
         }
-        await runSave(destination)
+        await runSave(destination, leavingOutPro: leavingOutPro)
         await gate.end()
     }
 
-    private func runSave(_ destination: SaveDestination) async {
+    /// `leavingOutPro`: the person chose "Save Without PRO Effects" on the purchase screen, so the photo is made without its
+    /// light effects, cut-out and colour chart correction (and, being free, with the mark).
+    private func runSave(_ destination: SaveDestination, leavingOutPro: Bool = false) async {
         ExportFiles.beginExport()
         var run: ExportRun?
         var produced: Produced?
@@ -98,9 +100,14 @@ extension EditorModel {
         guard photo != nil, let look = selectedLook else { return }
         // What the watermark decision depends on is read once, here: the same light and cut-out are then made into the file,
         // even if they change on screen during the awaits below.
-        let light = light, cutout = activeCutout
+        var light = light, cutout = activeCutout
         // The colour chart correction is PRO too: whether it is on is read with the rest, and the file is made with this answer.
-        let usesReference = usesColorReference
+        var usesReference = usesColorReference
+        if leavingOutPro {
+            light = .off
+            cutout = nil
+            usesReference = false
+        }
         let corrects = activeReference?.correction(enabled: usesReference) != nil
         var allowed = false
         #if DEBUG
@@ -114,6 +121,10 @@ extension EditorModel {
                                                    isProLook: ProLooks.isPro(look), lightEmpty: light.isEmpty, hasCutout: cutout != nil,
                                                    usesCorrection: corrects)
         guard allowed || watermarked else {
+            // A free photo held back only by its PRO effects can still be saved without them, from the purchase screen.
+            paywallLeavesOut = Self.leavableProParts(allowed: allowed, batchEmpty: batch.isEmpty, isVideo: video != nil,
+                                                     isProLook: ProLooks.isPro(look), lightEmpty: light.isEmpty,
+                                                     hasCutout: cutout != nil, usesCorrection: corrects)
             pendingDestination = destination
             exportWaitsForPaywall = true
             showsPaywall = true
@@ -153,7 +164,9 @@ extension EditorModel {
             produced = made
             try Task.checkCancellation()
             try await deliver(made, to: destination)
-            if watermarked, let text = status { showStatus(text + " · Unlock removes the watermark") }
+            if watermarked, let text = status {
+                showStatus(text + (leavingOutPro ? Self.leftOutProNote : " · Unlock removes the watermark"))
+            }
             succeeded = true
         } catch {
             discard(produced)
@@ -206,6 +219,51 @@ extension EditorModel {
     nonisolated static func freeWatermarkedSave(allowed: Bool, batchEmpty: Bool, isVideo: Bool, isProLook: Bool,
                                                 lightEmpty: Bool, hasCutout: Bool, usesCorrection: Bool = false) -> Bool {
         !allowed && batchEmpty && !isVideo && !isProLook && lightEmpty && !hasCutout && !usesCorrection
+    }
+
+    /// The PRO parts of an open photo that a free save can leave out (대표 2026-11-29).
+    struct ProParts: OptionSet, Sendable, Hashable {
+        let rawValue: Int
+        static let light = ProParts(rawValue: 1)
+        static let cutout = ProParts(rawValue: 2)
+        static let chart = ProParts(rawValue: 4)
+    }
+
+    /// What holds a free save back when leaving it out would let the photo save with the mark: only for a single photo with a
+    /// free look. Empty when there is nothing to leave out, or when leaving it out would not be enough (a PRO look, a movie,
+    /// a batch) or the person has the unlock.
+    nonisolated static func leavableProParts(allowed: Bool, batchEmpty: Bool, isVideo: Bool, isProLook: Bool,
+                                             lightEmpty: Bool, hasCutout: Bool, usesCorrection: Bool) -> ProParts {
+        guard !allowed, batchEmpty, !isVideo, !isProLook else { return [] }
+        var parts: ProParts = []
+        if !lightEmpty { parts.insert(.light) }
+        if hasCutout { parts.insert(.cutout) }
+        if usesCorrection { parts.insert(.chart) }
+        return parts
+    }
+
+    /// The one line on the purchase screen that says why this photo needs it: "The light effects and cut-out on this photo
+    /// are part of PRO."
+    nonisolated static func proPartsNote(_ parts: ProParts) -> String? {
+        var names: [String] = []
+        if parts.contains(.light) { names.append("light effects") }
+        if parts.contains(.cutout) { names.append("cut-out") }
+        if parts.contains(.chart) { names.append("colour chart correction") }
+        guard !names.isEmpty else { return nil }
+        let list = names.count == 1 ? names[0]
+            : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+        let plural = names.count > 1 || parts == .light
+        return "The \(list) on this photo \(plural ? "are" : "is") part of PRO."
+    }
+
+    /// Added to the status of a save made without the PRO effects.
+    nonisolated static let leftOutProNote = " · PRO effects left out"
+
+    /// The purchase screen's "Save Without PRO Effects": the save that waits for the screen goes ahead without them once it closes.
+    func saveWithoutPro() {
+        guard !paywallLeavesOut.isEmpty, exportWaitsForPaywall else { return }
+        savesWithoutPro = true
+        showsPaywall = false
     }
 
     /// The bar only moves forward.
@@ -392,16 +450,20 @@ extension EditorModel {
 
     /// After the paywall closes: if it let the person in, the save they asked for goes ahead. When a new picture started
     /// coming in while the screen was up, the picture they meant to save is being replaced, so nothing is saved and they are told.
+    /// "Save Without PRO Effects" saves the same way, with the PRO effects left out, unless the screen let the person in.
     func paywallDismissed() {
+        let withoutPro = savesWithoutPro
+        savesWithoutPro = false
+        paywallLeavesOut = []
         guard exportWaitsForPaywall else { return }
         exportWaitsForPaywall = false
         let destination = pendingDestination
-        guard store.canExport, !exporting else { return }
+        guard store.canExport || withoutPro, !exporting else { return }
         guard !isOpeningItem else {
             showStatus(Self.notSavedWhileImportingText, failed: true)
             return
         }
-        startSave(to: destination)
+        startSave(to: destination, leavingOutPro: withoutPro && !store.canExport)
     }
 
     // MARK: Batch

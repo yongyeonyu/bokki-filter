@@ -61,6 +61,7 @@ extension EditorModel {
     func requirePro() -> Bool {
         guard !store.hasPro else { return true }
         exportWaitsForPaywall = false
+        paywallLeavesOut = []
         showsPaywall = true
         return false
     }

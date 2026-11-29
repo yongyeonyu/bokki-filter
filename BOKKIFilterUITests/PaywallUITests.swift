@@ -30,4 +30,34 @@ final class PaywallUITests: XCTestCase {
         XCTAssertTrue(unlock.exists)
         XCTAssertFalse(app.buttons["bokki.filter.paywall.trial"].exists)
     }
+
+    /// A free photo held back only by a light effect: the screen says why and offers to save it without, with the mark.
+    func testAFreePhotoWithALightEffectCanBeSavedWithoutIt() {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "expired", "-BokkiDemoPhoto", "-BokkiDemoLook", "original", "-BokkiDemoStamp"]
+        app.launch()
+        let share = app.buttons["bokki.filter.share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 60))
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: share)
+        waitForExpectations(timeout: 120)
+        // The demo stamp goes on two seconds after the photo is on screen.
+        sleep(3)
+        share.tap()
+        XCTAssertTrue(app.otherElements["bokki.filter.paywall"].waitForExistence(timeout: 10))
+        let note = app.staticTexts["bokki.filter.paywall.pronote"]
+        XCTAssertTrue(note.waitForExistence(timeout: 10))
+        XCTAssertEqual(note.label, "The light effects on this photo are part of PRO.")
+        let without = app.buttons["bokki.filter.paywall.withoutpro"]
+        XCTAssertTrue(without.waitForExistence(timeout: 20))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "paywall-without-pro"
+        shot.lifetime = .keepAlways
+        add(shot)
+        without.tap()
+        XCTAssertTrue(app.otherElements["bokki.filter.paywall"].waitForNonExistence(timeout: 10))
+        let after = XCTAttachment(screenshot: app.screenshot())
+        after.name = "saved-without-pro"
+        after.lifetime = .keepAlways
+        add(after)
+    }
 }

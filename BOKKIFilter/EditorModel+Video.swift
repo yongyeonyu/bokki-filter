@@ -15,7 +15,8 @@ extension EditorModel {
         if group != nil, !looks.isEmpty, visibleLooks.isEmpty { group = nil }
         // Asked for before the player starts: left until it is playing, the request did not come back on the phone.
         let still = Task { try? await VideoFilter.poster(url) }
-        defer { still.cancel() }
+        let storedStill = Task { await VideoFilter.storedStill(url) }
+        defer { still.cancel(); storedStill.cancel() }
         /// Something newer was opened meanwhile. If it did not take this movie's place (it is still the open one, as when the
         /// newer picture could not be read), the half-opened movie goes: it has no player and nothing to show.
         func supersededOutcome() -> OpenOutcome {
@@ -82,6 +83,7 @@ extension EditorModel {
         videoSize = info.size
         // "Opening" stays until the still is in place (`show` ends it): until then there is no photo, and a save would
         // stop without a word.
+        let stored = await storedStill.value
         guard let poster = await still.value, let loaded = await engine.load(poster), isCurrent(false) else {
             guard isCurrent(false) else { return supersededOutcome() }
             closeVideo()
@@ -92,6 +94,7 @@ extension EditorModel {
         #if DEBUG
         FilterBench.importMark("engine_load")
         #endif
+        videoStoredStill = stored
         await show(loaded, waitsForRow: waitsForRow)
         #if DEBUG
         FilterBench.importMark("thumbnails")
@@ -121,6 +124,7 @@ extension EditorModel {
     func closeVideo() {
         videoSession.close()
         detectedLog = nil
+        videoStoredStill = nil
     }
 
     /// The movie's blur follows `light.blur`, in the kinds a movie takes.

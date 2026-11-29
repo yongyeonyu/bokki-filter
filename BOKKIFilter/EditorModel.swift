@@ -54,6 +54,12 @@ final class EditorModel {
         Self.sampleURLs().first { $0.lastPathComponent.hasPrefix("sample-photo") }.flatMap { UIImage(contentsOfFile: $0.path) }
     }
     @ObservationIgnored var exportWaitsForPaywall = false
+    /// The open movie's first frame with its stored values read as Rec.709, for a Log conversion's thumbnails and graphs.
+    @ObservationIgnored var videoStoredStill: CIImage?
+    /// The PRO parts of the waiting save that "Save Without PRO Effects" would leave out; empty when that button is not offered.
+    var paywallLeavesOut: ProParts = []
+    /// The purchase screen closed through "Save Without PRO Effects".
+    @ObservationIgnored var savesWithoutPro = false
     var looks: [FilterLook] = []
     var pickerItems: [PhotosPickerItem] = []
     /// The Files importer is up.
@@ -418,12 +424,26 @@ final class EditorModel {
         let reference = correction
         let conversion = video != nil ? logConversion : nil
         let match = matchAdjustment
+        // A conversion starts from the movie's first frame as stored (`VideoFilter.storedStill`), not from the poster, which was
+        // made for showing and is already SDR: the same values the playing preview and the saved file start from.
+        let stored = conversion != nil ? videoStoredStill : nil
         guard reference != nil || conversion != nil || match != nil else { return nil }
         return { image in
-            let corrected = reference?(image) ?? image
+            let start = stored.map { Self.fitted($0, to: image.extent) } ?? image
+            let corrected = reference?(start) ?? start
             let converted = conversion?.apply(to: corrected) ?? corrected
             return match?.apply(to: converted) ?? converted
         }
+    }
+
+    /// `image` stretched onto `extent`: the stored still in place of the poster at whatever size the engine drew it.
+    nonisolated static func fitted(_ image: CIImage, to extent: CGRect) -> CIImage {
+        let from = image.extent
+        guard from.width > 0, from.height > 0, extent.width > 0, extent.height > 0, from.width.isFinite, from.height.isFinite else { return image }
+        let move = CGAffineTransform(translationX: -from.minX, y: -from.minY)
+            .concatenating(CGAffineTransform(scaleX: extent.width / from.width, y: extent.height / from.height))
+            .concatenating(CGAffineTransform(translationX: extent.minX, y: extent.minY))
+        return image.transformed(by: move).cropped(to: extent)
     }
 
     /// The Log conversion changed: what was drawn with the old one is drawn again.

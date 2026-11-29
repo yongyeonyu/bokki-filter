@@ -70,6 +70,33 @@ enum VideoFilter {
         return data
     }
 
+    /// The colour space a movie's frames are stored in, from its main video track's tags; nil when Core Video does not know them.
+    static func storedSpace(_ asset: AVAsset) async -> CGColorSpace? {
+        guard let track = try? await mainVideoTrack(asset), let description = try? await track.load(.formatDescriptions).first else { return nil }
+        let color = SourceColor(description)
+        return DLogConversion.space(primaries: color.primaries, transfer: color.transfer, matrix: color.matrix)
+    }
+
+    /// A still read the way a Log conversion reads the saved file's frames: the stored values as Rec.709. The image generator
+    /// hands over the frame as its source declares it (no SDR tone mapping), and `space` is the source's.
+    static func storedFrame(_ generator: AVAssetImageGenerator, at time: CMTime, space: CGColorSpace) async throws -> CIImage {
+        generator.dynamicRangePolicy = .matchSource
+        let frame = try await generator.image(at: time).image
+        return DLogConversion.storedValues(of: CIImage(cgImage: frame), in: space)
+    }
+
+    /// The first frame as `storedFrame` reads it, the size of `poster`: what the thumbnails and graphs start a Log conversion
+    /// from (2026-11-29), so they match the playing preview and the saved file. Nil when the movie's tags are not known.
+    static func storedStill(_ url: URL, side: CGFloat = 1800) async -> CIImage? {
+        let asset = AVURLAsset(url: url)
+        guard let space = await storedSpace(asset) else { return nil }
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: side, height: side)
+        generator.requestedTimeToleranceBefore = .zero
+        return try? await storedFrame(generator, at: await firstFrameTime(asset), space: space)
+    }
+
     // MARK: Preview
 
     /// The open movie's size and length, read once: every look and every strength builds a composition, and each read the
@@ -108,8 +135,19 @@ enum VideoFilter {
         let scale = min(1, previewSide / max(info.size.width, info.size.height))
         let canvas = CGRect(x: 0, y: 0, width: (info.size.width * scale).rounded(), height: (info.size.height * scale).rounded())
         let grade = try look.cube.map { try grader($0, intensity: intensity, usesFaces: usesFaces) }
+        var sourceColor: SourceColor?
+        if let track = try await mainVideoTrack(asset), let description = try await track.load(.formatDescriptions).first {
+            sourceColor = SourceColor(description)
+        }
+        // A Log conversion starts from the frame's stored values read as Rec.709, as the saved file does (`FrameLoop`). The
+        // preview keeps the source's tags so the frames arrive as stored, and reads them back that way (2026-11-29: an HLG
+        // movie's preview had started from its light turned into Rec.709, much darker than the file).
+        let storedSpace: CGColorSpace? = conversion == nil ? nil : sourceColor.flatMap {
+            DLogConversion.space(primaries: $0.primaries, transfer: $0.transfer, matrix: $0.matrix)
+        }
         let composition = try await AVMutableVideoComposition(applyingFiltersTo: asset) { request in
-            let small = request.sourceImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale)).cropped(to: canvas)
+            let frame = storedSpace.map { DLogConversion.storedValues(of: request.sourceImage, in: $0) } ?? request.sourceImage
+            let small = frame.transformed(by: CGAffineTransform(scaleX: scale, y: scale)).cropped(to: canvas)
             let corrected = preCorrection?(small) ?? small
             let converted = conversion?.apply(to: corrected) ?? corrected
             let before = match?.apply(to: converted) ?? converted
@@ -128,23 +166,21 @@ enum VideoFilter {
             return AVCIImageFilteringResult(resultImage: result.cropped(to: canvas), ciContext: nil)
         }
         composition.renderSize = canvas.size
-        // An HDR source keeps its own tags (a Log conversion makes it SDR Rec.709); declaring Rec.709 over HLG or PQ frames
-        // would show the preview blown out or flat.
-        var sourceColor: SourceColor?
-        if conversion == nil, let track = try await mainVideoTrack(asset),
-           let description = try await track.load(.formatDescriptions).first {
-            sourceColor = SourceColor(description)
-        }
-        let tags = previewTags(isHDR: sourceColor?.isHDR ?? false, source: sourceColor.map { ($0.primaries, $0.transfer, $0.matrix) })
+        // An HDR source keeps its own tags; declaring Rec.709 over HLG or PQ frames would show the preview blown out or flat.
+        // With a Log conversion every source keeps them, so its frames are not changed on the way in (see `storedSpace`).
+        let tags = previewTags(isHDR: sourceColor?.isHDR ?? false, keepsSource: storedSpace != nil,
+                               source: sourceColor.map { ($0.primaries, $0.transfer, $0.matrix) })
         composition.colorPrimaries = tags.primaries
         composition.colorTransferFunction = tags.transfer
         composition.colorYCbCrMatrix = tags.matrix
         return composition
     }
 
-    /// The colour tags the preview composition declares: the source's for HDR, Rec.709 for everything else.
-    static func previewTags(isHDR: Bool, source: (primaries: String, transfer: String, matrix: String)?) -> (primaries: String, transfer: String, matrix: String) {
-        if isHDR, let source { return source }
+    /// The colour tags the preview composition declares: the source's for HDR and under a Log conversion (`keepsSource`),
+    /// Rec.709 for everything else.
+    static func previewTags(isHDR: Bool, keepsSource: Bool = false,
+                            source: (primaries: String, transfer: String, matrix: String)?) -> (primaries: String, transfer: String, matrix: String) {
+        if isHDR || keepsSource, let source { return source }
         return (AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrix_ITU_R_709_2)
     }
 

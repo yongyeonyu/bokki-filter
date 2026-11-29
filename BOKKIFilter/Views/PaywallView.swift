@@ -4,6 +4,10 @@ import SwiftUI
 /// The one sheet that stands in for saving and sharing once the trial has not been started or has ended.
 struct PaywallView: View {
     let store: Store
+    /// Why the photo being saved needs PRO, when only its PRO effects hold it back ("The cut-out on this photo is part of PRO.").
+    var proNote: String? = nil
+    /// "Save Without PRO Effects": saves that photo with the mark and without them (대표 2026-11-29). Nil hides the button.
+    var saveWithoutPro: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     /// The button the person pressed; only it shows the spinner while the App Store works.
     @State private var pressed: PurchaseButton?
@@ -28,6 +32,14 @@ struct PaywallView: View {
                         .padding(.top, 20)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("bokki.filter.paywall.title")
+                    if let proNote {
+                        Text(proNote)
+                            .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                            .foregroundStyle(Style.ink)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 12)
+                            .accessibilityIdentifier("bokki.filter.paywall.pronote")
+                    }
                     Text("Unlock saving and sharing of filtered photos and videos, batch export and colour chart correction. One-time purchase. No subscription.")
                         .font(.system(.body, design: .rounded))
                         .foregroundStyle(Style.faded)
@@ -112,6 +124,30 @@ struct PaywallView: View {
                 } else {
                     action(unlockTitle, primary: true, id: .unlock) { await store.buyUnlock() }
                 }
+            }
+            if let saveWithoutPro, !checking {
+                Button {
+                    // The model closes the sheet itself, and the save goes ahead when it has closed.
+                    saveWithoutPro()
+                } label: {
+                    VStack(spacing: 2) {
+                        Text("Save Without PRO Effects")
+                            .font(.system(.headline, design: .rounded))
+                        Text("With the small watermark")
+                            .font(.system(.footnote, design: .rounded))
+                            .foregroundStyle(Style.faded)
+                    }
+                    .foregroundStyle(Style.ink)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: 58)
+                    .padding(.horizontal, 12)
+                    .overlay(Capsule().strokeBorder(Style.ink.opacity(0.25), lineWidth: 1))
+                    .contentShape(Capsule())
+                }
+                .disabled(store.busy)
+                .hoverEffect(.lift)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("bokki.filter.paywall.withoutpro")
             }
             Button {
                 pressed = nil

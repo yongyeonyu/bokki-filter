@@ -61,13 +61,21 @@ enum ToneMeasure {
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: photoSide, height: photoSide)
         let times = frameTimes(start: start, duration: length).map { CMTime(seconds: $0, preferredTimescale: 600) }
+        // Under a conversion the frames are read as stored, not tone-mapped to SDR first (an HLG movie's would be darker).
+        let stored = conversion == nil ? nil : await VideoFilter.storedSpace(asset)
         var found: [ToneMatch.Stats] = []
         for time in times {
             if Task.isCancelled { return nil }
-            guard let frame = try? await generator.image(at: time).image else { continue }
-            var options: [CIImageOption: Any] = [:]
-            if conversion != nil, let space = DLogConversion.videoRec709 { options[.colorSpace] = space }
-            var image = CIImage(cgImage: frame, options: options)
+            var image: CIImage
+            if let stored {
+                guard let frame = try? await VideoFilter.storedFrame(generator, at: time, space: stored) else { continue }
+                image = frame
+            } else {
+                guard let frame = try? await generator.image(at: time).image else { continue }
+                var options: [CIImageOption: Any] = [:]
+                if conversion != nil, let space = DLogConversion.videoRec709 { options[.colorSpace] = space }
+                image = CIImage(cgImage: frame, options: options)
+            }
             image = correction?(image) ?? image
             image = conversion?.apply(to: image) ?? image
             if let stats = ToneMatch.stats(of: image, context: context) { found.append(stats) }

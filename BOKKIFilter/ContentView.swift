@@ -79,7 +79,8 @@ struct ContentView: View {
                 .presentationSizing(.form)
         }
         .sheet(isPresented: $model.showsPaywall, onDismiss: model.paywallDismissed) {
-            PaywallView(store: model.store)
+            PaywallView(store: model.store, proNote: EditorModel.proPartsNote(model.paywallLeavesOut),
+                        saveWithoutPro: model.paywallLeavesOut.isEmpty ? nil : { model.saveWithoutPro() })
                 .presentationSizing(.form)
         }
         .sheet(isPresented: $model.showsPurchases, onDismiss: model.launchOfferClosed) {

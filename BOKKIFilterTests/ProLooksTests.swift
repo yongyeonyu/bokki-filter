@@ -68,6 +68,71 @@ struct ProLooksTests {
         #expect(saver.copies.count == 1)
     }
 
+    /// Only a single photo with a free look can leave its PRO effects out; the note names what holds it back (대표 2026-11-29).
+    @Test func whatAFreePhotoCanLeaveOutAndHowItIsSaid() {
+        typealias P = EditorModel.ProParts
+        let all = EditorModel.leavableProParts(allowed: false, batchEmpty: true, isVideo: false, isProLook: false,
+                                               lightEmpty: false, hasCutout: true, usesCorrection: true)
+        #expect(all == [P.light, P.cutout, P.chart])
+        #expect(EditorModel.leavableProParts(allowed: true, batchEmpty: true, isVideo: false, isProLook: false,
+                                             lightEmpty: false, hasCutout: true, usesCorrection: true).isEmpty, "PRO needs nothing left out")
+        #expect(EditorModel.leavableProParts(allowed: false, batchEmpty: true, isVideo: false, isProLook: true,
+                                             lightEmpty: false, hasCutout: false, usesCorrection: false).isEmpty, "a PRO look is not enough to leave out")
+        #expect(EditorModel.leavableProParts(allowed: false, batchEmpty: false, isVideo: false, isProLook: false,
+                                             lightEmpty: false, hasCutout: false, usesCorrection: false).isEmpty, "a batch")
+        #expect(EditorModel.leavableProParts(allowed: false, batchEmpty: true, isVideo: true, isProLook: false,
+                                             lightEmpty: false, hasCutout: false, usesCorrection: false).isEmpty, "a movie")
+        #expect(EditorModel.leavableProParts(allowed: false, batchEmpty: true, isVideo: false, isProLook: false,
+                                             lightEmpty: true, hasCutout: false, usesCorrection: false).isEmpty, "nothing to leave out")
+        #expect(EditorModel.proPartsNote([]) == nil)
+        #expect(EditorModel.proPartsNote(.light) == "The light effects on this photo are part of PRO.")
+        #expect(EditorModel.proPartsNote(.cutout) == "The cut-out on this photo is part of PRO.")
+        #expect(EditorModel.proPartsNote([.cutout, .chart]) == "The cut-out and colour chart correction on this photo are part of PRO.")
+        #expect(EditorModel.proPartsNote(all) == "The light effects, cut-out and colour chart correction on this photo are part of PRO.")
+    }
+
+    /// "Save Without PRO Effects" saves the waiting photo with the mark and without the correction; a PRO look is not offered it.
+    @Test func savingWithoutProEffectsLeavesThemOut() async throws {
+        let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        model.looks = FilterEngine.loadLooks()
+        await model.open(try PhotoFixture.make(PhotoFixture.Options()))
+        model.selected = plainLook.id
+        let saver = FakePhotoSaver()
+        defer { saver.cleanUp() }
+        model.photoSaver = saver
+        model.exportGate = { false }
+        model.activeReference = ActiveColorReference(PhotoFixture.sample)
+        model.usesColorReference = true
+        await model.save(to: .photos)
+        #expect(model.showsPaywall)
+        #expect(model.paywallLeavesOut == .chart)
+        model.saveWithoutPro()
+        #expect(!model.showsPaywall)
+        model.paywallDismissed()
+        #expect(model.paywallLeavesOut.isEmpty)
+        await model.exportTask?.value
+        #expect(saver.copies.count == 1, "saved with the mark")
+        #expect(model.status?.hasSuffix(EditorModel.leftOutProNote) == true)
+        #expect(model.usesColorReference, "what is on screen stays as it was")
+
+        // Closing the screen any other way saves nothing.
+        await model.save(to: .photos)
+        #expect(model.showsPaywall)
+        model.showsPaywall = false
+        model.paywallDismissed()
+        await model.exportTask?.value
+        #expect(saver.copies.count == 1)
+
+        // A PRO look needs the unlock however little else is on.
+        let pro = try #require(model.looks.first(where: ProLooks.isPro))
+        model.selected = pro.id
+        await model.save(to: .photos)
+        #expect(model.showsPaywall)
+        #expect(model.paywallLeavesOut.isEmpty)
+        model.saveWithoutPro()
+        #expect(model.showsPaywall, "nothing to leave out, so the button does nothing")
+    }
+
     @Test func theCustomSlotIsPro() {
         #expect(ProLooks.isPro(identifier: CameraLUTRecipe.customIdentifier))
     }

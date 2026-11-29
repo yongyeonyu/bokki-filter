@@ -7,12 +7,13 @@ struct CutoutStylePanel: View {
     @Bindable var model: EditorModel
 
     private static let side: CGFloat = 56
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         if model.activeCutout == nil {
             Button { if model.proTool(.cutout) { model.openCutout() } } label: {
                 Label("Separate with Lasso", systemImage: "lasso")
-                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .font(PanelType.font(16, weight: .semibold, typeSize))
                     .foregroundStyle(Color.white)
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .background(Style.rose, in: Capsule())
@@ -113,10 +114,10 @@ struct CutoutStylePanel: View {
                         .accessibilityLabel("Outline width")
                         .accessibilityIdentifier("bokki.filter.light.cutout.outline.width")
                     Text(verbatim: String(format: "%.0f%%", current.width / CutoutOutline.widthRange.upperBound * 100))
-                        .font(Style.mono(12)).foregroundStyle(Style.faded)
-                        .frame(width: 42, alignment: .trailing)
+                        .font(PanelType.mono(12, typeSize)).foregroundStyle(Style.faded)
+                        .frame(width: PanelType.column(42, typeSize), alignment: .trailing)
                 }
-                .frame(height: 32)
+                .frame(minHeight: 32)
             }
             .disabled(off)
             .opacity(off ? 0.4 : 1)
@@ -141,10 +142,10 @@ struct CutoutStylePanel: View {
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(Style.ink)
                 .rotationEffect(.degrees(current.angle))
-                .frame(width: 42, alignment: .trailing)
+                .frame(width: PanelType.column(42, typeSize), alignment: .trailing)
                 .accessibilityHidden(true)
         }
-        .frame(height: 32)
+        .frame(minHeight: 32)
     }
 
     private static func name(_ style: CutoutOutline.Style) -> String {
@@ -176,12 +177,13 @@ struct CutoutStylePanel: View {
     // MARK: Pieces
 
     private func heading(_ text: String) -> some View {
-        Text(text).font(.system(size: 14, weight: .bold, design: .rounded)).foregroundStyle(Style.ink)
+        Text(text).font(PanelType.font(14, weight: .bold, typeSize)).foregroundStyle(Style.ink)
     }
 
     private func label(_ text: String) -> some View {
-        Text(text).font(.system(size: 13, weight: .medium, design: .rounded)).foregroundStyle(Style.faded)
-            .frame(width: 64, alignment: .leading)
+        Text(text).font(PanelType.font(13, weight: .medium, typeSize)).foregroundStyle(Style.faded)
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .frame(width: PanelType.column(64, typeSize), alignment: .leading)
     }
 
     private func row<Content: View>(@ViewBuilder content: () -> Content) -> some View {
@@ -201,7 +203,7 @@ struct CutoutStylePanel: View {
                     .overlay(shape.stroke(on ? Style.rose : Color.black.opacity(0.12), lineWidth: on ? 3 : 1))
                 caption(name, on: on)
             }
-            .frame(width: 66)
+            .frame(width: PanelType.column(66, typeSize))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -225,11 +227,11 @@ struct CutoutStylePanel: View {
                 .accessibilityIdentifier("bokki.filter.light.cutout.\(id)")
             caption(name, on: on)
         }
-        .frame(width: 66)
+        .frame(width: PanelType.column(66, typeSize))
     }
 
     private func caption(_ name: String, on: Bool) -> some View {
-        Text(name).font(.system(size: 11, weight: on ? .bold : .regular, design: .rounded))
+        Text(name).font(PanelType.font(11, weight: on ? .bold : .regular, typeSize))
             .foregroundStyle(on ? Style.ink : Style.faded)
             .lineLimit(1)
             .minimumScaleFactor(0.7)

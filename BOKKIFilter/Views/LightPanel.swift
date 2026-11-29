@@ -11,6 +11,7 @@ struct LightPanel: View {
     @State private var group = Group.light
     /// The one effect whose controls are open; the others that are on fold to one line (대표 2026-11-22).
     @State private var open: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Five tabs, so the panel stays short: the backdrop and the outline of the layers, the layer's filter, what the lights do, what the lens does, what is on the film.
     enum Group: String, CaseIterable {
@@ -33,13 +34,15 @@ struct LightPanel: View {
                     .disabled(group == .cutout && !isMovie ? model.shownCutoutStyleIsEmpty : model.shownLayerIsEmpty)
                     .accessibilityIdentifier("bokki.filter.light.reset")
                 if isMovie {
-                    Text("Blur").font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(Style.ink)
+                    Text("Blur").font(PanelType.font(16, weight: .bold, typeSize)).foregroundStyle(Style.ink)
                         .frame(maxWidth: .infinity)
                 } else {
                     Picker("Group", selection: $group) {
                         ForEach(Group.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
+                    // Five tabs share one line with Reset and Done: they stay at the default size, so "Cutout" is not cut short.
+                    .dynamicTypeSize(...DynamicTypeSize.large)
                     .accessibilityIdentifier("bokki.filter.light.group")
                 }
                 Button("Done") { model.showsLight = false }
@@ -47,6 +50,7 @@ struct LightPanel: View {
                     .fontWeight(.semibold)
                     .accessibilityIdentifier("bokki.filter.light.done")
             }
+            // The header line keeps its size: the five tabs need all of its width.
             .font(.system(size: 15, design: .rounded))
             .buttonStyle(.plain)
             .foregroundStyle(Style.rose)
@@ -192,7 +196,7 @@ struct LightPanel: View {
                 if layer != .selected { blurPart(chosen ? "Background" : "Whole picture", \.rest, id: "rest") }
                 if isMovie {
                     HStack {
-                        Text("Separate people").font(Self.labelFont).foregroundStyle(Style.ink)
+                        Text("Separate people").font(labelFont).foregroundStyle(Style.ink)
                         Spacer()
                         Toggle("Separate people", isOn: Binding(get: { blur.separatesPeople }, set: { model.light.blur?.separatesPeople = $0 }))
                             .labelsHidden()
@@ -203,13 +207,13 @@ struct LightPanel: View {
                     .frame(minHeight: 44)
                     if chosen { blurPart("People", \.selected, id: "selected") }
                     Text("Blur makes saving a movie slower.")
-                        .font(Self.noteFont).foregroundStyle(Style.faded)
+                        .font(noteFont).foregroundStyle(Style.faded)
                         .accessibilityIdentifier("bokki.filter.light.blur.slower")
                 } else if chosen {
                     if layer != .background { blurPart("Selected", \.selected, id: "selected") }
                 } else {
                     Text("Separate layers with the Lasso to blur one apart.")
-                        .font(Self.noteFont).foregroundStyle(Style.faded)
+                        .font(noteFont).foregroundStyle(Style.faded)
                         .accessibilityIdentifier("bokki.filter.light.blur.note")
                 }
             }
@@ -220,7 +224,7 @@ struct LightPanel: View {
         let part = model.light.blur?[keyPath: path]
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(title).font(Self.labelFont).foregroundStyle(Style.ink)
+                Text(title).font(labelFont).foregroundStyle(Style.ink)
                 Spacer()
                 Toggle(title, isOn: Binding(get: { part != nil }, set: { on in
                     model.light.blur?[keyPath: path] = on ? .default : nil
@@ -237,7 +241,7 @@ struct LightPanel: View {
                         ForEach(isMovie ? BlurKind.videoKinds : BlurKind.allCases, id: \.self) { kind in
                             let on = (isMovie && !part.kind.isForVideo ? BlurKind.gaussian : part.kind) == kind
                             Button { model.light.blur?[keyPath: path]?.kind = kind } label: {
-                                Text(kind.title).font(Self.buttonFont)
+                                Text(kind.title).font(buttonFont)
                                     .foregroundStyle(on ? Color.white : Style.ink)
                                     .padding(.horizontal, 12).frame(minHeight: 44)
                                     .background(on ? Style.rose : Color.black.opacity(0.06), in: Capsule())
@@ -284,7 +288,7 @@ struct LightPanel: View {
                     .opacity(blurs ? 1 : 0.45)
                 if model.activeCutout == nil {
                     Text("Cut out a subject first (the lasso) to blur only the background.")
-                        .font(Self.noteFont).foregroundStyle(Style.faded)
+                        .font(noteFont).foregroundStyle(Style.faded)
                         .accessibilityIdentifier("bokki.filter.light.bokeh.needsCutout")
                 }
             }
@@ -303,7 +307,7 @@ struct LightPanel: View {
                 Button {
                     model.layerLight.leak?.seed = Int.random(in: 1...9_999)
                 } label: {
-                    Label("Another shape", systemImage: "shuffle").font(Self.buttonFont)
+                    Label("Another shape", systemImage: "shuffle").font(buttonFont)
                         .frame(minHeight: 44)
                 }
                 .tint(Style.rose)
@@ -378,7 +382,7 @@ struct LightPanel: View {
                 field(\.haze, \.softness, "Softness", CameraHaze.ranges["softness"], id: "haze.softness")
                 if model.activeCutout != nil, model.shownLightLayer != .selected {
                     Text("The Selected layer stays clear.")
-                        .font(Self.noteFont).foregroundStyle(Style.faded)
+                        .font(noteFont).foregroundStyle(Style.faded)
                 }
             }
         }
@@ -422,7 +426,7 @@ struct LightPanel: View {
                 .controlSize(.small)
                 .accessibilityIdentifier("bokki.filter.light.date.colour")
                 HStack {
-                    Text("Corner").font(Self.labelFont).foregroundStyle(Style.faded)
+                    Text("Corner").font(labelFont).foregroundStyle(Style.faded)
                     Spacer()
                     Picker("Corner", selection: Binding(get: { stamp.corner }, set: { model.layerLight.dateStamp?.corner = $0 })) {
                         ForEach(CameraDateStampCorner.allCases, id: \.self) { Text(Self.cornerTitles[$0] ?? $0.rawValue).tag($0) }
@@ -435,7 +439,7 @@ struct LightPanel: View {
                 field(\.dateStamp, \.size, "Size", CameraDateStamp.ranges["size"], id: "date.size")
                 field(\.dateStamp, \.glow, "Glow", CameraDateStamp.ranges["glow"], id: "date.glow")
                 Text(Self.dateNote(stamp, photo: model.photo))
-                    .font(Self.noteFont).foregroundStyle(Style.faded)
+                    .font(noteFont).foregroundStyle(Style.faded)
                     .accessibilityIdentifier("bokki.filter.light.date.note")
             }
         }
@@ -479,7 +483,7 @@ struct LightPanel: View {
         Button {
             set(Int.random(in: 1...9_999))
         } label: {
-            Label("Another pattern", systemImage: "shuffle").font(Self.buttonFont)
+            Label("Another pattern", systemImage: "shuffle").font(buttonFont)
                 .frame(minHeight: 44)
         }
         .tint(Style.rose)
@@ -519,7 +523,7 @@ struct LightPanel: View {
             .accessibilityIdentifier("bokki.filter.light.\(light.rawValue).position")
             if center != nil {
                 Text("Drag on the photo to place the light.")
-                    .font(Self.noteFont).foregroundStyle(Style.faded)
+                    .font(noteFont).foregroundStyle(Style.faded)
                     .accessibilityIdentifier("bokki.filter.light.\(light.rawValue).drag")
             }
         }
@@ -536,10 +540,10 @@ struct LightPanel: View {
                     if isOn.wrappedValue { withAnimation(.snappy(duration: 0.2)) { open = expanded ? nil : id } }
                 } label: {
                     HStack(spacing: 6) {
-                        Text(title).font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(Style.ink)
+                        Text(title).font(PanelType.font(16, weight: .bold, typeSize)).foregroundStyle(Style.ink)
                         if isOn.wrappedValue {
                             Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                                .font(.system(size: 12, weight: .semibold)).foregroundStyle(Style.faded)
+                                .font(PanelType.font(12, weight: .semibold, design: .default, typeSize)).foregroundStyle(Style.faded)
                         }
                     }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -572,24 +576,24 @@ struct LightPanel: View {
         // SwiftUI calls a Binding's setter on the main actor; the closure is only ever the panel's own.
         nonisolated(unsafe) let setter = set
         return HStack(spacing: 8) {
-            Text(title).font(Self.labelFont).foregroundStyle(Style.faded)
+            Text(title).font(labelFont).foregroundStyle(Style.faded)
                 .lineLimit(1).minimumScaleFactor(0.7)
-                .frame(width: 104, alignment: .leading)
+                .frame(width: PanelType.column(104, typeSize), alignment: .leading)
             Slider(value: Binding(get: { value }, set: { setter($0) }), in: range, onEditingChanged: { model.dragging = $0 })
                 .tint(Style.rose)
                 .accessibilityLabel(title)
                 .accessibilityIdentifier("bokki.filter.light.\(id)")
             Text(Self.valueText(value, range: range, unit: unit, count: count))
-                .font(Style.mono(12)).foregroundStyle(Style.faded)
-                .frame(width: 42, alignment: .trailing)
+                .font(PanelType.mono(12, typeSize)).foregroundStyle(Style.faded)
+                .frame(width: PanelType.column(42, typeSize), alignment: .trailing)
         }
-        .frame(height: 28)
+        .frame(minHeight: 28)
     }
 
     /// One look for every name, note and button in the panel.
-    private static let labelFont = Font.system(size: 13, weight: .medium, design: .rounded)
-    private static let noteFont = Font.system(size: 12, design: .rounded)
-    private static let buttonFont = Font.system(size: 13, weight: .semibold, design: .rounded)
+    private var labelFont: Font { PanelType.font(13, weight: .medium, typeSize) }
+    private var noteFont: Font { PanelType.font(12, typeSize) }
+    private var buttonFont: Font { PanelType.font(13, weight: .semibold, typeSize) }
 
     /// A count as a number, an angle with its unit, a range around zero as -100…+100, anything else as a share of its range.
     static func valueText(_ value: Double, range: ClosedRange<Double>, unit: String, count: Bool) -> String {

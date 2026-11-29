@@ -112,6 +112,15 @@ extension EditorModel {
             message = nil
         }
         if arguments.contains("-BokkiDemoCustom") { selected = CameraLUTRecipe.customIdentifier }
+        // A light effect on the open photo (the date stamp), for the purchase screen's "Save Without PRO Effects". Without PRO a
+        // new picture lets its light go once it is on screen (`startNewWork`), so the stamp goes on a moment after that, the way
+        // a photo looks that had it when the trial ended.
+        if arguments.contains("-BokkiDemoStamp") {
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                light.dateStamp = .default
+            }
+        }
         if let tune = value("-BokkiDemoTune") {
             var recipe = CameraLUTRecipe.recipe(forIdentifier: selected) ?? CameraLUTRecipe()
             let numbers = tune.split(separator: ",").compactMap { Double($0) }

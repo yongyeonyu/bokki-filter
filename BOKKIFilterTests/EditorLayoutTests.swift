@@ -1,6 +1,7 @@
 import CoreGraphics
 import CoreTransferable
 import Foundation
+import SwiftUI
 import Testing
 @testable import BOKKIFilter
 
@@ -165,5 +166,22 @@ struct EditorLayoutTests {
         try Data("not a movie".utf8).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
         await #expect(throws: (any Error).self) { _ = try await MovieStill.firstFrame(of: url, pixels: MovieStill.pixels) }
+    }
+
+    /// The panels' text follows the person's size, from smaller than Large up to xxxLarge and no further; the name and value
+    /// columns grow by a fifth at most so the sliders keep their room (2026-11-29).
+    @Test func panelTextFollowsTheTextSizeUpToACap() {
+        #expect(PanelType.scale(.large) == 1)
+        #expect(PanelType.scale(.xSmall) < 1)
+        #expect(PanelType.scale(.xLarge) > 1)
+        #expect(PanelType.scale(.xxxLarge) == PanelType.cap)
+        for size in [DynamicTypeSize.accessibility1, .accessibility3, .accessibility5] {
+            #expect(PanelType.scale(size) == PanelType.cap, "\(size) stops at xxxLarge")
+        }
+        let sizes = DynamicTypeSize.allCases
+        for (a, b) in zip(sizes, sizes.dropFirst()) { #expect(PanelType.scale(a) <= PanelType.scale(b), "never smaller for a larger size") }
+        #expect(PanelType.column(104, .large) == 104)
+        #expect(PanelType.column(104, .accessibility5) == (104 * PanelType.columnCap).rounded())
+        #expect(PanelType.column(42, .xSmall) < 42)
     }
 }

@@ -81,6 +81,7 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 - 사진 보관함 권한(추가 전용)은 내보내기 전에 묻습니다. 거부되면 결과를 버리지 않습니다.
 - `BGContinuedProcessingTask`의 launch handler는 앱 실행이 끝나기 전에 등록해야 한다: `AppDelegate.didFinishLaunching`이 `BackgroundExport.registerLaunchHandler()`를 한 번 부르고(결과는 기억해 두고, 실패하면 디버그에서 한 줄 남긴다), `begin()`은 등록하지 않고 제출만 한다. 등록이 안 됐으면 제출하지 않고 앞서 하던 대로 앞에서 저장한다.
 - 긴 영상은 `BGContinuedProcessingTask`로 시스템 진행 표시와 함께 계속합니다. 백그라운드 GPU 권한(entitlement)은 쓰지 않으므로, 시스템이 작업을 끝내면 이유를 알려 줍니다(`ExportRun.Expiry`: 일반 백그라운드 시간이 끝남 / 백그라운드에서 멈춤). 만료 처리기는 반환 전에 작업을 끝냅니다(`MainActor.assumeIsolated`). 저장·공유 시트가 열리지 못하면 취소와 구분해 알립니다(`FolderExportOutcome.couldNotOpen`). 식별자는 하나(`com.bokki.filter.export.run`)를 처음 내보낼 때 한 번 등록해 계속 씁니다(등록은 해제할 수 없고 내보내기는 한 번에 하나라서).
+- **PRO 효과를 뺀 저장(2026-11-29)**: 무료 사용자의 한 장(무료 룩)이 빛 효과·누끼·색 기준표 보정 때문에만 막히면 `EditorModel.leavableProParts`가 그 부분을 `paywallLeavesOut`에 두고, 구매 화면이 `proPartsNote` 한 줄과 "Save Without PRO Effects"를 보인다. 누르면(`saveWithoutPro`) 화면이 닫힌 뒤 `paywallDismissed`가 `runSave(leavingOutPro:)`로 빛 효과 `.off`·누끼 없음·보정 끔으로 워터마크 저장하고, 상태 줄 끝에 " · PRO effects left out"을 붙인다. 화면의 편집은 바꾸지 않는다. PRO 룩·영상·여러 장은 빼도 무료가 아니라 이 버튼이 없다.
 - 구매 화면 때문에 기다리던 저장은 화면이 닫힐 때 이어서 합니다. 그사이 새 사진을 가져오기 시작했으면 저장하지 않고 "A new picture is coming in, so nothing was saved. Tap Save again."을 띄웁니다(바뀌는 사진을 대신 저장하지 않음).
 - 앱과 단축어(`ApplyLookIntent`)는 한 프로세스에서 `ExportGate.shared`로 한 번에 하나만 내보냅니다. 저장(`perform`)이 먼저 잡고 모든 출구에서 놓습니다. 단축어가 잡고 있으면 "BOKKI Filter is busy saving…"를 보이고 아무것도 하지 않습니다. 테스트의 모델은 `processGate`를 자기 것으로 바꿉니다.
 - 단축어의 룩 목록(`LookQuery.catalog`)은 프로세스에서 한 번만 읽어 둡니다. 실행하면 이 목록으로 룩 이름부터 확인하고(`isKnown`, 없으면 바로 "This look is not available any more."), 큐브는 저장 잠금과 구매 확인을 지난 뒤에 읽습니다.
@@ -100,6 +101,7 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 - Match colors(`ToneMatch`, `ExportSettings.toneMatch`): 순서는 색 기준 → Log 변환 → 톤 맞춤 → 필터. 항목마다 자기 통계(사진: 작은 복사본, 영상: 길이에 걸친 최대 5장)를 한 번 재고, 목표(`.openItem` = 열린 항목, `.average` = 모든 항목의 평균)로 가는 곱셈 하나(영상은 클립 전체에 같은 값)를 필터 앞에 적용합니다. 평균은 첫 패스에서 모든 항목을 가져와 재므로 진행의 처음 15%를 씁니다. 통계는 `MatchStatsCache`에 항목별로 남겨 두 번 재지 않습니다. 목표를 믿을 수 없으면 맞추지 않고 경고 하나를 더합니다. 항목이 하나뿐인 저장은 이 설정을 무시합니다.
 - 영상 총 목표 크기(`ExportSettings.totalTarget`): 켜면 목표 MB를 영상 길이 비율로 나눕니다(`ExportSettings.share`). 항목마다 `targetIsReachable`을 따로 봅니다. 해상도는 어떤 항목도 키우지 않습니다(`outputSize`).
 - Apple Log: 영상마다 `LogDetection`으로 찾고(찾으면 항상 Apple Log 변환, D-Log를 겹치지 않음), 못 찾았을 때만 LOG 버튼(D-Log)을 따릅니다. 변환한 영상은 SDR Rec.709로 태그를 씁니다(`SourceColor.convertedToRec709`). 썸네일과 그래프도 같은 변환을 거칩니다.
+- Log 변환의 출발점(2026-11-29): 저장은 원본 버퍼의 저장된 값을 Rec.709로 읽어 변환한다(`FrameLoop`). 재생 미리보기도 같게: 변환이 켜지면 합성은 원본의 색 태그를 그대로 선언해(`previewTags(keepsSource:)`) 프레임이 바뀌지 않고 들어오게 하고, 들어온 프레임을 `DLogConversion.storedValues(of:in:)`로 저장된 값을 709로 읽은 것으로 바꾼 뒤 변환한다. 결과는 원본 태그 공간(HLG면 HLG)으로 써지고 SDR 흰색은 기준 흰색에 놓인다. HLG·BT.2020 SDR·Rec.709 시험 영상에서 한 프레임 비교가 1단계 안으로 맞는다(`VideoPreviewTests`). 썸네일·그래프는 보여 주기용 SDR 포스터 대신, 열 때 같이 만든 `VideoFilter.storedStill`(생성기 `.matchSource` 첫 장면을 같은 방법으로 읽은 것, `EditorModel.videoStoredStill`)을 엔진이 그린 크기에 맞춰(`fitted`) 변환한다. Match colors 측정(`ToneMeasure.movie`)도 변환이 켜지면 `VideoFilter.storedFrame`으로 읽는다.
 - 나란히 보기(split)는 미리보기 합성 핸들러에서만 읽습니다. 내보내기는 읽지 않습니다.
 
 ## 앨범·날짜 일괄 (`EditorModel+Album`, `PhotoLibrarySource`, `AlbumPickerView`)
@@ -172,6 +174,7 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 
 - **2026-11-28 전체 리뷰(마켓)**: 목록은 세대 번호로 새로고침·정렬 바꾸기 중 늦게 온 페이지를 버린다. 확정 거절(`purchaseUsed`·`notPaid`)된 구매 확인은 이번 실행에서 다시 보내지 않는다. 서버 쪽 변경(관리자 "보이기" 뒤 신고 초기화, 숨긴 룩 등록·승인 거부, 계정 생성 한도는 성공 뒤에만 셈, 신고한 사람에게는 그 룩·사진을 빼고 보여 줌, D1 다음 R2 삭제, 계정 삭제 때 다른 사람 포인트 기록의 id 지움, Apple 연결 오류는 503 busy)은 [community.md](community.md). 배포 전에는 적용되지 않는다.
 - **접근성(2026-11-28)**: 사진에 "Photo"/"Video" + 룩 이름 라벨, VoiceOver의 "Next item"/"Previous item"(묶음) 또는 "Next look"/"Previous look" 동작과 세 손가락 쓸기(`accessibilityScrollAction`). 구매 화면 아래 버튼은 각각 44pt이고 큰 글씨에서는 세로로 쌓인다.
+- **패널 글자 크기(2026-11-29)**: 빛 효과 패널(Light·Lens·Film), Cutout 탭(`CutoutStylePanel`), Filter 탭(`LayerLooks`)의 글자는 `PanelType`(Style.swift)으로 그린다. 글자 크기 설정을 따르되 xxxLarge에서 멈추고(`PanelType.cap`, 손쉬운 사용 크기도 같음), 이름·값 칸과 타일 폭은 1.2배까지만 커진다(`columnCap`). 줄은 최소 높이만 두어 늘어나고 패널 안에서 스크롤된다. 위쪽 Reset·탭·Done 줄은 다섯 탭이 한 줄에 들어가야 해서 기본 크기 그대로다. 올가미 도구 줄(`CutoutTools`)은 사진 아래 고정 높이라 손대지 않았다.
 
 ## 첫 화면과 부분별 룩 (2026-11-20)
 

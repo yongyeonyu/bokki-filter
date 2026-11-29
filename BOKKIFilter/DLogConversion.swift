@@ -63,6 +63,22 @@ struct DLogConversion: Sendable {
         kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
     ] as CFDictionary)?.takeRetainedValue()
 
+    /// The colour space video frames with these tags are in; nil for tags Core Video does not know.
+    static func space(primaries: String, transfer: String, matrix: String) -> CGColorSpace? {
+        CVImageBufferCreateColorSpaceFromAttachments([
+            kCVImageBufferColorPrimariesKey: primaries as CFString,
+            kCVImageBufferTransferFunctionKey: transfer as CFString,
+            kCVImageBufferYCbCrMatrixKey: matrix as CFString,
+        ] as CFDictionary)?.takeRetainedValue()
+    }
+
+    /// A frame that arrived in `space`, with its stored values read as Rec.709 instead: what the saved file's conversion starts
+    /// from (it reads the source's buffers as Rec.709). The same space in and out changes nothing.
+    static func storedValues(of image: CIImage, in space: CGColorSpace) -> CIImage {
+        guard let rec709 = videoRec709 else { return image }
+        return image.matchedFromWorkingSpace(to: space)?.matchedToWorkingSpace(from: rec709) ?? image
+    }
+
     /// The same step in a preview and in a saved file, so the two match.
     func apply(to image: CIImage) -> CIImage {
         guard let space = Self.videoRec709, curves.count == 3, matrix.count == 9 else { return image }

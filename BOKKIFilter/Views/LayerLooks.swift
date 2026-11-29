@@ -6,6 +6,7 @@ import SwiftUI
 /// have another, at its own strength.
 struct LayerLooks: View {
     @Bindable var model: EditorModel
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var looks: [FilterLook] { [plainLook] + model.looks.filter { $0.id != plainLook.id } }
 
@@ -29,13 +30,13 @@ struct LayerLooks: View {
                                     .frame(width: 60, height: 60).clipShape(Circle())
                                     .overlay(Circle().stroke(isOn ? Style.rose : .white, lineWidth: isOn ? 3 : 2))
                                     HStack(spacing: 2) {
-                                        if let flag = CameraLUTPresets.flag(forIdentifier: look.id) { Text(flag).font(.system(size: 11)) }
-                                        Text(look.name).font(.system(size: 12, weight: isOn ? .bold : .regular, design: .rounded))
-                                            .foregroundStyle(isOn ? Style.ink : Style.faded).lineLimit(1)
+                                        if let flag = CameraLUTPresets.flag(forIdentifier: look.id) { Text(flag).font(PanelType.font(11, design: .default, typeSize)) }
+                                        Text(look.name).font(PanelType.font(12, weight: isOn ? .bold : .regular, typeSize))
+                                            .foregroundStyle(isOn ? Style.ink : Style.faded).lineLimit(1).minimumScaleFactor(0.8)
                                     }
-                                    .frame(maxWidth: 80)
+                                    .frame(maxWidth: PanelType.column(80, typeSize))
                                 }
-                                .frame(width: 80)
+                                .frame(width: PanelType.column(80, typeSize))
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -47,7 +48,7 @@ struct LayerLooks: View {
                     }
                     .padding(.vertical, 4)
                 }
-                .frame(height: 100)
+                .frame(height: 76 + PanelType.column(24, typeSize))
                 .onAppear { reader.scrollTo(current, anchor: .center) }
                 .onChange(of: layer) { reader.scrollTo(current, anchor: .center) }
                 .onChange(of: current) { withAnimation { reader.scrollTo(current, anchor: .center) } }
@@ -70,8 +71,9 @@ struct LayerLooks: View {
         case .outside?: Binding(get: { model.cutout?.outside ?? 1 }, set: { model.setOutside($0) })
         }
         return HStack(spacing: 8) {
-            Text("Strength").font(.system(size: 13, weight: .medium, design: .rounded)).foregroundStyle(Style.faded)
-                .frame(width: 104, alignment: .leading)
+            Text("Strength").font(PanelType.font(13, weight: .medium, typeSize)).foregroundStyle(Style.faded)
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .frame(width: PanelType.column(104, typeSize), alignment: .leading)
             Group {
                 if whole { Slider(value: value, in: range, step: 1, onEditingChanged: { model.dragging = $0 }) }
                 else { Slider(value: value, in: range, onEditingChanged: { model.dragging = $0 }) }
@@ -80,9 +82,9 @@ struct LayerLooks: View {
             .accessibilityLabel("\(layer.title) strength")
             .accessibilityIdentifier("bokki.filter.light.look.strength")
             Text(verbatim: whole ? "\(Int(value.wrappedValue))" : String(format: "%.0f%%", value.wrappedValue * 100))
-                .font(Style.mono(12)).foregroundStyle(Style.faded)
-                .frame(width: 42, alignment: .trailing)
+                .font(PanelType.mono(12, typeSize)).foregroundStyle(Style.faded)
+                .frame(width: PanelType.column(42, typeSize), alignment: .trailing)
         }
-        .frame(height: 28)
+        .frame(minHeight: 28)
     }
 }
