@@ -86,17 +86,32 @@ struct PhotoLibrarySourceTests {
 
     // MARK: Fake reader
 
-    @Test func theFakeReaderLeavesOutOurOwnResults() async throws {
+    /// The list no longer reads every file name (that took seconds on a big library): a result of ours is listed and refused
+    /// when it is fetched.
+    @Test func ourOwnResultsAreListedAndRefusedWhenFetched() async throws {
         let source = try makeFolder(files: ["IMG_1.jpg": "a", "BOKKI-Tokyo-12345678.jpg": "b", "clip.mov": "c"])
         defer { try? FileManager.default.removeItem(at: source) }
         let reader = FakePhotoLibraryReader(folder: source)
         let groups = await reader.groups()
         #expect(groups.albums.count == 1 && groups.days.count == 1)
-        #expect(groups.albums[0].count == 2)
+        #expect(groups.albums[0].count == 3)
         let items = await reader.items(in: groups.albums[0])
-        #expect(items.map(\.originalFilename) == ["IMG_1.jpg", "clip.mov"])
-        #expect(items.map(\.isMovie) == [false, true])
+        #expect(items.map(\.originalFilename) == ["BOKKI-Tokyo-12345678.jpg", "IMG_1.jpg", "clip.mov"])
+        #expect(items.map(\.isMovie) == [false, false, true])
         #expect(groups.albums[0].resultAlbumTitle == "Holiday · BOKKI")
+        let into = source.appendingPathComponent("fetched")
+        await #expect(throws: LibraryFetchError.ownResult) { _ = try await reader.fetch(items[0], into: into) { _ in } }
+        let fetched = try await reader.fetch(items[1], into: into) { _ in }
+        #expect(FileManager.default.fileExists(atPath: fetched.path))
+    }
+
+    @Test func theLeftOutNoteCountsOurOwnResults() {
+        #expect(BatchExport.leftOutNote(0) == nil)
+        #expect(BatchExport.leftOutNote(1) == "1 item was already a BOKKI Filter result and was left out.")
+        #expect(BatchExport.leftOutNote(3) == "3 items were already BOKKI Filter results and were left out.")
+        #expect(EditorModel.nothingMadeText([]) == nil)
+        #expect(EditorModel.nothingMadeText(["1 item was already a BOKKI Filter result and was left out."])
+                == "Nothing was saved. 1 item was already a BOKKI Filter result and was left out.")
     }
 
     @Test func aDeniedFakeLibraryHasNoGroups() async throws {

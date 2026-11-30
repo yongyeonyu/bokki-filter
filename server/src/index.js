@@ -380,25 +380,29 @@ async function updateMe(request, env) {
   const a = await account(request, env);
   const input = await body(request);
   const t = now();
-  if (input.acceptTerms === true && !a.terms_at) {
-    await env.DB.prepare("UPDATE accounts SET terms_at = ? WHERE id = ?").bind(t, a.id).run();
-  }
-  if (input.country !== undefined) {
-    await env.DB.prepare("UPDATE accounts SET country = ? WHERE id = ?").bind(checkCountry(input.country), a.id).run();
-  }
-  if (input.nickname !== undefined && input.nickname !== a.nickname) {
-    const nickname = checkNickname(input.nickname);
+  // Everything is checked before anything is written, and the nickname (whose "taken" is known only when written) goes
+  // first: a refused edit leaves the account as it was.
+  const country = input.country === undefined ? undefined : checkCountry(input.country);
+  const changesNickname = input.nickname !== undefined && input.nickname !== a.nickname;
+  if (changesNickname) {
+    checkNickname(input.nickname);
     // From the default name the first change is free; after that, once every 30 days. A change of case alone is a change.
     if (!a.nickname_is_default && a.nickname_changed_at && t < a.nickname_changed_at + RULES.nicknameEvery) {
       fail(429, "nicknameSoon", "You can change your nickname once every 30 days.");
     }
     try {
       await env.DB.prepare("UPDATE accounts SET nickname = ?, nickname_key = ?, nickname_is_default = 0, nickname_changed_at = ? WHERE id = ?")
-        .bind(nickname, nicknameKey(nickname), t, a.id).run();
+        .bind(input.nickname, nicknameKey(input.nickname), t, a.id).run();
     } catch (e) {
       if (String(e).includes("UNIQUE")) fail(409, "taken", MESSAGES.taken);
       throw e;
     }
+  }
+  if (input.acceptTerms === true && !a.terms_at) {
+    await env.DB.prepare("UPDATE accounts SET terms_at = ? WHERE id = ?").bind(t, a.id).run();
+  }
+  if (country !== undefined) {
+    await env.DB.prepare("UPDATE accounts SET country = ? WHERE id = ?").bind(country, a.id).run();
   }
   return me(request, env);
 }
@@ -406,10 +410,6 @@ async function updateMe(request, env) {
 async function deleteMe(request, env) {
   const a = await account(request, env);
   const filters = await env.DB.prepare("SELECT id FROM filters WHERE account_id = ?").bind(a.id).all();
-  // Other people's filters this account liked, used or reported lose those counts.
-  const touched = await env.DB.prepare(
-    `SELECT filter_id FROM likes WHERE account_id = ?1 UNION SELECT filter_id FROM uses WHERE account_id = ?1 UNION SELECT filter_id FROM reports WHERE account_id = ?1`,
-  ).bind(a.id).all();
   await env.DB.batch([
     // Other people's points name this account in their ref (maker:actor for a like or a get, filter:buyer for a sale or a
     // purchase): the id is swapped for "deleted-" and a random part, which keeps each ref one of a kind (UNIQUE(kind, ref)).
@@ -422,8 +422,16 @@ async function deleteMe(request, env) {
       `UPDATE points SET ref = 'deleted-' || lower(hex(randomblob(8))) || substr(ref, 25)
        WHERE account_id != ?1 AND kind IN ('purchase', 'sale') AND substr(ref, 1, 24) IN (SELECT id FROM filters WHERE account_id = ?1)`,
     ).bind(a.id),
+    // Other people's filters this account liked, used or reported lose those counts: counted in the batch without its rows,
+    // so a like still on its way when the account goes is not left in a count.
+    env.DB.prepare(
+      `UPDATE filters SET likes = (SELECT COUNT(*) FROM likes WHERE filter_id = filters.id AND account_id != ?1),
+                          uses = (SELECT COUNT(*) FROM uses WHERE filter_id = filters.id AND account_id != ?1),
+                          reports = (SELECT COUNT(*) FROM reports WHERE filter_id = filters.id AND account_id != ?1)
+       WHERE id IN (SELECT filter_id FROM likes WHERE account_id = ?1 UNION SELECT filter_id FROM uses WHERE account_id = ?1
+                    UNION SELECT filter_id FROM reports WHERE account_id = ?1)`,
+    ).bind(a.id),
     ...["likes", "uses", "reports"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE account_id = ?1 OR filter_id IN (SELECT id FROM filters WHERE account_id = ?1)`).bind(a.id)),
-    ...touched.results.map((t) => recount(env, t.filter_id)),
     // A request still open ends with the account; one the admin approved or shipped stays, without the nickname.
     env.DB.prepare("DELETE FROM registrations WHERE account_id = ? AND status NOT IN ('approved', 'shipped')").bind(a.id),
     env.DB.prepare("UPDATE registrations SET account_id = NULL, creator = NULL WHERE account_id = ?").bind(a.id),
@@ -733,10 +741,14 @@ async function deleteFilter(request, env, id) {
   const a = await account(request, env);
   const f = await env.DB.prepare("SELECT * FROM filters WHERE id = ? AND account_id = ?").bind(id, a.id).first();
   if (!f) fail(404, "notFound", "That filter is gone.");
-  // A request still waiting is given its points back.
-  const open = await env.DB.prepare("SELECT id FROM registrations WHERE filter_id = ? AND status IN ('pending', 'needs_rename')").bind(id).all();
+  // A request still waiting is given its points back: whatever is open when the batch runs (one sent or answered meanwhile
+  // included), in the batch that deletes it.
+  const t = now();
   await env.DB.batch([
-    ...open.results.map((r) => refund(env, a.id, r.id)),
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO points (account_id, delta, kind, ref, available_at, created_at)
+       SELECT account_id, ?2, 'refund', id, ?3, ?3 FROM registrations WHERE filter_id = ?1 AND status IN ('pending', 'needs_rename')`,
+    ).bind(id, RULES.pointsToSpend, t),
     ...["likes", "uses", "reports"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE filter_id = ?`).bind(id)),
     // An approved or shipped request keeps its copy of the recipe, so what the admin approved is still there to ship.
     env.DB.prepare("DELETE FROM registrations WHERE filter_id = ? AND status NOT IN ('approved', 'shipped')").bind(id),
@@ -785,14 +797,16 @@ async function like(request, env, id, on) {
     rekey = proof.rekey;
     const added = await env.DB.prepare("INSERT OR IGNORE INTO likes (filter_id, account_id, created_at) VALUES (?, ?, ?)").bind(id, a.id, now()).run();
     if (added.meta.changes) {
-      await env.DB.prepare("UPDATE filters SET likes = likes + 1 WHERE id = ?").bind(id).run();
+      await recount(env, id).run();
       await earn(env, f, a, "like", proof.ok);
     }
   } else {
     const removed = await env.DB.prepare("DELETE FROM likes WHERE filter_id = ? AND account_id = ?").bind(id, a.id).run();
-    if (removed.meta.changes) await env.DB.prepare("UPDATE filters SET likes = MAX(likes - 1, 0) WHERE id = ?").bind(id).run();
+    if (removed.meta.changes) await recount(env, id).run();
   }
+  // Counted again from the rows, not one up or down: a like and an unlike at once leave the count the rows say.
   const row = await env.DB.prepare("SELECT likes FROM filters WHERE id = ?").bind(id).first();
+  if (!row) fail(404, "notFound", "That filter is gone.");
   return json({ liked: on, likes: row.likes, ...(rekey && { rekey }) });
 }
 
@@ -822,11 +836,11 @@ async function use(request, env, id) {
     if (!(await env.DB.prepare("SELECT 1 FROM uses WHERE filter_id = ? AND account_id = ?").bind(id, a.id).first())) {
       fail(402, "points", `You need ${price} points to get this look.`);
     }
-    if (added.meta.changes) await env.DB.prepare("UPDATE filters SET uses = uses + 1 WHERE id = ?").bind(id).run();
+    if (added.meta.changes) await recount(env, id).run();
   } else {
     const added = await env.DB.prepare("INSERT OR IGNORE INTO uses (filter_id, account_id, created_at) VALUES (?, ?, ?)").bind(id, a.id, now()).run();
     if (added.meta.changes) {
-      await env.DB.prepare("UPDATE filters SET uses = uses + 1 WHERE id = ?").bind(id).run();
+      await recount(env, id).run();
       await earn(env, f, a, "use", proof.ok);
     }
   }
@@ -845,7 +859,7 @@ async function report(request, env, id) {
     // Every report is kept; only those from an account that is a day old and accepted the terms count toward hiding, so a
     // handful of brand-new accounts cannot take a filter down.
     await env.DB.prepare(
-      `UPDATE filters SET reports = reports + 1,
+      `UPDATE filters SET reports = (SELECT COUNT(*) FROM reports WHERE filter_id = filters.id),
          hidden = CASE WHEN hidden = 0 AND (SELECT COUNT(*) FROM reports r JOIN accounts a ON a.id = r.account_id
                                             WHERE r.filter_id = filters.id AND a.terms_at IS NOT NULL AND a.created_at <= r.created_at - ?1) >= ?2
                        THEN 1 ELSE hidden END
@@ -953,12 +967,6 @@ function spend(env, accountId, kind, ref, amount = RULES.pointsToSpend) {
   ).bind(accountId, -amount, kind, ref, t, amount);
 }
 
-function refund(env, accountId, registrationId) {
-  const t = now();
-  return env.DB.prepare("INSERT OR IGNORE INTO points (account_id, delta, kind, ref, available_at, created_at) VALUES (?, ?, 'refund', ?, ?, ?)")
-    .bind(accountId, RULES.pointsToSpend, registrationId, t, t);
-}
-
 async function unlock(request, env) {
   const a = await account(request, env, { write: true });
   const input = await body(request);
@@ -996,7 +1004,9 @@ async function register(request, env) {
   const input = await body(request);
   const name = checkRegistrationName(input.name);
   const country = checkCountry(input.country);
-  const f = await env.DB.prepare("SELECT * FROM filters WHERE id = ? AND account_id = ?").bind(input.filterId ?? "", a.id).first();
+  // Only a string is an id: D1 can't bind an object (a 500).
+  const filterId = typeof input.filterId === "string" ? input.filterId : "";
+  const f = await env.DB.prepare("SELECT * FROM filters WHERE id = ? AND account_id = ?").bind(filterId, a.id).first();
   if (!f) fail(404, "notFound", "That filter is gone.");
   // A look hidden by reports or by the admin can't go toward the app until the admin shows it again.
   if (f.hidden) fail(409, "hidden", "That look is hidden while it is reviewed, so it can't be registered now.");
@@ -1028,7 +1038,10 @@ async function register(request, env) {
     throw e;
   }
   if (!(await env.DB.prepare("SELECT 1 FROM registrations WHERE id = ?").bind(id).first())) fail(402, "points", `You need ${RULES.pointsToSpend} points.`);
-  return json(registrationOut(await env.DB.prepare("SELECT * FROM registrations WHERE id = ?").bind(id).first()), 201);
+  const made = await env.DB.prepare("SELECT * FROM registrations WHERE id = ?").bind(id).first();
+  // The look was deleted the moment after (its request went with it, and the points came back).
+  if (!made) fail(404, "notFound", "That filter is gone.");
+  return json(registrationOut(made), 201);
 }
 
 /** A new name after the admin asked for one: back to waiting, with no more points. */
@@ -1040,8 +1053,13 @@ async function rename(request, env, id) {
   if (r.status !== "needs_rename") fail(409, "notWaiting", "That request isn't waiting for a new name.");
   const name = checkRegistrationName(input.name);
   const country = input.country === undefined ? r.country : checkCountry(input.country);
-  await env.DB.prepare("UPDATE registrations SET name = ?, country = ?, status = 'pending', updated_at = ? WHERE id = ?").bind(name, country, now(), id).run();
-  return json(registrationOut(await env.DB.prepare("SELECT * FROM registrations WHERE id = ?").bind(id).first()));
+  // Only while it still waits for a name: the admin may have turned it down meanwhile (and given the points back).
+  const moved = await env.DB.prepare("UPDATE registrations SET name = ?, country = ?, status = 'pending', updated_at = ? WHERE id = ? AND status = 'needs_rename'")
+    .bind(name, country, now(), id).run();
+  if (!moved.meta.changes) fail(409, "notWaiting", "That request isn't waiting for a new name.");
+  const renamed = await env.DB.prepare("SELECT * FROM registrations WHERE id = ?").bind(id).first();
+  if (!renamed) fail(404, "notFound", "That request is gone.");
+  return json(registrationOut(renamed));
 }
 
 // MARK: Admin
@@ -1080,22 +1098,39 @@ async function adminRoute(request, env, url, parts) {
       if (r.status !== "pending") fail(409, "state", "Only a waiting request can be approved.");
       const market = await env.DB.prepare("SELECT hidden FROM filters WHERE id = ?").bind(r.filter_id ?? "").first();
       if (market?.hidden) fail(409, "hidden", "The look is hidden on the market. Show it again first, or turn the request down.");
-      await env.DB.batch([
-        env.DB.prepare("UPDATE registrations SET status = 'approved', note = ?, updated_at = ? WHERE id = ?").bind(note, t, id),
+      // Each answer moves the request only from the state it was read in, so two answers at once (or one and the person's
+      // deleting the look) can't both stand: an approved request that was also refunded, say.
+      const [moved] = await env.DB.batch([
+        env.DB.prepare(
+          `UPDATE registrations SET status = 'approved', note = ?1, updated_at = ?2 WHERE id = ?3 AND status = 'pending'
+           AND NOT EXISTS (SELECT 1 FROM filters WHERE id = ?4 AND hidden != 0)`,
+        ).bind(note, t, id, r.filter_id ?? ""),
         // The market copy takes the registered name: "U_MO_C · Daegu" becomes "U_MO_C · Hwarang".
-        env.DB.prepare("UPDATE filters SET official_name = ? WHERE id = ?").bind(r.name, r.filter_id ?? ""),
+        env.DB.prepare("UPDATE filters SET official_name = ?1 WHERE id = ?2 AND EXISTS (SELECT 1 FROM registrations WHERE id = ?3 AND status = 'approved')")
+          .bind(r.name, r.filter_id ?? "", id),
       ]);
+      if (!moved.meta.changes) fail(409, "state", "Only a waiting request of a shown look can be approved.");
     } else if (input.action === "rename") {
       if (r.status !== "pending") fail(409, "state", "Only a waiting request can be sent back.");
-      await env.DB.prepare("UPDATE registrations SET status = 'needs_rename', note = ?, updated_at = ? WHERE id = ?").bind(note, t, id).run();
+      const moved = await env.DB.prepare("UPDATE registrations SET status = 'needs_rename', note = ?, updated_at = ? WHERE id = ? AND status = 'pending'")
+        .bind(note, t, id).run();
+      if (!moved.meta.changes) fail(409, "state", "Only a waiting request can be sent back.");
     } else if (input.action === "reject") {
       if (!["pending", "needs_rename"].includes(r.status)) fail(409, "state", "Only an open request can be turned down.");
-      await env.DB.batch([
-        env.DB.prepare("UPDATE registrations SET status = 'rejected', note = ?, updated_at = ? WHERE id = ?").bind(note, t, id),
-        refund(env, r.account_id, r.id),
+      const [moved] = await env.DB.batch([
+        env.DB.prepare("UPDATE registrations SET status = 'rejected', note = ?, updated_at = ? WHERE id = ? AND status IN ('pending', 'needs_rename')").bind(note, t, id),
+        // The points go back only with this turning down (a refund is once per request, whoever writes it).
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO points (account_id, delta, kind, ref, available_at, created_at)
+           SELECT account_id, ?2, 'refund', id, ?3, ?3 FROM registrations WHERE id = ?1 AND status = 'rejected' AND account_id IS NOT NULL`,
+        ).bind(id, RULES.pointsToSpend, t),
       ]);
+      if (!moved.meta.changes) fail(409, "state", "Only an open request can be turned down.");
     } else fail(400, "action", "approve, rename or reject");
-    return json(registrationOut(await env.DB.prepare("SELECT * FROM registrations WHERE id = ?").bind(id).first()));
+    // Gone meanwhile: the person deleted the look (and was given the points back).
+    const after = await env.DB.prepare("SELECT * FROM registrations WHERE id = ?").bind(id).first();
+    if (!after) fail(404, "notFound", "No such request.");
+    return json(registrationOut(after));
   }
   if (what === "approved" && method === "GET") {
     const rows = await env.DB.prepare("SELECT * FROM registrations WHERE status = 'approved' ORDER BY updated_at").all();
@@ -1252,6 +1287,8 @@ export default {
       return await route(request, env, ctx);
     } catch (e) {
       if (e instanceof Failure) return json({ error: e.code, message: e.message }, e.status);
+      // What the request wrote about (a look, an account) was deleted while it ran; nothing was written.
+      if (String(e?.message).includes("FOREIGN KEY constraint failed")) return json({ error: "notFound", message: "That is gone now." }, 404);
       console.error(e);
       return json({ error: "server", message: "Something went wrong. Try again." }, 500);
     }

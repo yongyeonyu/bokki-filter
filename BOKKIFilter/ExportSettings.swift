@@ -200,7 +200,8 @@ struct ExportSettings: Sendable, Equatable, Codable {
         switch videoSize {
         case .source:
             guard sourceIsDelivery else { return clamped(outPixels * fps * VideoLimits.intermediateBitsPerPixel) }
-            guard sourceBitrate > 0, sourceBitrate.isFinite else { return clamped(outPixels * fps * Self.fallbackBitsPerPixel) }
+            // Less than a bit a second is not a rate the file really has (it would round to 0, which the writer refuses).
+            guard sourceBitrate >= 1, sourceBitrate.isFinite else { return clamped(outPixels * fps * Self.fallbackBitsPerPixel) }
             // The source's own rate is kept, even above the usual bounds, up to what the encoder takes.
             if outPixels == sourcePixels { return Int(min(sourceBitrate, Double(VideoLimits.hevcBitrateCeiling)).rounded()) }
             return clamped(sourceBitrate * outPixels / sourcePixels)

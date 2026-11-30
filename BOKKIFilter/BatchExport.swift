@@ -16,6 +16,8 @@ struct BatchResult: Sendable {
     var delivered = 0
     /// Things to tell the person that are not about one item, in words (a colour match that could not be made).
     var notes: [String] = []
+    /// Library items left out because they were this app's own earlier results. Not failures; said in `notes`.
+    var leftOut = 0
 }
 
 /// One thing to filter, fetched only when the batch reaches it.
@@ -118,6 +120,7 @@ enum BatchExport {
         var delivered = 0
         var allFacts: [ExportFacts] = []
         var failures: [(name: String, reason: String)] = []
+        var leftOut = 0
         var finished = 0.0
         // Finished files waiting for the next group hand-over (`groupSink` only).
         var pending: [PendingFile] = []
@@ -227,6 +230,14 @@ enum BatchExport {
                     if error is CancellationError || Task.isCancelled { throw CancellationError() }
                     // The person's access to the library was taken away: nothing more can be delivered.
                     if error is PhotoLibrarySaver.Failure { throw error }
+                    // An earlier result of ours, found when its name was read: left out and counted, not a failure.
+                    if (error as? LibraryFetchError) == .ownResult {
+                        leftOut += 1
+                        finished += item.weight
+                        meter.report(overallProgress(finished / total))
+                        itemFinished?(index + 1, items.count)
+                        continue
+                    }
                     failures.append((item.name, ExportMessage.text(for: error)))
                     finished += item.weight
                     meter.report(overallProgress(finished / total))
@@ -255,8 +266,16 @@ enum BatchExport {
             throw error
         }
         if sink != nil || groupSink != nil { try? FileManager.default.removeItem(at: folder) }
+        if let note = Self.leftOutNote(leftOut) { notes.append(note) }
         return BatchResult(saved: saved, failed: failures.count, failures: failures, warnings: warnings, facts: allFacts,
-                           delivered: delivered, notes: notes)
+                           delivered: delivered, notes: notes, leftOut: leftOut)
+    }
+
+    /// What is said when library items were this app's own results: "2 items were already BOKKI Filter results and were left out."
+    static func leftOutNote(_ count: Int) -> String? {
+        guard count > 0 else { return nil }
+        return count == 1 ? "1 item was already a BOKKI Filter result and was left out."
+                          : "\(count) items were already BOKKI Filter results and were left out."
     }
 
     /// How many finished files, or bytes, wait before a group goes to the library.

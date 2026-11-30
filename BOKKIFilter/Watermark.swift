@@ -38,23 +38,30 @@ enum Watermark {
             parts.append(make)
         }
         if let focal = number(exif[kCGImagePropertyExifFocalLenIn35mmFilm as String]) ?? number(exif[kCGImagePropertyExifFocalLength as String]),
-           focal > 0 {
-            parts.append("\(Int(focal.rounded()))mm")
+           focal > 0, let millimetres = whole(focal) {
+            parts.append("\(millimetres)mm")
         }
         if let aperture = number(exif[kCGImagePropertyExifFNumber as String]), aperture > 0 {
             parts.append("ƒ/" + String(format: aperture < 10 ? "%.1f" : "%.0f", aperture))
         }
         if let time = number(exif[kCGImagePropertyExifExposureTime as String]), time > 0 {
-            parts.append(time < 1 ? "1/\(Int((1 / time).rounded()))s" : String(format: "%.1fs", time))
+            if time >= 1 { parts.append(String(format: "%.1fs", time)) } else if let per = whole(1 / time) { parts.append("1/\(per)s") }
         }
         let isoList = exif[kCGImagePropertyExifISOSpeedRatings as String] as? [Any]
-        if let iso = number(isoList?.first), iso > 0 { parts.append("ISO \(Int(iso.rounded()))") }
+        if let iso = number(isoList?.first), iso > 0, let speed = whole(iso) { parts.append("ISO \(speed)") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
+    /// A number from the file, if it is one a camera could write: finite and under a billion either way (EXIF is not
+    /// trusted, and a whole number made from an infinite or huge one would stop the app).
     private static func number(_ value: Any?) -> Double? {
-        if let number = value as? NSNumber { return number.doubleValue }
-        return nil
+        guard let number = (value as? NSNumber)?.doubleValue, number.isFinite, abs(number) < 1e9 else { return nil }
+        return number
+    }
+
+    /// `value` rounded to a whole number, or nil when it is not finite or too large to show.
+    private static func whole(_ value: Double) -> Int? {
+        value.isFinite && abs(value) < 1e9 ? Int(value.rounded()) : nil
     }
 
     // MARK: Colour

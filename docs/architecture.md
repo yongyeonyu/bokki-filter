@@ -1,6 +1,6 @@
 # BOKKI Filter 구조
 
-코드를 고치기 전에 읽는 설계 요약입니다(2026-11-28 갱신). 바꿀 때 이 문서도 같이 고칩니다.
+코드를 고치기 전에 읽는 설계 요약입니다(2026-11-30 갱신). 바꿀 때 이 문서도 같이 고칩니다.
 
 ## 화면과 상태
 
@@ -28,7 +28,7 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 
 - 하이브리드: 영상 트랙만 `AVAssetReader` → Core Image 렌더 → `AVAssetWriter`(하드웨어 HEVC/H.264)로 다시 인코딩하고, 오디오·타임코드·메타데이터·자막 트랙은 `outputSettings: nil`로 무인코딩 복사합니다.
 - 원본 설정 유지: 해상도, 프레임 타이밍, 비트레이트(못 읽으면 픽셀×fps×bpp 보호값), 코덱(H.264면 H.264, 그 외 HEVC), 비트 심도(hvcC·avcC로 판별, ProRes는 10비트; H.264는 H.264로 두므로 8비트보다 깊으면 8비트로 저장하고 경고), 색 태그, HDR 정적 메타데이터, 생성 날짜.
-- 비트레이트 상한: 하드웨어 HEVC가 받는 범위로 자릅니다. ProRes 같은 원본은 원본 비트레이트가 아니라 bpp 식으로 정합니다.
+- 비트레이트 상한: 하드웨어 HEVC가 받는 범위로 자릅니다. 1b/s 미만으로 읽힌 원본 비트레이트는 못 읽은 것으로 봅니다(0으로 반올림되면 기록기가 거부). 필요한 빈 공간 계산(`roomNeeded`, `photoBytesToReserve`)은 넘치면 `Int64.max`에 멈춥니다. ProRes 같은 원본은 원본 비트레이트가 아니라 bpp 식으로 정합니다.
 - 크기를 고른 저장(Low·Medium·High·목표 용량)은 1초마다 평균의 1.5배를 넘지 않게 상한(`DataRateLimits`)도 겁니다(2026-11-28). 아이폰 11 Pro의 인코더는 평균값을 목표로만 써서 노이즈가 심한 영상에서 약 2배가 나왔습니다. "Same as source"에는 걸지 않고, 인코더가 거부하면 상한 없는 설정으로 내려갑니다. H.264는 인코더의 화질 하한 때문에 극단적인 노이즈에서 약 1.45배까지 남습니다.
 - 픽셀이 안 바뀌면(Original, 보정 없음, 크기 그대로) 원본 파일을 그대로 저장합니다.
 - 크기 조절은 같은 렌더 단계의 Core Image로 합니다(HDR을 톤매핑하는 `AVVideoComposition` 스케일러는 쓰지 않음). 레터박스 오프셋과 크기는 짝수.
@@ -45,7 +45,7 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 - 사진: XMP 네임스페이스 `https://bokki.app/ns/colorreference/1.0/`, 접두사 `bokkicr`, 속성 `bokkicr:ColorReference`(JSON).
 - 영상: QuickTime 키 `mdta/com.bokki.colorreference`(JSON).
 - 내용: 스키마 버전, 3×3 행렬(행 우선), chartID, focus, deviceModel, cameraID, 생성 시각, `appliedToPixels`.
-- 읽을 때 검사: 버전 1만, 유한한 값 ±4 이내, 행 합 범위, |det| > 0.05, 문자열 길이 제한. 통과 못 하면 무시합니다.
+- 읽을 때 검사: 버전 1만, 유한한 값 ±4 이내, 행 합 범위, |det| > 0.05, 문자열 128글자·512바이트 이하(결합 문자를 수천 개 단 한 글자도 막음). 기준 컷으로 만드는 기기·렌즈 이름은 `shortened`로 잘라 다시 읽을 때도 통과합니다. 통과 못 하면 무시합니다.
 - 이중 보정 방지: `appliedToPixels == true`면 다시 적용하지 않습니다. 보정을 적용해 저장하면 `true`로 기록하고, 보정 없이 필터를 구워 저장하면 기준 태그를 지웁니다. 영상도 같다(`videoMetadataWriter(lookBaked:)`, `BatchExport.changesMoviePixels`: 강도 0 초과 룩·Log 변환·항등이 아닌 맞춤이면 "픽셀이 바뀜"). 적용됨 표시가 있거나 읽을 수 없는 기준 항목은 남긴다.
 - 우선순위: 파일 자체의 기준 > 같은 일괄 작업의 기준 컷.
 
@@ -61,7 +61,7 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 - 구매 전(체험 전·후)에도 사진 한 장(`batch`가 비고 영상이 아님)은 `runSave`가 `watermarked`로 저장합니다. `Watermark.swift`가 크기를 정한 뒤 우하단에 "BOKKI Filter · 룩 이름"과 EXIF 카메라 줄을 사진 색(그 자리 평균색의 같은 색조, 밝으면 어둡게·어두우면 밝게)으로 70% 불투명하게 찍습니다. 작은 사진(짧은 변 120px 미만이거나 두 줄이 안 들어감)은 한 줄(룩 이름, 안 들어가면 "BOKKI Filter")로 줄여 최소 6pt까지 줄여서라도 찍습니다(`Watermark.layout`). 워터마크 저장 판정은 순수 함수 `freeWatermarkedSave`입니다. 영상·여러 장·단축어는 그대로 구매가 필요합니다.
 
 - StoreKit 2. 체험 시작 = 0원 비소모성 체험 상품 거래의 `originalPurchaseDate`(재설치·다른 기기에서도 같음). App Review 지침 3.1.1의 방식입니다.
-- 시계를 되돌려도 체험이 늘지 않도록 키체인에 "본 적 있는 가장 늦은 시각"(`TimeFloor`)을 두고, 판정 시각은 max(저장값, 시계, 새로 받은 App Store 시각)입니다. 저장값은 시계를 따라 자유롭게 올라가고, 새 App Store 시각도 저장값을 올립니다(2026-11-21). 시계가 저장값이나 체험 시작보다 10분(`TimeFloor.tolerance`) 넘게 뒤면 의심스러운 시계(`clockIsSuspect`)이고, 새 App Store 시각이 올 때까지 진행 중인 체험은 끝난 것으로 봅니다(구매자는 상관없음). 판정은 순수 함수 `Access.decide`.
+- 시계를 되돌려도 체험이 늘지 않도록 키체인에 "본 적 있는 가장 늦은 시각"(`TimeFloor`)을 두고, 판정 시각은 max(저장값, 시계, 새로 받은 App Store 시각)입니다. 저장값은 시계를 따라 자유롭게 올라가고, 새 App Store 시각도 저장값을 올립니다(2026-11-21). 시계가 저장값이나 체험 시작보다 10분(`TimeFloor.tolerance`) 넘게 뒤면 의심스러운 시계(`clockIsSuspect`)이고, 새 App Store 시각이 올 때까지 진행 중인 체험은 끝난 것으로 봅니다(구매자는 상관없음). 판정은 순수 함수 `Access.decide`. NaN 시각은 저장값을 바꾸지 않습니다.
 - 시계를 잠깐 미래(예: 2030년)로 돌렸던 정직한 사용자가 잠기지 않게: 시계가 의심스럽고 구매하지 않았을 때만, 15분에 한 번까지 `AppTransaction.refresh()`로 새로 서명된 App Store 시각 T를 받고(`askForTrustedTimeIfNeeded`, `refreshEntitlements`와 `allowsExport`에서), 저장값이 T보다 10분 넘게 미래면 T로 내립니다. 받은 T는 단조 시계로 앞으로 옮기며 15분만 씁니다(`TrustedTime`). 오프라인이면 온라인이 될 때까지 체험은 끝난 상태입니다.
 - 키체인 쓰기가 거부되면(서명 안 된 빌드 등) 그 실행 동안 메모리 값으로 계속합니다. 키체인 왕복 테스트는 서명된 빌드에서만 돌고 시뮬레이터 테스트에서는 건너뜁니다.
 - 저장·공유 경로는 모두 `save(to:)`의 권한 확인을 지납니다. 환불·취소는 `Transaction.updates`로 반영됩니다.
@@ -110,7 +110,7 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 - 열 때는 편집기에 띄울 첫 항목만 `libraryReader.fetch`로 가져옵니다. 나머지는 일괄 저장이 그 항목에 이를 때 가져옵니다(`BatchItem.fetch`). 처음 가져온 파일은 `keptAsset`으로 남겨 저장이 다시 받지 않게 하고, 일괄이 바뀌면 지웁니다.
 - 앨범·날짜가 아닌 가져오기(선택, 파일, 샘플)는 `batchAlbumTitle`과 `batchGroupTitle`을 비웁니다. 가져오기가 밀려나 이전 일괄로 돌아가면 이 값도 같이 돌아갑니다(`BatchState`).
 - 일괄 도중 보관함 권한이 회수되면(`PhotoLibraryReader.accessFailure`) 항목별 실패로 세지 않고 일괄을 멈춘 뒤 설정 안내를 보입니다. 이미 저장된 것은 남습니다.
-- 결과는 `<제목> · BOKKI` 앨범으로 갑니다(항목 하나짜리 그룹도). 목록에서 빼는 우리 결과 앨범의 항목은 보관함이 바뀌지 않는 동안(`PHPhotoLibrary.currentChangeToken`이 같은 동안) 기억해 두고, 앨범을 누를 때마다 다시 훑지 않습니다(`ChangeKeyedCache`). 가져오는 파일과 단축어 결과의 이름은 `ExportFiles.safeName`·`ExportFiles.uniqueURL` 하나로 짓습니다. 앨범에는 읽기·쓰기 권한이 필요하고 저장 전에 먼저 묻습니다. 거부되고 추가 권한만 있으면 앨범 없이 저장하고 끝 문구가 그렇게 말합니다(`canPutInAlbum`).
+- 결과는 `<제목> · BOKKI` 앨범으로 갑니다(항목 하나짜리 그룹도). 목록에서 빼는 우리 결과 앨범의 항목은 보관함이 바뀌지 않는 동안(`PHPhotoLibrary.currentChangeToken`이 같은 동안) 기억해 두고, 앨범을 누를 때마다 다시 훑지 않습니다(`ChangeKeyedCache`). 앨범·날짜의 항목 목록도 같은 동안 그룹마다 기억합니다(취소된 목록은 기억하지 않음). 목록을 만들 때는 자산의 파일 이름을 읽지 않습니다(자산마다 리소스를 읽으면 시뮬레이터 4,512장에 약 30초, 지금은 0.07초). 그래서 우리 앨범 밖에 있는 우리 결과(한 장 저장, 이름이 `BOKKI-`로 시작)는 목록과 개수에 들어 있고, 그 항목 차례에 `fetch`가 이름을 읽어 `LibraryFetchError.ownResult`로 거절합니다. 일괄 저장은 이것을 실패로 세지 않고 빼며(`BatchResult.leftOut`) 끝 문구에 개수를 붙이고(`BatchExport.leftOutNote`), 열 때 맨 앞에 있으면 말없이 다음 항목을 엽니다. 하나도 만들지 못했고 실패도 없으면 "Nothing was saved. …"(`nothingMadeText`). 가져오는 파일과 단축어 결과의 이름은 `ExportFiles.safeName`·`ExportFiles.uniqueURL` 하나로 짓습니다. 앨범에는 읽기·쓰기 권한이 필요하고 저장 전에 먼저 묻습니다. 거부되고 추가 권한만 있으면 앨범 없이 저장하고 끝 문구가 그렇게 말합니다(`canPutInAlbum`).
 - 항목이 50개를 넘으면 구매 확인 뒤, 작업 전에 "Filter N items?"를 한 번 묻습니다(`batchConfirmThreshold`, `batchNotice`). 시간 추정은 말하지 않습니다.
 - 평균으로 맞추기(`.average`)는 첫 패스에서 모든 항목을 한 번씩 가져와 잽니다. 그때 받은 파일은 디스크 512MB까지 `KeptSources`에 두었다가 그 항목 차례에 그대로 쓰고(다시 받지 않음), 넘치는 것만 지웠다가 다시 받습니다. 끝나거나 멈추면 쓰지 않은 파일은 지웁니다(통계는 `matchStats`에 남음).
 - 미리보기의 Match colors: `.average`이고 일괄의 모든 항목 통계가 `matchStats`에 있을 때만 열린 항목에 평균 쪽 보정(`matchAdjustment`)을 보여 줍니다. 미리보기를 위해 새로 재지 않습니다. `.openItem`은 열린 항목에 변화가 없습니다. 열린 항목은 `batch[batchPosition]`입니다.

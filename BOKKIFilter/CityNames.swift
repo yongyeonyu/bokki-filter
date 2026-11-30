@@ -27,7 +27,8 @@ enum CityNames {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let rows = object["cities"] as? [[Any]] else { return [] }
         return rows.compactMap { row in
             guard row.count == 4, let id = row[0] as? Int, let name = row[1] as? String, let country = row[2] as? String,
-                  let population = row[3] as? Int, !name.isEmpty, name.count <= 40, country.count == 2 else { return nil }
+                  let population = row[3] as? Int, !name.isEmpty, name.count <= 40, country.count == 2,
+                  country.unicodeScalars.allSatisfy({ ("A"..."Z").contains($0) || ("a"..."z").contains($0) }) else { return nil }
             return City(id: id, name: name, country: country.uppercased(), population: population)
         }
     }

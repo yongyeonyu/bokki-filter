@@ -59,6 +59,21 @@ struct BatchStreamTests {
         #expect(result.delivered == 3 && result.saved.isEmpty && result.failed == 0 && result.facts.count == 3)
     }
 
+    /// An earlier result of ours is found only when it is fetched: it is left out and said, not counted as a failure.
+    @Test func anOwnResultIsLeftOutAndNotAFailure() async throws {
+        let events = Events()
+        let own = BatchItem(name: "own.jpg", weight: 1, isMovie: false, fetch: { _ in
+            events.note("fetch own")
+            throw LibraryFetchError.ownResult
+        }, discardSourceAfter: true)
+        let result = try await run([item("a", events: events), own, item("c", events: events)], events: events, sink: { _, _ in events.note("deliver") })
+        #expect(events.all == ["fetch a", "deliver", "fetch own", "fetch c", "deliver"])
+        #expect(result.delivered == 2 && result.failed == 0 && result.leftOut == 1)
+        #expect(result.notes == ["1 item was already a BOKKI Filter result and was left out."])
+        let none = try await run([own, own], events: Events(), sink: { _, _ in })
+        #expect(none.delivered == 0 && none.failed == 0 && none.leftOut == 2)
+    }
+
     @Test func nothingIsLeftOnDiskAfterADeliveredBatch() async throws {
         let events = Events()
         let received = Events()

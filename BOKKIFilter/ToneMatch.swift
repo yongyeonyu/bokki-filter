@@ -215,6 +215,7 @@ enum ToneMatch {
     static func adjustment(from item: Stats, to target: Stats, strength: Double = 1) -> Adjustment {
         guard item.reliable, target.reliable, strength.isFinite, strength > 0,
               item.logLuminance.isFinite, target.logLuminance.isFinite,
+              item.neutralConfidence.isFinite, target.neutralConfidence.isFinite,
               (0..<3).allSatisfy({ item.neutral[$0] > 0 && item.neutral[$0].isFinite && target.neutral[$0] > 0 && target.neutral[$0].isFinite })
         else { return .identity }
         // The same measurement on both sides is exactly no change (no rounding from the renormalising below).

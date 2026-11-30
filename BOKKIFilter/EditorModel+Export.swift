@@ -193,6 +193,12 @@ extension EditorModel {
         return "\(reason) \(saved)"
     }
 
+    /// Said when a batch made nothing and nothing failed either (every item was left out): the notes say why. nil with no notes.
+    nonisolated static func nothingMadeText(_ notes: [String]) -> String? {
+        let said = notes.filter { !$0.isEmpty }
+        return said.isEmpty ? nil : "Nothing was saved. " + said.joined(separator: " ")
+    }
+
     /// The status text with the batch's notes after it: "12 saved, 1 warning. Colors could not be matched, …".
     nonisolated static func noting(_ notes: [String], after text: String) -> String {
         let said = notes.filter { !$0.isEmpty }
@@ -346,6 +352,8 @@ extension EditorModel {
             if made.delivered == 0 {
                 if made.failed > 0 {
                     message = Self.noting(made.notes, after: "\(made.failed) of \(made.failed) items could not be saved." + (made.firstFailure.map { " \($0)" } ?? ""))
+                } else if let said = Self.nothingMadeText(made.notes) {
+                    message = said
                 }
                 return
             }
@@ -359,6 +367,8 @@ extension EditorModel {
         if made.urls.isEmpty {
             if made.failed > 0 {
                 message = Self.noting(made.notes, after: "\(made.failed) of \(made.failed) items could not be saved." + (made.firstFailure.map { " \($0)" } ?? ""))
+            } else if let said = Self.nothingMadeText(made.notes) {
+                message = said
             }
             return
         }

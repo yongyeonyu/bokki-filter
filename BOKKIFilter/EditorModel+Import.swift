@@ -152,6 +152,8 @@ extension EditorModel {
         }
         // Why the first item that was left out was, for the message once something opens.
         var firstReason = skipped.reason
+        var ownLeftOut = 0
+        var lastOwnReason: String?
         importGeneration += 1
         let generation = importGeneration
         if importsInFlight == 0 { committedBatch = liveBatchState() }
@@ -188,6 +190,12 @@ extension EditorModel {
                         return
                     }
                     if items.count == 1 { message = Self.libraryText(error) }
+                    // An earlier result of ours in front of the first picture: passed over, and not counted as unreadable.
+                    if (error as? LibraryFetchError) == .ownResult {
+                        ownLeftOut += 1
+                        lastOwnReason = Self.libraryText(error)
+                        continue
+                    }
                     if firstReason == nil { firstReason = Self.libraryText(error) }
                     continue
                 }
@@ -225,8 +233,8 @@ extension EditorModel {
                     restore(committed)
                 }
                 items[..<index].forEach(removeCopy)
-                if index + skipped.count > 0 {
-                    message = Self.skippedText(count: index + skipped.count, reason: firstReason)
+                if index + skipped.count - ownLeftOut > 0 {
+                    message = Self.skippedText(count: index + skipped.count - ownLeftOut, reason: firstReason)
                 }
                 refreshMatch()
                 return
@@ -243,7 +251,7 @@ extension EditorModel {
         guard isCurrent() else { return }
         restore(committedBatch ?? liveBatchState())
         importProgress = nil
-        if items.count > 1 || skipped.count > 0 { message = Self.nothingReadText(reason: firstReason) }
+        if items.count > 1 || skipped.count > 0 { message = Self.nothingReadText(reason: firstReason ?? lastOwnReason) }
     }
 
     /// "Nothing could be read.", with the first item's reason when it says more than that.

@@ -45,9 +45,15 @@
     ["arschloch", "notAllowed"],
     ["hijodeputa", "notAllowed"],
     ["Hitler88", "notAllowed"],
-    ["n1gger", "notAllowed"]
+    ["n1gger", "notAllowed"],
+    ["rǿot", "characters"],
+    ["HEł́p", "characters"]
   ],
   "registration": [
+    ["Jerrrkoff", "notAllowed"],
+    ["Gilipooollas", "notAllowed"],
+    ["Coffee Roastery", "ok"],
+    ["Brrr Winter", "ok"],
     ["Hwarang", "ok"],
     ["화랑이", "ok"],
     ["花郎", "ok"],
@@ -65,6 +71,11 @@
     ["สั้้้้", "characters"],
     ["Z͑ͫ̓ͪ̂ͫ̽", "characters"],
     ["Fuck Seoul", "notAllowed"],
-    ["화랑 shit", "notAllowed"]
+    ["화랑 shit", "notAllowed"],
+    ["Bǿllocks", "notAllowed"],
+    ["Cǿck", "notAllowed"],
+    ["Sł́ut", "notAllowed"],
+    ["Aß́hole", "notAllowed"],
+    ["rǿot", "ok"]
   ]
 }

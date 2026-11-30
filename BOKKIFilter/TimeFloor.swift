@@ -31,7 +31,8 @@ struct TimeFloor {
             seen = trusted
             _ = save(trusted)
         }
-        let latest = max(seen ?? now, now, trusted ?? now)
+        // A reading that is not a number is no reading: compared, it would win and stick in the floor for good.
+        let latest = [seen, now, trusted].compactMap { $0 }.filter { !$0.timeIntervalSinceReferenceDate.isNaN }.max() ?? now
         if latest != seen { _ = save(latest) }
         return latest
     }

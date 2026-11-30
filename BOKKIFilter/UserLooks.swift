@@ -249,7 +249,8 @@ enum UserLooks {
     /// The name the person typed: trimmed, at most `longestCustomName` characters, never empty.
     static func customName(_ text: String) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? "Custom" : String(trimmed.prefix(longestCustomName))
+        // Trimmed again after the cut: the 40th character may be a space.
+        return trimmed.isEmpty ? "Custom" : String(trimmed.prefix(longestCustomName)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Keeps `recipe` (and the light effects) under a name as a look of its own. How many a person may keep is the model's

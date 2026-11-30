@@ -44,7 +44,7 @@ protocol PhotoLibraryReading: Sendable {
     func requestReadAccess() async -> LibraryAccess
     /// Albums: Recents, Favorites, Videos and the user's albums, non-empty only. Days: newest first, the most recent 365 days that have items.
     func groups() async -> (albums: [LibraryGroup], days: [LibraryGroup])
-    /// In creation-date order, without our own results.
+    /// In creation-date order, without the results in our own albums. A result of ours saved outside them is refused by `fetch`.
     func items(in group: LibraryGroup) async -> [LibraryItem]
     /// Writes the item's original resource to a file in `folder` and returns it. Allows the network (iCloud) and reports 0...1.
     func fetch(_ item: LibraryItem, into folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL
@@ -84,6 +84,8 @@ struct LibraryFetchError: LocalizedError, Equatable {
     var errorDescription: String?
     static let gone = LibraryFetchError(errorDescription: "This photo or video is no longer in your library.")
     static let noOriginal = LibraryFetchError(errorDescription: "The original of this photo or video could not be found.")
+    /// A photo or video this app saved earlier (its file name starts with "BOKKI-"): left out of a batch, not a failure.
+    static let ownResult = LibraryFetchError(errorDescription: "This photo or video was saved by BOKKI Filter, so it is left out.")
     static func download(_ detail: String) -> LibraryFetchError {
         LibraryFetchError(errorDescription: "This photo or video could not be downloaded from your library (\(detail)). Check your connection and iCloud, then try again.")
     }
@@ -167,7 +169,10 @@ struct PhotoLibraryReader: PhotoLibraryReading {
             if let lost = Self.accessFailure(for: PHPhotoLibrary.authorizationStatus(for: .readWrite)) { throw lost }
             throw LibraryFetchError.gone
         }
-        guard let resource = Self.bestResource(of: asset) else { throw LibraryFetchError.noOriginal }
+        // The name is read here, for the one item, and not for every item when the list is made (see `listedItems`).
+        let resources = PHAssetResource.assetResources(for: asset)
+        guard !resources.contains(where: { PhotoLibraryReader.isOwnResult(filename: $0.originalFilename) }) else { throw LibraryFetchError.ownResult }
+        guard let resource = Self.bestResource(of: asset, resources: resources) else { throw LibraryFetchError.noOriginal }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let target = ExportFiles.uniqueURL(in: folder, name: Self.fileName(for: resource, fallback: item.originalFilename))
         FileManager.default.createFile(atPath: target.path, contents: nil)
@@ -286,6 +291,7 @@ struct PhotoLibraryReader: PhotoLibraryReading {
             get { lock.withLock { stored } }
             set { lock.withLock { stored = newValue } }
         }
+        func update(_ change: (inout T) -> Void) { lock.withLock { change(&stored) } }
     }
 
     private static func mediaOptions(ascending: Bool) -> PHFetchOptions {
@@ -396,25 +402,41 @@ struct PhotoLibraryReader: PhotoLibraryReading {
         return counts
     }
 
+    /// Each group's list, kept while the library has not changed: opening the same album again (or after the sheet closed)
+    /// hands back the list at once instead of reading every asset's resources again. A save of ours changes the library.
+    private static let itemLists = ChangeKeyedCache<PHPersistentChangeToken, LockedBox<[String: [LibraryItem]]>>()
+
     private static func loadItems(in group: LibraryGroup, isCancelled: @escaping () -> Bool = { false }) -> [LibraryItem] {
-        let own = ownResultIdentifiers()
+        let lists = itemLists.value(for: PHPhotoLibrary.shared().currentChangeToken) { LockedBox([:]) }
+        if let known = lists.value[group.id] { return known }
+        guard let assets = fetchAssets(in: group, options: mediaOptions(ascending: true)) else { return [] }
+        let items = listedItems(of: assets, own: ownResultIdentifiers(), isCancelled: isCancelled)
+        // A cancelled walk is part of a list: never kept.
+        if !isCancelled() { lists.update { $0[group.id] = items } }
+        return items
+    }
+
+    /// The group's items in fetch order, without the results in our own albums. An asset's file name is not read here:
+    /// reading every asset's resources cost about 6 ms each (30 s for 4,500 items on the simulator; all cores were no faster).
+    /// A result of ours that sits outside our albums (a single save, named "BOKKI-…") is therefore still in the list; `fetch`
+    /// reads the name when the item's turn comes and refuses it (`LibraryFetchError.ownResult`), and the batch counts it as
+    /// left out.
+    static func listedItems(of assets: PHFetchResult<PHAsset>, own: Set<String>,
+                            isCancelled: @escaping () -> Bool = { false }) -> [LibraryItem] {
         var items: [LibraryItem] = []
-        fetchAssets(in: group, options: mediaOptions(ascending: true))?.enumerateObjects { asset, index, stop in
-            if index % 64 == 0, isCancelled() { stop.pointee = true; return }
+        items.reserveCapacity(assets.count)
+        assets.enumerateObjects { asset, index, stop in
+            if index % 256 == 0, isCancelled() { stop.pointee = true; return }
             guard !own.contains(asset.localIdentifier) else { return }
-            let resources = PHAssetResource.assetResources(for: asset)
-            let name = (resources.first { $0.type == .photo || $0.type == .video } ?? resources.first)?.originalFilename ?? ""
-            guard !resources.contains(where: { PhotoLibraryReader.isOwnResult(filename: $0.originalFilename) }) else { return }
             let isMovie = asset.mediaType == .video
             items.append(LibraryItem(id: asset.localIdentifier, isMovie: isMovie, duration: isMovie ? asset.duration : 0,
-                                     pixelWidth: asset.pixelWidth, pixelHeight: asset.pixelHeight, originalFilename: name))
+                                     pixelWidth: asset.pixelWidth, pixelHeight: asset.pixelHeight, originalFilename: ""))
         }
         return items
     }
 
     /// The edited version when there is one, else the original; a Live Photo gives its still.
-    private static func bestResource(of asset: PHAsset) -> PHAssetResource? {
-        let resources = PHAssetResource.assetResources(for: asset)
+    private static func bestResource(of asset: PHAsset, resources: [PHAssetResource]) -> PHAssetResource? {
         func first(_ types: [PHAssetResourceType]) -> PHAssetResource? {
             for type in types { if let found = resources.first(where: { $0.type == type }) { return found } }
             return nil
@@ -485,9 +507,8 @@ final class FakePhotoLibraryReader: PhotoLibraryReading, @unchecked Sendable {
     }
 
     private var visible: [LibraryItem] {
-        files.compactMap { url in
+        files.map { url in
             let name = url.lastPathComponent
-            guard !PhotoLibraryReader.isOwnResult(filename: name) else { return nil }
             let isMovie = UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true
             var size = (0, 0)
             if !isMovie, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -545,6 +566,8 @@ final class FakePhotoLibraryReader: PhotoLibraryReading, @unchecked Sendable {
             return target
         }
         guard FileManager.default.fileExists(atPath: item.id) else { throw LibraryFetchError.gone }
+        // As the real reader: a result of ours is in the list and refused when it is fetched.
+        guard !PhotoLibraryReader.isOwnResult(filename: item.originalFilename) else { throw LibraryFetchError.ownResult }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let target = ExportFiles.uniqueURL(in: folder, name: ExportFiles.safeName(item.originalFilename, fallback: "Item"))
         progress(0.5)

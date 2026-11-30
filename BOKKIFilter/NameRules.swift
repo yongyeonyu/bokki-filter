@@ -96,8 +96,14 @@ enum NameRules {
             squeezed = squeezed.replacingOccurrences(of: squeeze(allowed), with: "-")
         }
         for word in rules.anywhere where joined.contains(word) { return false }
+        let joinedRuns = runs(joined)
+        for word in rules.anywhereRuns where containsStretched(joinedRuns, word) { return false }
         for word in rules.anywhereSqueezed where squeezed.contains(word) { return false }
         for token in tokens where rules.whole.contains(token) || rules.wholeSqueezed.contains(squeeze(token)) { return false }
+        for token in tokens {
+            let tokenRuns = runs(token)
+            if rules.wholeRuns.contains(where: { containsStretched(tokenRuns, $0, whole: true) }) { return false }
+        }
         return true
     }
 
@@ -119,7 +125,9 @@ enum NameRules {
         let decomposed = mapped.decomposedStringWithCompatibilityMapping.unicodeScalars.filter { !isMark($0) }
         var tokens: [String] = []
         var current = ""
-        for scalar in decomposed {
+        // The fold list again, scalar by scalar: an accent on one of its letters (ǿ, ł̣) made a character that is not a key, and
+        // only now is the accent off.
+        for scalar in decomposed.flatMap({ (rules.fold[String($0)] ?? String($0)).unicodeScalars }) {
             let s = String(scalar)
             let letter = rules.leet[s] ?? s
             if letter.count == 1, let c = letter.unicodeScalars.first, c.isASCII, isLetter(c) {
@@ -131,6 +139,27 @@ enum NameRules {
         }
         if !current.isEmpty { tokens.append(current) }
         return tokens
+    }
+
+    /// The text cut into runs of one letter: "jerrrk" is j1 e1 r3 k1.
+    static func runs(_ text: String) -> [(Character, Int)] {
+        var out: [(Character, Int)] = []
+        for character in text {
+            if let last = out.last, last.0 == character { out[out.count - 1].1 += 1 } else { out.append((character, 1)) }
+        }
+        return out
+    }
+
+    /// A letter said more times than the word has it still spells the word ("jerrrkoff"); one said fewer times does not ("cons"
+    /// is not "coons"): the word's runs line up with the text's, each text run at least as long.
+    static func containsStretched(_ text: [(Character, Int)], _ word: [(Character, Int)], whole: Bool = false) -> Bool {
+        guard !word.isEmpty, word.count <= text.count else { return false }
+        if whole && word.count != text.count { return false }
+        for start in 0...(text.count - word.count) {
+            if word.indices.allSatisfy({ text[start + $0].0 == word[$0].0 && text[start + $0].1 >= word[$0].1 }) { return true }
+            if whole { break }
+        }
+        return false
     }
 
     /// Every run of one letter made a single letter.
@@ -152,6 +181,9 @@ enum NameRules {
         var anywhereSqueezed: [String] = []
         var whole: Set<String> = []
         var wholeSqueezed: Set<String> = []
+        /// The words cut into runs of one letter, for `containsStretched`.
+        var anywhereRuns: [[(Character, Int)]] = []
+        var wholeRuns: [[(Character, Int)]] = []
         var allow: [String] = []
         var reservedAnywhere: [String] = []
         var reservedWhole: Set<String> = []
@@ -178,6 +210,8 @@ enum NameRules {
             anywhereSqueezed = file.anywhere.filter { NameRules.squeeze($0) == $0 }
             whole = Set(file.whole)
             wholeSqueezed = Set(file.whole.filter { NameRules.squeeze($0) == $0 })
+            anywhereRuns = file.anywhere.map(NameRules.runs)
+            wholeRuns = file.whole.map(NameRules.runs)
             allow = file.allow.sorted { $0.count > $1.count }
             reservedAnywhere = file.reservedAnywhere
             reservedWhole = Set(file.reservedWhole)

@@ -173,6 +173,27 @@ struct AlbumBatchTests {
         #expect(model.batchAlbumTitle == "Holiday · BOKKI")
     }
 
+    /// A result of ours in front of the first picture is passed over without a word, and is not in the batch.
+    @Test func anOwnResultInFrontIsPassedOverSilently() async throws {
+        let (folder, _) = try album()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.copyItem(at: folder.appendingPathComponent("a.jpg"), to: folder.appendingPathComponent("BOKKI-Tokyo-12345678.jpg"))
+        let reader = FakePhotoLibraryReader(folder: folder)
+        let saver = RecordingSaver(reader: reader)
+        let model = model(reader: reader, saver: saver)
+        let group = try #require(await reader.groups().albums.first)
+        let items = await reader.items(in: group)
+        #expect(items.count == 4 && items[0].originalFilename.hasPrefix("BOKKI-"))
+        model.openLibraryGroup(group, items: items)
+        await model.importTask?.value
+        #expect(model.photo != nil)
+        #expect(model.batch.count == 3)
+        #expect(model.message == nil, "\(model.message ?? "")")
+        await model.save(to: .photos)
+        #expect(saver.albums.count == 3)
+        #expect(reader.fetchedNames.allSatisfy { !$0.hasPrefix("BOKKI-") })
+    }
+
     @Test func aGroupOfOneKeepsTheAlbumForItsSingleSave() async throws {
         let (folder, reader) = try album(exposures: [1])
         defer { try? FileManager.default.removeItem(at: folder) }

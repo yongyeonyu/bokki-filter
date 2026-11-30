@@ -177,8 +177,8 @@ enum ChartReference {
         let device = (properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any])?[kCGImagePropertyTIFFModel as String] as? String
         let lens = (properties[kCGImagePropertyExifDictionary as String] as? [String: Any])?[kCGImagePropertyExifLensModel as String] as? String
         guard let solution = solve(chosen.values) else { throw Failure.notTrusted(before: 0, after: 0) }
-        return try trusted(solution, deviceModel: String((device ?? "unknown").prefix(ColorReferences.longestText)),
-                           cameraID: String((lens ?? "unknown").prefix(ColorReferences.longestText)), aspect: chosen.aspect, createdAt: createdAt)
+        return try trusted(solution, deviceModel: ColorReferences.shortened(device ?? "unknown"),
+                           cameraID: ColorReferences.shortened(lens ?? "unknown"), aspect: chosen.aspect, createdAt: createdAt)
     }
 
     // MARK: Geometry

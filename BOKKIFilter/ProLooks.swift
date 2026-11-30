@@ -26,6 +26,9 @@ enum ProLooks {
 
     static func isPro(identifier id: String) -> Bool {
         if id == plainLook.id { return false }
+        // A frozen identifier (a take's `<look>@<hash>`) is never freer than the look it came from.
+        let base = CameraLUTRecipe.baseIdentifier(id)
+        if base != id, isPro(identifier: base) { return true }
         // Opened for good with Filter Market points.
         if MarketUnlocks.contains(id) { return false }
         if CameraLUTRecipe.baseIdentifier(id) == CameraLUTRecipe.customIdentifier { return true }

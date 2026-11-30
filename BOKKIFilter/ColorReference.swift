@@ -41,10 +41,24 @@ struct ActiveColorReference: Sendable, Equatable {
 
 enum ColorReferences {
     /// What a reference read from a file has to look like to be used: the current version, nine finite entries within
-    /// ±4, rows that keep white near white, a matrix that can be undone, and short text fields. A file is not trusted.
+    /// ±4, rows that keep white near white, a matrix that can be undone, and short text fields (`isShortText`). A file is
+    /// not trusted.
     static let entryLimit = 4.0
     static let minimumDeterminant = 0.05
     static let longestText = 128
+    /// A character can carry any number of combining marks, so a text field is also held to this many UTF-8 bytes
+    /// (128 characters of Hangul or of plain emoji still fit).
+    static let longestTextBytes = 512
+
+    /// A text field short enough to keep: at most `longestText` characters and `longestTextBytes` bytes.
+    static func isShortText(_ text: String) -> Bool { text.count <= longestText && text.utf8.count <= longestTextBytes }
+
+    /// `text` cut to whole characters until `isShortText` holds: what a name read from a file is kept as.
+    static func shortened(_ text: String) -> String {
+        var out = String(text.prefix(longestText))
+        while out.utf8.count > longestTextBytes { out.removeLast() }
+        return out
+    }
 
     static func isSane(_ reference: CameraColorReference) -> Bool {
         guard reference.version == CameraColorReference.currentVersion, reference.matrix.count == 9,
@@ -53,7 +67,7 @@ enum ColorReferences {
         for row in 0..<3 where !ChartReference.rowSumRange.contains(m[row * 3] + m[row * 3 + 1] + m[row * 3 + 2]) { return false }
         let det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6])
         guard det.isFinite, abs(det) > minimumDeterminant else { return false }
-        return [reference.deviceModel, reference.cameraID, reference.chartID, reference.focus ?? ""].allSatisfy { $0.count <= longestText }
+        return [reference.deviceModel, reference.cameraID, reference.chartID, reference.focus ?? ""].allSatisfy(isShortText)
     }
 
     /// The reference BOKKI CAM wrote into a photo (HEIC, JPEG, DNG, ...), if any and if it passes `isSane`.

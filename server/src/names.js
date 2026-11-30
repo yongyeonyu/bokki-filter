@@ -18,6 +18,25 @@ export const MESSAGES = {
 };
 
 const squeeze = (text) => text.replace(/(.)\1+/g, "$1");
+// A letter said more times than the word has it still spells the word ("jerrrkoff", "gilipooollas"); one said fewer times does
+// not ("cons" is not "coons"). Text and word are cut into runs of one letter; the word is found where its runs line up with
+// the text's, each text run at least as long.
+const runs = (text) => {
+  const out = [];
+  for (const ch of text) {
+    const last = out[out.length - 1];
+    if (last && last[0] === ch) last[1] += 1; else out.push([ch, 1]);
+  }
+  return out;
+};
+const stretchedAt = (text, word, at) => word.every(([c, k], j) => text[at + j][0] === c && text[at + j][1] >= k);
+export const containsStretched = (text, word) => {
+  for (let at = 0; at + word.length <= text.length; at += 1) if (stretchedAt(text, word, at)) return true;
+  return false;
+};
+export const isStretched = (text, word) => text.length === word.length && stretchedAt(text, word, 0);
+const anywhereRuns = rules.anywhere.map(runs);
+const wholeRuns = rules.whole.map(runs);
 // Squeezing a word with a double letter makes a shorter one ("coons" -> "cons") that sits in ordinary words; only words with
 // no double letter are looked for in the squeezed name.
 const anywhereSqueezed = rules.anywhere.filter((w) => squeeze(w) === w);
@@ -33,7 +52,9 @@ export function fold(text) {
   const decomposed = mapped.normalize("NFKD").replace(/[\p{Mn}\p{Me}]/gu, "");
   const tokens = [];
   let current = "";
-  for (const ch of decomposed) {
+  // The fold list again, letter by letter: an accent on one of its letters (ǿ, ł̣) made a character that is not a key, and
+  // only now is the accent off. The same as NameRules.swift.
+  for (const ch of [...decomposed].flatMap((c) => [...(rules.fold[c] ?? c)])) {
     const letter = rules.leet[ch] ?? ch;
     if (/^[a-z]$/.test(letter)) current += letter;
     else if (current) { tokens.push(current); current = ""; }
@@ -51,8 +72,10 @@ export function isClean(text) {
     squeezed = squeezed.replaceAll(squeeze(word), "-");
   }
   if (rules.anywhere.some((w) => joined.includes(w))) return false;
+  const joinedRuns = runs(joined);
+  if (anywhereRuns.some((w) => containsStretched(joinedRuns, w))) return false;
   if (anywhereSqueezed.some((w) => squeezed.includes(w))) return false;
-  return !tokens.some((t) => whole.has(t) || wholeSqueezed.has(squeeze(t)));
+  return !tokens.some((t) => whole.has(t) || wholeSqueezed.has(squeeze(t)) || wholeRuns.some((w) => isStretched(runs(t), w)));
 }
 
 export function isReserved(text) {
