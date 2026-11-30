@@ -34,6 +34,27 @@ enum ExportFiles {
         return cleaned.isEmpty ? fallback : cleaned
     }
 
+    /// `name` in `folder`, or "name 2", "name 3"… when that file is already there. The extension stays on the end.
+    static func uniqueURL(in folder: URL, stem: String, extension fileExtension: String) -> URL {
+        func url(_ base: String) -> URL {
+            let file = folder.appendingPathComponent(base)
+            return fileExtension.isEmpty ? file : file.appendingPathExtension(fileExtension)
+        }
+        var target = url(stem)
+        var number = 2
+        while FileManager.default.fileExists(atPath: target.path) {
+            target = url("\(stem) \(number)")
+            number += 1
+        }
+        return target
+    }
+
+    /// The same for a whole file name, split at its last dot.
+    static func uniqueURL(in folder: URL, name: String) -> URL {
+        let file = name as NSString
+        return uniqueURL(in: folder, stem: file.deletingPathExtension, extension: file.pathExtension)
+    }
+
     // MARK: Cleaning up
 
     private final class Busy: @unchecked Sendable {

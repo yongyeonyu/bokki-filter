@@ -207,7 +207,7 @@ struct ApplyLookIntent: AppIntent {
                     throw ApplyLookError.failed(batch.failures.first?.reason ?? "This file could not be read.")
                 }
                 let name = outputName(for: input.filename, look: look.name)
-                let target = uniqueURL(name: name, extension: made.pathExtension, in: outputFolder)
+                let target = ExportFiles.uniqueURL(in: outputFolder, stem: name, extension: made.pathExtension)
                 // The batch folder is cleared when the next item starts, so the result moves out now.
                 try fileManager.moveItem(at: made, to: target)
                 let type = UTType(filenameExtension: target.pathExtension)
@@ -241,16 +241,6 @@ struct ApplyLookIntent: AppIntent {
             try FileManager.default.copyItem(at: url, to: target)
         } else {
             try input.data.write(to: target, options: .atomic)
-        }
-        return target
-    }
-
-    private static func uniqueURL(name: String, extension fileExtension: String, in folder: URL) -> URL {
-        var target = folder.appendingPathComponent(name).appendingPathExtension(fileExtension)
-        var number = 2
-        while FileManager.default.fileExists(atPath: target.path) {
-            target = folder.appendingPathComponent("\(name) \(number)").appendingPathExtension(fileExtension)
-            number += 1
         }
         return target
     }

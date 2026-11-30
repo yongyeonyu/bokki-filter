@@ -194,9 +194,10 @@ struct PhotoExportTests {
         let rowBytes = try #require(description["BytesPerRow"] as? Int)
         let bytes = try #require(info["kCGImageAuxiliaryDataInfoData"] as? Data)
         #expect(width == 4 && height == 8)
-        // The stored map was 255 left, 0 right; turned 90 degrees clockwise that is 255 on top, 0 below.
-        #expect(bytes[bytes.startIndex] == 255)
-        #expect(bytes[bytes.startIndex + (height - 1) * rowBytes] == 0)
+        // The stored map was 255 left, 0 right; turned 90 degrees clockwise that is 255 on top, 0 below. The device's HEIC
+        // encoder gives back near values (251 and 3 on an iPhone 11 Pro), so the test reads the direction, not the exact byte.
+        #expect(bytes[bytes.startIndex] >= 240)
+        #expect(bytes[bytes.startIndex + (height - 1) * rowBytes] <= 15)
     }
 
     @Test func uprightRotationMapsEveryOrientation() throws {

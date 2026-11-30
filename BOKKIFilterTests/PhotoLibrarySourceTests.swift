@@ -56,12 +56,32 @@ struct PhotoLibrarySourceTests {
     }
 
     @Test func safeNamesLoseSeparatorsAndStayUnique() throws {
-        #expect(PhotoLibraryReader.safeName("a/b:c") == "a_b_c")
-        #expect(!PhotoLibraryReader.safeName("..hidden").hasPrefix("."))
+        #expect(ExportFiles.safeName("a/b:c", fallback: "Item") == "a-b-c")
+        #expect(!ExportFiles.safeName("..hidden", fallback: "Item").hasPrefix("."))
         let folder = try makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
         try Data("x".utf8).write(to: folder.appendingPathComponent("IMG.jpg"))
-        #expect(PhotoLibraryReader.uniqueURL(in: folder, name: "IMG.jpg").lastPathComponent == "IMG 2.jpg")
+        #expect(ExportFiles.uniqueURL(in: folder, name: "IMG.jpg").lastPathComponent == "IMG 2.jpg")
+        try Data("x".utf8).write(to: folder.appendingPathComponent("IMG 2.jpg"))
+        #expect(ExportFiles.uniqueURL(in: folder, name: "IMG.jpg").lastPathComponent == "IMG 3.jpg")
+        // A dot inside the stem is not taken for the extension when the extension is given apart.
+        try Data("x".utf8).write(to: folder.appendingPathComponent("BOKKI-my.photo-Paris.heic"))
+        #expect(ExportFiles.uniqueURL(in: folder, stem: "BOKKI-my.photo-Paris", extension: "heic").lastPathComponent
+                == "BOKKI-my.photo-Paris 2.heic")
+        #expect(ExportFiles.uniqueURL(in: folder, stem: "Notes", extension: "").lastPathComponent == "Notes")
+    }
+
+    @Test func theOwnResultListIsKeptUntilTheLibraryChanges() {
+        let cache = ChangeKeyedCache<NSString, Set<String>>()
+        var walks = 0
+        func list(_ key: String) -> Set<String> { cache.value(for: key as NSString) { walks += 1; return [key] } }
+        #expect(list("one") == ["one"])
+        #expect(list(String("one")) == ["one"])
+        #expect(walks == 1)
+        #expect(list("two") == ["two"])
+        #expect(walks == 2)
+        #expect(list("one") == ["one"])
+        #expect(walks == 3)
     }
 
     // MARK: Fake reader

@@ -110,7 +110,7 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 - 열 때는 편집기에 띄울 첫 항목만 `libraryReader.fetch`로 가져옵니다. 나머지는 일괄 저장이 그 항목에 이를 때 가져옵니다(`BatchItem.fetch`). 처음 가져온 파일은 `keptAsset`으로 남겨 저장이 다시 받지 않게 하고, 일괄이 바뀌면 지웁니다.
 - 앨범·날짜가 아닌 가져오기(선택, 파일, 샘플)는 `batchAlbumTitle`과 `batchGroupTitle`을 비웁니다. 가져오기가 밀려나 이전 일괄로 돌아가면 이 값도 같이 돌아갑니다(`BatchState`).
 - 일괄 도중 보관함 권한이 회수되면(`PhotoLibraryReader.accessFailure`) 항목별 실패로 세지 않고 일괄을 멈춘 뒤 설정 안내를 보입니다. 이미 저장된 것은 남습니다.
-- 결과는 `<제목> · BOKKI` 앨범으로 갑니다(항목 하나짜리 그룹도). 앨범에는 읽기·쓰기 권한이 필요하고 저장 전에 먼저 묻습니다. 거부되고 추가 권한만 있으면 앨범 없이 저장하고 끝 문구가 그렇게 말합니다(`canPutInAlbum`).
+- 결과는 `<제목> · BOKKI` 앨범으로 갑니다(항목 하나짜리 그룹도). 목록에서 빼는 우리 결과 앨범의 항목은 보관함이 바뀌지 않는 동안(`PHPhotoLibrary.currentChangeToken`이 같은 동안) 기억해 두고, 앨범을 누를 때마다 다시 훑지 않습니다(`ChangeKeyedCache`). 가져오는 파일과 단축어 결과의 이름은 `ExportFiles.safeName`·`ExportFiles.uniqueURL` 하나로 짓습니다. 앨범에는 읽기·쓰기 권한이 필요하고 저장 전에 먼저 묻습니다. 거부되고 추가 권한만 있으면 앨범 없이 저장하고 끝 문구가 그렇게 말합니다(`canPutInAlbum`).
 - 항목이 50개를 넘으면 구매 확인 뒤, 작업 전에 "Filter N items?"를 한 번 묻습니다(`batchConfirmThreshold`, `batchNotice`). 시간 추정은 말하지 않습니다.
 - 평균으로 맞추기(`.average`)는 첫 패스에서 모든 항목을 한 번씩 가져와 잽니다. 그때 받은 파일은 디스크 512MB까지 `KeptSources`에 두었다가 그 항목 차례에 그대로 쓰고(다시 받지 않음), 넘치는 것만 지웠다가 다시 받습니다. 끝나거나 멈추면 쓰지 않은 파일은 지웁니다(통계는 `matchStats`에 남음).
 - 미리보기의 Match colors: `.average`이고 일괄의 모든 항목 통계가 `matchStats`에 있을 때만 열린 항목에 평균 쪽 보정(`matchAdjustment`)을 보여 줍니다. 미리보기를 위해 새로 재지 않습니다. `.openItem`은 열린 항목에 변화가 없습니다. 열린 항목은 `batch[batchPosition]`입니다.

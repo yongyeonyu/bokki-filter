@@ -92,6 +92,20 @@ struct LibraryFetchError: LocalizedError, Equatable {
 // MARK: - PhotoKit
 
 /// The real reader. Nothing is changed in the library; every file is written to a folder the app owns.
+/// One value remembered for one key: asked again with an equal key it is handed back, with any other key it is made anew.
+/// Keys compare with `isEqual`, so a key type that does not implement it only ever misses, which is the old behaviour.
+final class ChangeKeyedCache<Key: NSObject, Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: (key: Key, value: Value)?
+
+    func value(for key: Key, make: () -> Value) -> Value {
+        if let hit = lock.withLock({ stored }), hit.key.isEqual(key) { return hit.value }
+        let made = make()
+        lock.withLock { stored = (key, made) }
+        return made
+    }
+}
+
 struct PhotoLibraryReader: PhotoLibraryReading {
     func requestReadAccess() async -> LibraryAccess {
         var status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
@@ -155,7 +169,7 @@ struct PhotoLibraryReader: PhotoLibraryReading {
         }
         guard let resource = Self.bestResource(of: asset) else { throw LibraryFetchError.noOriginal }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let target = Self.uniqueURL(in: folder, name: Self.fileName(for: resource, fallback: item.originalFilename))
+        let target = ExportFiles.uniqueURL(in: folder, name: Self.fileName(for: resource, fallback: item.originalFilename))
         FileManager.default.createFile(atPath: target.path, contents: nil)
         guard let handle = try? FileHandle(forWritingTo: target) else {
             throw LibraryFetchError.download("the file could not be created")
@@ -298,7 +312,16 @@ struct PhotoLibraryReader: PhotoLibraryReading {
     }
 
     /// Identifiers of everything in albums named "... · BOKKI": our earlier results, left out of every count and list.
+    /// Kept between lists and between openings of the sheet while the library has not changed: walking every result album
+    /// again for each album tapped cost as much as the list itself. A save of ours changes the library, so the next list
+    /// sees the new result.
+    private static let ownResults = ChangeKeyedCache<PHPersistentChangeToken, Set<String>>()
+
     private static func ownResultIdentifiers() -> Set<String> {
+        ownResults.value(for: PHPhotoLibrary.shared().currentChangeToken, make: walkOwnResultAlbums)
+    }
+
+    private static func walkOwnResultAlbums() -> Set<String> {
         var identifiers = Set<String>()
         let albums = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
         albums.enumerateObjects { collection, _, _ in
@@ -405,25 +428,7 @@ struct PhotoLibraryReader: PhotoLibraryReading {
         let stem = (original as NSString).deletingPathExtension
         // An edited picture keeps the original's name, but its bytes may be another format.
         let ext = UTType(resource.uniformTypeIdentifier)?.preferredFilenameExtension ?? (original as NSString).pathExtension
-        return safeName(stem.isEmpty ? "Item" : stem) + (ext.isEmpty ? "" : "." + ext)
-    }
-
-    static func safeName(_ name: String) -> String {
-        let bad = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)
-        let cleaned = name.components(separatedBy: bad).joined(separator: "_").trimmingCharacters(in: .whitespaces)
-        let trimmed = String(cleaned.prefix(80))
-        return trimmed.isEmpty || trimmed.hasPrefix(".") ? "Item" + trimmed : trimmed
-    }
-
-    static func uniqueURL(in folder: URL, name: String) -> URL {
-        var url = folder.appendingPathComponent(name)
-        var number = 2
-        let stem = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension
-        while FileManager.default.fileExists(atPath: url.path) {
-            url = folder.appendingPathComponent(ext.isEmpty ? "\(stem) \(number)" : "\(stem) \(number).\(ext)")
-            number += 1
-        }
-        return url
+        return ExportFiles.safeName(stem, fallback: "Item") + (ext.isEmpty ? "" : "." + ext)
     }
 }
 
@@ -533,7 +538,7 @@ final class FakePhotoLibraryReader: PhotoLibraryReading, @unchecked Sendable {
         try Task.checkCancellation()
         if synthetic != nil {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let target = PhotoLibraryReader.uniqueURL(in: folder, name: PhotoLibraryReader.safeName(item.originalFilename))
+            let target = ExportFiles.uniqueURL(in: folder, name: ExportFiles.safeName(item.originalFilename, fallback: "Item"))
             try Self.syntheticPicture.write(to: target)
             lock.withLock { fetched.append(item.originalFilename) }
             progress(1)
@@ -541,7 +546,7 @@ final class FakePhotoLibraryReader: PhotoLibraryReading, @unchecked Sendable {
         }
         guard FileManager.default.fileExists(atPath: item.id) else { throw LibraryFetchError.gone }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let target = PhotoLibraryReader.uniqueURL(in: folder, name: PhotoLibraryReader.safeName(item.originalFilename))
+        let target = ExportFiles.uniqueURL(in: folder, name: ExportFiles.safeName(item.originalFilename, fallback: "Item"))
         progress(0.5)
         try FileManager.default.copyItem(at: URL(fileURLWithPath: item.id), to: target)
         lock.withLock { fetched.append(item.originalFilename) }
