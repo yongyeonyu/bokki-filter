@@ -16,8 +16,8 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 - 1.0(빌드 21)은 App Store에서 판매 중이다.
 - 최신 TestFlight는 1.0.1(31)이다(40fef2e 코드, 심사에는 붙이지 않음). 심사 중인 것은 1.0.1(28)(78b2003, 2026-11-30 IN_REVIEW). 대표 결정: 28을 끝까지 두고, 승인·출시되면 29·30의 수정을 1.0.2로 낸다. main은 origin에 푸시돼 있다.
 - 1.0.1(28)은 2026-11-29 00:39 제출(빌드 27 제출을 취소하고 교체)이고, 승인되면 자동 출시된다.
-- 서버는 60a3a680으로 배포돼 있다(2026-11-30, 속성 테스트·리뷰 수정: 상태 변경 경합, 환불·개수 재계산, 등록·삭제 경합, 이름 규칙). 앱 쪽 같은 수정과 색 표 둘인 룩(`SplitLook`)은 main(fa7423e)에 있고 아직 TestFlight에 올리지 않았다(마지막 빌드 1.0.1(31)).
-- 번들 룩 Sokcho(색 표 둘, PRO, 사진 전용)을 2026-11-30에 넣었다(TestFlight 전): 엔진 쪽은 BOKKI CAM main a0397ac(LUTSOKCHO1130, push 전), 이 앱은 `FilterEngine.loadLooks`·`ProLooks`·`UserLooks.customFilterLook`·`Shared/base-looks.json`(54개). base-looks가 바뀌었으니 서버 배포가 필요하다(요청이 있을 때만). 이름은 대표 결정으로 Sokcho다(Busan은 마켓에 이미 있고 서버가 번들 룩 이름의 공유를 막는다. 속초는 마켓 도시 목록에 없다).
+- 서버는 6df32398으로 배포돼 있다(2026-11-30, Sokcho를 PRO 번들 룩으로 넣은 base-looks. 그 앞 60a3a680: 속성 테스트·리뷰 수정: 상태 변경 경합, 환불·개수 재계산, 등록·삭제 경합, 이름 규칙). 앱 쪽 같은 수정과 색 표 둘인 룩(`SplitLook`)은 main(fa7423e)에 있고 아직 TestFlight에 올리지 않았다(마지막 빌드 1.0.1(31)).
+- 번들 룩 Sokcho(색 표 둘, PRO, 사진 전용)을 2026-11-30에 넣었다(TestFlight 전): 엔진 쪽은 BOKKI CAM main 4054489(LUTSOKCHO1130, push됨), 이 앱은 `FilterEngine.loadLooks`·`ProLooks`·`UserLooks.customFilterLook`·`Shared/base-looks.json`(54개). 서버는 배포했다(6df32398). 이름은 대표 결정으로 Sokcho다(Busan은 마켓에 이미 있고 서버가 번들 룩 이름의 공유를 막는다. 속초는 마켓 도시 목록에 없다).
 - 빌드 27·28은 손으로 확인하지 않았다. 실기기 단위 시험만 돌렸다(todo.md 5.1, 2026-11-28. 28은 전체가 아니라 관련 묶음). HDR 영상 저장은 합성 영상 시험으로 아이폰 11 Pro에서 통과했고, 직접 찍은 영상의 밝기·색은 아직 안 봤다.
 
 남은 일(순서대로):
