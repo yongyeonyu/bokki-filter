@@ -150,7 +150,7 @@ enum UserLooks {
             }
             guard isOurID(entry.id), let data = try? Data(contentsOf: folder.appendingPathComponent(entry.id).appendingPathExtension("cube")),
                   let cube = try? parse(data, id: entry.id, name: entry.name) else { return nil }
-            return FilterLook(id: entry.id, name: entry.name, group: groupName, cube: cube)
+            return FilterLook(id: entry.id, name: entry.name, group: groupName, cube: cube, back: backTable(data, id: entry.id, name: entry.name))
         }
         return (looks, all.count - looks.count)
     }
@@ -177,7 +177,15 @@ enum UserLooks {
             throw ImportError.couldNotKeep
         }
         entries.append(Entry(id: id, name: name))
-        return FilterLook(id: id, name: name, group: groupName, cube: cube)
+        return FilterLook(id: id, name: name, group: groupName, cube: cube, back: backTable(data, id: id, name: name))
+    }
+
+    /// The file's table for the background (`SplitLook`), held to the same limits as the first; nil when there is none or
+    /// it does not pass, and the look is then an ordinary cube.
+    static func backTable(_ data: Data, id: String, name: String) -> CubeLUT? {
+        guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1),
+              let back = SplitLook.backText(in: text), let cube = try? parse(Data(back.utf8), id: id, name: name) else { return nil }
+        return cube
     }
 
     static func remove(_ id: String) {

@@ -14,6 +14,8 @@ struct FilterLook: Identifiable, Hashable, Sendable {
     let name: String
     let group: String?
     let cube: CubeLUT?
+    /// A second table for what is behind the subject (`SplitLook`); nil for an ordinary look.
+    var back: CubeLUT? = nil
 
     static func == (a: FilterLook, b: FilterLook) -> Bool { a.id == b.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
@@ -135,6 +137,15 @@ actor FilterEngine {
     private let renderer = CameraLUTRenderer()
     private let readback = CIContext(options: [.cacheIntermediates: false])
     private var prepared: [String: CameraPreparedLUTCube] = [:]
+    /// How the last photo that met a two-table look was divided (`SplitLook.mask`); the same photo at any size reuses it.
+    private var split: (source: CIImage, mask: CGImage?)?
+
+    private func splitMask(for photo: Photo) -> CGImage? {
+        if let split, split.source === photo.source { return split.mask }
+        let mask = SplitLook.mask(for: photo.preview, context: readback)
+        split = (photo.source, mask)
+        return mask
+    }
     /// Prepared cubes kept at once (about 1 MB each); one more evicts another, so the whole set (about 30 MB) is never held.
     static let preparedLimit = 16
     /// The hue strip before any look is the same for every photo and look: drawn once.
@@ -317,18 +328,26 @@ actor FilterEngine {
         let image = Self.beforeLook(image, preCorrection: preCorrection, match: match)
         func apply(_ look: FilterLook) throws -> CIImage {
             guard let cube = look.cube else { return image }
-            let preparedCube: CameraPreparedLUTCube
-            if let known = prepared[look.id] {
-                preparedCube = known
-            } else {
-                preparedCube = try renderer.prepare(cube)
-                if prepared.count >= Self.preparedLimit, let other = prepared.keys.first { prepared[other] = nil }
-                prepared[look.id] = preparedCube
-            }
             let colors = Self.faceColors(for: photo, lookID: look.id, usesFaces: usesFaces, preCorrection: preCorrection, match: match)
-            let graded = try renderer.filteredImage(image, lut: cube, intensity: intensity, preparedCube: preparedCube, canvas: image.extent,
-                                                    faces: usesFaces ? photo.faces : [], faceColors: colors,
-                                                    includesFinish: includesFinish, includesCorrection: false)
+            func through(_ cube: CubeLUT, key: String) throws -> CIImage {
+                let preparedCube: CameraPreparedLUTCube
+                if let known = prepared[key] {
+                    preparedCube = known
+                } else {
+                    preparedCube = try renderer.prepare(cube)
+                    if prepared.count >= Self.preparedLimit, let other = prepared.keys.first { prepared[other] = nil }
+                    prepared[key] = preparedCube
+                }
+                return try renderer.filteredImage(image, lut: cube, intensity: intensity, preparedCube: preparedCube, canvas: image.extent,
+                                                  faces: usesFaces ? photo.faces : [], faceColors: colors,
+                                                  includesFinish: includesFinish, includesCorrection: false)
+            }
+            var graded = try through(cube, key: look.id)
+            // A look with a table for the background: the photo is divided once and each part takes its own table. The
+            // graphs' test strips (no finish) are not photos and take the subject's table alone.
+            if includesFinish, let back = look.back, let mask = splitMask(for: photo) {
+                graded = SplitLook.blend(front: graded, back: try through(back, key: look.id + SplitLook.backKey), mask: mask, extent: image.extent)
+            }
             // A custom look's own finish, where the engine draws a bundled look's.
             return includesFinish ? UserFinish.apply(to: graded, id: look.id, canvas: image.extent, intensity: intensity,
                                                     faces: usesFaces ? photo.faces : []) : graded

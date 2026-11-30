@@ -65,6 +65,41 @@ struct UserLooksTests {
         #expect(UserLooks.loadImported().isEmpty)
     }
 
+    /// A cube file with a table for the background keeps it through import and the next launch; a broken one is an ordinary cube.
+    @Test func aSecondTableSurvivesImportAndReload() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("looks-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let suite = "bokki.filter.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let savedBase = UserLooks.baseDirectory, savedDefaults = UserLooks.defaults
+        UserLooks.baseDirectory = root
+        UserLooks.defaults = defaults
+        defer {
+            UserLooks.baseDirectory = savedBase
+            UserLooks.defaults = savedDefaults
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let rows = ["0 0 0", "1 0 0", "0 1 0", "1 1 0", "0 0 1", "1 0 1", "0 1 1", "1 1 1"]
+        let whole = Self.cube + "\n" + rows.reversed().map { "\(SplitLook.marker) \($0)" }.joined(separator: "\n") + "\n"
+        let file = root.appendingPathComponent("two.cube")
+        try whole.write(to: file, atomically: true, encoding: .utf8)
+        let look = try UserLooks.importCube(from: file)
+        #expect(look.name == "Round Trip")
+        #expect(look.back?.values.count == 8)
+        #expect(look.back?.values.first?.red == 1 && look.cube?.values.first?.red == 0)
+        #expect(UserLooks.loadImported().first?.back?.values.count == 8)
+
+        let outOfRange = Self.cube + "\n" + rows.map { _ in "\(SplitLook.marker) 9 9 9" }.joined(separator: "\n") + "\n"
+        let short = Self.cube + "\n\(SplitLook.marker) 0 0 0\n"
+        for (name, text) in [("range.cube", outOfRange), ("short.cube", short)] {
+            let broken = root.appendingPathComponent(name)
+            try text.write(to: broken, atomically: true, encoding: .utf8)
+            let plain = try UserLooks.importCube(from: broken)
+            #expect(plain.cube != nil && plain.back == nil, "\(name)")
+        }
+    }
+
     @Test func notACubeIsRejected() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("looks-test-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
