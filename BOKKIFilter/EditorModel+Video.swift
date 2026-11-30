@@ -95,7 +95,9 @@ extension EditorModel {
         FilterBench.importMark("engine_load")
         #endif
         videoStoredStill = stored
-        await show(loaded, waitsForRow: waitsForRow)
+        var shown = loaded
+        shown.isPoster = true
+        await show(shown, waitsForRow: waitsForRow)
         #if DEBUG
         FilterBench.importMark("thumbnails")
         #endif

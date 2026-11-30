@@ -44,6 +44,16 @@ const wholeSqueezed = new Set(rules.whole.filter((w) => squeeze(w) === w));
 const whole = new Set(rules.whole);
 const allow = [...rules.allow].sort((a, b) => b.length - a.length);
 const reservedWhole = new Set(rules.reservedWhole);
+// The stretched spelling is looked for inside one token, never across a space: letters that meet at a word boundary
+// ("Bamboo Observatory", "Beef Fennel") are not a stretched letter. A match inside an allowed word, itself stretched or not
+// ("shiiitake", "therapisst"), is forgiven: the token squeezed, with the squeezed allowed words taken out, must still hold
+// the squeezed word.
+const hasStretched = (token) => {
+  const tokenRuns = runs(token);
+  let squeezed = squeeze(token);
+  for (const word of allow) squeezed = squeezed.replaceAll(squeeze(word), "-");
+  return anywhereRuns.some((w, i) => containsStretched(tokenRuns, w) && squeezed.includes(squeeze(rules.anywhere[i])));
+};
 
 /** Lower case, accents off, digits read as letters, cut into runs of a to z. */
 export function fold(text) {
@@ -72,8 +82,7 @@ export function isClean(text) {
     squeezed = squeezed.replaceAll(squeeze(word), "-");
   }
   if (rules.anywhere.some((w) => joined.includes(w))) return false;
-  const joinedRuns = runs(joined);
-  if (anywhereRuns.some((w) => containsStretched(joinedRuns, w))) return false;
+  if (tokens.some(hasStretched)) return false;
   if (anywhereSqueezed.some((w) => squeezed.includes(w))) return false;
   return !tokens.some((t) => whole.has(t) || wholeSqueezed.has(squeeze(t)) || wholeRuns.some((w) => isStretched(runs(t), w)));
 }

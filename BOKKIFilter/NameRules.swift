@@ -96,8 +96,7 @@ enum NameRules {
             squeezed = squeezed.replacingOccurrences(of: squeeze(allowed), with: "-")
         }
         for word in rules.anywhere where joined.contains(word) { return false }
-        let joinedRuns = runs(joined)
-        for word in rules.anywhereRuns where containsStretched(joinedRuns, word) { return false }
+        for token in tokens where hasStretched(token, rules: rules) { return false }
         for word in rules.anywhereSqueezed where squeezed.contains(word) { return false }
         for token in tokens where rules.whole.contains(token) || rules.wholeSqueezed.contains(squeeze(token)) { return false }
         for token in tokens {
@@ -105,6 +104,19 @@ enum NameRules {
             if rules.wholeRuns.contains(where: { containsStretched(tokenRuns, $0, whole: true) }) { return false }
         }
         return true
+    }
+
+    /// The stretched spelling is looked for inside one token, never across a space: letters that meet at a word boundary
+    /// ("Bamboo Observatory", "Beef Fennel") are not a stretched letter. A match inside an allowed word, itself stretched or not
+    /// ("shiiitake", "therapisst"), is forgiven: the token squeezed, with the squeezed allowed words taken out, must still hold
+    /// the squeezed word.
+    static func hasStretched(_ token: String, rules: Words = .shared) -> Bool {
+        let tokenRuns = runs(token)
+        var squeezed = squeeze(token)
+        for allowed in rules.allow { squeezed = squeezed.replacingOccurrences(of: squeeze(allowed), with: "-") }
+        for (word, wordRuns) in zip(rules.anywhere, rules.anywhereRuns)
+        where containsStretched(tokenRuns, wordRuns) && squeezed.contains(squeeze(word)) { return true }
+        return false
     }
 
     static func isReserved(_ text: String) -> Bool {

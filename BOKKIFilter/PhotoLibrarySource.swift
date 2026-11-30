@@ -49,6 +49,67 @@ protocol PhotoLibraryReading: Sendable {
     /// Writes the item's original resource to a file in `folder` and returns it. Allows the network (iCloud) and reports 0...1.
     func fetch(_ item: LibraryItem, into folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL
     func thumbnail(for group: LibraryGroup, side: CGFloat) async -> UIImage?
+    /// The identifiers of those of `items` that are this app's own earlier results (a file name starting "BOKKI-"). It reads
+    /// each asked item's resources, so it is asked only for the few items where the answer is needed before they are fetched.
+    func ownResults(among items: [LibraryItem]) async -> Set<String>
+}
+
+extension PhotoLibraryReading {
+    /// A reader that cannot tell says none: such an item is still refused when it is fetched.
+    func ownResults(among items: [LibraryItem]) async -> Set<String> { [] }
+}
+
+/// The lists of the groups opened last, by group id. At most `maxGroups` lists and `maxItems` items in all are kept: the one
+/// used longest ago goes first. The newest list always stays, however long it is.
+struct KeptItemLists {
+    static let defaultMaxGroups = 8
+    static let defaultMaxItems = 200_000
+
+    let maxGroups: Int
+    let maxItems: Int
+    /// Group ids, the one used longest ago first.
+    private(set) var order: [String] = []
+    private var lists: [String: [LibraryItem]] = [:]
+
+    init(maxGroups: Int = KeptItemLists.defaultMaxGroups, maxItems: Int = KeptItemLists.defaultMaxItems) {
+        self.maxGroups = max(1, maxGroups)
+        self.maxItems = max(0, maxItems)
+    }
+
+    var itemCount: Int { lists.values.reduce(0) { $0 + $1.count } }
+
+    /// The group's list, which is then the one used last.
+    mutating func list(for id: String) -> [LibraryItem]? {
+        guard let known = lists[id] else { return nil }
+        order.removeAll { $0 == id }
+        order.append(id)
+        return known
+    }
+
+    mutating func keep(_ items: [LibraryItem], for id: String) {
+        lists[id] = items
+        order.removeAll { $0 == id }
+        order.append(id)
+        for dropped in Self.dropped(order: order, counts: lists.mapValues(\.count), maxGroups: maxGroups, maxItems: maxItems) {
+            lists[dropped] = nil
+            order.removeAll { $0 == dropped }
+        }
+    }
+
+    /// Which groups go, oldest first, so that at most `maxGroups` lists and `maxItems` items stay. The last of `order` (the
+    /// newest) is never dropped.
+    static func dropped(order: [String], counts: [String: Int], maxGroups: Int, maxItems: Int) -> [String] {
+        var groups = order.count
+        var items = order.reduce(0) { $0 + (counts[$1] ?? 0) }
+        var dropped: [String] = []
+        for id in order.dropLast() {
+            guard groups > max(1, maxGroups) || items > maxItems else { break }
+            dropped.append(id)
+            groups -= 1
+            items -= counts[id] ?? 0
+        }
+        return dropped
+    }
 }
 
 /// Pure helpers, so they can be tested without PhotoKit.
@@ -213,6 +274,21 @@ struct PhotoLibraryReader: PhotoLibraryReading {
         }
         progress(1)
         return target
+    }
+
+    func ownResults(among items: [LibraryItem]) async -> Set<String> {
+        guard !items.isEmpty else { return [] }
+        let identifiers = items.map(\.id)
+        return await Task.detached(priority: .userInitiated) {
+            var own = Set<String>()
+            PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: nil).enumerateObjects { asset, _, _ in
+                let resources = PHAssetResource.assetResources(for: asset)
+                if resources.contains(where: { PhotoLibraryReader.isOwnResult(filename: $0.originalFilename) }) {
+                    own.insert(asset.localIdentifier)
+                }
+            }
+            return own
+        }.value
     }
 
     // MARK: Helpers
@@ -402,17 +478,20 @@ struct PhotoLibraryReader: PhotoLibraryReading {
         return counts
     }
 
-    /// Each group's list, kept while the library has not changed: opening the same album again (or after the sheet closed)
-    /// hands back the list at once instead of reading every asset's resources again. A save of ours changes the library.
-    private static let itemLists = ChangeKeyedCache<PHPersistentChangeToken, LockedBox<[String: [LibraryItem]]>>()
+    /// The lists of the groups opened last, kept while the library has not changed: opening the same album again (or after the
+    /// sheet closed) hands back the list at once instead of walking the library again. A save of ours changes the library.
+    /// Only the last few are kept (`KeptItemLists`), so tapping through many albums does not hold every list.
+    private static let itemLists = ChangeKeyedCache<PHPersistentChangeToken, LockedBox<KeptItemLists>>()
 
     private static func loadItems(in group: LibraryGroup, isCancelled: @escaping () -> Bool = { false }) -> [LibraryItem] {
-        let lists = itemLists.value(for: PHPhotoLibrary.shared().currentChangeToken) { LockedBox([:]) }
-        if let known = lists.value[group.id] { return known }
+        let lists = itemLists.value(for: PHPhotoLibrary.shared().currentChangeToken) { LockedBox(KeptItemLists()) }
+        var known: [LibraryItem]?
+        lists.update { known = $0.list(for: group.id) }
+        if let known { return known }
         guard let assets = fetchAssets(in: group, options: mediaOptions(ascending: true)) else { return [] }
         let items = listedItems(of: assets, own: ownResultIdentifiers(), isCancelled: isCancelled)
         // A cancelled walk is part of a list: never kept.
-        if !isCancelled() { lists.update { $0[group.id] = items } }
+        if !isCancelled() { lists.update { $0.keep(items, for: group.id) } }
         return items
     }
 
@@ -469,6 +548,9 @@ final class FakePhotoLibraryReader: PhotoLibraryReading, @unchecked Sendable {
     private var fetched: [String] = []
     /// Filenames passed to `fetch`, in order.
     var fetchedNames: [String] { lock.withLock { fetched } }
+    private var ownAsked: [[String]] = []
+    /// The filenames each `ownResults(among:)` call was asked about, in order.
+    var ownResultQuestions: [[String]] { lock.withLock { ownAsked } }
     var durations: [String: Double] = [:]
 
     /// - Parameters:
@@ -575,6 +657,11 @@ final class FakePhotoLibraryReader: PhotoLibraryReading, @unchecked Sendable {
         lock.withLock { fetched.append(item.originalFilename) }
         progress(1)
         return target
+    }
+
+    func ownResults(among items: [LibraryItem]) async -> Set<String> {
+        lock.withLock { ownAsked.append(items.map(\.originalFilename)) }
+        return Set(items.filter { PhotoLibraryReader.isOwnResult(filename: $0.originalFilename) }.map(\.id))
     }
 
     func thumbnail(for group: LibraryGroup, side: CGFloat) async -> UIImage? {

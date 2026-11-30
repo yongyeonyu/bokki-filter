@@ -23,6 +23,18 @@ extension EditorModel {
         count > 1 && position + by >= 0 && position + by < count
     }
 
+    /// The item a swipe goes on to when the one at `index` turned out to be one of our own results: the next one the same
+    /// way (`by` gives the direction), or nil when the batch ends there.
+    nonisolated static func stepPast(_ index: Int, by: Int, count: Int) -> Int? {
+        guard by != 0 else { return nil }
+        let next = index + by.signum()
+        return next >= 0 && next < count ? next : nil
+    }
+
+    /// How opening one item of the batch went. `ownResult`: the library refused it as an earlier result of ours, before
+    /// anything of the open picture was touched.
+    private enum ItemOpening { case opened, ownResult, failed }
+
     private func showItem(at index: Int) {
         let previous = batchPosition
         // Kept now: a close or leaving the app during a slow item writes nothing.
@@ -43,19 +55,29 @@ extension EditorModel {
             if batch.indices.contains(previous) { keepEdit(of: batch[previous].id) }
             common = sharedChoice ?? currentChoice
         }, arrived: { enter(index) })
+        let direction = index - previous
         previewTask = Task { [weak self] in
             guard let self else { return }
-            let opened = await self.openBatchItem(at: index)
+            var target = index
+            var opening = await self.openBatchItem(at: target)
+            // An earlier result of ours is not shown and is left out of the save: the swipe goes on to the next item the
+            // same way, without a word. The open picture has not been touched, so with none left it simply stays.
+            while opening == .ownResult, !Task.isCancelled,
+                  let next = Self.stepPast(target, by: direction, count: self.batch.count) {
+                target = next
+                self.handover?.arrived = { enter(next) }
+                opening = await self.openBatchItem(at: next)
+            }
             guard !Task.isCancelled else { return }
-            if opened {
+            if opening == .opened {
                 self.arriveFromHandover()
                 self.previewTask = nil
                 self.refreshMatch()
             } else {
                 // A movie that fails has already closed the one that was open: bring that one back.
-                if self.photo == nil, self.video == nil, previous != index {
+                if self.photo == nil, self.video == nil, previous != target {
                     self.handover = Handover(arrived: { enter(previous) })
-                    if await self.openBatchItem(at: previous, reportsFailure: false) { self.arriveFromHandover() }
+                    if await self.openBatchItem(at: previous, reportsFailure: false) == .opened { self.arriveFromHandover() }
                     guard !Task.isCancelled else { return }
                 }
                 self.handover = nil
@@ -66,9 +88,10 @@ extension EditorModel {
     }
 
     /// Opens `batch[index]` without touching the batch. A library item is fetched now (its file is then kept for the save, as
-    /// for the first item); a picked item is read again when it is saved.
-    private func openBatchItem(at index: Int, reportsFailure: Bool = true) async -> Bool {
-        guard batch.indices.contains(index) else { return false }
+    /// for the first item); a picked item is read again when it is saved. One of our own results is not a failure to tell
+    /// the person about: it is answered as `.ownResult` and the caller passes over it.
+    private func openBatchItem(at index: Int, reportsFailure: Bool = true) async -> ItemOpening {
+        guard batch.indices.contains(index) else { return .failed }
         let item = batch[index]
         var fetched: URL?
         var shown = item
@@ -81,8 +104,9 @@ extension EditorModel {
                     fetched = url
                     shown = .file(url)
                 case .failure(let error):
+                    if (error as? LibraryFetchError) == .ownResult { return .ownResult }
                     if !Task.isCancelled, reportsFailure { message = Self.libraryText(error) }
-                    return false
+                    return .failed
                 }
             }
         }
@@ -93,10 +117,10 @@ extension EditorModel {
                 if let old = keptAsset, old.url != fetched { discardAsset(old.url) }
                 keptAsset = (id: library.id, url: fetched)
             }
-            return true
+            return .opened
         case .failed, .superseded:
             if let fetched { discardAsset(fetched) }
-            return false
+            return .failed
         }
     }
 }

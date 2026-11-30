@@ -89,6 +89,8 @@ actor FilterEngine {
         var rawDevelop: RawDevelopParams?
         /// Which develop path made the preview (and makes the export): nil for a file that is not RAW.
         var rawEngine: RawDevelopEngine?
+        /// A movie's still, shown while the movie is edited. What a movie cannot have (a two-table look's division) is not drawn on it.
+        var isPoster = false
 
         /// The same photo drawn smaller (long edge `side`), for the picture while a slider is dragged: only the preview and thumbnail
         /// shrink; the face boxes stay as they are, because they are normalised (0…1) and so do not depend on the picture's size.
@@ -97,8 +99,10 @@ actor FilterEngine {
             guard long > 0, side > 0, side < long * 0.95 else { return self }
             let k = side / long
             let scale = CGAffineTransform(scaleX: k, y: k)
-            return Photo(source: source, preview: preview.transformed(by: scale), thumbnail: thumbnail, faces: faces,
-                         previewColors: previewColors, info: info, rawDevelop: rawDevelop, rawEngine: rawEngine)
+            var small = Photo(source: source, preview: preview.transformed(by: scale), thumbnail: thumbnail, faces: faces,
+                              previewColors: previewColors, info: info, rawDevelop: rawDevelop, rawEngine: rawEngine)
+            small.isPoster = isPoster
+            return small
         }
 
         var isHEIF: Bool { info.format == .heic }
@@ -138,12 +142,21 @@ actor FilterEngine {
     private let readback = CIContext(options: [.cacheIntermediates: false])
     private var prepared: [String: CameraPreparedLUTCube] = [:]
     /// How the last photo that met a two-table look was divided (`SplitLook.mask`); the same photo at any size reuses it.
-    private var split: (source: CIImage, mask: CGImage?)?
+    /// The photo is not kept alive by it, and a division that could not be made is not kept: the next drawing tries again.
+    private final class Division {
+        weak var source: CIImage?
+        let mask: CGImage
+        init(source: CIImage, mask: CGImage) { self.source = source; self.mask = mask }
+    }
+    private var split: Division?
 
-    private func splitMask(for photo: Photo) -> CGImage? {
-        if let split, split.source === photo.source { return split.mask }
-        let mask = SplitLook.mask(for: photo.preview, context: readback)
-        split = (photo.source, mask)
+    /// `quick` (a look's small picture in the row): the photo's own light and focus on that picture, without Vision and without
+    /// keeping it, unless the photo was divided already. Opening a photo must not wait on Vision for a look nobody chose.
+    private func splitMask(for photo: Photo, quick: CIImage? = nil) -> CGImage? {
+        if let split, let source = split.source, source === photo.source { return split.mask }
+        if let quick { return SplitLook.mask(for: quick, context: readback, subject: nil) }
+        guard let mask = SplitLook.mask(for: photo.preview, context: readback) else { return nil }
+        split = Division(source: photo.source, mask: mask)
         return mask
     }
     /// Prepared cubes kept at once (about 1 MB each); one more evicts another, so the whole set (about 30 MB) is never held.
@@ -324,7 +337,8 @@ actor FilterEngine {
     /// gain). The engine's own global input correction stays off: a batch has a different matrix for every file.
     private func graded(_ image: CIImage, look: FilterLook, photo: Photo, intensity: Double, usesFaces: Bool = true,
                         includesFinish: Bool = true, preCorrection: PreCorrection? = nil,
-                        match: ToneMatch.Adjustment? = nil, light: LightEffects = .off, cutout: Cutout? = nil) throws -> CIImage {
+                        match: ToneMatch.Adjustment? = nil, light: LightEffects = .off, cutout: Cutout? = nil,
+                        quickSplit: Bool = false) throws -> CIImage {
         let image = Self.beforeLook(image, preCorrection: preCorrection, match: match)
         func apply(_ look: FilterLook) throws -> CIImage {
             guard let cube = look.cube else { return image }
@@ -335,7 +349,9 @@ actor FilterEngine {
                     preparedCube = known
                 } else {
                     preparedCube = try renderer.prepare(cube)
-                    if prepared.count >= Self.preparedLimit, let other = prepared.keys.first { prepared[other] = nil }
+                    // Never this look's other table: the two would push each other out on every drawing.
+                    if prepared.count >= Self.preparedLimit,
+                       let other = prepared.keys.first(where: { $0 != look.id && $0 != look.id + SplitLook.backKey }) { prepared[other] = nil }
                     prepared[key] = preparedCube
                 }
                 return try renderer.filteredImage(image, lut: cube, intensity: intensity, preparedCube: preparedCube, canvas: image.extent,
@@ -345,7 +361,8 @@ actor FilterEngine {
             var graded = try through(cube, key: look.id)
             // A look with a table for the background: the photo is divided once and each part takes its own table. The
             // graphs' test strips (no finish) are not photos and take the subject's table alone.
-            if includesFinish, let back = look.back, let mask = splitMask(for: photo) {
+            // A movie's still is not divided either: the movie takes the subject's table alone.
+            if includesFinish, !photo.isPoster, let back = look.back, let mask = splitMask(for: photo, quick: quickSplit ? image : nil) {
                 graded = SplitLook.blend(front: graded, back: try through(back, key: look.id + SplitLook.backKey), mask: mask, extent: image.extent)
             }
             // A custom look's own finish, where the engine draws a bundled look's.
@@ -450,7 +467,7 @@ actor FilterEngine {
 
     func thumbnail(_ photo: Photo, look: FilterLook, preCorrection: PreCorrection? = nil,
                    match: ToneMatch.Adjustment? = nil) -> UIImage? {
-        render(photo.thumbnail, look: look, photo: photo, intensity: 1, preCorrection: preCorrection, match: match)
+        render(photo.thumbnail, look: look, photo: photo, intensity: 1, preCorrection: preCorrection, match: match, quickSplit: true)
     }
 
     /// The graphs for one look at one strength.
@@ -484,9 +501,9 @@ actor FilterEngine {
 
     private func render(_ image: CIImage, look: FilterLook, photo: Photo, intensity: Double, usesFaces: Bool = true,
                         preCorrection: PreCorrection? = nil, match: ToneMatch.Adjustment? = nil, light: LightEffects = .off,
-                        cutout: Cutout? = nil) -> UIImage? {
+                        cutout: Cutout? = nil, quickSplit: Bool = false) -> UIImage? {
         guard let output = try? graded(image, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
-                                       preCorrection: preCorrection, match: match, light: light, cutout: cutout),
+                                       preCorrection: preCorrection, match: match, light: light, cutout: cutout, quickSplit: quickSplit),
               let cgImage = try? renderer.createCGImage(cutout?.style.isTransparent == true
                   ? Self.overCheckerboard(output.cropped(to: image.extent)) : output.cropped(to: image.extent)) else { return nil }
         return UIImage(cgImage: cgImage)

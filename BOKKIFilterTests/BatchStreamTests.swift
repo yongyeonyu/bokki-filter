@@ -74,6 +74,74 @@ struct BatchStreamTests {
         #expect(none.delivered == 0 && none.failed == 0 && none.leftOut == 2)
     }
 
+    // MARK: "Total for all videos" and our own results
+
+    private func movie(_ seconds: Double) -> BatchItem {
+        BatchItem(name: "clip.mov", weight: seconds, isMovie: true, fetch: { _ in throw LibraryFetchError.ownResult }, discardSourceAfter: true)
+    }
+
+    private func megabytes(_ settings: ExportSettings) -> Double? {
+        if case .targetMegabytes(let value) = settings.videoSize { return value }
+        return nil
+    }
+
+    @Test func aTotalTargetIsSharedOnlyByMoviesThatAreMade() {
+        let events = Events()
+        let items = [movie(30), item("a", events: events), movie(10), movie(20)]
+        #expect(BatchExport.movieSeconds(of: items) == 60)
+        #expect(BatchExport.movieSeconds(of: items, leavingOut: [2]) == 50)
+        #expect(BatchExport.movieSeconds(of: items, leavingOut: [1]) == 60, "a photo takes no share either way")
+        #expect(BatchExport.movieSeconds(of: items, leavingOut: [0, 2, 3]) == 0)
+        var settings = ExportSettings()
+        settings.videoSize = .targetMegabytes(100)
+        settings.totalTarget = true
+        // With the 10 s own result left out, the 30 s and 20 s movies take the whole target between them.
+        let total = BatchExport.movieSeconds(of: items, leavingOut: [2])
+        let first = megabytes(settings.sharingTarget(duration: 30, totalDuration: total)) ?? 0
+        let last = megabytes(settings.sharingTarget(duration: 20, totalDuration: total)) ?? 0
+        #expect(abs(first - 60) < 1e-9 && abs(last - 40) < 1e-9)
+    }
+
+    @Test func whichMoviesAreOwnResultsIsAskedOnlyForASharedTotal() {
+        var settings = ExportSettings()
+        #expect(!BatchExport.sharesTotalTarget(settings, movieCount: 3))
+        settings.totalTarget = true
+        #expect(!BatchExport.sharesTotalTarget(settings, movieCount: 3), "no target size is set")
+        settings.videoSize = .targetMegabytes(100)
+        #expect(BatchExport.sharesTotalTarget(settings, movieCount: 2))
+        #expect(!BatchExport.sharesTotalTarget(settings, movieCount: 1), "one movie has nothing to share with")
+        #expect(!BatchExport.sharesTotalTarget(settings, movieCount: 0))
+        settings.totalTarget = false
+        #expect(!BatchExport.sharesTotalTarget(settings, movieCount: 2), "a target for each movie is not split")
+    }
+
+    @Test func theBatchAsksAboutItsMoviesOnceBeforeTheFirstItem() async throws {
+        let events = Events()
+        let items = [item("a", events: events), movie(10), movie(20)]
+        var settings = ExportSettings()
+        settings.videoSize = .targetMegabytes(100)
+        settings.totalTarget = true
+        let asking: @Sendable ([Int]) async -> Set<Int> = { indexes in
+            events.note("asked \(indexes)")
+            return Set(indexes)
+        }
+        let shared = try await BatchExport.run(items: items, look: Self.look, intensity: 1, usesFaces: false, engine: FilterEngine(),
+                                               settings: settings, sink: { _, _ in events.note("deliver") }, ownResults: asking,
+                                               progress: { _ in })
+        #expect(events.all == ["asked [1, 2]", "fetch a", "deliver"])
+        #expect(shared.delivered == 1 && shared.failed == 0 && shared.leftOut == 2)
+        // A target for each movie: nothing is split, so nothing is asked.
+        settings.totalTarget = false
+        let each = Events()
+        let unasked: @Sendable ([Int]) async -> Set<Int> = { indexes in
+            each.note("asked \(indexes)")
+            return []
+        }
+        _ = try await BatchExport.run(items: [movie(10), movie(20)], look: Self.look, intensity: 1, usesFaces: false, engine: FilterEngine(),
+                                      settings: settings, sink: { _, _ in }, ownResults: unasked, progress: { _ in })
+        #expect(each.all.isEmpty)
+    }
+
     @Test func nothingIsLeftOnDiskAfterADeliveredBatch() async throws {
         let events = Events()
         let received = Events()

@@ -109,18 +109,15 @@ extension EditorModel {
 
     /// What the open item is shown with for "Match colors: To the average": the adjustment toward the batch average, once every
     /// item of the batch has been measured (by a save). Until then nil: nothing is measured here. "To this item" is no change
-    /// for the open item, so it is nil too.
+    /// for the open item, so it is nil too. An item the save left out as one of our own results has no part in the average
+    /// there, and none here.
     func previewMatch() -> ToneMatch.Adjustment? {
         // The item on screen is the one swiping reached, not the batch's first.
         guard exportSettings.toneMatch == .average, batch.count > 1, batch.indices.contains(batchPosition) else { return nil }
         let open = batch[batchPosition]
         let scope = matchScope
-        var all: [ToneMatch.Stats] = []
-        for item in batch {
-            guard let known = matchStats.stats(for: "\(item.id)|\(scope)") else { return nil }
-            all.append(known)
-        }
-        guard let own = matchStats.stats(for: "\(open.id)|\(scope)") else { return nil }
+        guard let all = matchStats.statsOfAll(batch.map { "\($0.id)|\(scope)" }),
+              let own = matchStats.stats(for: "\(open.id)|\(scope)") else { return nil }
         return Self.previewAdjustment(own: own, all: all)
     }
 

@@ -90,14 +90,17 @@ struct UserLooksTests {
         #expect(look.back?.values.first?.red == 1 && look.cube?.values.first?.red == 0)
         #expect(UserLooks.loadImported().first?.back?.values.count == 8)
 
+        // A file that means to carry the table and whose table does not pass is refused with the reason, and nothing is kept.
         let outOfRange = Self.cube + "\n" + rows.map { _ in "\(SplitLook.marker) 9 9 9" }.joined(separator: "\n") + "\n"
         let short = Self.cube + "\n\(SplitLook.marker) 0 0 0\n"
+        let kept = UserLooks.loadImported().count
         for (name, text) in [("range.cube", outOfRange), ("short.cube", short)] {
             let broken = root.appendingPathComponent(name)
             try text.write(to: broken, atomically: true, encoding: .utf8)
-            let plain = try UserLooks.importCube(from: broken)
-            #expect(plain.cube != nil && plain.back == nil, "\(name)")
+            #expect(throws: UserLooks.ImportError.backgroundTable, "\(name)") { try UserLooks.importCube(from: broken) }
         }
+        #expect(UserLooks.loadImported().count == kept)
+        #expect(UserLooks.ImportError.backgroundTable.errorDescription?.contains("background") == true)
     }
 
     @Test func notACubeIsRejected() throws {

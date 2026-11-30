@@ -178,6 +178,8 @@ class FakeD1 {
       try {
         const out = statements.map((s) => s.execute());
         this.sqlite.exec("COMMIT");
+        // A property may look at D1 the moment a batch is in, before any other request's statement runs.
+        this.afterBatch?.();
         return out;
       } catch (e) {
         this.sqlite.exec("ROLLBACK");
@@ -341,6 +343,13 @@ function invariants(world) {
   for (const p of world.q("SELECT ref FROM points WHERE kind = 'refund' AND NOT EXISTS (SELECT 1 FROM points d WHERE d.kind = 'registration' AND d.ref = points.ref)")) {
     bad.push(`refund ${p.ref} of nothing taken`);
   }
+  // A request still waiting is for a look that is there: deleting the look takes the request along (and gives the points
+  // back), and a request is never written for a look already gone. (An approved or shipped one outlives its look.)
+  for (const r of world.q(`SELECT r.id, r.status, r.filter_id FROM registrations r WHERE r.status IN ('pending', 'needs_rename')
+      AND NOT EXISTS (SELECT 1 FROM filters f WHERE f.id = r.filter_id)`)) bad.push(`registration ${r.id} (${r.status}) waits for look ${r.filter_id}, which is gone`);
+  // Every request, whatever its state and whoever is left, was paid for once (the debit goes only with its account).
+  for (const r of world.q(`SELECT r.id, r.status FROM registrations r WHERE r.account_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM points p WHERE p.kind = 'registration' AND p.ref = r.id AND p.account_id = r.account_id)`)) bad.push(`registration ${r.id} (${r.status}) without its debit`);
   for (const f of world.q("SELECT filter_id, COUNT(*) AS n FROM registrations WHERE status IN ('pending', 'needs_rename', 'approved', 'shipped') GROUP BY 1 HAVING n > 1")) {
     bad.push(`filter ${f.filter_id} has ${f.n} open requests`);
   }
@@ -749,6 +758,74 @@ test("races: the same request sent several times at once does what it does once;
         assert.ok(answers.every((r) => r.status < 500), `a server error: ${answers.map((r) => r.text).join(" | ")}`);
       }
       invariants(world);
+    }
+  });
+});
+
+test("races: registering a look while it is deleted or hidden never takes points without a request, or leaves a request for a look that was gone or hidden", async () => {
+  const OPEN = "('pending', 'needs_rename', 'approved', 'shipped')";
+  await forAll("register-vs-delete", 25, async (rng, steps) => {
+    const world = new World(), model = new Model();
+    const owner = await newAccount(world, { paid: true });
+    model.accounts.set(owner.id, owner);
+    const reporters = [];
+    for (let i = 0; i < 3; i++) { const r = await newAccount(world); model.accounts.set(r.id, r); reporters.push(r); }
+    // Sometimes just enough for one request, so "not enough points" is among the answers.
+    const given = RULES.pointsToSpend * rng.pick([1, 1, 2, 4, 12]);
+    world.exec("INSERT INTO points (account_id, delta, kind, ref, available_at, created_at) VALUES (?, ?, 'test', 'given', 0, 0)", owner.id, given);
+    // The moment each request is written, its look is there, its maker's and shown: checked right after the batch that wrote
+    // it, before any other request's statement (afterwards a hidden look with a request is no mistake: hiding may come later).
+    const seen = new Set(), wrong = [];
+    world.env.DB.afterBatch = () => {
+      for (const r of world.q("SELECT r.id, r.account_id, r.filter_id, f.account_id AS maker, f.hidden FROM registrations r LEFT JOIN filters f ON f.id = r.filter_id")) {
+        if (seen.has(r.id)) continue;
+        seen.add(r.id);
+        if (r.maker !== r.account_id || r.hidden !== 0) wrong.push(`request ${r.id} was written for look ${r.filter_id}: ${r.maker == null ? "gone" : `hidden ${r.hidden}, maker ${r.maker}`}`);
+      }
+    };
+    let look = null;
+    for (let round = 0; round < 8; round++) {
+      clock.t += 86400;   // a new day: the day's report and share counts never get in the way
+      if (!look || !world.one("SELECT 1 FROM filters WHERE id = ?", look.id)) look = newFilter(world, owner);
+      if (world.one("SELECT hidden FROM filters WHERE id = ?", look.id).hidden && rng.chance(0.75)) {
+        await perform(world, model, { kind: "moderate", filter: look.id, action: "show" });
+      }
+      const open = world.one(`SELECT id, status FROM registrations WHERE filter_id = ? AND status IN ${OPEN}`, look.id);
+      if (open && rng.chance(0.7)) {
+        if (["pending", "needs_rename"].includes(open.status)) await perform(world, model, { kind: "admin", reg: open.id, action: "reject" });
+        else look = newFilter(world, owner);
+      }
+      const ops = Array.from({ length: rng.range(1, 2) }, () => ({ kind: "register", actor: owner.id, filter: look.id, name: "Hwarang" }));
+      const others = rng.weighted([
+        [5, [{ kind: "deleteFilter", actor: owner.id, filter: look.id }]],
+        [3, [{ kind: "moderate", filter: look.id, action: "hide" }]],
+        [3, reporters.map((r) => ({ kind: "report", actor: r.id, filter: look.id, reason: "spam" }))],
+        [2, [{ kind: "deleteFilter", actor: owner.id, filter: look.id }, { kind: "moderate", filter: look.id, action: "hide" }]],
+        [1, [{ kind: "moderate", filter: look.id, action: "hide" }, { kind: "moderate", filter: look.id, action: "show" }]],
+      ]);
+      ops.push(...others);
+      const waiting = world.one("SELECT id FROM registrations WHERE filter_id = ? AND status = 'pending'", look.id);
+      if (waiting && rng.chance(0.5)) ops.push({ kind: "admin", reg: waiting.id, action: rng.pick(["approve", "reject"]) });
+      steps.push(`at once: ${ops.map(describe).join(" + ")}`);
+      const answers = await Promise.all(ops.map((o) => perform(world, model, o)));
+      steps.push(`  answers ${answers.map((r) => r.status).join(" ")}`);
+      assert.ok(answers.every((r) => r.status < 500), `a server error: ${answers.map((r) => r.text).join(" | ")}`);
+      answers.forEach((r, i) => {
+        if (ops[i].kind !== "register") return;
+        assert.ok([201, 402, 404, 409].includes(r.status), `register answered ${r.status} ${r.text}`);
+        if (r.status !== 201) assert.ok(["points", "notFound", "hidden", "alreadyRequested"].includes(r.data.error), r.text);
+        // A request the answer names is there, unless its look was deleted the moment after.
+        else if (!world.one("SELECT 1 FROM registrations WHERE id = ?", r.data.id)) assert.equal(world.one("SELECT 1 FROM filters WHERE id = ?", look.id), null, `request ${r.data.id} is gone but its look is not`);
+      });
+      assert.deepEqual(wrong, [], "a request was written for a look that was gone or hidden");
+      invariants(world);
+      // The balance is the sum of the rows, and the rows say exactly this: what was given, less 200 for each request that
+      // still stands (waiting, approved or shipped). Nothing else took points and nothing was left taken.
+      const rows = world.one("SELECT COALESCE(SUM(delta), 0) AS n FROM points WHERE account_id = ?", owner.id).n;
+      const standing = world.one(`SELECT COUNT(*) AS n FROM registrations WHERE account_id = ? AND status IN ${OPEN}`, owner.id).n;
+      const me = (await call(world, "GET", "/v1/me", { token: owner.token })).data;
+      assert.equal(me.points.available + me.points.pending, rows, "the balance is the sum of the rows");
+      assert.equal(rows, given - RULES.pointsToSpend * standing, `points ${rows} of ${given} with ${standing} requests standing`);
     }
   });
 });

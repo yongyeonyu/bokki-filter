@@ -13,7 +13,7 @@ enum UserLooks {
     private static let valueLimits = -1.0...4.0
 
     enum ImportError: LocalizedError {
-        case tooLarge, oneDimensional, unsupportedRange, notACube, couldNotKeep
+        case tooLarge, oneDimensional, unsupportedRange, notACube, couldNotKeep, backgroundTable
 
         var errorDescription: String? {
             switch self {
@@ -22,6 +22,7 @@ enum UserLooks {
             case .unsupportedRange: "This LUT uses a range of values BOKKI Filter can't apply."
             case .notACube: "This file isn't a valid .cube LUT."
             case .couldNotKeep: "BOKKI Filter couldn't keep a copy of this LUT. Free up some storage and try again."
+            case .backgroundTable: "This LUT's table for the background is incomplete or out of range, so it was not added."
             }
         }
     }
@@ -173,11 +174,17 @@ enum UserLooks {
         let id = "user-\(UUID().uuidString)"
         let cube = try parse(data, id: id, name: url.deletingPathExtension().lastPathComponent)
         let name = displayName(cube.title ?? url.deletingPathExtension().lastPathComponent)
+        // A file that means to carry a table for the background and whose table does not pass is refused with the reason:
+        // added as a plain cube it would flatten the background without a word.
+        let back = backTable(data, id: id, name: name)
+        if back == nil, let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1), SplitLook.claimsBack(text) {
+            throw ImportError.backgroundTable
+        }
         guard (try? data.write(to: folder.appendingPathComponent(id).appendingPathExtension("cube"), options: .atomic)) != nil else {
             throw ImportError.couldNotKeep
         }
         entries.append(Entry(id: id, name: name))
-        return FilterLook(id: id, name: name, group: groupName, cube: cube, back: backTable(data, id: id, name: name))
+        return FilterLook(id: id, name: name, group: groupName, cube: cube, back: back)
     }
 
     /// The file's table for the background (`SplitLook`), held to the same limits as the first; nil when there is none or

@@ -88,6 +88,10 @@ enum BatchExport {
     /// corrects nothing. `settings` set the size of the photos and movies made, and `settings.toneMatch` the colour match:
     /// `.openItem` brings every item to `openItemStats`, `.average` to the average of all items (measured first, with
     /// progress; `statsCache` keeps what was measured). `itemFinished(done, total)` runs after each item, made or not.
+    ///
+    /// `ownResults` answers, for the item numbers it is given, which are this app's own earlier results. It is asked once,
+    /// before the first item, and only when a target size is shared by several movies ("Total for all videos"): a movie that
+    /// will be left out must not take a share of the total.
     static func run(items: [BatchItem], look: FilterLook, intensity: Double, usesFaces: Bool, engine: FilterEngine,
                     settings: ExportSettings = ExportSettings(), usesReference: Bool = true,
                     fallbackReference: ActiveColorReference? = nil, conversion: DLogConversion? = nil,
@@ -96,6 +100,7 @@ enum BatchExport {
                     groupSink: (@Sendable ([URL]) async throws -> [Bool])? = nil,
                     itemFinished: (@Sendable (_ done: Int, _ total: Int) -> Void)? = nil,
                     deliveredSoFar: DeliveredCount? = nil,
+                    ownResults: (@Sendable (_ indexes: [Int]) async -> Set<Int>)? = nil,
                     roomLeft: @Sendable () -> Bool = BatchExport.diskHasRoom,
                     progress: @escaping @Sendable (Double) -> Void) async throws -> BatchResult {
         removeEarlierBatches()
@@ -107,7 +112,8 @@ enum BatchExport {
                                   usesReference: usesReference, conversion: conversion)
         options.light = light
         let total = max(items.reduce(0) { $0 + $1.weight }, 1)
-        let movieSeconds = items.filter(\.isMovie).reduce(0) { $0 + $1.weight }
+        let movieIndexes = items.indices.filter { items[$0].isMovie }
+        var movieSeconds = Self.movieSeconds(of: items)
         let meter = Meter(progress)
         let cache = statsCache ?? MatchStatsCache()
         let scope = cacheScope(options: options, fallback: fallbackReference)
@@ -169,6 +175,12 @@ enum BatchExport {
                     notes.append(Self.matchFailedNote)
                 }
             }
+            // "Total for all videos": a movie that is one of our own results is not made, so it takes no share of the target.
+            if let ownResults, Self.sharesTotalTarget(settings, movieCount: movieIndexes.count) {
+                let own = await ownResults(movieIndexes)
+                try Task.checkCancellation()
+                movieSeconds = Self.movieSeconds(of: items, leavingOut: own)
+            }
             let spent = spentShare
             @Sendable func overallProgress(_ value: Double) -> Double { spent + (1 - spent) * value }
 
@@ -177,6 +189,7 @@ enum BatchExport {
                 // Finished photos are not left waiting while a movie is made.
                 if item.isMovie { try await flush() }
                 let base = finished
+                let key = item.cacheKey.map { "\($0)|\(scope)" }
                 var source: URL?
                 var made: Made?
                 do {
@@ -193,7 +206,6 @@ enum BatchExport {
                     var itemOptions = options
                     if item.isMovie { itemOptions.settings = settings.sharingTarget(duration: item.weight, totalDuration: movieSeconds) }
                     if !item.isMovie, let own = item.own { itemOptions.take(own) }
-                    let key = item.cacheKey.map { "\($0)|\(scope)" }
                     let output = try await make(fetched, isMovie: item.isMovie, options: itemOptions, engine: engine, fallback: fallbackReference,
                                                 cache: cache, cacheKey: key) { fraction in
                         meter.report(overallProgress(overall(finished: base, weight: item.weight,
@@ -233,6 +245,7 @@ enum BatchExport {
                     // An earlier result of ours, found when its name was read: left out and counted, not a failure.
                     if (error as? LibraryFetchError) == .ownResult {
                         leftOut += 1
+                        if let key { cache.markLeftOut(key) }
                         finished += item.weight
                         meter.report(overallProgress(finished / total))
                         itemFinished?(index + 1, items.count)
@@ -276,6 +289,20 @@ enum BatchExport {
         guard count > 0 else { return nil }
         return count == 1 ? "1 item was already a BOKKI Filter result and was left out."
                           : "\(count) items were already BOKKI Filter results and were left out."
+    }
+
+    /// Whether a target size is split between the batch's movies: "Total for all videos" is on, a target size is set, and
+    /// there is more than one movie to split it between.
+    static func sharesTotalTarget(_ settings: ExportSettings, movieCount: Int) -> Bool {
+        guard settings.totalTarget, movieCount > 1, case .targetMegabytes = settings.videoSize else { return false }
+        return true
+    }
+
+    /// The seconds of the movies that share a total target size: every movie but those at the `own` item numbers.
+    static func movieSeconds(of items: [BatchItem], leavingOut own: Set<Int> = []) -> Double {
+        items.enumerated().reduce(0.0) { sum, entry in
+            entry.element.isMovie && !own.contains(entry.offset) ? sum + entry.element.weight : sum
+        }
     }
 
     /// How many finished files, or bytes, wait before a group goes to the library.
@@ -348,6 +375,8 @@ enum BatchExport {
                         if error is CancellationError || Task.isCancelled { throw CancellationError() }
                         // Without the library there is nothing to measure or to make.
                         if error is PhotoLibrarySaver.Failure { throw error }
+                        // An earlier result of ours has no part in the average: remembered, so the preview leaves it out too.
+                        if (error as? LibraryFetchError) == .ownResult, let key { cache.markLeftOut(key) }
                     }
                     if item.discardSourceAfter, let source, !kept.keep(source, for: index) { try? FileManager.default.removeItem(at: source) }
                 }
@@ -680,6 +709,27 @@ final class DeliveredCount: @unchecked Sendable {
     private var count = 0
     func add(_ more: Int) { lock.withLock { count += more } }
     var value: Int { lock.withLock { count } }
+}
+
+/// Items that were left out as this app's own results are remembered next to the measurements, under the item's key with a
+/// mark after it: the preview of "Match colors: To the average" then knows that such an item has no stats and never will.
+extension MatchStatsCache {
+    private static let leftOutMark = "|left-out"
+    private static let leftOutStats = ToneMatch.Stats(logLuminance: 0, neutral: SIMD3(1, 1, 1), reliable: false)
+
+    func markLeftOut(_ key: String) { store(Self.leftOutStats, for: key + Self.leftOutMark) }
+    func isLeftOut(_ key: String) -> Bool { stats(for: key + Self.leftOutMark) != nil }
+
+    /// The stats of every item that takes part in the average, in order: items marked as left out are passed over. nil when
+    /// one of the others has not been measured yet.
+    func statsOfAll(_ keys: [String]) -> [ToneMatch.Stats]? {
+        var all: [ToneMatch.Stats] = []
+        for key in keys where !isLeftOut(key) {
+            guard let known = stats(for: key) else { return nil }
+            all.append(known)
+        }
+        return all
+    }
 }
 
 /// Fetched sources held between measuring and making, up to `budget` bytes on disk; whatever is not taken is deleted.

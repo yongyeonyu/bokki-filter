@@ -105,6 +105,61 @@ struct PhotoLibrarySourceTests {
         #expect(FileManager.default.fileExists(atPath: fetched.path))
     }
 
+    @Test func theFakeReaderSaysWhichItemsAreOurOwnResults() async throws {
+        let source = try makeFolder(files: ["BOKKI-Tokyo-12345678.mov": "a", "clip.mov": "b", "other.mov": "c"])
+        defer { try? FileManager.default.removeItem(at: source) }
+        let reader = FakePhotoLibraryReader(folder: source)
+        let group = try #require(await reader.groups().albums.first)
+        let items = await reader.items(in: group)
+        let own = await reader.ownResults(among: Array(items.prefix(2)))
+        #expect(own == [items[0].id])
+        #expect(reader.ownResultQuestions == [["BOKKI-Tokyo-12345678.mov", "clip.mov"]])
+        // Asked through the protocol, as the batch does.
+        let reading: any PhotoLibraryReading = reader
+        let none = await reading.ownResults(among: [items[2]])
+        #expect(none.isEmpty)
+    }
+
+    // MARK: Kept lists
+
+    @Test func theOldestListsAreDroppedFirstAndTheNewestAlwaysStays() {
+        #expect(KeptItemLists.dropped(order: ["a", "b", "c"], counts: ["a": 1, "b": 1, "c": 1], maxGroups: 3, maxItems: 10).isEmpty)
+        #expect(KeptItemLists.dropped(order: ["a", "b", "c"], counts: ["a": 1, "b": 1, "c": 1], maxGroups: 2, maxItems: 10) == ["a"])
+        #expect(KeptItemLists.dropped(order: ["a", "b", "c"], counts: ["a": 1, "b": 1, "c": 1], maxGroups: 1, maxItems: 10) == ["a", "b"])
+        // Too many items in all: the oldest go until the rest fits.
+        #expect(KeptItemLists.dropped(order: ["a", "b", "c"], counts: ["a": 6, "b": 3, "c": 4], maxGroups: 8, maxItems: 10) == ["a"])
+        #expect(KeptItemLists.dropped(order: ["a", "b", "c"], counts: ["a": 6, "b": 5, "c": 7], maxGroups: 8, maxItems: 10) == ["a", "b"])
+        // A list longer than the budget is still kept while it is the newest.
+        #expect(KeptItemLists.dropped(order: ["c"], counts: ["c": 50], maxGroups: 8, maxItems: 10).isEmpty)
+        #expect(KeptItemLists.dropped(order: ["a", "c"], counts: ["a": 1, "c": 50], maxGroups: 8, maxItems: 10) == ["a"])
+        #expect(KeptItemLists.dropped(order: ["a", "b"], counts: [:], maxGroups: 0, maxItems: 0) == ["a"])
+        #expect(KeptItemLists.dropped(order: [], counts: [:], maxGroups: 8, maxItems: 10).isEmpty)
+    }
+
+    @Test func onlyTheListsUsedLastAreKept() {
+        var kept = KeptItemLists(maxGroups: 2, maxItems: 5)
+        kept.keep([item("1"), item("2")], for: "a")
+        kept.keep([item("3")], for: "b")
+        #expect(kept.order == ["a", "b"] && kept.itemCount == 3)
+        // Reading "a" makes it the one used last, so "b" goes when a third comes.
+        let again = kept.list(for: "a")
+        #expect(again?.map(\.id) == ["1", "2"])
+        #expect(kept.order == ["b", "a"])
+        kept.keep([item("4")], for: "c")
+        #expect(kept.order == ["a", "c"])
+        let gone = kept.list(for: "b")
+        #expect(gone == nil)
+        // Six items are over the budget of five: everything older than the new list goes.
+        kept.keep((0..<6).map { item("big-\($0)") }, for: "d")
+        #expect(kept.order == ["d"] && kept.itemCount == 6)
+        // Keeping a group again replaces its list.
+        kept.keep([item("5")], for: "d")
+        #expect(kept.order == ["d"] && kept.itemCount == 1)
+        let unknown = kept.list(for: "nothing")
+        #expect(unknown == nil)
+        #expect(KeptItemLists().maxGroups == 8)
+    }
+
     @Test func theLeftOutNoteCountsOurOwnResults() {
         #expect(BatchExport.leftOutNote(0) == nil)
         #expect(BatchExport.leftOutNote(1) == "1 item was already a BOKKI Filter result and was left out.")

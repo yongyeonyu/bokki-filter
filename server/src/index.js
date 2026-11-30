@@ -957,14 +957,16 @@ async function reportAvatar(request, env, id) {
 
 /** One statement: the points come off only when the balance covers them (D1 runs writes one at a time). Run in a batch with
  *  the record they pay for, so either both are written or neither. A debit that is already there (an earlier try that was cut
- *  short) is not taken twice. */
-function spend(env, accountId, kind, ref, amount = RULES.pointsToSpend) {
+ *  short) is not taken twice. With `ownShownLook` (a filter id) they come off only while that look is still there, still the
+ *  account's own and not hidden: what was read before the batch may have been deleted or hidden since. */
+function spend(env, accountId, kind, ref, amount = RULES.pointsToSpend, { ownShownLook = null } = {}) {
   const t = now();
   return env.DB.prepare(
     `INSERT OR IGNORE INTO points (account_id, delta, kind, ref, available_at, created_at)
      SELECT ?1, ?2, ?3, ?4, ?5, ?5
-     WHERE (SELECT COALESCE(SUM(delta), 0) FROM points WHERE account_id = ?1 AND available_at <= ?5) >= ?6`,
-  ).bind(accountId, -amount, kind, ref, t, amount);
+     WHERE (SELECT COALESCE(SUM(delta), 0) FROM points WHERE account_id = ?1 AND available_at <= ?5) >= ?6
+       AND (?7 IS NULL OR EXISTS (SELECT 1 FROM filters WHERE id = ?7 AND account_id = ?1 AND hidden = 0))`,
+  ).bind(accountId, -amount, kind, ref, t, amount, ownShownLook);
 }
 
 async function unlock(request, env) {
@@ -1023,25 +1025,32 @@ async function register(request, env) {
   if (open) fail(409, "alreadyRequested", "That filter has a request already.");
   const id = randomHex(12);
   const t = now();
-  // The points and the request go in together; the request is written only where its debit is. Two requests at once both
-  // pass the check above: the index of one open request per filter (0004) fails the second batch, which takes its debit back.
+  // The points and the request go in together. The look was read a few awaits ago (the App Store was asked meanwhile), so the
+  // debit is taken only while the look is still there, still this person's and still shown, and the request is written only
+  // where its debit is, with the look as it is then: a look deleted or hidden meanwhile costs nothing and leaves no request.
+  // Two requests at once both pass the check above: the index of one open request per filter (0004) fails the second batch,
+  // which takes its debit back.
   try {
     await env.DB.batch([
-      spend(env, a.id, "registration", id),
+      spend(env, a.id, "registration", id, RULES.pointsToSpend, { ownShownLook: f.id }),
       env.DB.prepare(
         `INSERT INTO registrations (id, account_id, filter_id, name, country, status, created_at, updated_at, creator, city, base_id, recipe)
-         SELECT ?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?6, ?7, ?8, ?9, ?10 WHERE EXISTS (SELECT 1 FROM points WHERE kind = 'registration' AND ref = ?1)`,
-      ).bind(id, a.id, f.id, name, country, t, a.nickname, f.city, f.base_id, f.recipe),
+         SELECT ?1, ?2, f.id, ?4, ?5, 'pending', ?6, ?6, ?7, f.city, f.base_id, f.recipe FROM filters f
+         WHERE f.id = ?3 AND f.account_id = ?2 AND f.hidden = 0 AND EXISTS (SELECT 1 FROM points WHERE kind = 'registration' AND ref = ?1)`,
+      ).bind(id, a.id, f.id, name, country, t, a.nickname),
     ]);
   } catch (e) {
     if (String(e).includes("UNIQUE")) fail(409, "alreadyRequested", "That filter has a request already.");
     throw e;
   }
-  if (!(await env.DB.prepare("SELECT 1 FROM registrations WHERE id = ?").bind(id).first())) fail(402, "points", `You need ${RULES.pointsToSpend} points.`);
   const made = await env.DB.prepare("SELECT * FROM registrations WHERE id = ?").bind(id).first();
-  // The look was deleted the moment after (its request went with it, and the points came back).
-  if (!made) fail(404, "notFound", "That filter is gone.");
-  return json(registrationOut(made), 201);
+  if (made) return json(registrationOut(made), 201);
+  // Nothing was written, or the look was deleted the moment after (its request went with it, and the points came back).
+  // Read back why, in the order the checks above answer.
+  const still = await env.DB.prepare("SELECT hidden FROM filters WHERE id = ? AND account_id = ?").bind(f.id, a.id).first();
+  if (!still) fail(404, "notFound", "That filter is gone.");
+  if (still.hidden) fail(409, "hidden", "That look is hidden while it is reviewed, so it can't be registered now.");
+  fail(402, "points", `You need ${RULES.pointsToSpend} points.`);
 }
 
 /** A new name after the admin asked for one: back to waiting, with no more points. */
@@ -1097,13 +1106,17 @@ async function adminRoute(request, env, url, parts) {
     if (input.action === "approve") {
       if (r.status !== "pending") fail(409, "state", "Only a waiting request can be approved.");
       const market = await env.DB.prepare("SELECT hidden FROM filters WHERE id = ?").bind(r.filter_id ?? "").first();
-      if (market?.hidden) fail(409, "hidden", "The look is hidden on the market. Show it again first, or turn the request down.");
+      // A waiting request whose look is gone: deleting a look takes its waiting request along, so this is a request left by
+      // an older race, or one being deleted right now. What the person took back is not approved; turning it down gives the
+      // points back. (A look deleted after the approval is another matter: that request keeps its copy and still ships.)
+      if (!market) fail(409, "lookGone", "The look was deleted. Turn the request down to give the points back.");
+      if (market.hidden) fail(409, "hidden", "The look is hidden on the market. Show it again first, or turn the request down.");
       // Each answer moves the request only from the state it was read in, so two answers at once (or one and the person's
       // deleting the look) can't both stand: an approved request that was also refunded, say.
       const [moved] = await env.DB.batch([
         env.DB.prepare(
           `UPDATE registrations SET status = 'approved', note = ?1, updated_at = ?2 WHERE id = ?3 AND status = 'pending'
-           AND NOT EXISTS (SELECT 1 FROM filters WHERE id = ?4 AND hidden != 0)`,
+           AND EXISTS (SELECT 1 FROM filters WHERE id = ?4 AND hidden = 0)`,
         ).bind(note, t, id, r.filter_id ?? ""),
         // The market copy takes the registered name: "U_MO_C · Daegu" becomes "U_MO_C · Hwarang".
         env.DB.prepare("UPDATE filters SET official_name = ?1 WHERE id = ?2 AND EXISTS (SELECT 1 FROM registrations WHERE id = ?3 AND status = 'approved')")
@@ -1281,6 +1294,11 @@ async function route(request, env, ctx) {
   fail(404, "notFound", "No such page.");
 }
 
+/** The path of a request for the log: no query (a query may carry what a person typed). */
+function routeOf(request) {
+  try { return new URL(request.url).pathname; } catch { return "?"; }
+}
+
 export default {
   async fetch(request, env, ctx) {
     try {
@@ -1288,7 +1306,11 @@ export default {
     } catch (e) {
       if (e instanceof Failure) return json({ error: e.code, message: e.message }, e.status);
       // What the request wrote about (a look, an account) was deleted while it ran; nothing was written.
-      if (String(e?.message).includes("FOREIGN KEY constraint failed")) return json({ error: "notFound", message: "That is gone now." }, 404);
+      if (String(e?.message).includes("FOREIGN KEY constraint failed")) {
+        // Expected only for that race; logged so a real foreign-key mistake in a statement leaves a trace.
+        console.error(`foreign key: ${request.method} ${routeOf(request)}: ${e.message}`);
+        return json({ error: "notFound", message: "That is gone now." }, 404);
+      }
       console.error(e);
       return json({ error: "server", message: "Something went wrong. Try again." }, 500);
     }

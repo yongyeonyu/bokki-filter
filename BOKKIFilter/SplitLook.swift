@@ -26,14 +26,30 @@ enum SplitLook {
         var size: Int?
         var rows: [Substring] = []
         text.enumerateLines { line, _ in
-            if line.hasPrefix(marker) {
-                rows.append(Substring(line.dropFirst(marker.count)))
-            } else if size == nil, line.hasPrefix("LUT_3D_SIZE") {
-                size = line.split(whereSeparator: \.isWhitespace).dropFirst().first.flatMap { Int($0) }
+            // As the cube's own rows are read: leading space (and a byte-order mark) does not matter.
+            let trimmed = line.drop { $0 == " " || $0 == "\t" || $0 == "\u{FEFF}" }
+            if trimmed.hasPrefix(marker) {
+                // Only the marker itself: another comment that merely begins with it is not a row.
+                let rest = trimmed.dropFirst(marker.count)
+                if rest.first == " " || rest.first == "\t" { rows.append(rest) }
+            } else if size == nil, trimmed.hasPrefix("LUT_3D_SIZE") {
+                size = trimmed.split(whereSeparator: \.isWhitespace).dropFirst().first.flatMap { Int($0) }
             }
         }
         guard let size, size >= 2, size <= 65, rows.count == size * size * size else { return nil }
         return "LUT_3D_SIZE \(size)\n" + rows.joined(separator: "\n") + "\n"
+    }
+
+    /// Whether the file means to carry a second table at all (a marker row), whatever its state.
+    static func claimsBack(_ text: String) -> Bool {
+        guard text.contains(marker) else { return false }
+        var found = false
+        text.enumerateLines { line, stop in
+            let trimmed = line.drop { $0 == " " || $0 == "\t" || $0 == "\u{FEFF}" }
+            let rest = trimmed.dropFirst(marker.count)
+            if trimmed.hasPrefix(marker), rest.first == " " || rest.first == "\t" { found = true; stop = true }
+        }
+        return found
     }
 
     // MARK: Dividing the photo
@@ -95,9 +111,9 @@ enum SplitLook {
     }
 
     /// The photo divided: the subject Vision finds, or, when it finds none (or one that is nearly nothing or nearly all of the
-    /// picture), the photo's own focus and darkness. nil when the picture cannot be read.
+    /// picture, or `subject` is nil), the photo's own focus and darkness. nil when the picture cannot be read.
     static func mask(for image: CIImage, context: CIContext,
-                     subject: (CIImage) throws -> CGImage = { try VisionCutout.subject(in: $0) }) -> CGImage? {
+                     subject: ((CIImage) throws -> CGImage)? = { try VisionCutout.subject(in: $0) }) -> CGImage? {
         let extent = image.extent
         guard !extent.isInfinite, !extent.isNull, extent.width >= 1, extent.height >= 1 else { return nil }
         let k = min(1, workSide / max(extent.width, extent.height))
@@ -105,10 +121,17 @@ enum SplitLook {
             .transformed(by: CGAffineTransform(scaleX: k, y: k))
         let bounds = CGRect(x: 0, y: 0, width: max(1, (extent.width * k).rounded(.down)), height: max(1, (extent.height * k).rounded(.down)))
         let shown = small.cropped(to: bounds)
-        if let found = try? subject(shown), let bytes = grey(found), usableCoverage.contains(coverage(bytes)) { return found }
-        guard let pixels = LookScopes.pixels(shown, context: context) else { return nil }
+        if let subject, let found = try? subject(shown), let bytes = grey(found), usableCoverage.contains(coverage(bytes)) { return found }
+        // A drawing that failed (the app went to the background) leaves every byte zero, alpha included: that is no picture,
+        // and its "all dark" answer must not stand for the photo.
+        guard let pixels = LookScopes.pixels(shown, context: context), isDrawn(rgba: pixels.bytes) else { return nil }
         let auto = autoMask(luma: luma(rgba: pixels.bytes), width: pixels.width, height: pixels.height)
         return Self.image(grey: auto, width: pixels.width, height: pixels.height)
+    }
+
+    /// Whether a read-back holds a picture: at least one pixel with any coverage.
+    static func isDrawn(rgba: [UInt8]) -> Bool {
+        stride(from: 3, to: rgba.count, by: 4).contains { rgba[$0] != 0 }
     }
 
     /// A grey picture's bytes, row by row.

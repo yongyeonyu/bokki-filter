@@ -715,6 +715,35 @@ test("a hidden look can't be registered or approved, and the admin's list says i
   assert.equal((await call("POST", `/v1/admin/registrations/${r.id}`, { token: ADMIN, body: { action: "approve" } })).status, 200, "shown again, it can be approved");
 });
 
+test("registering a look as it is deleted takes no points without a request, and a waiting request whose look is gone can't be approved", async () => {
+  const a = await newAccount();
+  await db.prepare("UPDATE accounts SET paid = 1, paid_transaction = '2000000777' WHERE id = ?").bind(a.id).run();
+  await give(a.id, 400);
+  // Whichever gets there first (the property tests walk every order): the points are taken only with a request that is there.
+  for (const cityId of [1838524, 1835553, 1833747]) {
+    const f = (await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ cityId, recipe: { warmth: 0.017 } }) })).data;
+    const [asked, gone] = await Promise.all([
+      call("POST", "/v1/registrations", { token: a.token, body: { filterId: f.id, name: "Passing By", country: "KR" } }),
+      call("DELETE", `/v1/filters/${f.id}`, { token: a.token }),
+    ]);
+    assert.equal(gone.status, 200);
+    assert.ok(asked.status === 201 || (asked.status === 404 && asked.data.error === "notFound"), JSON.stringify(asked));
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM registrations WHERE filter_id = ?").bind(f.id).first()).n, 0, "no request for a look that is gone");
+    assert.equal((await db.prepare("SELECT COALESCE(SUM(delta), 0) AS n FROM points WHERE account_id = ?").bind(a.id).first()).n, 400, "nothing stays taken");
+  }
+  // A request left waiting by the old race (its look gone, its points taken): not approved, and turning it down pays back.
+  await db.batch([
+    db.prepare("INSERT INTO points (account_id, delta, kind, ref, available_at, created_at) VALUES (?, -200, 'registration', 'orphan0000000000000000aa', 0, 0)").bind(a.id),
+    db.prepare("INSERT INTO registrations (id, account_id, filter_id, name, country, status, created_at, updated_at) VALUES ('orphan0000000000000000aa', ?, 'ffffffffffffffffffffffff', 'Left Behind', 'KR', 'pending', 0, 0)").bind(a.id),
+  ]);
+  const approve = await call("POST", "/v1/admin/registrations/orphan0000000000000000aa", { token: ADMIN, body: { action: "approve" } });
+  assert.equal(approve.status, 409);
+  assert.equal(approve.data.error, "lookGone");
+  assert.equal((await db.prepare("SELECT status FROM registrations WHERE id = 'orphan0000000000000000aa'").first()).status, "pending");
+  assert.equal((await call("POST", "/v1/admin/registrations/orphan0000000000000000aa", { token: ADMIN, body: { action: "reject" } })).status, 200);
+  assert.equal((await call("GET", "/v1/me", { token: a.token })).data.points.available, 400, "the points came back");
+});
+
 test("wrong or taken sign-ups from one place don't use up its accounts for the day", async () => {
   const ip = "192.0.2.77";
   await newAccount({ nickname: "Taken_Name" });

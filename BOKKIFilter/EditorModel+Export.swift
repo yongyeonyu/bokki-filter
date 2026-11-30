@@ -24,6 +24,15 @@ extension EditorModel {
         var wasDelivered = false
         /// What is to be said that is not about one item ("Colors could not be matched, …").
         var notes: [String] = []
+        /// Library items left out as this app's own results; `notes` says so, and that note alone is no failure.
+        var leftOut = 0
+    }
+
+    /// Whether a finished save is shown as one that went wrong: an item failed, the album could not be used, or there is a
+    /// note about something that did not work. The note that our own results were left out is not one of those.
+    nonisolated static func endsAsFailure(failed: Int, albumSkipped: Bool = false, notes: [String], leftOut: Int) -> Bool {
+        let expected = BatchExport.leftOutNote(leftOut)
+        return failed > 0 || albumSkipped || notes.contains { !$0.isEmpty && $0 != expected }
     }
 
     /// Added to the end status when the results could not be put into the album.
@@ -359,7 +368,7 @@ extension EditorModel {
             }
             let text = Self.summary(saved: made.delivered, failed: made.failed, warnings: made.warnings, reason: made.firstFailure)
             showStatus(Self.noting(made.notes, after: Self.adding(Self.factsLine(made), to: text + albumNote)),
-                       failed: made.failed > 0 || albumSkipped || !made.notes.isEmpty)
+                       failed: Self.endsAsFailure(failed: made.failed, albumSkipped: albumSkipped, notes: made.notes, leftOut: made.leftOut))
             return
         }
         let summary = Self.noting(made.notes, after: Self.summary(saved: made.urls.count, failed: made.failed, warnings: made.warnings,
@@ -394,7 +403,7 @@ extension EditorModel {
                     ? Self.summary(saved: outcome.saved, failed: failed, warnings: made.warnings, reason: reason)
                     : "Saved to Photos"
                 showStatus(Self.noting(made.notes, after: Self.adding(Self.factsLine(made), to: text + albumNote)),
-                           failed: failed > 0 || albumSkipped || !made.notes.isEmpty)
+                           failed: Self.endsAsFailure(failed: failed, albumSkipped: albumSkipped, notes: made.notes, leftOut: made.leftOut))
             } catch let denied as PhotoLibrarySaver.Failure {
                 // Access was taken away while the files were made: they are not thrown away. The share sheet offers Files,
                 // and the reason is said when it closes.
@@ -415,7 +424,7 @@ extension EditorModel {
             }
             showStatus(Self.adding(Self.factsLine(made), to: made.isBatch || made.failed > 0 || made.warnings > 0 || !made.notes.isEmpty
                                    ? summary : "Saved to Files"),
-                       failed: made.failed > 0 || !made.notes.isEmpty)
+                       failed: Self.endsAsFailure(failed: made.failed, notes: made.notes, leftOut: made.leftOut))
         }
     }
 
@@ -536,6 +545,20 @@ extension EditorModel {
         }
         let groupSink: (@Sendable ([URL]) async throws -> [Bool])? = toPhotos ? toLibrary : nil
 
+        // "Total for all videos": which of the library's movies are our own results is asked before the target is split.
+        let reader = libraryReader
+        var listed: [Int: LibraryItem] = [:]
+        for (index, item) in batch.enumerated() {
+            if case .asset(let library) = item { listed[index] = library }
+        }
+        let assets = listed
+        let ownResults: @Sendable ([Int]) async -> Set<Int> = { indexes in
+            let asked = indexes.filter { assets[$0] != nil }
+            guard !asked.isEmpty else { return [] }
+            let own = await reader.ownResults(among: asked.compactMap { assets[$0] })
+            return Set(asked.filter { index in assets[index].map { own.contains($0.id) } ?? false })
+        }
+
         let relay = run.relay
         let result = try await BatchExport.run(
             items: items, look: look, intensity: Self.intensity(forStrength: edits.common.strength),
@@ -547,10 +570,10 @@ extension EditorModel {
                     self?.batchDone = done
                     self?.refreshProgressText()
                 }
-            }, deliveredSoFar: deliveredSoFar) { value in relay.report(value) }
+            }, deliveredSoFar: deliveredSoFar, ownResults: ownResults) { value in relay.report(value) }
         return Produced(urls: result.saved, owned: result.saved, failed: result.failed, warnings: result.warnings,
                         facts: result.facts, isBatch: true, firstFailure: result.failures.first?.reason,
-                        delivered: result.delivered, wasDelivered: toPhotos, notes: result.notes)
+                        delivered: result.delivered, wasDelivered: toPhotos, notes: result.notes, leftOut: result.leftOut)
     }
 
     /// The batch's items as `BatchItem`s. A file's own copy stays (the batch can be saved again); a pick is fetched into

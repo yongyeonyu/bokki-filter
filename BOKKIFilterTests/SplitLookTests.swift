@@ -49,6 +49,26 @@ struct SplitLookTests {
         #expect(failure == nil, "\(failure ?? "")")
     }
 
+    /// Read as the cube's own rows are: indented lines and a byte-order mark do not matter, and another comment that only
+    /// begins with the marker is not a row.
+    @Test func leadingSpaceAndOtherCommentsDoNotBreakTheSecondTable() throws {
+        let plain = Self.cube(back: true)
+        let indented = plain.split(separator: "\n").map { "  \t" + $0 }.joined(separator: "\n")
+        #expect(SplitLook.backText(in: indented) == SplitLook.backText(in: plain))
+        #expect(SplitLook.backText(in: "\u{FEFF}" + plain) == SplitLook.backText(in: plain))
+        let marked = "\u{FEFF}\(SplitLook.marker) 0 0 0\n" + Self.cube(back: true, rows: 7)
+        #expect(SplitLook.backText(in: marked) != nil, "a marker row on the first line, after the byte-order mark")
+        let noted = "\(SplitLook.marker)_VERSION 1\n\(SplitLook.marker)GROUND note\n" + plain
+        #expect(SplitLook.backText(in: noted) == SplitLook.backText(in: plain))
+    }
+
+    @Test func aFileClaimsASecondTableOnlyWithAMarkerRow() {
+        #expect(!SplitLook.claimsBack(Self.cube(back: false)))
+        #expect(!SplitLook.claimsBack("# see \(SplitLook.marker)_VERSION\n" + Self.cube(back: false)))
+        #expect(SplitLook.claimsBack(Self.cube(back: true, rows: 1)))
+        #expect(SplitLook.claimsBack("  \(SplitLook.marker)\t0 0 0\n"))
+    }
+
     @Test func theOtherAppsStillReadTheFileAsOneCube() throws {
         let parsed = try CubeLUTParser().parse(Self.cube(size: 3, back: true), identifier: "t", name: "t")
         #expect(parsed.descriptor.size == 3)
@@ -124,6 +144,38 @@ struct SplitLookTests {
         #expect(SplitLook.mask(for: CIImage(color: .red), context: context, subject: { _ in half }) == nil, "a picture without bounds")
     }
 
+    /// A read-back of nothing (a drawing that failed) is no picture: no division is made from it.
+    @Test func nothingDrawnIsNotAPicture() {
+        #expect(!SplitLook.isDrawn(rgba: [UInt8](repeating: 0, count: 64)))
+        #expect(SplitLook.isDrawn(rgba: [0, 0, 0, 255]))
+        #expect(!SplitLook.isDrawn(rgba: []))
+        let clear = CIImage(color: .clear).cropped(to: CGRect(x: 0, y: 0, width: 40, height: 40))
+        #expect(SplitLook.mask(for: clear, context: CIContext(), subject: nil) == nil)
+    }
+
+    /// Top and bottom, through the whole path: a picture dark above and bright below is divided so, and the subject's table
+    /// lands on the dark top. A mask turned upside down anywhere on the way would put it at the bottom.
+    @Test func theDivisionIsNotUpsideDown() throws {
+        let extent = CGRect(x: 0, y: 0, width: 120, height: 200)
+        let bright = CIImage(color: CIColor(red: 0.85, green: 0.85, blue: 0.85)).cropped(to: extent)
+        let dark = CIImage(color: CIColor(red: 0.04, green: 0.04, blue: 0.04)).cropped(to: CGRect(x: 0, y: 100, width: 120, height: 100))
+        let picture = dark.composited(over: bright) // Core Image counts up from the bottom: the dark half is the top
+        let context = CIContext()
+        let seen = try #require(LookScopes.pixels(picture, context: context))
+        #expect(seen.bytes[(20 * seen.width + 60) * 4] < 40 && seen.bytes[(180 * seen.width + 60) * 4] > 180, "rows are read top first")
+        let mask = try #require(SplitLook.mask(for: picture, context: context, subject: nil))
+        let front = CIImage(color: CIColor(red: 1, green: 0, blue: 0)).cropped(to: extent)
+        let back = CIImage(color: CIColor(red: 0, green: 0, blue: 1)).cropped(to: extent)
+        let joined = try #require(LookScopes.pixels(SplitLook.blend(front: front, back: back, mask: mask, extent: extent), context: context))
+        let top = (20 * joined.width + 60) * 4, bottom = (180 * joined.width + 60) * 4
+        #expect(joined.bytes[top] > 230 && joined.bytes[top + 2] < 25, "the dark top takes the subject's table")
+        #expect(joined.bytes[bottom + 2] > 230 && joined.bytes[bottom] < 25, "the bright bottom takes the background's")
+        // And a subject mask given as a picture (Vision's way) keeps its rows too.
+        let upper = try grey({ _, y in y < 32 ? 255 : 0 })
+        let viaSubject = try #require(LookScopes.pixels(SplitLook.blend(front: front, back: back, mask: upper, extent: extent), context: context))
+        #expect(viaSubject.bytes[top] > 230 && viaSubject.bytes[bottom + 2] > 230)
+    }
+
     @Test func aLargePictureIsDividedAtTheWorkingSize() throws {
         let picture = CIImage(color: CIColor(red: 0.1, green: 0.1, blue: 0.1)).cropped(to: CGRect(x: 10, y: 20, width: 4000, height: 2000))
         let mask = try #require(SplitLook.mask(for: picture, context: CIContext(), subject: { _ in throw VisionCutout.Failure.nothingFound }))
@@ -171,6 +223,12 @@ struct SplitLookTests {
             }
             return Double(same) / Double(a.count / 4)
         }
+        // A movie's still is not divided: the movie itself takes the subject's table alone.
+        var poster = photo
+        poster.isPoster = true
+        let image = try #require(await engine.preview(poster, look: FilterLook(id: id + "-c", name: "Two", group: nil, cube: front, back: back), side: 300)?.cgImage)
+        let still = try #require(LookScopes.pixels(CIImage(cgImage: image), context: CIContext())).bytes
+        #expect(share(still, one) > 0.99, "a poster is drawn with the first table only")
         let asFront = share(both, one), asBack = share(both, other)
         #expect(asFront > 0.02, "some of the photo takes the subject's table (\(asFront))")
         #expect(asBack > 0.02, "some of the photo takes the background's table (\(asBack))")

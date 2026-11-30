@@ -194,6 +194,117 @@ struct AlbumBatchTests {
         #expect(reader.fetchedNames.allSatisfy { !$0.hasPrefix("BOKKI-") })
     }
 
+    // MARK: Our own results inside a batch
+
+    /// The album's pictures with copies of the first in front of them: "0.jpg", then one named as our own results are, per
+    /// entry of `own`. In name order that is 0.jpg, BOKKI-…, a.jpg, b.jpg, …
+    private func albumWithOwnResults(exposures: [Double], own: [String] = ["BOKKI-Tokyo-12345678.jpg"],
+                                     keepingRest: Bool = true) throws -> (folder: URL, reader: FakePhotoLibraryReader) {
+        let (folder, _) = try album(exposures: exposures)
+        let first = folder.appendingPathComponent("a.jpg")
+        for name in ["0.jpg"] + own { try FileManager.default.copyItem(at: first, to: folder.appendingPathComponent(name)) }
+        if !keepingRest {
+            for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) where name != "0.jpg" && !name.hasPrefix("BOKKI-") {
+                try FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+            }
+        }
+        return (folder, FakePhotoLibraryReader(folder: folder))
+    }
+
+    @Test func aStepPastAnOwnResultKeepsItsDirectionAndStopsAtTheEnds() {
+        #expect(EditorModel.stepPast(1, by: 1, count: 3) == 2)
+        #expect(EditorModel.stepPast(2, by: 1, count: 3) == nil)
+        #expect(EditorModel.stepPast(1, by: -1, count: 3) == 0)
+        #expect(EditorModel.stepPast(0, by: -1, count: 3) == nil)
+        #expect(EditorModel.stepPast(1, by: 3, count: 5) == 2, "one item at a time after the first step")
+        #expect(EditorModel.stepPast(3, by: -2, count: 5) == 2)
+        #expect(EditorModel.stepPast(1, by: 0, count: 3) == nil)
+    }
+
+    /// [0, BOKKI-…, a, b]: a swipe from the first picture lands on the one after our own result, and back again, without a word.
+    @Test func swipingPassesOverAnOwnResultBothWays() async throws {
+        let (folder, reader) = try albumWithOwnResults(exposures: [1, 1])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = model(reader: reader, saver: RecordingSaver(reader: reader))
+        _ = try await pick(model, reader)
+        #expect(model.batch.count == 4 && model.batchPosition == 0)
+        #expect(model.batch[1].id.hasSuffix("BOKKI-Tokyo-12345678.jpg"))
+        model.stepItem(1)
+        await model.previewTask?.value
+        #expect(model.batchPosition == 2, "the own result is passed over")
+        #expect(model.message == nil, "\(model.message ?? "")")
+        #expect(model.photo != nil && model.previewTask == nil && model.importProgress == nil)
+        #expect(!model.isOpeningItem)
+        model.stepItem(-1)
+        await model.previewTask?.value
+        #expect(model.batchPosition == 0)
+        #expect(model.message == nil, "\(model.message ?? "")")
+        #expect(model.batch.count == 4, "swiping leaves the batch alone")
+        #expect(reader.fetchedNames.allSatisfy { !$0.hasPrefix("BOKKI-") })
+    }
+
+    /// [0, BOKKI-1, BOKKI-2]: nothing opens that way, so the open picture stays, silently, and can be saved.
+    @Test func aSwipeWithOnlyOwnResultsAheadStaysWhereItWas() async throws {
+        let (folder, reader) = try albumWithOwnResults(exposures: [1], own: ["BOKKI-Tokyo-1.jpg", "BOKKI-Tokyo-2.jpg"],
+                                                       keepingRest: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = model(reader: reader, saver: RecordingSaver(reader: reader))
+        _ = try await pick(model, reader)
+        #expect(model.batch.count == 3 && model.batchPosition == 0)
+        let opened = model.opened
+        model.stepItem(1)
+        await model.previewTask?.value
+        #expect(model.batchPosition == 0)
+        #expect(model.message == nil, "\(model.message ?? "")")
+        #expect(model.photo != nil && model.opened == opened, "the open picture was not touched")
+        #expect(model.previewTask == nil && model.importProgress == nil && !model.isOpeningItem)
+    }
+
+    @Test func itemsLeftOutAreNotWaitedForByThePreview() {
+        let cache = MatchStatsCache()
+        let stats = ToneMatch.Stats(logLuminance: -2, neutral: SIMD3(1, 1, 1), reliable: true)
+        cache.store(stats, for: "a|scope")
+        #expect(cache.statsOfAll(["a|scope", "own|scope"]) == nil, "not measured and not known to be left out")
+        cache.markLeftOut("own|scope")
+        #expect(cache.isLeftOut("own|scope") && !cache.isLeftOut("a|scope"))
+        #expect(cache.stats(for: "own|scope") == nil, "a left-out item has no stats of its own")
+        #expect(cache.statsOfAll(["a|scope", "own|scope"]) == [stats])
+        #expect(cache.statsOfAll(["a|scope", "own|scope", "b|scope"]) == nil)
+        #expect(cache.statsOfAll([]) == [])
+    }
+
+    /// [0 (dark), BOKKI-…, a, b, c]: the save leaves our own result out of the average, and so does the preview.
+    @Test func thePreviewFollowsTheAverageWhenTheBatchHoldsAnOwnResult() async throws {
+        let (folder, reader) = try albumWithOwnResults(exposures: [0.5, 1, 2])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let saver = RecordingSaver(reader: reader)
+        let model = model(reader: reader, saver: saver)
+        _ = try await pick(model, reader)
+        #expect(model.batch.count == 5)
+        model.exportSettings.toneMatch = .average
+        #expect(model.matchAdjustment == nil)
+        await model.save(to: .photos)
+        #expect(saver.albums.count == 4)
+        #expect(model.status?.hasPrefix("4 saved") == true, "\(model.status ?? "")")
+        #expect(model.status?.contains("1 item was already a BOKKI Filter result and was left out.") == true)
+        #expect(model.matchStats.isLeftOut("\(model.batch[1].id)|\(model.matchScope)"))
+        let adjustment = try #require(model.matchAdjustment, "the dark open item is shown brightened toward the average of the other four")
+        #expect(adjustment.gains.x > 1)
+    }
+
+    @Test func onlyTheLeftOutNoteLeavesAFinishedSaveASuccess() throws {
+        let one = try #require(BatchExport.leftOutNote(1)), two = try #require(BatchExport.leftOutNote(2))
+        #expect(!EditorModel.endsAsFailure(failed: 0, notes: [], leftOut: 0))
+        #expect(!EditorModel.endsAsFailure(failed: 0, notes: [one], leftOut: 1))
+        #expect(!EditorModel.endsAsFailure(failed: 0, notes: [two], leftOut: 2))
+        #expect(EditorModel.endsAsFailure(failed: 1, notes: [one], leftOut: 1))
+        #expect(EditorModel.endsAsFailure(failed: 0, albumSkipped: true, notes: [one], leftOut: 1))
+        #expect(EditorModel.endsAsFailure(failed: 0, notes: [BatchExport.matchFailedNote], leftOut: 0))
+        #expect(EditorModel.endsAsFailure(failed: 0, notes: [BatchExport.matchFailedNote, one], leftOut: 1))
+        #expect(EditorModel.endsAsFailure(failed: 0, notes: [one], leftOut: 0), "a note nothing accounts for is not passed off as fine")
+        #expect(!EditorModel.endsAsFailure(failed: 0, notes: [""], leftOut: 0))
+    }
+
     @Test func aGroupOfOneKeepsTheAlbumForItsSingleSave() async throws {
         let (folder, reader) = try album(exposures: [1])
         defer { try? FileManager.default.removeItem(at: folder) }
