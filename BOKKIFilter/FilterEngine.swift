@@ -170,7 +170,10 @@ actor FilterEngine {
         let cubes = CameraLUTPresets.load(cubesIn: directory, onSkipped: nil)
         let cities = cubes.compactMap { cube -> FilterLook? in
             guard let group = CameraLUTPresets.group(forIdentifier: cube.descriptor.identifier) else { return nil }
-            return FilterLook(id: cube.descriptor.identifier, name: cube.descriptor.name, group: group, cube: cube)
+            var look = FilterLook(id: cube.descriptor.identifier, name: cube.descriptor.name, group: group, cube: cube)
+            // A bundled look with a second table (Sokcho): the engine holds the table, this app divides the photo (`SplitLook`).
+            look.back = CameraLUTSplit.back(forIdentifier: look.id)
+            return look
         }
         return [FilterLook(id: "original", name: "Original", group: nil, cube: nil)] + cities
     }
@@ -356,7 +359,9 @@ actor FilterEngine {
                 }
                 return try renderer.filteredImage(image, lut: cube, intensity: intensity, preparedCube: preparedCube, canvas: image.extent,
                                                   faces: usesFaces ? photo.faces : [], faceColors: colors,
-                                                  includesFinish: includesFinish, includesCorrection: false)
+                                                  includesFinish: includesFinish, includesCorrection: false,
+                                                  // This app divides a two-table look itself, by the subject it finds.
+                                                  division: .off)
             }
             var graded = try through(cube, key: look.id)
             // A look with a table for the background: the photo is divided once and each part takes its own table. The

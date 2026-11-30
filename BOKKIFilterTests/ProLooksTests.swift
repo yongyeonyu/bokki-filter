@@ -145,11 +145,29 @@ struct ProLooksTests {
         for look in pro {
             let hasRecipe = CameraLUTRecipe.recipe(forIdentifier: look.id) != nil
             let finish = CameraLUTFinish.finish(forIdentifier: look.id)
-            #expect(hasRecipe || finish?.isEmpty == false, "\(look.id) is PRO for a reason")
+            #expect(hasRecipe || finish?.isEmpty == false || look.back != nil, "\(look.id) is PRO for a reason")
         }
         for look in free where !ProLooks.alsoFree.contains(look.id) {
             #expect(CameraLUTRecipe.recipe(forIdentifier: look.id) == nil && (CameraLUTFinish.finish(forIdentifier: look.id)?.isEmpty ?? true))
+            #expect(look.back == nil)
         }
+    }
+
+    /// Sokcho (대표 2026-11-30): two tables and a division of the photo, so PRO, also frozen for a take and before the looks are read.
+    @Test func theBundledTwoTableLookIsPro() throws {
+        #expect(ProLooks.isPro(identifier: "shotguide-sokcho_backlight"))
+        #expect(ProLooks.isPro(identifier: "shotguide-sokcho_backlight@0123456789abcdef"))
+        let sokcho = try #require(FilterEngine.loadLooks().first { $0.name == "Sokcho" })
+        #expect(sokcho.id == "shotguide-sokcho_backlight" && sokcho.group == "Clean")
+        let back = try #require(sokcho.back)
+        #expect(back.descriptor.size == 33 && back.values != sokcho.cube?.values)
+        #expect(FilterEngine.loadLooks().filter { $0.back != nil }.map(\.name) == ["Sokcho"])
+        #expect(CameraLUTPresets.isPhotoOnly(sokcho.id), "a movie does not take it")
+        // A custom look made on it divides the photo as it does, with both tables under the custom look's name.
+        let custom = UserLooks.customFilterLook(id: "user-custom-test", name: "Ulsan", base: sokcho)
+        #expect(custom.cube?.values == sokcho.cube?.values && custom.back?.values == back.values)
+        #expect(custom.back?.descriptor.identifier == "user-custom-test")
+        #expect(UserLooks.customFilterLook(id: "user-custom-test", name: "Ulsan", base: FilterEngine.loadLooks().first { $0.name == "Seoul" }).back == nil)
     }
 
     @Test func everyGroupHasAFreeLook() {

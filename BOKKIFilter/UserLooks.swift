@@ -229,14 +229,18 @@ enum UserLooks {
     /// no cube at all when there is no base or the base is a formula whose cube only names it.
     static func customFilterLook(id: String, name: String, base: FilterLook? = nil) -> FilterLook {
         let identity = LUTCatalog.identity3D(size: 2, identifier: id, name: name)
+        // Under the custom look's name, so the engine applies the custom look's recipe to it.
+        func renamed(_ cube: CubeLUT) -> CubeLUT? {
+            try? CubeLUT(descriptor: LUTDescriptor(identifier: id, name: name, source: cube.descriptor.source,
+                                                   dimension: cube.descriptor.dimension, size: cube.descriptor.size),
+                         title: cube.title, domainMinimum: cube.domainMinimum, domainMaximum: cube.domainMaximum, values: cube.values)
+        }
         guard let base, let cube = base.cube, CameraLUTRecipe.recipe(forIdentifier: base.id)?.replacesCube != true,
-              let renamed = try? CubeLUT(descriptor: LUTDescriptor(identifier: id, name: name, source: cube.descriptor.source,
-                                                                   dimension: cube.descriptor.dimension, size: cube.descriptor.size),
-                                         title: cube.title, domainMinimum: cube.domainMinimum, domainMaximum: cube.domainMaximum,
-                                         values: cube.values) else {
+              let front = renamed(cube) else {
             return FilterLook(id: id, name: name, group: groupName, cube: identity)
         }
-        return FilterLook(id: id, name: name, group: groupName, cube: renamed)
+        // A base with a second table (Sokcho) keeps it: the custom look divides the photo as its base does.
+        return FilterLook(id: id, name: name, group: groupName, cube: front, back: base.back.flatMap(renamed))
     }
 
     /// What a look kept from the custom slot stores as its base: it stands on no bundled look, yet it is PRO like the slot.

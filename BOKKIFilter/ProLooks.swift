@@ -40,6 +40,8 @@ enum ProLooks {
         if isTunedImport(id) { return true }
         guard id.hasPrefix("shotguide-") else { return false }
         if alsoFree.contains(id) { return false }
+        // A bundled look with two tables divides the photo: more than a plain `.cube` (대표 2026-11-30: Sokcho is PRO).
+        if CameraLUTSplit.bundledIdentifiers.contains(id) { return true }
         if CameraLUTRecipe.recipe(forIdentifier: id) != nil { return true }
         if let finish = CameraLUTFinish.finish(forIdentifier: id), !finish.isEmpty { return true }
         return false
