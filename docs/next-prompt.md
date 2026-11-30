@@ -14,7 +14,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 
 지금 상태(2026-11-29 09:04 심사 상태 조회, 바뀌었을 수 있으니 먼저 다시 확인해):
 - 1.0(빌드 21)은 App Store에서 판매 중이다.
-- 최신 TestFlight는 1.0.1(30)이다(867beb2 코드, 심사에는 붙이지 않음). 심사 중인 것은 1.0.1(28)(78b2003, 2026-11-30 IN_REVIEW). 대표 결정: 28을 끝까지 두고, 승인·출시되면 29·30의 수정을 1.0.2로 낸다. main은 origin에 푸시돼 있다.
+- 최신 TestFlight는 1.0.1(31)이다(40fef2e 코드, 심사에는 붙이지 않음). 심사 중인 것은 1.0.1(28)(78b2003, 2026-11-30 IN_REVIEW). 대표 결정: 28을 끝까지 두고, 승인·출시되면 29·30의 수정을 1.0.2로 낸다. main은 origin에 푸시돼 있다.
 - 1.0.1(28)은 2026-11-29 00:39 제출(빌드 27 제출을 취소하고 교체)이고, 승인되면 자동 출시된다.
 - 서버는 ee2ac7de로 배포돼 있다(2026-11-29, 관리 페이지 숨김·신고 한 줄).
 - 빌드 27·28은 손으로 확인하지 않았다. 실기기 단위 시험만 돌렸다(todo.md 5.1, 2026-11-28. 28은 전체가 아니라 관련 묶음). HDR 영상 저장은 합성 영상 시험으로 아이폰 11 Pro에서 통과했고, 직접 찍은 영상의 밝기·색은 아직 안 봤다.
@@ -47,7 +47,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 
 **코드와 빌드**
 - 브랜치는 `main` 하나, 워크트리 없음.
-- 마지막 TestFlight는 **1.0.1(30)**(867beb2, VALID, 내부 그룹 "BOKKI Filter Team", 2026-11-29 영수증 `testflight/20261129T124918Z/verification.json`). 심사에는 28이 붙어 있다. 빌드 기록은 [release.md](release.md) "TestFlight 기록". What to Test는 27의 문구 그대로다.
+- 마지막 TestFlight는 **1.0.1(31)**(40fef2e, VALID, 내부 그룹 "BOKKI Filter Team", 2026-11-30 영수증 `testflight/20261130T001656Z/verification.json`). 심사에는 28이 붙어 있다. 빌드 기록은 [release.md](release.md) "TestFlight 기록". What to Test는 27의 문구 그대로다.
 - 빌드 27·28은 손으로 확인하지 않았다(실기기는 단위 시험만).
 - 시험 숫자는 [todo.md](todo.md) 5.1에만 적는다.
 
@@ -71,11 +71,11 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 - 관리 페이지 요청 카드에 숨김·신고 한 줄(`server/src/admin.html`, 배포 전).
 - 시험: 전체 단위 909개 중 897 통과·0 실패·12 건너뜀(RAW 8개는 `/Volumes/photo` 없음), 서버 62개 통과, 전체 UI 49개 중 39 통과·0 실패·10 건너뜀. 푸시했고 TestFlight 1.0.1(30)으로 올렸다. 서버 배포는 하지 않았다(관리 페이지 한 줄은 ee2ac7de로 배포했다).
 
-**빌드 30 뒤 작업 (2026-11-30, 아직 TestFlight에 없음)**
+**빌드 31의 변경 (2026-11-30, 40fef2e, TestFlight만)**
 - 보관함 시트: 우리 결과 앨범 항목을 보관함이 바뀌지 않는 동안 기억한다(`ChangeKeyedCache`, `currentChangeToken`).
 - 파일 이름 짓기를 `ExportFiles.safeName`·`ExportFiles.uniqueURL` 하나로 모았다(보관함 가져오기·단축어). 보관함 임시 파일 이름의 바꾼 글자가 `_`에서 `-`로 바뀌었다.
 - `gainMapTurnsWithThePixels`가 실기기 HEIC 근삿값을 받아들인다(240 이상·15 이하).
-- 시험(2026-11-30): 전체 단위 910개 중 906 통과·0 실패·4 건너뜀. 전체 UI 49개 중 37 통과·10 건너뜀·2 실패(`ColorEditorUITests` 둘, 맥 부하 평균 212), 그 둘만 다시 돌려 통과. 커밋했고 푸시·TestFlight는 하지 않았다.
+- 시험(2026-11-30): 전체 단위 910개 중 906 통과·0 실패·4 건너뜀. 전체 UI 49개 중 37 통과·10 건너뜀·2 실패(`ColorEditorUITests` 둘, 맥 부하 평균 212), 그 둘만 다시 돌려 통과. 푸시했고 TestFlight 1.0.1(31)으로 올렸다.
 - D-Log: 다운로드의 Action 6 원본은 손으로 찍어 측정하지 못했다. 대표가 삼각대 짝을 다시 찍어 준다([dlog-action6.md](dlog-action6.md)).
 
 **서버** (`https://market.bokkiyaw.com`, 2026-11-29 공개 목록 200)
