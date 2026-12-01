@@ -51,6 +51,8 @@ struct ContentView: View {
             Task { await model.checkMarketNews() }
             await model.start()
         }
+        // A filter link (https://bokkiyaw.com/f/<id>): a universal link comes here too.
+        .onOpenURL { model.openFilterLink($0) }
         .sheet(isPresented: $model.market.shows) {
             MarketView(model: model)
                 .presentationSizing(.form)
@@ -96,7 +98,7 @@ struct ContentView: View {
         }
         .fullScreenCover(item: $model.tuning, onDismiss: model.refreshTunedThumbnail) { look in
             // A bundled look and one from the Filter Market are never changed themselves: the first edit makes a copy.
-            let bundled = model.isBundled(look) || UserLooks.isDownloaded(look.id)
+            let bundled = model.isCopiedToEdit(look)
             LookTuning(look: look, scopes: model.scopes, ink: Style.ink, tint: Style.rose,
                        onChange: { model.recipeEdited() }, onRemove: { model.remove(look) },
                        full: model.isColorEditable(look) || bundled, measure: { await model.measureTones() },

@@ -48,6 +48,27 @@ final class MarketUITests: XCTestCase {
         app.buttons["bokki.filter.market.done"].tap()
     }
 
+    /// The share sheet has "Choose Photo" under the preview (대표 2026-12-02); the open photo is the default, so the preview
+    /// is drawn and no sample line shows. The picker itself is the system's and is only opened, then closed.
+    func testTheShareSheetOffersAnotherPhoto() {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoFile", "share-photo-ui", "-BokkiDemoPhoto", "-BokkiDemoMarket", "-BokkiDemoMarketShare"]
+        app.launch()
+        let choose = app.descendants(matching: .any)["bokki.filter.share.photo"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 60))
+        XCTAssertTrue(choose.isHittable)
+        XCTAssertFalse(app.descendants(matching: .any)["bokki.filter.share.sample"].exists, "the open photo is the user's own")
+        sleep(2)
+        attach(app, "share-choose-photo")
+        choose.tap()
+        // The system photo picker comes up over the sheet; Cancel leaves the open photo as it was.
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 15))
+        attach(app, "share-photo-picker")
+        cancel.tap()
+        XCTAssertTrue(choose.waitForExistence(timeout: 10))
+    }
+
     func testACardOpensUpCloseWithStrengthAndTheLineAndAnOwnLookCanBeDeleted() {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoMarket", "-BokkiDemoMarketAccount", "-BokkiDemoMarketCards"]

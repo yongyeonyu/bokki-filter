@@ -271,6 +271,13 @@ actor MarketClient {
         return try await send("GET", path, optionalSign: true)
     }
 
+    /// One shown filter, as a filter link opens it (`FilterLink`). 404 `notFound` when it was deleted or hidden.
+    func filter(_ id: String) async throws -> Filter {
+        guard FilterLink.isFilterID(id) else { throw Failure(code: "notFound", message: "That filter is gone.") }
+        // With the account when there is one (the server then knows what the viewer got); a link works without one.
+        return try await send("GET", "/v1/filters/\(id)", signed: false, optionalSign: true)
+    }
+
     func creator(_ id: String) async throws -> CreatorPage {
         try await send("GET", "/v1/creators/\(safe(id))", optionalSign: true)
     }

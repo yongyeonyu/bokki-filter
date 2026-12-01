@@ -55,7 +55,7 @@ enum UserLooks {
 
     /// The colour editor's looks (the custom slot and the named ones) may use every field; an imported cube only the six sliders.
     static func sanitized(_ recipe: CameraLUTRecipe, for id: String) -> CameraLUTRecipe {
-        CameraLUTRecipe.baseIdentifier(id) == CameraLUTRecipe.customIdentifier || isNamedCustom(id)
+        CameraLUTRecipe.baseIdentifier(id) == CameraLUTRecipe.customIdentifier || isNamedCustom(id) || CommunityLooks.isCommunity(id)
             ? CustomRecipe.sanitized(recipe) : sanitized(recipe)
     }
 
@@ -310,6 +310,7 @@ enum UserLooks {
     /// The flag shown beside a look's name: for a look brought from the Filter Market, its maker's country (nil when that was
     /// not kept); for the others, the flag of the look's city.
     static func flag(forLook id: String) -> String? {
+        if CommunityLooks.isCommunity(id) { return CommunityLooks.flag(forLook: id) }
         if let entry = entries.first(where: { $0.id == id && $0.creator != nil }) {
             return entry.creatorCountry.map(CityNames.flag(for:)).flatMap { $0.isEmpty ? nil : $0 }
         }
@@ -417,7 +418,8 @@ enum UserLooks {
 
     /// The look follows at once; `nil` returns it to untouched. Only the Custom look and imported looks can be changed.
     static func saveRecipe(_ recipe: CameraLUTRecipe?, forIdentifier id: String, persisting: Bool = true) {
-        guard CameraLUTRecipe.isUserEditable(id) else { return }
+        // A User filter shipped with the app is never changed: the colour editor works on a copy of it.
+        guard CameraLUTRecipe.isUserEditable(id), !CommunityLooks.isCommunity(id) else { return }
         let clean = recipe.map { sanitized($0, for: id) }
         CameraLUTRecipe.setUserRecipe(clean, forIdentifier: id)
         if persisting { recipes[id] = clean }

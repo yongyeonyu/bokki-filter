@@ -32,6 +32,11 @@ struct MarketState {
     var hasNews = false
     /// The open maker's page as the server has it now (its profile photo may be newer than the card's).
     var creatorPage: MarketClient.Creator?
+    /// A filter link was opened (`FilterLink`): the market shows this look's card once it has come.
+    var linked: MarketClient.Filter?
+    /// A photo chosen in the share sheet for the look's two previews (대표 2026-12-02, "Choose Photo"); nil uses the open
+    /// photo. Forgotten when the share sheet opens again.
+    var sharePhoto: FilterEngine.Photo?
     /// A profile photo going up or being taken away: the circle shows a spinner and waits.
     var avatarBusy = false
     /// What went wrong with the profile photo last, in the server's words; shown under the circle.
@@ -128,6 +133,39 @@ extension EditorModel {
     func openMarket() {
         market.shows = true
         Task { await reloadMarket() }
+    }
+
+    nonisolated static let linkGoneMessage = "This look is no longer on the Filter Market."
+
+    /// A filter link (`https://bokkiyaw.com/f/<id>`, from Messages, Safari or a camera scan): the market opens and that
+    /// look's card comes up over it. False for a link that is not one, which is left alone.
+    @discardableResult
+    func openFilterLink(_ url: URL) -> Bool {
+        guard let id = FilterLink.filterID(from: url) else { return false }
+        market.linked = nil
+        openMarket()
+        Task { await showLinkedFilter(id) }
+        return true
+    }
+
+    /// Brings the linked filter's card. A look deleted or hidden since the link was made says so in the market's error line.
+    func showLinkedFilter(_ id: String) async {
+        do {
+            let filter = try await marketClient.filter(id)
+            guard market.shows else { return }
+            market.linked = filter
+        } catch is CancellationError {
+            return
+        } catch let failure as MarketClient.Failure {
+            market.error = Self.linkMessage(for: failure)
+        } catch {
+            market.error = MarketClient.Failure.offline.message
+        }
+    }
+
+    /// What the market says when a link's look can't be shown: gone, or the server's own sentence.
+    nonisolated static func linkMessage(for failure: MarketClient.Failure) -> String {
+        failure.code == "notFound" ? linkGoneMessage : failure.message
     }
 
     func reloadMarket() async {
@@ -488,9 +526,36 @@ extension EditorModel {
 
     nonisolated static let sampleShareMessage = "Open one of your own photos to share the look. The samples can't be used."
 
-    /// The two preview photos for `look` from the open picture, or nil without one (or with a sample).
+    /// Which photo a share's previews are made from: one chosen in the share sheet, else the open one. Never a bundled
+    /// sample (대표 2026-11-20); nil when there is nothing to make them from.
+    enum SharePhotoSource: Equatable { case chosen, opened }
+
+    nonisolated static func sharePhotoSource(chosen: Bool, opened: Bool, sample: Bool) -> SharePhotoSource? {
+        if chosen { return .chosen }
+        return opened && !sample ? .opened : nil
+    }
+
+    var sharePhotoSource: SharePhotoSource? {
+        Self.sharePhotoSource(chosen: market.sharePhoto != nil, opened: photo != nil, sample: isSampleOpen)
+    }
+
+    nonisolated static let sharePhotoMessage = "This photo can't be opened. Try another one."
+
+    /// Reads a photo picked in the share sheet (its file's bytes) to make the previews from. False, with a line in the
+    /// sheet, when it can't be read; the photo before stays.
+    @discardableResult
+    func chooseSharePhoto(_ data: Data) async -> Bool {
+        guard let loaded = await engine.load(data) else { market.error = Self.sharePhotoMessage; return false }
+        market.sharePhoto = loaded
+        market.error = nil
+        return true
+    }
+
+    /// The two preview photos for `look`: from the photo chosen in the share sheet, else the open picture; nil without
+    /// either (or with only a sample open).
     func marketPhotos(for look: FilterLook) async -> (after: Data, before: Data)? {
-        guard let photo, !isSampleOpen else { return nil }
+        let source = sharePhotoSource
+        guard let photo = source == .chosen ? market.sharePhoto : source == .opened ? photo : nil else { return nil }
         let engine = engine
         guard let after = await engine.preview(photo, look: look), let before = await engine.preview(photo, look: plainLook),
               let a = MarketPhoto.jpeg(from: after), let b = MarketPhoto.jpeg(from: before) else { return nil }
@@ -503,7 +568,7 @@ extension EditorModel {
         let recipe = CameraLUTRecipe.recipe(forIdentifier: look.id) ?? CameraLUTRecipe()
         let finish = UserLooks.finish(forIdentifier: look.id)
         guard !recipe.isIdentity || finish != nil else { market.error = "Change the look a little before sharing it."; return false }
-        guard !isSampleOpen else { market.error = Self.sampleShareMessage; return false }
+        guard sharePhotoSource != nil else { market.error = Self.sampleShareMessage; return false }
         var done = false
         await marketAction {
             guard let photos = await marketPhotos(for: look) else { throw MarketClient.Failure(code: "photo", message: "Open one of your own photos to share the look with it.") }

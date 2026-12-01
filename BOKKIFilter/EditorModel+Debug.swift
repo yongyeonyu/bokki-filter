@@ -205,6 +205,8 @@ extension EditorModel {
         } else {
             market.shows = true
         }
+        // `-BokkiDemoMarketShare`: the share sheet over the market, on the first city look, with the open photo.
+        if arguments.contains("-BokkiDemoMarketShare") { market.sharing = looks.first { $0.id.hasPrefix("shotguide-") } }
     }
     #endif
 }

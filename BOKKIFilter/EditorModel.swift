@@ -494,6 +494,12 @@ final class EditorModel {
 
     var selectedLook: FilterLook? { looks.first { $0.id == selected } ?? (selected == plainLook.id ? plainLook : nil) }
 
+    /// The groups after All and Favorites: the city groups, User filters once the app ships some, the person's own.
+    var groupNames: [String] {
+        let community = looks.contains { $0.group == CommunityLooks.groupName } ? [CommunityLooks.groupName] : []
+        return CameraLUTPresets.groupNames + community + [UserLooks.groupName]
+    }
+
     /// The looks of the chosen group. A movie is not offered the looks that are for photos only.
     var visibleLooks: [FilterLook] {
         let usable = video == nil ? looks : looks.filter { !$0.isPhotoOnly }
@@ -577,7 +583,15 @@ final class EditorModel {
         }
         #endif
         // About 30 cube files: off the main thread, or the first screen waits for them.
-        looks = await Task.detached(priority: .userInitiated) { FilterEngine.loadLooks() + [UserLooks.customLook] }.value
+        // The approved looks people registered (User filters) stand on the city looks: read with them, before any is drawn.
+        let read = await Task.detached(priority: .userInitiated) { () -> ([FilterLook], Int) in
+            let cities = FilterEngine.loadLooks()
+            let community = CommunityLooks.load(bases: cities)
+            return (cities + community.looks + [UserLooks.customLook], community.skipped)
+        }.value
+        looks = read.0
+        // A shipped file the app can't read whole is a mistake of the release, not the person's: logged, not shown.
+        if read.1 > 0 { print("UserFilters.json: \(read.1) entries left out") }
         // After the cities, so a large imported cube does not hold up the list.
         let bundled = looks
         let loaded = await Task.detached(priority: .userInitiated) { UserLooks.loadImportedCounting(bases: bundled) }.value

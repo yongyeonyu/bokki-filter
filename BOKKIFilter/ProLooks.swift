@@ -26,6 +26,8 @@ enum ProLooks {
 
     static func isPro(identifier id: String) -> Bool {
         if id == plainLook.id { return false }
+        // User filters (approved and shipped with the app) are free for everyone (docs/community.md), whatever they stand on.
+        if CommunityLooks.isCommunity(id) { return false }
         // A frozen identifier (a take's `<look>@<hash>`) is never freer than the look it came from.
         let base = CameraLUTRecipe.baseIdentifier(id)
         if base != id, isPro(identifier: base) { return true }
@@ -50,7 +52,7 @@ enum ProLooks {
     /// An imported cube (`user-<UUID>`, also when frozen for a take) whose recipe the tuning sheet changed.
     static func isTunedImport(_ id: String) -> Bool {
         let base = CameraLUTRecipe.baseIdentifier(id)
-        guard base.hasPrefix("user-"), !UserLooks.isNamedCustom(base) else { return false }
+        guard base.hasPrefix("user-"), !UserLooks.isNamedCustom(base), !CommunityLooks.isCommunity(base) else { return false }
         guard let recipe = CameraLUTRecipe.recipe(forIdentifier: id) else { return false }
         return !recipe.isIdentity
     }

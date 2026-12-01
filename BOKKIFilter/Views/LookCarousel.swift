@@ -13,13 +13,14 @@ enum LookKind {
         case "Mono": return ("circle.lefthalf.filled", "Mono")
         case "Art": return ("paintpalette", "Art")
         case "Styles": return ("wand.and.stars", "Styles")
+        case CommunityLooks.groupName: return ("person.2", "User filters")
         case UserLooks.groupName: return ("person.crop.circle", "Yours")
         default: return nil
         }
     }
 }
 
-/// The group words above the looks: All, the city groups, Yours.
+/// The group words above the looks: All, the city groups, User filters (when the app has some), Yours.
 struct GroupChips: View {
     @Bindable var model: EditorModel
     @ScaledMetric(relativeTo: .subheadline) private var size = 14.0
@@ -32,7 +33,7 @@ struct GroupChips: View {
                     .accessibilityIdentifier("bokki.filter.market")
                 word("All", isOn: model.group == nil) { model.group = nil }
                 word(Favorites.groupName, isOn: model.group == Favorites.groupName, symbol: "heart.fill") { model.group = Favorites.groupName }
-                ForEach(CameraLUTPresets.groupNames + [UserLooks.groupName], id: \.self) { name in
+                ForEach(model.groupNames, id: \.self) { name in
                     word(name, isOn: model.group == name) { model.group = name }
                 }
             }

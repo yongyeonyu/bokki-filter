@@ -16,8 +16,6 @@
 
 - [ ] 단축어 "Apply Look": 구매 전이면 지금처럼 막을지, 워터마크로 허용할지(`IntentStore.allowsExport`).
 - [ ] 엔진에만 있고 앱에 안 보이는 룩 5개(Athens, Edinburgh, London, Marseille, Seville): 큐브 파일이 없는 수식 룩이고 고성능 기기 전용이다. 앱에 보일지, 마켓 기준 룩으로만 둘지 정해야 한다. `Shared/base-looks.json`에는 이미 있다.
-- [ ] 공유 미리보기 사진은 지금 열린 사진으로 만든다. 공유 시트에서 사진을 따로 고르게 할지 정해야 한다.
-- [ ] 계정을 지운 사람의 등록(승인) 필터를 다음 업데이트에서 뺄지, 이름 없이 둘지.
 - [ ] 개인정보 라벨: 나라는 사용자가 고르는 프로필 항목이라 Location으로 보지 않았다. 심사에서 물으면 Coarse Location을 추가할지.
 - [ ] 올가미로 빼기: 지금은 더하기만 되고, 빼려면 지우개를 쓴다.
 - [ ] 룩 뒤 축소 순서(1.1 후보, 1.0은 룩 먼저 그대로): 순서를 바꾸면 48MP에서 빨라지지만 픽셀이 달라진다. 실기기로 속도·화질을 잰 뒤 정한다.
@@ -38,9 +36,15 @@
 - [ ] **App Attest 켜기**(서버는 2026-11-25 배포, `ATTEST_REQUIRED=0`. 앱은 아직 출시 전. [community.md](community.md) "App Attest"): 순서대로 한다.
   - App ID `com.bokki.filter`의 App Attest는 2026-11-26에 켰다(대표 승인, 포털에서; API 조회로 확인). 예전 App Store 프로파일은 INVALID가 됐다. 1.0.1(22) 업로드 때 같은 이름 때문에 새 프로파일을 만들지 못해, 새 프로파일 이름에 날짜를 붙이게 고쳤다(`asc.py`). 예전 INVALID 프로파일은 지우지 않고 남겨 두었다.
   - 새 버전 출시 → 관리 페이지의 증명 비율 확인 → 대표 결정으로 `ATTEST_REQUIRED=1`.
-- [ ] **올리기 전 기기 내 민감 사진 검사**(`SensitiveContentAnalysis`, 심사 지침 1.2): 서명 권한(entitlement)을 더해야 하므로, TestFlight 서명에 주는 영향을 먼저 확인한다.
-- [ ] **필터 링크 공유**: `https://bokkiyaw.com/f/<id>` 유니버설 링크와 전후 사진 카드. 사이트 저장소와 도메인 연결 작업이 필요하다.
-- [ ] `Scripts/community_pull.py`와 "User filters" 그룹(`Resources/UserFilters.json`, 모두에게 무료, 국기 표시): 관리 페이지에서 Approved → 다음 업데이트 → Shipped로 가는 흐름의 앱 쪽.
+- [ ] **올리기 전 기기 내 민감 사진 검사**(`SensitiveContentAnalysis`, 심사 지침 1.2). 2026-12-01 확인: 권한 `com.apple.developer.sensitivecontentanalysis.client`(값 `analysis`)는 App ID에서 "Sensitive Content Analysis" 기능을 켜야 프로파일에 들어간다. 지금 App ID 기능은 In-App Purchase·App Attest뿐이고(API 조회), 설치된 App Store 프로파일(`BOKKI Filter filter App Store 20261126-0447`)과 개발 프로파일에도 이 권한이 없다. 권한만 넣으면 `testflight_release.sh`의 App Store 내보내기가 프로파일 불일치로 실패하므로 코드는 넣지 않았다.
+  - 대표(포털): developer.apple.com → Certificates, Identifiers & Profiles → Identifiers → `com.bokki.filter` → Capabilities에서 "Sensitive Content Analysis" 체크 → Save. 켜면 지금 App Store 프로파일이 INVALID가 되고, 다음 업로드 때 `asc.py`가 날짜 붙은 새 프로파일을 만든다(App Attest 때와 같음).
+  - 그 뒤 코드: `project.yml` 권한, 올리기 전 `SCSensitivityAnalyzer`로 두 사진 검사. 설정의 "민감한 콘텐츠 경고"(또는 자녀 보호)가 꺼진 기기에서는 정책이 `.disabled`라 검사가 돌지 않는다(애플 규칙). 그래서 서버 신고·숨김은 그대로 필요하다.
+- [ ] **필터 링크 공유**(2026-12-01 일부 구현: 링크 읽기·마켓 카드 열기, 서버 CORS, 사이트 카드·AASA. [community.md](community.md) "필터 링크"). 남은 것:
+  - 대표(포털): App ID `com.bokki.filter`에 "Associated Domains" 켜기(위와 같은 화면). 그 전에는 권한을 넣으면 서명이 깨진다.
+  - 그 뒤 코드: `project.yml` 권한 `com.apple.developer.associated-domains: [applinks:bokkiyaw.com]`.
+  - 대표 승인: 링크를 보내는 버튼(안: 마켓 카드 … 메뉴의 "Share Link" → 공유 시트). approvals.md에 없어 만들지 않았다.
+  - 배포(요청 때): 서버(`forSite` CORS), 사이트 브랜치 `filter/links`(`~/Documents/bokkiyaw-site/.claude/worktrees/filter-links`)를 main에 합친 뒤 미리보기 → 실제 사이트. AASA는 `https://bokkiyaw.com/.well-known/apple-app-site-association`이 JSON으로 오는지 curl로 본다.
+- [ ] **User filters 운영**(2026-12-01 앱·스크립트 구현, [community.md](community.md) "정식 등록 요청"): `community_pull.py`가 관리 API를 부르려면 Cloudflare Access 서비스 토큰이 필요하다(대표: Zero Trust → Access → Service Auth에서 만들고 `/v1/admin/*` 정책에 Service Auth 허용, 값은 `~/.bokki-filter-market-access` 두 줄, 권한 600). 지금 `UserFilters.json`은 비어 있다(승인된 룩을 아직 넣지 않음).
 - [ ] (선택) 엔진의 `CameraLUTFinish.setUserFinish(_:forIdentifier:)`를 쓰면 `FilterEngine.graded`·`VideoFilter.grader`에서 `UserFinish.apply`를 두 번 부르는 것을 뺄 수 있다.
   - 얼굴 빛과, 영상에서 사진 전용 스타일을 빼는 처리는 앱에 남는다.
   - 실기기에서 화질·속도를 확인한 뒤에 한다.
@@ -61,7 +65,7 @@
 - [ ] `VideoPreviewTests`가 옛 룩 id `shotguide-hong_kong_street`를 찾는다(엔진은 `shotguide-tokyo_street`로 바꿨다, BOKKI CAM test.md 3-1). 룩을 못 찾으면 시험이 제대로 돌지 않으니 새 id로 바꾼다.
 - [ ] (BOKKI CAM이 준비해 둔 것) RAW 현상 레시피(`RawDevelopRecipe`) 읽기·쓰기, `RawDevelopHandover.kind`로 DNG와 결과 구분, `stackBayerBurst`(여러 장 쌓기) 연결이 이 앱에 아직 없다. 쓸지는 대표 결정.
 
-- [ ] (2026-11-28 외부 코드 리뷰에서 남김, 코드에서 맞는 것 확인) 누끼 붓·지우개가 움직일 때마다 메인에서 빨간 덮개를 다시 그린다(`commitCutout`; 실기기에서 끊기면). 서버 `proven()`은 요청 본문을 직접 읽어, 본문 있는 라우트에 증명을 붙이면 두 번 읽게 된다(지금은 없음). 48MP RAW + 누끼 + 50장의 메모리는 재지 않았다.
+- [ ] (2026-11-28 외부 코드 리뷰에서 남김, 코드에서 맞는 것 확인) 누끼 붓·지우개가 움직일 때마다 메인에서 빨간 덮개를 다시 그린다(`commitCutout`; 실기기에서 끊기면). 48MP RAW + 누끼 + 50장의 메모리는 재지 않았다.
 - [ ] (2026-11-28) 마켓 차단 해제 화면(대표: 나중에).
 
 ## 4. BOKKI CAM에 넘길 것 (그 저장소에서, 그 규칙대로)
@@ -83,6 +87,8 @@
 - 실행 방법과 함정은 [AGENTS.md](../AGENTS.md)의 "명령어"와 "알려진 함정"에 있다.
 
 ### 5.2 실기기 검증 (TestFlight 최신 빌드, 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다)
+- [ ] **공유 사진 고르기 (2026-12-02, 브랜치 `claude/market-items-ca1b7f`, 다음 빌드)**: 마켓 Share 시트에서 "Choose Photo"로 다른 사진을 고르면 위 미리보기가 그 사진으로 바뀌고, 올린 카드의 전후 사진도 그 사진인지. 샘플을 연 채로도 사진을 고르면 Share가 눌리는지. 고르기를 취소하면 열린 사진 그대로인지. HEIC·큰 사진(48MP)도 몇 초 안에 미리보기가 뜨는지.
+- [ ] **User filters·필터 링크 (2026-12-01, 브랜치 `claude/market-items-ca1b7f`, 다음 빌드)**: `UserFilters.json`에 승인된 룩이 들어간 빌드에서 그룹 줄에 "User filters"가 Yours 앞에 보이는지(없으면 칩도 없는지), 무료 계정에서 PRO 표시 없이 워터마크 없이 저장되는지(바탕이 PRO여도), 이름 옆 국기, 조절 버튼이 복사본을 만들고 원본은 그대로인지, 휴지통이 없는지. 메모·메시지에 `https://bokkiyaw.com/f/<마켓에 있는 id>`를 붙여 Associated Domains를 켠 빌드에서 누르면 앱이 열리고 마켓 위에 그 룩 카드가 뜨는지(앱이 꺼져 있을 때와 켜져 있을 때 모두), 지운 룩의 링크는 "This look is no longer on the Filter Market."인지. 사이트 배포 뒤 앱 없는 기기·PC 브라우저에서 같은 링크가 전후 사진 카드를 보이는지.
 - [ ] **디자인 (2026-12-01, main에 합침(PR #1), 1.0.2(32))**: 사진 뒤 바탕이 더 옅어졌는지, 진행·저장 배지와 최근 프로젝트 카드가 얇은 테두리+작은 그림자로 보이는지, 룩 이름이 semibold로 보이는지, 흰 패널(곡선·포인트·프로필·마켓 계정)의 얇은 테두리가 밝은 사진 위에서 너무 진하지 않은지.
 - [ ] **리뷰 수정 (2026-11-30, 1.0.2(32), 서버 60a3a680)**: 우리 앱으로 한 장씩 저장한 결과가 섞인 앨범에서 넘기기가 그 결과를 건너 다음 사진으로 가는지(양쪽 방향). 영상 여러 개를 "전체 합계" 용량으로 저장할 때 우리 결과 영상이 섞여 있어도 용량이 요청대로인지. 빠진 항목만 있는 저장의 끝 문구가 보통 모양(짧게)으로 뜨는지. 깨진 `#BOKKI_BACK` 큐브를 가져오면 "… table for the background is incomplete or out of range …"로 거절되는지. 이름: "Bamboo Observatory"·"Shiiitake"는 받고 "Jerrrkoff"는 막는지(닉네임·등록 이름). 마켓: 등록 요청과 삭제를 거의 동시에 해도 포인트가 그대로인지.
 - [ ] **번들 룩 Sokcho (2026-11-30, 1.0.2(32), 서버 6df32398)**: 룩 줄 Clean 묶음에서 Jeju 다음에 Sokcho(🇰🇷, PRO 표시)가 보이는지. 역광 인물 사진에서 사람은 밝아지고 배경은 날아가지 않는지, 경계가 사람 윤곽을 따르는지. 무료 사용자가 고르면 구매 안내가 뜨는지, 포인트 200으로 열 수 있는지(서버 6df32398이 Sokcho를 PRO로 안다). 나누지 못한 사진은 저장이 "This look could not separate the subject…"로 실패하는지. 영상을 열면 룩 줄에 Sokcho이 없는지. Sokcho에서 색을 바꿔 만든 커스텀 룩도 배경이 따로 걸리는지. 영상을 열면 그 커스텀 룩과 배경 표가 든 가져온 큐브도 룩 줄에서 빠지는지(대표 2026-11-30: 표 둘인 룩은 모두 사진 전용). 커스텀 룩 이름 후보와 마켓은 그대로인지(서울 기준 첫 후보 Busan, 속초는 마켓 도시 목록에 없다).
