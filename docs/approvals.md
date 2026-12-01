@@ -52,3 +52,8 @@
 | 2026-11-28 | (대표 선택) 조정한 가져온 큐브는 PRO. RAW를 바꿔 Original로 저장하면 화면대로 현상한 사진. 마켓 차단 해제 화면은 나중에 |
 | 2026-11-29 | (대표 선택) 무료 사용자가 빛 효과·누끼·색 기준표 보정 때문에 막힌 한 장(무료 룩)을 저장하면, 구매 화면에 그 이유 한 줄("The … on this photo is/are part of PRO.")과 "Save Without PRO Effects" 버튼(`bokki.filter.paywall.withoutpro`): 누르면 그 효과를 뺀 사진을 워터마크로 저장. 화면의 편집은 그대로 |
 | 2026-11-30 | (대표 승인 "알고리즘 적용해도 된다") 색 표 둘인 룩: `.cube`의 `#BOKKI_BACK` 줄을 배경용 표로 읽고, 사진을 자동으로 나눠(Vision 피사체 → 없으면 초점+어두움) 사람과 배경에 따로 건다. 새 컨트롤 없음 |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) 이름 아래 도구 줄의 자르기 버튼(`crop.rotate`, `bokki.filter.crop`)과 조정 버튼(`dial.low`, `bokki.filter.adjust`), 둘 다 PRO(무료는 흐리고 한 줄 안내). 사진·영상 |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Light 패널 자리의 Crop·Adjust 패널: 위 줄 Reset(지금 탭만)·Crop/Adjust 탭·Done(`bokki.filter.picture.*`) |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Crop 탭: 비율 칩 Original·Free·1:1·4:5·3:4·9:16·16:9(`…crop.ratio.*`), 90° 회전(`…crop.rotate`), 좌우 뒤집기(`…crop.flip`), Straighten 슬라이더 ±45°(`…crop.straighten`, 두 번 탭하면 0) |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) 사진 위 자르기 상자(`…crop.box`): 바깥 어둡게, 모서리·변 손잡이, 안을 끌면 이동, 끄는 동안 3분할 격자 |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Adjust 탭: 맨 앞 Auto(`…adjust.auto`, 노출·화이트밸런스·대비를 슬라이더에 채움), 항목 아이콘 줄 Exposure·Brightness·Contrast·Highlights·Shadows·Saturation·Warmth·Tint·Sharpness·Vignette·Grain(`…adjust.<항목>`, 바뀐 만큼 링), 고른 항목의 슬라이더 하나(`…adjust.slider`, 두 번 탭하면 0) |

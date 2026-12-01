@@ -132,8 +132,9 @@ extension EditorModel {
         guard allowed || watermarked else {
             // A free photo held back only by its PRO effects can still be saved without them, from the purchase screen.
             paywallLeavesOut = Self.leavableProParts(allowed: allowed, batchEmpty: batch.isEmpty, isVideo: video != nil,
-                                                     isProLook: ProLooks.isPro(look), lightEmpty: light.isEmpty,
-                                                     hasCutout: cutout != nil, usesCorrection: corrects)
+                                                     isProLook: ProLooks.isPro(look), lightEmpty: light.withoutPicture.isEmpty,
+                                                     hasCutout: cutout != nil, usesCorrection: corrects,
+                                                     editsEmpty: light.picture?.isEmpty ?? true)
             pendingDestination = destination
             exportWaitsForPaywall = true
             showsPaywall = true
@@ -242,18 +243,21 @@ extension EditorModel {
         static let light = ProParts(rawValue: 1)
         static let cutout = ProParts(rawValue: 2)
         static let chart = ProParts(rawValue: 4)
+        /// Crop and the basic adjustments (2026-12-01).
+        static let edits = ProParts(rawValue: 8)
     }
 
     /// What holds a free save back when leaving it out would let the photo save with the mark: only for a single photo with a
     /// free look. Empty when there is nothing to leave out, or when leaving it out would not be enough (a PRO look, a movie,
     /// a batch) or the person has the unlock.
     nonisolated static func leavableProParts(allowed: Bool, batchEmpty: Bool, isVideo: Bool, isProLook: Bool,
-                                             lightEmpty: Bool, hasCutout: Bool, usesCorrection: Bool) -> ProParts {
+                                             lightEmpty: Bool, hasCutout: Bool, usesCorrection: Bool, editsEmpty: Bool = true) -> ProParts {
         guard !allowed, batchEmpty, !isVideo, !isProLook else { return [] }
         var parts: ProParts = []
         if !lightEmpty { parts.insert(.light) }
         if hasCutout { parts.insert(.cutout) }
         if usesCorrection { parts.insert(.chart) }
+        if !editsEmpty { parts.insert(.edits) }
         return parts
     }
 
@@ -264,10 +268,11 @@ extension EditorModel {
         if parts.contains(.light) { names.append("light effects") }
         if parts.contains(.cutout) { names.append("cut-out") }
         if parts.contains(.chart) { names.append("colour chart correction") }
+        if parts.contains(.edits) { names.append("crop and adjustments") }
         guard !names.isEmpty else { return nil }
         let list = names.count == 1 ? names[0]
             : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
-        let plural = names.count > 1 || parts == .light
+        let plural = names.count > 1 || parts == .light || parts == .edits
         return "The \(list) on this photo \(plural ? "are" : "is") part of PRO."
     }
 

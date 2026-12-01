@@ -250,6 +250,10 @@ struct LookSign: View {
                 .accessibilityHint(locked ? "Part of PRO" : "")
                 .accessibilityIdentifier("bokki.filter.light")
             }
+            // Crop and Adjust (2026-12-01): photos and movies, on the whole picture.
+            if wholeLayer, model.photo != nil || model.video != nil {
+                PictureToolButtons(model: model, width: width, locked: locked)
+            }
             if wholeLayer, selectedLook != nil, selectedLook?.id != plainLook.id {
                 let kept = model.selectedFavorite != nil
                 Button { model.toggleFavorite() } label: {

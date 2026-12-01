@@ -41,6 +41,7 @@ extension EditorModel {
         autosaveNow()
         // The light panel belongs to the picture it was opened on (the next item may be a movie, which gets no light).
         showsLight = false
+        showsPicture = false
         importProgress = 0
         // Taken when the item arrives, so what was done while it loaded is not lost. A separated photo keeps its own look,
         // layers and effects; the others share one choice.

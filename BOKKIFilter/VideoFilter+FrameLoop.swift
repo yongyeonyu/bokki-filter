@@ -67,7 +67,7 @@ extension VideoFilter {
              flag: CancelFlag, pipes: Pipes, failures: GradeFailures? = nil, progress: @escaping @Sendable (Double) -> Void) {
             self.plan = plan; self.out = out; self.input = input; self.adaptor = adaptor; self.writer = writer
             self.grade = grade; self.inFlight = inFlight; self.flag = flag; self.pipes = pipes; self.progress = progress; self.failures = failures
-            resize = Resize(settings: plan.settings, sourceSize: plan.size, outputSize: plan.outputSize)
+            resize = Resize(settings: plan.settings, sourceSize: plan.drawnSize, outputSize: plan.outputSize)
         }
 
         func start(on queue: DispatchQueue) {
@@ -128,7 +128,7 @@ extension VideoFilter {
                 let time = CMSampleBufferGetPresentationTimeStamp(sample)
                 // A movie whose video starts after 0:00 reads as a blank frame at 0:00 first. The gap stays; the blank doesn't.
                 if time < plan.firstFrame { continue }
-                if grade == nil, resize.isIdentity {
+                if grade == nil, resize.isIdentity, plan.drawsNothing {
                     pending.append((nil, buffer, time))
                     continue
                 }
@@ -143,8 +143,18 @@ extension VideoFilter {
                 // from how the destination writes it, and shadows come out lifted.
                 let frame = plan.color.isHDR || space == nil ? CIImage(cvPixelBuffer: buffer)
                     : CIImage(cvPixelBuffer: buffer, options: [.colorSpace: space as Any])
-                let sized = resize.scaled(frame)
-                let image = resize.finish(grade?(sized, time.seconds) ?? sized)
+                let image: CIImage
+                if let framing = plan.framing {
+                    // Graded as stored, turned upright, framed, finished, then resized (2026-12-01).
+                    let graded = grade?(frame, time.seconds) ?? frame
+                    let framed = framing.apply(to: VideoBlur.uprightFrame(graded, turned: plan.transform), even: true)
+                    let finished = plan.finishing?.finish(framed, time: time.seconds) ?? framed
+                    image = resize.finish(resize.scaled(finished))
+                } else {
+                    let sized = resize.scaled(frame)
+                    let graded = grade?(sized, time.seconds) ?? sized
+                    image = resize.finish(plan.finishing?.finish(graded, time: time.seconds) ?? graded)
+                }
                 pending.append((try context.startTask(toRender: image, to: destination), target, time))
             }
         }

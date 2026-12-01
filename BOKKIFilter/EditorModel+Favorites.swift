@@ -69,7 +69,7 @@ extension EditorModel {
     /// The tool buttons under the look's name that are PRO. Without PRO they are dimmed, and a tap says so in one line
     /// instead of opening the purchase screen (대표 2026-11-21).
     enum ProTool: CaseIterable {
-        case light, cutout, colour, saveLook, chart
+        case light, cutout, colour, saveLook, chart, crop, adjust
 
         var notice: String {
             switch self {
@@ -78,6 +78,8 @@ extension EditorModel {
             case .colour: "The colour editor is part of PRO."
             case .saveLook: "Saving your own look is part of PRO."
             case .chart: "Colour chart correction is part of PRO."
+            case .crop: "Crop and rotate are part of PRO."
+            case .adjust: "Adjustments are part of PRO."
             }
         }
     }
@@ -93,10 +95,11 @@ extension EditorModel {
     func allows(_ tool: ProTool) -> Bool { store.hasPro }
 
     /// Whether the effects that apply to what is open are all off: a movie has the blur alone.
-    var lightIsEmpty: Bool { video != nil ? (light.blur?.isEmpty ?? true) : light.isEmpty }
+    var lightIsEmpty: Bool { video != nil ? (light.blur?.isEmpty ?? true) : light.withoutPicture.isEmpty }
 
     func openLight() {
         guard requirePro() else { return }
+        showsPicture = false
         showsLight = true
     }
 }

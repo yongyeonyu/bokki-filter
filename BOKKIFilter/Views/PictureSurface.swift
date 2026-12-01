@@ -41,7 +41,8 @@ struct PictureSurface: View {
 
     var body: some View {
         let showsSplit = !model.comparing && (model.player != nil || model.original != nil)
-        let shown = model.comparing ? model.original : (model.graded ?? model.original)
+        // The before picture framed like the picture (crop and rotate, 2026-12-01).
+        let shown = model.comparing ? model.shownOriginal : (model.graded ?? model.shownOriginal)
         GeometryReader { proxy in
             let rect = fitted(in: proxy.size)
             ZStack {
@@ -49,7 +50,7 @@ struct PictureSurface: View {
                     VideoSurface(player: player, firstFrame: model.firstFrame).allowsHitTesting(false)
                         .modifier(pictureAccessibility)
                         .accessibilityIdentifier("bokki.filter.picture")
-                } else if showsSplit, let original = model.original {
+                } else if showsSplit, let original = model.shownOriginal {
                     splitPhoto(original: original, graded: model.graded ?? original, rect: rect)
                 } else if let shown {
                     Image(uiImage: shown)
@@ -66,8 +67,11 @@ struct PictureSurface: View {
                 if let light = model.placingLight, let point = model.lightPoint, !model.comparing, model.original != nil {
                     LightHandle(model: model, light: light, point: point, rect: rect) { grabbedAt = Date() }
                 }
-                if showsSplit {
+                if showsSplit, !model.showsCropBox {
                     splitLine(in: rect, bounds: proxy.size)
+                }
+                if model.showsCropBox, !model.comparing {
+                    CropOverlay(model: model, rect: rect)
                 }
                 if model.batch.count > 1 {
                     BatchPeek(model: model, rect: rect, bounds: proxy.size)
@@ -134,11 +138,13 @@ struct PictureSurface: View {
         // A touch alone changes nothing: the press is reported at once, the comparison waits for a real hold.
         .onLongPressGesture(minimumDuration: 0.12, perform: {}, onPressingChanged: { pressing in
             // While a light is being placed, a finger on the picture moves it and does not show the original.
-            model.pressChanged(pressing && model.lightPoint == nil)
+            model.pressChanged(pressing && model.lightPoint == nil && !model.showsCropBox)
         })
         .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
             // A touch that took the split line is the line's.
             if let touched = grabbedAt, Date().timeIntervalSince(touched) < Self.grabHold { return }
+            // The crop box takes the drags while it is up.
+            if model.showsCropBox { return }
             guard abs(value.translation.width) > abs(value.translation.height) else { return }
             stepSideways(value.translation.width < 0 ? 1 : -1)
         })
@@ -178,9 +184,9 @@ struct PictureSurface: View {
     private func fitted(in bounds: CGSize) -> CGRect {
         let content: CGSize
         if model.player != nil {
-            content = model.videoSize ?? model.player?.currentItem?.presentationSize ?? .zero
+            content = model.framedVideoSize ?? model.videoSize ?? model.player?.currentItem?.presentationSize ?? .zero
         } else {
-            content = model.original?.size ?? .zero
+            content = model.shownOriginal?.size ?? .zero
         }
         let rect = SplitCompare.fittedRect(content: content, in: bounds)
         return rect == .zero ? CGRect(origin: .zero, size: bounds) : rect

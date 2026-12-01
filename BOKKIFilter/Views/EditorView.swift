@@ -127,10 +127,12 @@ private struct LightPanelOver: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .opacity(model.showsLight ? 0 : 1)
-            .allowsHitTesting(!model.showsLight)
-            .accessibilityHidden(model.showsLight)
+            .opacity(model.showsLight || model.showsPicture ? 0 : 1)
+            .allowsHitTesting(!model.showsLight && !model.showsPicture)
+            .accessibilityHidden(model.showsLight || model.showsPicture)
             .overlay { if model.showsLight, model.store.hasPro, model.photo != nil || model.video != nil { LightPanel(model: model) } }
+            // Crop and Adjust take the same place (2026-12-01).
+            .overlay { if model.showsPicture, model.store.hasPro, model.photo != nil || model.video != nil { PicturePanel(model: model) } }
     }
 }
 

@@ -465,7 +465,7 @@ extension EditorModel {
            let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(finish)) as? [String: Any] {
             object["finish"] = encoded
         }
-        if let light = light?.sanitized.withoutLayers, !light.isEmpty,
+        if let light = light?.sanitized.withoutLayers.withoutPicture, !light.isEmpty,
            let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(light)) as? [String: Any] {
             object["light"] = encoded
         }
@@ -477,7 +477,7 @@ extension EditorModel {
         let recipe = try JSONDecoder().decode(CameraLUTRecipe.self, from: data)
         let wrapped = try? JSONDecoder().decode(Wrapped.self, from: data)
         let finish = wrapped?.finish?.sanitized
-        let light = wrapped?.light?.sanitized
+        let light = wrapped?.light?.sanitized.withoutPicture
         return (recipe, finish?.isEmpty == false ? finish : nil, light?.isEmpty == false ? light : nil)
     }
 

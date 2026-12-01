@@ -1,6 +1,6 @@
 # BOKKI Filter 구조
 
-코드를 고치기 전에 읽는 설계 요약입니다(2026-11-30 갱신). 바꿀 때 이 문서도 같이 고칩니다.
+코드를 고치기 전에 읽는 설계 요약입니다(2026-12-01 갱신). 바꿀 때 이 문서도 같이 고칩니다.
 
 ## 화면과 상태
 
@@ -155,6 +155,17 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 - **올가미**(`EditorModel.selectInLoop`): 그린 고리의 상자를 MobileSAM 상자 프롬프트로 넣어 물체를 찾고(가장 믿는 윤곽), 고리 안(선 바깥으로 짧은 변의 1.5%까지 여유)만 남긴다. 모델이 없거나 고리의 10% 미만만 찾으면 고리 자체를 고른다(`lassoChoice`).
 - **가장자리 맞추기**(`MaskEdges.refine`): 모델 마스크는 1024의 4분의 1 해상도라, 캔버스 크기로 늘린 뒤 마스크 한 칸만큼 부드럽게 하고 사진 밝기를 기준으로 한 guided filter(He 등, 적분 영상으로 CPU에서)로 가장자리를 사진의 경계에 옮긴 다음 다시 단단하게 만든다. Core Image의 `CIGuidedFilter`·`CIEdgePreserveUpsampleFilter`는 시험에서 가장자리를 옮기지 못해 쓰지 않는다. 탭·올가미 결과 모두 거친다.
 - **되돌리기·확대**: 바뀌기 전 마스크를 통째로 쌓는다(`MaskHistory`, 30단계, 붓질 한 번·탭 한 번·올가미 한 번·Clear가 한 단계). 터치는 UIKit(`CutoutTouchSurface`): 한 손가락은 탭·그리기, 두 손가락은 확대(1~8배)·이동(`CanvasZoom`, 그림이 화면 가장자리에 빈틈을 남기지 않게 묶음). 그리던 중 두 번째 손가락이 닿으면 그 붓질은 취소되고 단계도 남지 않는다. 붓 크기는 화면 기준이라 확대하면 더 가늘게 칠한다. 칠하는 동안 손가락 아래, Brush 슬라이더를 잡는 동안 사진 가운데에 그 크기의 원을 그린다(`CutoutDesk.brushDiameter`: 붓 몫 × 화면에 맞춘 사진의 짧은 변 × 2; 지우개는 점선).
+
+## 자르기·조정 (`PictureEdit`, `EditorModel+Picture`, `Views/PicturePanel`, `Views/CropOverlay`, 2026-12-01)
+
+- **값**: `PictureEdit` = `PictureGeometry`(90° 회전 수 `turns`, 좌우 뒤집기 `mirrored`, 수평 `angle` ±45°, 자르기 `crop` 0~1 좌상단 기준, 비율 `ratio`) + `PictureAdjust`(Exposure·Brightness·Contrast·Highlights·Shadows·Saturation·Warmth·Tint는 −1~1, Sharpness·Vignette·Grain은 0~1). `LightEffects.picture`에 들어 있어 사진별 편집(`LookChoice`)·일괄·프로젝트·자동 프로젝트·저장이 빛 효과와 같은 길로 가져간다. 룩 저장(`UserLooks.saveLight`)·마켓(`marketRecipe`/`marketLook`)에는 들어가지 않는다(`withoutPicture`). 레이어(`effectsOnly`)에도 없다. Light 아이콘의 켜짐(`lightIsEmpty`)과 Light 패널 Reset은 이 값을 보지 않는다.
+- **순서**: 색 기준 → Log → 색감 맞추기 → **톤 조정**(`PictureAdjust.tone`: 노출(±2스톱, `CIExposureAdjust`) → 색온도·틴트(`CITemperatureAndTint`, 6500K 기준 ±2500K) → 화면 톤(sRGB 곡선)에서 5점 곡선(`curve`: 밝기·대비·하이라이트·섀도) → 채도) → 룩 → 누끼 → 빛 효과 → **틀**(`PictureGeometry.apply`) → **마감**(`PictureAdjust.finish`: 선명도·비네트·그레인, 크기는 짧은 변 비율이라 미리보기와 파일이 같게) → 크기 조절 → 워터마크. Auto와 슬라이더는 같은 값이다.
+- **틀 계산**: 회전 → 뒤집기 → 수평(돌린 그림을 빈 모서리 없이 채우는 같은 모양 최대 상자 `straightenScale`, 이것이 "캔버스") → 캔버스 안의 `crop`. 픽셀 상자는 `cropPixels`(영상은 짝수). 90°·뒤집기만이면 정수 이동으로 다시 표본화하지 않는다. 결과의 한 점이 원본 어디인지는 `sourcePoint`이고, HDR 게인맵은 이것으로 같은 틀에 맞춰 다시 만든다(`framedGainMap`, 가장 가까운 픽셀, 못 읽으면 뺌). 틀이 있거나 톤을 바꾼 사진·영상은 "픽셀이 바뀜"이라 원본 그대로 저장하지 않고, 톤 조정은 색 기준 태그를 지운다(`bakesColour`, 영상 `baked`).
+- **화면**: 이름 아래 도구 줄의 `crop.rotate`(`bokki.filter.crop`)·`dial.low`(`bokki.filter.adjust`)가 같은 패널(`PicturePanel`)을 Crop·Adjust 탭으로 연다. Light 패널과 같은 자리(사진 아래 컨트롤을 덮음)이고 둘 중 하나만 열린다. 위 줄은 Reset(지금 탭만) · 탭 · Done. Crop 탭: 비율 칩(Original·Free·1:1·4:5·3:4·9:16·16:9), 90° 회전(상자도 함께 돌고 짝이 없는 비율은 Free), 뒤집기, Straighten 슬라이더(0.5° 안은 0, 두 번 탭하면 0). 사진 위 `CropOverlay`: 바깥은 50% 어둡게, 네 모서리 L 표시, 모서리·변 손잡이(44pt), 안을 끌면 이동, 끄는 동안만 3분할 격자. 비율이 있으면 모양을 지킨다(`dragged`). 자르는 동안 사진은 캔버스 전체로 보이고(`shownGeometry`), 상자가 끌기를 가져가므로 비교선·넘기기·누르고 있기는 쉰다. Adjust 탭: 맨 앞 Auto, 항목마다 아이콘(바뀐 만큼 링이 참), 고른 항목의 슬라이더 하나와 숫자(−100~100), 두 번 탭하면 그 항목만 0.
+- **틀이 보이지 않을 때**: Light 패널·누끼·레이어(Selected/Background)가 열려 있으면 사진은 틀 없이 보인다(그 위의 표시·손잡이가 원본 좌표라서). 저장은 언제나 틀대로. 비교(분할선·누르고 있기)의 "전" 그림도 같은 틀로 만든다(`framedOriginal`, 틀마다 한 번).
+- **영상**: 미리보기 합성은 작은 캔버스에 같은 틀을 걸고 `renderSize`를 틀 크기로 한다(틀 키가 합성 키에 들어가 틀이 바뀔 때만 다시 만든다). 조정 값은 `VideoPicture` 상자를 프레임마다 읽어 슬라이더를 움직여도 합성을 새로 만들지 않는다(블러와 같음). 저장(`Plan.framing`)은 프레임을 원본 방향대로 색·룩을 입힌 뒤 바로 세워(`VideoBlur.uprightFrame`) 틀을 걸고 마감하고 크기를 바꾸며, 트랙 회전 없이(`writtenTransform` = 항등) 틀 크기로 쓴다. 크기 옵션은 틀 크기에서 줄인다. 틀 없는 영상의 마감(비네트·그레인·선명도)은 크기 조절 뒤 프레임에 건다.
+- **Auto**(`autoAdjust`): 사진은 작은 썸네일, 영상은 `ToneMeasure.movie`의 통계(`ToneMatch.Stats`)로 `PictureAdjust.automatic`: 노출은 중간 회색(log2 0.18)까지 절반, ±1스톱, 하이라이트가 흰색을 넘지 않게. 흰색이 파랗게 읽히면 따뜻하게·초록이면 마젠타(믿을 만한 만큼, ±0.5). 하이라이트가 0.6 아래면 대비를 조금. 다른 슬라이더는 그대로. 못 읽으면 "Auto could not read this picture."
+- **PRO**: 두 버튼 모두 `proTool(.crop/.adjust)`(무료는 흐리고 한 줄 안내). 무료 한 장 저장이 이것 때문에만 막히면 구매 화면 한 줄이 "crop and adjustments"이고 Save Without PRO Effects는 이것도 뺀다.
 
 ## Filter Market (2026-11-20, 전체 설계: [community.md](community.md))
 

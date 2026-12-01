@@ -129,12 +129,16 @@ enum VideoFilter {
                                    preCorrection: (@Sendable (CIImage) -> CIImage)? = nil,
                                    match: ToneMatch.Adjustment? = nil,
                                    split: SplitPosition? = nil,
-                                   blur: VideoBlur? = nil) async throws -> AVVideoComposition {
+                                   blur: VideoBlur? = nil,
+                                   picture: VideoPicture? = nil, framing: PictureGeometry? = nil) async throws -> AVVideoComposition {
         let asset = AVURLAsset(url: url)
         let info = try await previewInfo(url)
         let scale = min(1, previewSide / max(info.size.width, info.size.height))
         let canvas = CGRect(x: 0, y: 0, width: (info.size.width * scale).rounded(), height: (info.size.height * scale).rounded())
         let grade = try look.cube.map { try grader($0, intensity: intensity, usesFaces: usesFaces) }
+        // A framed movie is drawn at its framed size (the box is a share of the picture, so the small canvas takes it alike).
+        let framing = framing.flatMap { $0.isIdentity ? nil : $0 }
+        let shown = framing.map { CGRect(origin: .zero, size: $0.outputSize(canvas.size, even: true)) } ?? canvas
         var sourceColor: SourceColor?
         if let track = try await mainVideoTrack(asset), let description = try await track.load(.formatDescriptions).first {
             sourceColor = SourceColor(description)
@@ -153,8 +157,10 @@ enum VideoFilter {
             let before = match?.apply(to: converted) ?? converted
             var result = before
             let blurred = blur.map { $0.layers.map { !$0.isEmpty } ?? false } ?? false
-            if grade != nil || blurred {
-                var graded = grade?(before, request.compositionTime.seconds) ?? before
+            let adjust = picture?.adjust ?? PictureAdjust()
+            if grade != nil || blurred || !adjust.tonesAreEmpty {
+                let toned = adjust.tone(before)
+                var graded = grade?(toned, request.compositionTime.seconds) ?? toned
                 if blurred, let blur { graded = blur.apply(to: graded, canvas: canvas) }
                 result = split?.isOn == true
                     ? SplitCompare.composite(original: before, graded: graded, fraction: split?.fraction ?? 0.5, extent: canvas)
@@ -163,9 +169,11 @@ enum VideoFilter {
             #if DEBUG
             FilterBench.countPreviewFrame()
             #endif
-            return AVCIImageFilteringResult(resultImage: result.cropped(to: canvas), ciContext: nil)
+            let framed = framing.map { $0.apply(to: result.cropped(to: canvas), even: true) } ?? result.cropped(to: canvas)
+            let finished = adjust.finish(framed, time: request.compositionTime.seconds)
+            return AVCIImageFilteringResult(resultImage: finished.cropped(to: shown), ciContext: nil)
         }
-        composition.renderSize = canvas.size
+        composition.renderSize = shown.size
         // An HDR source keeps its own tags; declaring Rec.709 over HLG or PQ frames would show the preview blown out or flat.
         // With a Log conversion every source keeps them, so its frames are not changed on the way in (see `storedSpace`).
         let tags = previewTags(isHDR: sourceColor?.isHDR ?? false, keepsSource: storedSpace != nil,
@@ -236,6 +244,7 @@ enum VideoFilter {
                        settings: ExportSettings = ExportSettings(), preCorrection: (@Sendable (CIImage) -> CIImage)? = nil,
                        match: ToneMatch.Adjustment? = nil,
                        blur: LayerBlur? = nil,
+                       picture: PictureEdit? = nil,
                        outputMetadata: (@Sendable ([AVMetadataItem]) -> [AVMetadataItem])? = nil, forceReencode: Bool = false, inFlight: Int = framesInFlight,
                        progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Exported {
         if let look, look.isPhotoOnly { throw ExportError.photoOnlyLook(look.name) }
@@ -245,7 +254,10 @@ enum VideoFilter {
         // A colour match that changes nothing (the movie already is the target) leaves the picture alone.
         let matches = match.map { !$0.isIdentity } ?? false
         let movieBlur = blur.flatMap { $0.isEmpty ? nil : $0.forVideo }
-        if cube == nil, conversion == nil, preCorrection == nil, !matches, movieBlur == nil, !settings.changesVideo, !forceReencode {
+        // The framing and the adjustments (2026-12-01): the tones before the look, the rest on the framed frame (`FrameLoop`).
+        let picture = picture.flatMap { $0.isEmpty ? nil : $0 }
+        let tones = picture.flatMap { $0.adjust.tonesAreEmpty ? nil : $0.adjust }
+        if cube == nil, conversion == nil, preCorrection == nil, !matches, movieBlur == nil, picture == nil, !settings.changesVideo, !forceReencode {
             guard FileManager.default.fileExists(atPath: source.path) else { throw CocoaError(.fileNoSuchFile) }
             let facts = await originalFacts(source, started: started)
             return Exported(url: source, isOriginal: true, warnings: [], facts: facts)
@@ -253,7 +265,7 @@ enum VideoFilter {
 
         let asset = AVURLAsset(url: source)
         // A converted Log picture is Rec.709 SDR: it is written and tagged as that, not with the source's Log tags.
-        let plan = try await Plan.make(asset: asset, settings: settings, convertsToRec709: conversion != nil)
+        let plan = try await Plan.make(asset: asset, settings: settings, convertsToRec709: conversion != nil, picture: picture)
         try ExportFiles.requireRoom(forBytes: plan.estimatedBytes)
         let failures = GradeFailures()
         let lookGrade = try cube.map { try grader($0, intensity: intensity, usesFaces: usesFaces, failures: failures) }
@@ -261,14 +273,15 @@ enum VideoFilter {
         let matte = PersonMatte(quality: .balanced)
         // The export's frames lie as the file stores them; they are drawn on as they are seen, as the preview's are.
         let turn = plan.transform
-        if lookGrade != nil || conversion != nil || preCorrection != nil || matches || movieBlur != nil {
+        if lookGrade != nil || conversion != nil || preCorrection != nil || matches || movieBlur != nil || tones != nil {
             // The order: colour reference, Log conversion, colour match, look. The match is one fixed gain for the whole movie.
             grade = { image, time in
                 VideoBlur.upright(image, turned: turn) { frame in
                     let corrected = preCorrection?(frame) ?? frame
                     let converted = conversion?.apply(to: corrected) ?? corrected
                     let matched = match?.apply(to: converted) ?? converted
-                    let graded = lookGrade?(matched, time) ?? matched
+                    let toned = tones?.tone(matched) ?? matched
+                    let graded = lookGrade?(toned, time) ?? toned
                     guard let movieBlur else { return graded }
                     return VideoBlur.draw(movieBlur, on: graded, canvas: graded.extent, matte: matte)
                 }
@@ -301,7 +314,7 @@ enum VideoFilter {
     /// track in the plan was copied.
     static func exportFacts(of plan: Plan, output: URL, source: URL, started: Date, warnings: [String]) -> ExportFacts {
         ExportFacts(kind: .video, format: plan.color.codec == .h264 ? "H.264" : "HEVC", bitDepth: plan.color.isTenBit ? 10 : 8,
-                    isHDR: plan.color.isHDR, size: ExportFacts.uprightSize(plan.outputSize, transform: plan.transform), duration: plan.duration,
+                    isHDR: plan.color.isHDR, size: ExportFacts.uprightSize(plan.outputSize, transform: plan.writtenTransform), duration: plan.duration,
                     audioCopied: plan.others.contains { $0.mediaType == .audio }, isOriginal: false,
                     seconds: Date().timeIntervalSince(started), sourceBytes: ExportFacts.fileSize(source),
                     outputBytes: ExportFacts.fileSize(output), warnings: warnings)

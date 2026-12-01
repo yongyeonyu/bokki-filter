@@ -74,13 +74,15 @@ extension VideoFilter {
         var warnings: [String] = []
 
         // A picture that goes through as it is keeps the file's own colour tags: nothing is filled in or changed.
-        let passthrough = grade == nil && plan.size == plan.outputSize
+        let passthrough = grade == nil && plan.size == plan.outputSize && plan.drawsNothing
         let settings = videoSettingsLadder(plan, retag: !passthrough)
         let accepted = settings.first { writer.canApply(outputSettings: $0, forMediaType: .video) } ?? settings[settings.count - 1]
         let videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: accepted)
         videoIn.expectsMediaDataInRealTime = false
         // Through as it is, the source's own turn exactly; at a new size its move is set for that size.
-        videoIn.transform = plan.size == plan.outputSize ? plan.transform : resizedTransform(plan.transform, outputSize: plan.outputSize)
+        // A framed movie's frames are written upright: no turn at all.
+        videoIn.transform = plan.framing != nil ? .identity
+            : plan.size == plan.outputSize ? plan.transform : resizedTransform(plan.transform, outputSize: plan.outputSize)
         if plan.mediaTimeScale > 0 { videoIn.mediaTimeScale = plan.mediaTimeScale }
         videoIn.languageCode = plan.video.language
         videoIn.extendedLanguageTag = plan.video.languageTag

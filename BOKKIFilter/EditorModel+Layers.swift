@@ -116,9 +116,11 @@ extension EditorModel {
     func resetShownLayer() {
         if video != nil { light.blur = nil; return }
         guard let layer = shownLightLayer.effects else {
-            let layers = light.layers
+            let layers = light.layers, picture = light.picture
             light = .off
             light.layers = layers
+            // The framing and the adjustments have their own panel and Reset.
+            light.picture = picture
             return
         }
         light.setLayer(layer, .off)

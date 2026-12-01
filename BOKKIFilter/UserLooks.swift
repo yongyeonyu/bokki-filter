@@ -329,12 +329,13 @@ enum UserLooks {
     }
 
     static func light(forIdentifier id: String) -> LightEffects? {
-        isNamedCustom(id) ? lights[id]?.sanitized : nil
+        isNamedCustom(id) ? lights[id]?.sanitized.withoutPicture : nil
     }
 
     static func saveLight(_ light: LightEffects?, forIdentifier id: String) {
         guard isNamedCustom(id) else { return }
-        lights[id] = light?.sanitized
+        // A look never keeps a photo's framing or adjustments.
+        lights[id] = light?.sanitized.withoutPicture
     }
 
     // MARK: Finish kept with a custom look (UserFinish)
