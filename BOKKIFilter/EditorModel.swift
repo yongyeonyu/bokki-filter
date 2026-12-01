@@ -299,6 +299,12 @@ final class EditorModel {
     var showsCutout = false
     /// The tool in hand and the finger's marks in the cut-out sheet.
     let cutoutDesk = CutoutDesk()
+    /// Words, stickers, a drawing and a frame on the open photo, and the Decorate panel's state (`EditorModel+Decor`).
+    let decorDesk = DecorDesk()
+    var showsDecor = false
+    /// The collage maker is open (`CollageView`), and what it is making.
+    var showsCollage = false
+    let collageDesk = CollageDesk()
     /// The layer picked with the previews on the picture: the whole picture, or one of the two the Lasso separated. The look
     /// list, the strength slider and the light panel all change this one.
     var lightLayer = LightLayer.whole

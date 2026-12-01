@@ -19,12 +19,12 @@ extension EditorModel {
     /// Changes whenever there may be something new to keep.
     var autosaveKey: String {
         let busy = importProgress != nil || previewTask != nil
-        return "\(opened)|\(batchPosition)|\(selected)|\(strength)|\(usesFaces)|\(light.key)|\(activeCutout?.key ?? "-")|\(busy)|\(store.hasPro)"
+        return "\(opened)|\(batchPosition)|\(selected)|\(strength)|\(usesFaces)|\(light.key)|\(activeCutout?.key ?? "-")|\(decorDesk.revision)|\(busy)|\(store.hasPro)"
     }
 
     /// There are layers or light effects to lose.
     private func worthKeeping(_ edits: BatchEdits) -> Bool {
-        if activeCutout != nil || !light.isEmpty || !edits.common.light.isEmpty { return true }
+        if activeCutout != nil || !light.isEmpty || !edits.common.light.isEmpty || !decorDesk.decoration.isEmpty { return true }
         return edits.own.values.contains { $0.cutout != nil }
     }
 
@@ -170,7 +170,7 @@ extension EditorModel {
                            position: min(max(snapshot.position, 0), items.count - 1), lookID: state.lookID,
                            strength: state.strength, usesFaces: state.usesFaces, light: state.light,
                            recipe: state.recipe, cutout: cutout, rawBoost: state.rawBoost, auto: true,
-                           leftOut: snapshot.leftOut > 0 ? snapshot.leftOut : nil)
+                           leftOut: snapshot.leftOut > 0 ? snapshot.leftOut : nil, decor: state.decor)
     }
 
     /// Said once, until a later write works.

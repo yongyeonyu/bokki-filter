@@ -126,11 +126,19 @@ private struct LightPanelOver: ViewModifier {
     let model: EditorModel
 
     func body(content: Content) -> some View {
+        // The Decorate panel covers the same place in the same way.
+        let covered = model.showsLight || model.showsDecor
         content
-            .opacity(model.showsLight ? 0 : 1)
-            .allowsHitTesting(!model.showsLight)
-            .accessibilityHidden(model.showsLight)
-            .overlay { if model.showsLight, model.store.hasPro, model.photo != nil || model.video != nil { LightPanel(model: model) } }
+            .opacity(covered ? 0 : 1)
+            .allowsHitTesting(!covered)
+            .accessibilityHidden(covered)
+            .overlay {
+                if model.showsLight, model.store.hasPro, model.photo != nil || model.video != nil {
+                    LightPanel(model: model)
+                } else if model.showsDecor, model.store.hasPro, model.canDecorate {
+                    DecorPanel(model: model)
+                }
+            }
     }
 }
 

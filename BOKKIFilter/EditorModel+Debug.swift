@@ -112,6 +112,7 @@ extension EditorModel {
             message = nil
         }
         if arguments.contains("-BokkiDemoCustom") { selected = CameraLUTRecipe.customIdentifier }
+        await openDebugDecorations(value: value)
         // A light effect on the open photo (the date stamp), for the purchase screen's "Save Without PRO Effects". Without PRO a
         // new picture lets its light go once it is on screen (`startNewWork`), so the stamp goes on a moment after that, the way
         // a photo looks that had it when the trial ended.

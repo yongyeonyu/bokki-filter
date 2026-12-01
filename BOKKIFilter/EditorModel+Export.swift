@@ -339,6 +339,7 @@ extension EditorModel {
         options.watermarked = watermarked
         options.light = light
         options.cutout = cutout
+        options.decor = decorForSave
         if let video {
             // The look on a movie takes real time; the phone stays awake for it.
             run.beginLong(title: "Filtering video", subtitle: look.name)

@@ -52,3 +52,9 @@
 | 2026-11-28 | (대표 선택) 조정한 가져온 큐브는 PRO. RAW를 바꿔 Original로 저장하면 화면대로 현상한 사진. 마켓 차단 해제 화면은 나중에 |
 | 2026-11-29 | (대표 선택) 무료 사용자가 빛 효과·누끼·색 기준표 보정 때문에 막힌 한 장(무료 룩)을 저장하면, 구매 화면에 그 이유 한 줄("The … on this photo is/are part of PRO.")과 "Save Without PRO Effects" 버튼(`bokki.filter.paywall.withoutpro`): 누르면 그 효과를 뺀 사진을 워터마크로 저장. 화면의 편집은 그대로 |
 | 2026-11-30 | (대표 승인 "알고리즘 적용해도 된다") 색 표 둘인 룩: `.cube`의 `#BOKKI_BACK` 줄을 배경용 표로 읽고, 사진을 자동으로 나눠(Vision 피사체 → 없으면 초점+어두움) 사람과 배경에 따로 건다. 새 컨트롤 없음 |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) 이름 아래 도구 줄 "Decorate" 버튼(글자 아이콘, `bokki.filter.decorate`, PRO, 사진 한 장일 때만): 빛 효과 패널 자리에 Decorate 패널(Reset · Text/Stickers/Draw/Frame 탭 · Done, `bokki.filter.decor.*`) |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Text 탭: Add Text 버튼, 글자 입력 칸, 글꼴 칩 5개(Classic·Serif·Typewriter·Marker·Script), 스타일 칩 4개(Plain·Shadow·Outline·Label), 색 10개. 사진 위 글자는 끌어 옮기고, 두 손가락·모서리 핸들로 크기·회전, X로 삭제, 다시 누르면 편집 |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Stickers 탭: 직접 그린 벡터 스티커 12개 격자와 고른 스티커의 색 10개. 글자와 같은 손동작·핸들 |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Draw 탭: 붓 칩 3개(Pen·Highlighter·Neon), 색 10개, Size 슬라이더, Undo 버튼. 이 탭에서만 사진 위 손가락이 그림 |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Frame 탭: None·White·Polaroid·Film·Shot info 타일 5개. Shot info는 EXIF(기종·렌즈·초점거리·조리개·셔터·ISO·날짜)를 카드에 씀, 없으면 날짜 |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) 사진 고르기 메뉴에 "Collage"(`bokki.filter.collage`, PRO): 2–9장 고르기 → 전체 화면 콜라주(Cancel·Save, Reset · Layout/Look/Style 탭). Layout: 장수마다 템플릿 4개 + Freestyle, 비율 칩 1:1·4:5·3:4·9:16·3:2. Look: 칸을 누르고 룩 칩, "Use This Look for All". Style: Spacing·Corners 슬라이더, 배경색 10개. 칸 안 끌기·두 손가락 확대, 누르고 끌어 자리 바꾸기, Freestyle은 끌기·크기·회전. Save는 사진 앱에 한 장 |

@@ -1,6 +1,6 @@
 # BOKKI Filter 구조
 
-코드를 고치기 전에 읽는 설계 요약입니다(2026-11-30 갱신). 바꿀 때 이 문서도 같이 고칩니다.
+코드를 고치기 전에 읽는 설계 요약입니다(2026-12-01 갱신). 바꿀 때 이 문서도 같이 고칩니다.
 
 ## 화면과 상태
 
@@ -201,6 +201,15 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 - 사진첩에서 고른 사진은 메인 액터 밖에서 파일로 씁니다(`fetchPicked`). Files 복사에서 못 읽은 파일은 개수와 첫 이유로 알립니다(`copyIntoAppReporting`, `skippedText`). Files·샘플 복사(`copiedIntoApp`)는 취소되면 파일 사이에서 멈추고 만든 복사본을 지웁니다.
 - 영상: 차트 찾기는 열린 영상의 첫 장면(이미 디코드된 `photo.preview`)을 씁니다(`ChartReference.fit(frame:ofVideoAt:)`). 첫 장면 만들기는 정적 `CIContext` 하나(`posterContext`). 미리보기 합성은 룩·강도마다 새로 만들지만, 크기·길이는 파일과 수정 날짜로 한 번만 읽습니다(`VideoFilter.previewInfo`). 사진첩 영상 진행률은 1% 단위로만 메인에 알립니다(`ProgressStep`).
 
+
+## 꾸미기·콜라주 (2026-12-01, `Decoration`, `DecorRenderer`, `EditorModel+Decor`, `Collage`, `EditorModel+Collage`)
+
+- **꾸미기 값**: `Decoration`(Codable) = 글자·스티커(`DecorItem`: 가운데 0~1 사진 좌표, 크기 = 사진 짧은 변의 몫, 회전 라디안, 색), 낙서(`DoodleStroke`: 붓 Pen·Highlighter·Neon, 굵기 = 짧은 변의 몫, 점 0~1), 프레임(`FrameStyle`: White·Polaroid·Film·Shot info). 모든 값이 사진 기준 몫이라 화면의 작은 사진과 저장 파일에서 같은 자리·같은 크기다. 프레임을 켜고 꺼도 글자 자리는 그대로(사진 좌표). 파일에서 읽은 값은 `sanitized`로 범위를 자른다.
+- **프레임**: `FrameLayout.make`가 사진 크기는 그대로 두고 둘레 여백(짧은 변의 몫, `FrameStyle.margins`)을 더한 캔버스를 만든다(원본 화질 그대로, 저장 크기가 늘어남). Shot info는 `ShotInfo.read`가 날짜 도장과 같은 EXIF 속성(`SourceInfo.properties`, 날짜는 `stampDate`)에서 기종(제조사 중복 제거)·렌즈·초점거리(35mm 환산 우선)·조리개·셔터·ISO를 읽어 카드에 쓴다. 정보가 없으면 "BOKKI Filter"와 날짜.
+- **그리기 하나**: `DecorRenderer`는 Core Graphics·Core Text만 쓴다(UIKit 없음, 엔진 액터 안에서도 돈다). `overlay`가 사진 자리만 비운 투명 그림(프레임 카드 → 낙서(사진 안으로 잘림) → 글자·스티커)을 픽셀 단위로 그린다. 화면(`DecoratedPicture`)은 같은 함수를 화면 픽셀 크기로 불러 사진 위에 얹고, 저장(`FilterEngine.exportWithFacts(decor:)`)은 룩·빛 효과·누끼 뒤, 크기 조절·워터마크 앞에서 `DecorRenderer.applied`로 사진을 캔버스에 놓고 같은 그림을 얹는다(3,600만 화소가 넘으면 그림만 작게 그려 키움). 꾸미기가 있으면 원본 파일을 그대로 돌려주지 않는다.
+- **상태와 화면**: `EditorModel.decorDesk`(`DecorDesk`, `@MainActor @Observable`)가 꾸미기·탭·고른 항목·붓을 들고, `showsDecor`가 패널을 연다. 이름 아래 도구 줄의 글자 아이콘(`bokki.filter.decorate`, `ProTool.decorate`, PRO)은 사진 한 장일 때만(`canDecorate`: 일괄·영상 아님). `DecorPanel`은 Light 패널 자리(`EditorView`의 덮개)에 Reset · Text/Stickers/Draw/Frame · Done. 패널이 열려 있거나 꾸미기가 있으면 `PictureSurface`가 `DecoratedPicture`를 그리고 비교선은 없다(누르고 있으면 원본). 패널이 열려 있는 동안 사진의 누르기 비교와 넘기기는 꺼진다. 손동작: 끌기(옮기기), 두 손가락(크기·회전, 고른 항목), 오른쪽 아래 핸들(크기·회전, `DecorGeometry.handleChange`), 왼쪽 위 X(삭제), 누르기(고르고 맨 앞으로, 고른 글자를 다시 누르면 입력). Draw 탭에서만 손가락이 그린다. 빈 글자는 키보드가 닫힐 때 지운다.
+- **저장·프로젝트**: 한 장 저장만 `BatchExport.ItemOptions.decor`(`decorForSave`: PRO일 때만)를 쓴다. 프로젝트·자동 프로젝트는 `ProjectFile.decor`에 담는다(옛 프로젝트는 없음). 새 작업(`startNewWork`)·닫기는 꾸미기를 비운다. 마켓·즐겨찾기·일괄·영상에는 없다.
+- **콜라주**: 사진 고르기 메뉴의 "Collage"(`ProTool.collage`) → `CollageView`(전체 화면). `CollageDesk`(모델 위)가 사진(`engine.load`)·칸마다 룩·`Collage` 값을 든다. 템플릿은 `CollageTemplate.templates(for:)`(장수마다 4개, 0~1 칸), 칸 픽셀은 `CollageLayout.cellRects`(칸 사이와 가장자리 간격이 같음), 사진은 칸을 채우고(`imageRect`, 확대 1~3, 남는 폭 안에서 이동) 둥근 모서리로 자른다. Freestyle은 `CollagePiece`(가운데·폭·회전)에 흰 테두리와 그림자. 화면과 저장 모두 `CollageRenderer.render`. 저장은 긴 변 4096px 캔버스에, 사진마다 칸이 필요로 하는 만큼만(`photoLongEdges`) 원본에서 다시 그려(`collageSource`) HEIC(안 되면 JPEG)로 사진 앱에 넣는다. 열리지 않은 사진은 개수와 함께 알린다(`collageNote`).
 
 ## RAW(DNG) 현상
 

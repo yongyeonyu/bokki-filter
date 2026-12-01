@@ -40,6 +40,8 @@ struct ProjectFile: Codable, Equatable, Sendable {
     var auto: Bool?
     /// How many items past `itemLimit` were not kept when it was written; nil when none were, and in older projects.
     var leftOut: Int?
+    /// Words, stickers, a drawing and a frame on a single photo; nil when there are none, and in older projects.
+    var decor: Decoration?
 }
 
 /// One batch photo's own choice. Its mask is a picture in the project's folder.

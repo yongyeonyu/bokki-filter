@@ -422,6 +422,8 @@ enum BatchExport {
         var light = LightEffects.off
         /// The layers of this photo (`BatchItem.own` in a batch).
         var cutout: Cutout?
+        /// Words, stickers, a drawing and a frame (a single photo only).
+        var decor: Decoration?
 
         mutating func take(_ own: BatchOwn) {
             look = own.look; intensity = own.intensity; usesFaces = own.usesFaces; light = own.light; cutout = own.cutout
@@ -486,7 +488,7 @@ enum BatchExport {
                                                   match: match,
                                                   watermark: options.watermarked
                                                     ? Watermark.spec(lookName: options.look.name, properties: photo.info.properties) : nil,
-                                                  light: options.light, cutout: options.cutout)
+                                                  light: options.light, cutout: options.cutout, decor: options.decor)
                 if Task.isCancelled {
                     ExportFiles.discard(made.url)
                     throw CancellationError()
