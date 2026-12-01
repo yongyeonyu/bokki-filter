@@ -63,6 +63,8 @@ struct EditorToolbar: View {
                     .accessibilityIdentifier("bokki.filter.choose.files")
                 Button { model.showsAlbumPicker = true } label: { Label("Album or day", systemImage: "rectangle.stack") }
                     .accessibilityIdentifier("bokki.filter.choose.album")
+                Button { model.startCollage() } label: { Label("Collage", systemImage: "square.grid.2x2") }
+                    .accessibilityIdentifier("bokki.filter.collage")
             } label: {
                 Image(systemName: "photo")
                     .font(.system(size: 19))

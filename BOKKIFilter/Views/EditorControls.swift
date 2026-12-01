@@ -256,6 +256,21 @@ struct LookSign: View {
                 LayerThumbnails(model: model, rowSide: 30)
                     .padding(.horizontal, 6)
             }
+            // Words, stickers, a drawing and a frame (one photo at a time).
+            if model.canDecorate {
+                Button { if model.proTool(.decorate) { model.openDecor() } } label: {
+                    Image(systemName: "textformat")
+                        .font(.system(size: 17))
+                        .foregroundStyle(model.decorDesk.decoration.isEmpty ? Style.ink : Style.rose)
+                        .frame(minWidth: width, minHeight: 28)
+                        .contentShape(MinimumHitShape())
+                }
+                .hoverEffect(.highlight)
+                .opacity(locked ? 0.35 : 1)
+                .accessibilityLabel("Decorate")
+                .accessibilityHint(locked ? "Part of PRO" : "Text, stickers, drawing and frames")
+                .accessibilityIdentifier("bokki.filter.decorate")
+            }
             if wholeLayer, selectedLook != nil, selectedLook?.id != plainLook.id {
                 let kept = model.selectedFavorite != nil
                 Button { model.toggleFavorite() } label: {

@@ -33,6 +33,7 @@ extension EditorModel {
     func startNewWork() {
         forgetPhotoEdits()
         autosave = nil
+        decorDesk.reset()
         if !store.hasPro { clearLockedLight() }
     }
 
@@ -54,6 +55,8 @@ extension EditorModel {
         }
         showsLight = false
         showsCutout = false
+        showsDecor = false
+        showsCollage = false
         tuning = nil
         if usesColorReference, activeReference != nil { usesColorReference = false; referenceChanged() }
     }

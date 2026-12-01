@@ -40,7 +40,9 @@ struct PictureSurface: View {
     private static let grabHold: TimeInterval = 0.5
 
     var body: some View {
-        let showsSplit = !model.comparing && (model.player != nil || model.original != nil)
+        // A photo with words, stickers, a drawing or a frame (or the Decorate panel open) is drawn with them, and has no split line.
+        let decorates = !model.comparing && model.canDecorate && (model.showsDecor || !model.decorDesk.decoration.isEmpty)
+        let showsSplit = !decorates && !model.comparing && (model.player != nil || model.original != nil)
         let shown = model.comparing ? model.original : (model.graded ?? model.original)
         GeometryReader { proxy in
             let rect = fitted(in: proxy.size)
@@ -49,6 +51,8 @@ struct PictureSurface: View {
                     VideoSurface(player: player, firstFrame: model.firstFrame).allowsHitTesting(false)
                         .modifier(pictureAccessibility)
                         .accessibilityIdentifier("bokki.filter.picture")
+                } else if decorates, let shown {
+                    DecoratedPicture(model: model, image: shown, bounds: proxy.size)
                 } else if showsSplit, let original = model.original {
                     splitPhoto(original: original, graded: model.graded ?? original, rect: rect)
                 } else if let shown {
@@ -134,11 +138,13 @@ struct PictureSurface: View {
         // A touch alone changes nothing: the press is reported at once, the comparison waits for a real hold.
         .onLongPressGesture(minimumDuration: 0.12, perform: {}, onPressingChanged: { pressing in
             // While a light is being placed, a finger on the picture moves it and does not show the original.
-            model.pressChanged(pressing && model.lightPoint == nil)
+            model.pressChanged(pressing && model.lightPoint == nil && !model.showsDecor)
         })
         .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
             // A touch that took the split line is the line's.
             if let touched = grabbedAt, Date().timeIntervalSince(touched) < Self.grabHold { return }
+            // While decorating, a finger moves, sizes or draws; it does not turn the page.
+            if model.showsDecor { return }
             guard abs(value.translation.width) > abs(value.translation.height) else { return }
             stepSideways(value.translation.width < 0 ? 1 : -1)
         })

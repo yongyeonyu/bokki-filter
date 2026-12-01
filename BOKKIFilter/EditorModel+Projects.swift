@@ -70,7 +70,7 @@ extension EditorModel {
                                                position: Projects.mappedPosition(position, kept: keptFlags) ?? 0,
                                                lookID: state.lookID, strength: state.strength, usesFaces: state.usesFaces,
                                                light: state.light, recipe: state.recipe, cutout: cutout,
-                                               rawBoost: state.rawBoost, leftOut: left > 0 ? left : nil), id: id)
+                                               rawBoost: state.rawBoost, leftOut: left > 0 ? left : nil, decor: state.decor), id: id)
                 self.projects = Projects.list()
                 self.showStatus("Project saved")
                 let notes = [skipped > 0 ? Self.skippedText(count: skipped, reason: firstError.map(Self.keepFailureText)) : nil,
@@ -118,7 +118,7 @@ extension EditorModel {
                            cutout: cutout, mask: cutout == nil ? nil : mask)
     }
 
-    struct ProjectState: Sendable { var lookID: String; var strength: Double; var usesFaces: Bool; var light: LightEffects; var recipe: CameraLUTRecipe?; var rawBoost: Float? }
+    struct ProjectState: Sendable { var lookID: String; var strength: Double; var usesFaces: Bool; var light: LightEffects; var recipe: CameraLUTRecipe?; var rawBoost: Float?; var decor: Decoration? }
 
     func currentProjectState() -> ProjectState {
         // A batch keeps what its items share; a photo with its own choice carries that on its item.
@@ -126,7 +126,8 @@ extension EditorModel {
         let look = looks.first { $0.id == choice.lookID }
         return ProjectState(lookID: choice.lookID, strength: choice.strength, usesFaces: choice.usesFaces, light: choice.light,
                      recipe: look.flatMap { isColorEditable($0) ? CameraLUTRecipe.recipe(forIdentifier: $0.id) : nil },
-                     rawBoost: photo?.rawDevelop?.boostAmount)
+                     rawBoost: photo?.rawDevelop?.boostAmount,
+                     decor: canDecorate && !decorDesk.decoration.isEmpty ? decorDesk.decoration : nil)
     }
 
     /// What is open, as things to keep: the batch's items, or the one open item.
@@ -336,6 +337,8 @@ extension EditorModel {
         }
         let position = openID.map { target in batch.firstIndex { $0.id == target } ?? 0 } ?? file.position
         if position != batchPosition, batch.indices.contains(position) { stepItem(position - batchPosition) }
+        // Words, stickers, a drawing and a frame come back on a single photo.
+        if let decor = file.decor, canDecorate { decorDesk.reset(); decorDesk.decoration = decor.sanitized }
         // The chosen part comes back with its looks (a photo only).
         if let saved = file.cutout, batch.count <= 1, video == nil {
             if let partMask = partMask ?? id.flatMap({ Projects.maskImage(in: $0) }) {

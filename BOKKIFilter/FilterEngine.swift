@@ -554,7 +554,7 @@ actor FilterEngine {
     func exportWithFacts(_ photo: Photo, look: FilterLook, intensity: Double = 1, usesFaces: Bool = true, maxLongEdge: Int? = nil,
                          preCorrection: PreCorrection? = nil, reference: ActiveColorReference? = nil,
                          match: ToneMatch.Adjustment? = nil, watermark: Watermark.Spec? = nil,
-                         light: LightEffects = .off, cutout: Cutout? = nil) throws -> PhotoExport {
+                         light: LightEffects = .off, cutout: Cutout? = nil, decor: Decoration? = nil) throws -> PhotoExport {
         let started = Date()
         let info = photo.info
         let long = max(photo.source.extent.width, photo.source.extent.height)
@@ -564,7 +564,8 @@ actor FilterEngine {
         let data: Data
         var facts: ExportFacts
         let matches = match.map { !$0.isIdentity } ?? false
-        if isOriginal, Self.keepsRawFile(photo.rawDevelop), preCorrection == nil, !matches, !resizes, watermark == nil, light.isEmpty {
+        if isOriginal, Self.keepsRawFile(photo.rawDevelop), preCorrection == nil, !matches, !resizes, watermark == nil, light.isEmpty,
+           decor == nil {
             data = info.data
             url = try ExportFiles.makeURL(look: look.name, extension: Self.originalExtension(for: info))
             facts = ExportFacts(kind: .photo, format: ExportFacts.photoName(info.format), bitDepth: info.bitDepth > 0 ? info.bitDepth : 8,
@@ -577,7 +578,10 @@ actor FilterEngine {
             let base = info.hasAlpha ? Self.flattenedOnWhite(developed) : developed
             let graded = try graded(base, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
                                     preCorrection: preCorrection, match: match, light: light, cutout: cutout, mustDivide: true)
-            let resized = Self.resized(graded.cropped(to: developed.extent), maxLongEdge: maxLongEdge)
+            var whole = graded.cropped(to: developed.extent)
+            // Words, stickers, a drawing and a frame, drawn at the photo's own size (`DecorRenderer`), before any resize.
+            if let decor { whole = DecorRenderer.applied(decor, to: whole, info: ShotInfo.read(info.properties, date: info.stampDate)) }
+            let resized = Self.resized(whole, maxLongEdge: maxLongEdge)
             // The mark goes on after the size is final, so it is the same share of every picture.
             // It keeps clear of a date stamp (same short-side share, so the box is found on the final size).
             let stamp = light.stampBox(canvas: resized.extent, date: info.stampDate)
