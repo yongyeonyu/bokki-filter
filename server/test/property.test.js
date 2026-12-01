@@ -1015,18 +1015,21 @@ const MUTATIONS = [
   { name: "query string added", apply: (c) => { c.send.path = `${c.send.path}?x=1`; } },
 ];
 
-// attest.js reads the signature's DER without checking its tags: the SEQUENCE tag and both INTEGER tags can be any byte and
-// the signature still verifies. Only the encoding changes (the signed data and the counter are untouched, so nothing can be
-// replayed); the fix is in attest.js's DER reader, outside this file.
-test("signatures: a signature whose DER tags are changed is refused", { todo: "attest.js rawSignature/element ignore the DER tags" }, async () => {
+// The signature's DER is a SEQUENCE of two INTEGERs: any other tag byte is refused (attest.js rawSignature).
+test("signatures: a signature whose DER tags are changed is refused", async () => {
   const { checkAssertion } = await import("../src/attest.js");
   const key = KEYS[0];
   const spki = key.publicKey.export({ type: "spki", format: "der" }).toString("base64");
   const text = signedText({ method: "PUT", path: "/x", bodyHash: shaHex(""), tokenHash: shaHex("t"), time: 1 });
   const authData = Buffer.concat([sha(APP_ID), Buffer.from([0x40, 0, 0, 0, 1])]);
   const signature = createSign("SHA256").update(sha(authData, sha(text))).sign(key.privateKey);
-  signature[0] ^= 0x01;
-  await assert.rejects(checkAssertion({ APP_ID }, spki, encode({ signature, authenticatorData: authData }).toString("base64"), text));
+  for (const at of [0, 2, 4 + signature[3]]) {
+    const changed = Buffer.from(signature);
+    changed[at] ^= 0x01;
+    await assert.rejects(checkAssertion({ APP_ID }, spki, encode({ signature: changed, authenticatorData: authData }).toString("base64"), text));
+  }
+  // Bytes after the signature are not part of it either.
+  await assert.rejects(checkAssertion({ APP_ID }, spki, encode({ signature: Buffer.concat([signature, Buffer.from([0])]), authenticatorData: authData }).toString("base64"), text));
 });
 
 // MARK: Garbage in

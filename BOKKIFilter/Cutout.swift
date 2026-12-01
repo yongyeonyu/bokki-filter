@@ -392,6 +392,27 @@ enum VisionCutout {
         return output
     }
 
+    /// The box round the photo's most eye-catching thing (0...1, top left first), from Apple's objectness saliency; nil when
+    /// it finds none. The largest of its boxes, grown a little so the whole thing is inside.
+    static func salientBox(in image: CIImage) -> CGRect? {
+        let request = VNGenerateObjectnessBasedSaliencyImageRequest()
+        let handler = VNImageRequestHandler(ciImage: image, options: [:])
+        guard (try? handler.perform([request])) != nil,
+              let boxes = request.results?.first?.salientObjects?.map(\.boundingBox), !boxes.isEmpty else { return nil }
+        return topLeftBox(fromVision: boxes)
+    }
+
+    /// The largest Vision box (bottom left first) turned top left first, grown by 5 % of its size and kept on the picture.
+    static func topLeftBox(fromVision boxes: [CGRect]) -> CGRect? {
+        guard let largest = boxes.filter({ $0.width > 0 && $0.height > 0 }).max(by: { $0.width * $0.height < $1.width * $1.height }) else { return nil }
+        let flipped = CGRect(x: largest.minX, y: 1 - largest.maxY, width: largest.width, height: largest.height)
+        let grown = flipped.insetBy(dx: -flipped.width * 0.05, dy: -flipped.height * 0.05)
+        return grown.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+    }
+
+    /// The middle of the picture, when nothing stands out.
+    static let middleBox = CGRect(x: 0.2, y: 0.2, width: 0.6, height: 0.6)
+
     /// Which instance is under `point` (0...1, top left first); 0 is the background.
     private static func instance(at point: CGPoint, in found: VNInstanceMaskObservation) -> Int? {
         let buffer = found.instanceMask

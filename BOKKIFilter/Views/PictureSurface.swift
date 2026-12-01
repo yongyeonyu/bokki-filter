@@ -91,41 +91,41 @@ struct PictureSurface: View {
                 if !model.showsEditor, model.importProgress == nil, !model.projects.isEmpty {
                     RecentProjects(model: model)
                 } else if model.showsEditor {
-                    Button { model.projectName = ""; model.namingProject = true } label: {
-                        Image(systemName: "folder.badge.plus")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 30, height: 30)
-                            .background(Circle().fill(.black.opacity(0.45)))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
+                    // Close sits beside Save project, away from the layer previews on the right (2026-12-01).
+                    HStack(spacing: 0) {
+                        Button { model.projectName = ""; model.namingProject = true } label: {
+                            Image(systemName: "folder.badge.plus")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 30, height: 30)
+                                .background(Circle().fill(.black.opacity(0.45)))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .disabled(!model.canSaveProject)
+                        .accessibilityLabel("Save project")
+                        .accessibilityIdentifier("bokki.filter.project.save")
+                        Button { model.closeAll() } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 30, height: 30)
+                                .background(Circle().fill(.black.opacity(0.45)))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .disabled(model.exporting)
+                        .accessibilityLabel("Close")
+                        .accessibilityIdentifier("bokki.filter.close")
                     }
-                    .disabled(!model.canSaveProject)
-                    .accessibilityLabel("Save project")
-                    .accessibilityIdentifier("bokki.filter.project.save")
                 }
             }
+            // The layers the Lasso separated sit in the tool row; on the picture (top right) only while the light panel covers
+            // that row.
             .overlay(alignment: .topTrailing) {
-                if model.showsEditor {
-                    Button { model.closeAll() } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 30, height: 30)
-                            .background(Circle().fill(.black.opacity(0.45)))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .disabled(model.exporting)
-                    .accessibilityLabel("Close")
-                    .accessibilityIdentifier("bokki.filter.close")
-                }
-            }
-            // The layers the Lasso separated, under the close button.
-            .overlay(alignment: .topTrailing) {
-                if model.showsEditor, model.video == nil, model.activeCutout != nil {
-                    LayerThumbnails(model: model, height: proxy.size.height - 52)
-                        .padding(.top, 48).padding(.trailing, 6)
+                if model.showsEditor, model.showsLight, model.video == nil, model.activeCutout != nil {
+                    LayerThumbnails(model: model, height: proxy.size.height - 12)
+                        .padding(.top, 6).padding(.trailing, 6)
                 }
             }
         }

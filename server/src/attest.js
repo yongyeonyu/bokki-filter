@@ -132,8 +132,11 @@ export function certificate(der) {
 
 /** WebCrypto takes r‖s, certificates and App Attest give DER. */
 function rawSignature(der, size) {
-  const parts = children(element(der).content);
-  if (parts.length !== 2) throw new Error("signature");
+  // A SEQUENCE of exactly two INTEGERs and nothing after it: any other tag is not a signature.
+  const outer = element(der);
+  if (outer.tag !== 0x30 || outer.end !== der.length) throw new Error("signature");
+  const parts = children(outer.content);
+  if (parts.length !== 2 || parts.some((part) => part.tag !== 0x02)) throw new Error("signature");
   return concat(...parts.map(({ content }) => {
     let n = content;
     while (n.length > size && n[0] === 0) n = n.subarray(1);

@@ -250,6 +250,12 @@ struct LookSign: View {
                 .accessibilityHint(locked ? "Part of PRO" : "")
                 .accessibilityIdentifier("bokki.filter.light")
             }
+            // The two layers, small, right of the light button: the picture stays clear (대표 2026-12-01).
+            // While the light panel covers this row, they are on the picture instead (one place at a time).
+            if model.video == nil, model.photo != nil, model.activeCutout != nil, !model.showsLight {
+                LayerThumbnails(model: model, rowSide: 30)
+                    .padding(.horizontal, 6)
+            }
             if wholeLayer, selectedLook != nil, selectedLook?.id != plainLook.id {
                 let kept = model.selectedFavorite != nil
                 Button { model.toggleFavorite() } label: {

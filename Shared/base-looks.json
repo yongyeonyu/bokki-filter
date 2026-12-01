@@ -185,7 +185,7 @@
    "id": "shotguide-dublin_green",
    "name": "Dublin",
    "country": "IE",
-   "pro": true
+   "pro": false
   },
   {
    "id": "shotguide-vienna_duotone",
@@ -233,7 +233,7 @@
    "id": "shotguide-amsterdam_cross",
    "name": "Amsterdam",
    "country": "NL",
-   "pro": true
+   "pro": false
   },
   {
    "id": "shotguide-dubai_cyber",

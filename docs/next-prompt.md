@@ -1,6 +1,6 @@
 # 다음 세션 프롬프트
 
-> 이 파일은 하나만 두고 덮어쓴다. 마지막 갱신: 2026-12-01. 아래 "붙여 넣을 프롬프트"를 새 대화에 그대로 붙이면 이어서 할 수 있다. 할 일 목록은 [todo.md](todo.md)에만 있고, 빌드별 변경은 [release.md](release.md) "TestFlight 기록"에 있다.
+> 이 파일은 하나만 두고 덮어쓴다. 마지막 갱신: 2026-12-02. 아래 "붙여 넣을 프롬프트"를 새 대화에 그대로 붙이면 이어서 할 수 있다. 할 일 목록은 [todo.md](todo.md)에만 있고, 빌드별 변경은 [release.md](release.md) "TestFlight 기록"에 있다.
 
 ## 붙여 넣을 프롬프트
 
@@ -35,7 +35,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 - 빌드 27~31은 손으로 확인하지 않았다. 시험 숫자는 [todo.md](todo.md) 5.1에만 적는다.
 
 **서버** (`https://market.bokkiyaw.com`)
-- 배포 34e2e350-a2da-40f3-9c9b-e074b1064235(2026-12-01, 서버 코드는 6df32398과 같음, 공개 목록 200). 그 앞 6df32398(2026-11-30, Sokcho를 PRO로 넣은 base-looks), 60a3a680(속성 테스트·리뷰 수정). D1 마이그레이션 0006까지, 비밀값 `AVATAR_KEY`·`ATTEST_KEY`. App Attest는 기록만(`ATTEST_REQUIRED=0`).
+- 배포 1a5d5a86-cf15-4527-8351-60ca8143176b(2026-12-02, 공개 목록 200): DER 서명 태그 검사, 프로필 사진 신고 수 다시 세기, Dublin·Amsterdam 무료(base-looks). 이 코드는 아직 커밋하지 않았다. 그 앞 34e2e350(2026-12-01, 6df32398과 같음). 그 앞 6df32398(2026-11-30, Sokcho를 PRO로 넣은 base-looks), 60a3a680(속성 테스트·리뷰 수정). D1 마이그레이션 0006까지, 비밀값 `AVATAR_KEY`·`ATTEST_KEY`. App Attest는 기록만(`ATTEST_REQUIRED=0`).
 - 공식 계정 `BOKKI`의 룩 3개(Busan·Incheon·Daegu). 토큰 파일 내용은 출력하지 않는다.
 - `ASC_*` 비밀값은 이름만 등록(값 미확인). Access·HTTPS는 동작, Rate limiting은 확인 못 함.
 

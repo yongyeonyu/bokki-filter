@@ -943,7 +943,7 @@ async function reportAvatar(request, env, id) {
   if (added.meta.changes) {
     // The same rule as a look: only reports from accounts a day old that accepted the terms count toward hiding.
     await env.DB.prepare(
-      `UPDATE accounts SET avatar_reports = avatar_reports + 1,
+      `UPDATE accounts SET avatar_reports = (SELECT COUNT(*) FROM avatar_reports WHERE owner_id = accounts.id),
          avatar_hidden = CASE WHEN avatar_hidden = 0 AND (SELECT COUNT(*) FROM avatar_reports r JOIN accounts x ON x.id = r.account_id
                                                    WHERE r.owner_id = accounts.id AND x.terms_at IS NOT NULL AND x.created_at <= r.created_at - ?1) >= ?2
                               THEN 1 ELSE avatar_hidden END

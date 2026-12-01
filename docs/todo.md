@@ -1,4 +1,4 @@
-# 액션 아이템과 검증 (2026-12-01 기준)
+# 액션 아이템과 검증 (2026-12-02 기준)
 
 > 이 저장소의 남은 일(액션 아이템)은 이 파일 하나에만 적는다: 대표가 할 일·결정, 코드, BOKKI CAM에 넘길 것, 실기기 검증, 테스트 현황. 다른 문서(next-prompt, release, architecture, community, idea)에는 할 일 목록을 두지 않고 여기로 링크한다. 끝낸 것은 지운다(기록은 git log). 실기기에서 확인한 항목은 결과(날짜·기기·빌드)를 커밋 메시지나 next-prompt에 남기고 여기서 지운다. 설계는 [architecture.md](architecture.md), 출시 절차는 [release.md](release.md), 다음 버전 아이디어는 [idea.md](idea.md). 엔진·카메라 앱의 남은 일은 BOKKI CAM 저장소의 `test.md`에만 있다.
 >
@@ -12,24 +12,19 @@
 - [ ] **실기기 검증**(아래 5.2): 1.0.1(28)은 2026-12-01 판매 중(READY_FOR_SALE). 28에 든 항목은 App Store 앱으로, "1.0.2(32)" 항목은 TestFlight 1.0.2(32)로 본다.
 - [ ] **홈페이지 App Store 링크**(1.0 판매 시작, 2026-11-25 확인): 제품 페이지의 "Coming to the App Store"를 App Store 링크로 바꾼다.
 
-## 2. 대표 결정이 필요한 것
+## 2. 대표 결정 (2026-12-02)
 
-- [ ] 단축어 "Apply Look": 구매 전이면 지금처럼 막을지, 워터마크로 허용할지(`IntentStore.allowsExport`).
-- [ ] 엔진에만 있고 앱에 안 보이는 룩 5개(Athens, Edinburgh, London, Marseille, Seville): 큐브 파일이 없는 수식 룩이고 고성능 기기 전용이다. 앱에 보일지, 마켓 기준 룩으로만 둘지 정해야 한다. `Shared/base-looks.json`에는 이미 있다.
-- [ ] 공유 미리보기 사진은 지금 열린 사진으로 만든다. 공유 시트에서 사진을 따로 고르게 할지 정해야 한다.
-- [ ] 계정을 지운 사람의 등록(승인) 필터를 다음 업데이트에서 뺄지, 이름 없이 둘지.
-- [ ] 개인정보 라벨: 나라는 사용자가 고르는 프로필 항목이라 Location으로 보지 않았다. 심사에서 물으면 Coarse Location을 추가할지.
-- [ ] 올가미로 빼기: 지금은 더하기만 되고, 빼려면 지우개를 쓴다.
-- [ ] 룩 뒤 축소 순서(1.1 후보, 1.0은 룩 먼저 그대로): 순서를 바꾸면 48MP에서 빨라지지만 픽셀이 달라진다. 실기기로 속도·화질을 잰 뒤 정한다.
+- [ ] 공유 미리보기 사진: 공유 시트에 사진을 따로 고르는 버튼을 더한다(대표 2026-12-02, approvals에 기록). market-items 세션에 넘김.
+- [ ] 계정을 지운 사람의 승인 필터: 대표가 새 이름을 지어 다음 업데이트에 넣는다(대표 2026-12-02). `community_pull.py`가 이름을 바꿔 넣을 수 있어야 한다.
+- 개인정보 라벨: 심사에서 물으면 그때 Coarse Location을 더한다(대표 2026-12-02). 지금은 그대로.
+- [ ] 룩 뒤 축소 순서: 아이폰 11 Pro로 속도·화질을 잰 뒤 정한다(대표 2026-12-02).
 
 ## 3. 코드
 
 **지금 할 것 (2026-11-30)**
-- [ ] **1.0.2 심사 제출**: TestFlight 1.0.2(32)(2026-12-01) 실기기 확인 뒤 대표가 정한다. "새로운 기능"·What to Test 문구가 아직 없다.
+- [ ] **1.0.2 심사 제출**: Meitu 무료 기능(병렬 세션 6개)까지 넣은 빌드로 낸다(대표 2026-12-02). "새로운 기능"·What to Test 문구는 그 빌드에 맞춰 쓴다.
 
 **속성 테스트 (2026-11-30)**
-- [ ] `attest.js`의 DER 읽기가 SEQUENCE·INTEGER 태그 바이트를 확인하지 않는다(서명·카운터는 그대로라 재사용은 안 된다). `server/test/property.test.js`의 todo 시험.
-- [ ] `reportAvatar`의 `avatar_reports + 1`이 좋아요와 같은 방식이라 경쟁 때 어긋날 수 있다(반례는 아직 없음).
 
 **strict concurrency (2026-11-24)**
 - [ ] 앱 대상에 `SWIFT_STRICT_CONCURRENCY: complete`를 켰다(경고만). 메인 액터 static·테스트용 static은 고쳤고, `PictureSurface`의 `loop`·`firstFrame`은 `nonisolated(unsafe)`로 고쳤다(경고 없음, 실기기 영상 반복 재생은 아직 안 봄). `LightPanel`의 슬라이더 `set`과 `VideoFilter.export`의 `sending` 클로저도 고쳤다. `FilterBench`(디버그 전용)도 고쳤다. 앱 쪽에 남은 경고는 `VideoFilter.previewComposition`의 `AVMutableVideoComposition`(iOS 26 지원 중단) 하나다: 새 `AVVideoComposition(applyingFiltersTo:)`는 만든 뒤 `renderSize`·색 태그를 바꿀 수 없어(`Configuration`에서 합성을 되돌려 받는 길이 없음) 작은 미리보기 크기와 HDR 태그를 못 준다. 맞는 대체가 생기면 바꾼다. `PictureSurface`는 UIKit 수명주기라 건드릴 때 실기기 영상 반복 재생을 같이 본다.
@@ -37,7 +32,7 @@
 **마켓 서버·앱 (설계: [community.md](community.md))**
 - [ ] **App Attest 켜기**(서버는 2026-11-25 배포, `ATTEST_REQUIRED=0`. 앱은 아직 출시 전. [community.md](community.md) "App Attest"): 순서대로 한다.
   - App ID `com.bokki.filter`의 App Attest는 2026-11-26에 켰다(대표 승인, 포털에서; API 조회로 확인). 예전 App Store 프로파일은 INVALID가 됐다. 1.0.1(22) 업로드 때 같은 이름 때문에 새 프로파일을 만들지 못해, 새 프로파일 이름에 날짜를 붙이게 고쳤다(`asc.py`). 예전 INVALID 프로파일은 지우지 않고 남겨 두었다.
-  - 새 버전 출시 → 관리 페이지의 증명 비율 확인 → 대표 결정으로 `ATTEST_REQUIRED=1`.
+  - 새 버전 출시 → 관리 페이지의 증명 비율 확인 → 대표 결정으로 `ATTEST_REQUIRED=1`(대표 2026-12-02: 비율을 보고 정한다).
 - [ ] **올리기 전 기기 내 민감 사진 검사**(`SensitiveContentAnalysis`, 심사 지침 1.2): 서명 권한(entitlement)을 더해야 하므로, TestFlight 서명에 주는 영향을 먼저 확인한다.
 - [ ] **필터 링크 공유**: `https://bokkiyaw.com/f/<id>` 유니버설 링크와 전후 사진 카드. 사이트 저장소와 도메인 연결 작업이 필요하다.
 - [ ] `Scripts/community_pull.py`와 "User filters" 그룹(`Resources/UserFilters.json`, 모두에게 무료, 국기 표시): 관리 페이지에서 Approved → 다음 업데이트 → Shipped로 가는 흐름의 앱 쪽.
@@ -57,12 +52,10 @@
   - `anAccountIsMadeOnceAndItsTokenGoesOnlyInTheHeader`: 요청이 2개(기본 증명기가 실기기에서 App Attest를 시도하는 것으로 보임). `theProfileChecksTheNicknameAndWaitsForTheAccount`: 폰에 남은 마켓 계정 때문으로 보임.
   - `StoreKitTests`: 기기 스토어 지역의 가격, 체험 시작에서 멈춤(확인 창으로 추정).
 - [ ] `StoreKitTests.askToBuyIsPendingNotAFailure`가 전체 실행에서 가끔 실패했다. 앞 시험의 구매가 남는 것으로 보고, 시험 시작 때 권한이 비기를 기다리게 했다(2026-11-25, 그 뒤 전체 3회 통과). 원인은 확인하지 못했으니 몇 번 더 통과하면 지운다.
-- [ ] 계측 테스트(`PhotoReviewPerfTests`, `EditorReviewPerfTests`)를 저장소에 둘지 정한다.
-- [ ] `VideoPreviewTests`가 옛 룩 id `shotguide-hong_kong_street`를 찾는다(엔진은 `shotguide-tokyo_street`로 바꿨다, BOKKI CAM test.md 3-1). 룩을 못 찾으면 시험이 제대로 돌지 않으니 새 id로 바꾼다.
-- [ ] (BOKKI CAM이 준비해 둔 것) RAW 현상 레시피(`RawDevelopRecipe`) 읽기·쓰기, `RawDevelopHandover.kind`로 DNG와 결과 구분, `stackBayerBurst`(여러 장 쌓기) 연결이 이 앱에 아직 없다. 쓸지는 대표 결정.
+- [ ] (BOKKI CAM이 준비해 둔 것) RAW 현상 레시피(`RawDevelopRecipe`) 읽기·쓰기, `RawDevelopHandover.kind`로 DNG와 결과 구분, `stackBayerBurst`(여러 장 쌓기) 연결이 이 앱에 아직 없다. 대표 2026-12-02: 전부 연결한다(raw-recipe 세션).
 
 - [ ] (2026-11-28 외부 코드 리뷰에서 남김, 코드에서 맞는 것 확인) 누끼 붓·지우개가 움직일 때마다 메인에서 빨간 덮개를 다시 그린다(`commitCutout`; 실기기에서 끊기면). 서버 `proven()`은 요청 본문을 직접 읽어, 본문 있는 라우트에 증명을 붙이면 두 번 읽게 된다(지금은 없음). 48MP RAW + 누끼 + 50장의 메모리는 재지 않았다.
-- [ ] (2026-11-28) 마켓 차단 해제 화면(대표: 나중에).
+- [ ] (2026-11-28) 마켓 차단 해제 화면: 대표 2026-12-02 지금 만든다(market-items 세션, 프로필 시트 "Blocked creators").
 
 ## 4. BOKKI CAM에 넘길 것 (그 저장소에서, 그 규칙대로)
 
@@ -83,6 +76,9 @@
 - 실행 방법과 함정은 [AGENTS.md](../AGENTS.md)의 "명령어"와 "알려진 함정"에 있다.
 
 ### 5.2 실기기 검증 (TestFlight 최신 빌드, 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다)
+- [ ] **무료 룩 Dublin·Amsterdam (2026-12-02, 다음 빌드, 서버 1a5d5a86)**: 구매 전에 Dublin(Mono)·Amsterdam(Art)에 PRO 표시가 없고 워터마크로 저장되는지, 서버 배포 뒤 이 둘은 포인트로 열 수 없는지.
+- [ ] **누끼 화면·레이어 미리보기·Subject (2026-12-01, 다음 빌드)**: 누끼 화면 사진 아래 한 줄에 Subject · 도구 탭 · Done이 빛 패널과 같은 모양인지. Pick·Lasso의 Add·Remove 두 버튼이 한 번에 바뀌는지, Lasso Remove로 그린 부분이 빠지는지(Undo 한 번에 돌아옴), Clear·Undo·Redo가 사진 오른쪽 끝에 맞는지, 아이폰 11 Pro(좁은 화면)·큰 글씨에서 줄이 넘치지 않고 아이콘으로 줄어드는지. 뒷모습 고양이처럼 Apple이 못 찾는 사진에서 Subject가 무언가를 고르는지, 정말 못 고르면 시트 위에 안내가 뜨는지. 레이어를 나눈 뒤 미리보기 둘이 별 버튼 오른쪽에 작게 나란히 서고 눌리는지, 빛 패널을 열면 사진 오른쪽 위에 보이는지. 아이폰 18 Pro에서 룩 줄에 Athens·Edinburgh·London·Marseille·Seville이 보이고 다른 기종에서는 안 보이는지.
+- [ ] **닫기 버튼 위치 (2026-12-01, 다음 빌드)**: 닫기(X)가 사진 왼쪽 위 프로젝트 저장 버튼 바로 오른쪽에 있는지, 가로·아이패드에서도 겹치지 않는지.
 - [ ] **디자인 (2026-12-01, main에 합침(PR #1), 1.0.2(32))**: 사진 뒤 바탕이 더 옅어졌는지, 진행·저장 배지와 최근 프로젝트 카드가 얇은 테두리+작은 그림자로 보이는지, 룩 이름이 semibold로 보이는지, 흰 패널(곡선·포인트·프로필·마켓 계정)의 얇은 테두리가 밝은 사진 위에서 너무 진하지 않은지.
 - [ ] **리뷰 수정 (2026-11-30, 1.0.2(32), 서버 60a3a680)**: 우리 앱으로 한 장씩 저장한 결과가 섞인 앨범에서 넘기기가 그 결과를 건너 다음 사진으로 가는지(양쪽 방향). 영상 여러 개를 "전체 합계" 용량으로 저장할 때 우리 결과 영상이 섞여 있어도 용량이 요청대로인지. 빠진 항목만 있는 저장의 끝 문구가 보통 모양(짧게)으로 뜨는지. 깨진 `#BOKKI_BACK` 큐브를 가져오면 "… table for the background is incomplete or out of range …"로 거절되는지. 이름: "Bamboo Observatory"·"Shiiitake"는 받고 "Jerrrkoff"는 막는지(닉네임·등록 이름). 마켓: 등록 요청과 삭제를 거의 동시에 해도 포인트가 그대로인지.
 - [ ] **번들 룩 Sokcho (2026-11-30, 1.0.2(32), 서버 6df32398)**: 룩 줄 Clean 묶음에서 Jeju 다음에 Sokcho(🇰🇷, PRO 표시)가 보이는지. 역광 인물 사진에서 사람은 밝아지고 배경은 날아가지 않는지, 경계가 사람 윤곽을 따르는지. 무료 사용자가 고르면 구매 안내가 뜨는지, 포인트 200으로 열 수 있는지(서버 6df32398이 Sokcho를 PRO로 안다). 나누지 못한 사진은 저장이 "This look could not separate the subject…"로 실패하는지. 영상을 열면 룩 줄에 Sokcho이 없는지. Sokcho에서 색을 바꿔 만든 커스텀 룩도 배경이 따로 걸리는지. 영상을 열면 그 커스텀 룩과 배경 표가 든 가져온 큐브도 룩 줄에서 빠지는지(대표 2026-11-30: 표 둘인 룩은 모두 사진 전용). 커스텀 룩 이름 후보와 마켓은 그대로인지(서울 기준 첫 후보 Busan, 속초는 마켓 도시 목록에 없다).

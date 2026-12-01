@@ -14,11 +14,14 @@ enum ProLooks {
     /// Clean already has two free.
     /// FREE20 (대표 2026-11-21): at least a fifth of each group free, rounded up — Miami and Prague (Cinematic), Nice (Cool),
     /// Brussels and Rio (Styles) join them, the first ones of their group.
+    /// FREE1202 (대표 2026-12-02): on the high-performance phones Mono and Art grow by the formula looks, so their next
+    /// look joins too — Dublin (Mono) and Amsterdam (Art) — on every phone.
     static let alsoFree: Set<String> = [
         "shotguide-golden_years_film", "shotguide-hero_cinema", "shotguide-maldives_vivid",
         "shotguide-berlin_gray", "shotguide-singapore_neon", "shotguide-porto_film",
         "shotguide-miami_neon", "shotguide-prague_dusk", "shotguide-nice_azure",
         "shotguide-brussels_comic", "shotguide-rio_animation",
+        "shotguide-dublin_green", "shotguide-amsterdam_cross",
     ]
 
     /// How many looks of a group of `count` are free at least: a fifth, rounded up.

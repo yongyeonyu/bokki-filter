@@ -9,6 +9,7 @@ extension EditorModel {
         if cutout == nil, let image = cutoutCanvas?.image { cutout = Cutout(mask: image) }
         // Each visit starts with taps adding: taking away is asked for, never left over.
         cutoutDesk.pickRemoves = false
+        cutoutDesk.lassoRemoves = false
         showsCutout = true
     }
 
@@ -219,9 +220,7 @@ extension EditorModel {
                 message = Self.nothingSelectedText
                 return
             }
-            recordCutoutStep()
-            canvas.add(from: result)
-            commitCutout()
+            takeLoop(result, into: canvas)
             return
         }
         let loop = drawn
@@ -251,8 +250,28 @@ extension EditorModel {
         tight.fill(loop: loop, grow: 0)
         let chosen = Self.lassoChoice(found: inside.coverage, loop: tight.coverage) == .found ? inside : tight
         guard let result = chosen.image else { return }
-        recordCutoutStep()
-        canvas.add(from: result)
+        takeLoop(result, into: canvas)
+    }
+
+    /// What a drawn loop chose joins the cut-out, or with Lasso on Remove leaves it (대표 2026-12-01). Taking away nothing is
+    /// said and leaves no step.
+    private func takeLoop(_ result: CGImage, into canvas: MaskCanvas) {
+        guard cutoutDesk.lassoRemoves else {
+            recordCutoutStep()
+            canvas.add(from: result)
+            commitCutout()
+            return
+        }
+        guard let before = canvas.image else { return }
+        let share = canvas.coverage
+        canvas.subtract(from: result)
+        guard Self.removedSomething(before: share, after: canvas.coverage) else {
+            canvas.set(from: before)
+            message = Self.nothingToRemoveText
+            return
+        }
+        cutoutHistory.record(before)
+        lastColourPick = nil
         commitCutout()
     }
 
@@ -324,6 +343,17 @@ extension EditorModel {
                 } catch {
                     return (try? VisionCutout.subject(in: image, tap: tap, onlyTapped: removing), nil)
                 }
+            }
+            if tap == nil {
+                // Subject: Apple's finder first; when it finds nothing (or cannot run), MobileSAM is shown the most eye-catching
+                // part of the photo, so the button always chooses something (대표 2026-12-01).
+                if let found = try? VisionCutout.subject(in: image) { return (found, nil) }
+                guard MobileSAM.isAvailable, let embedding = try? cached ?? MobileSAM.shared.embed(image) else { return (nil, nil) }
+                let box = VisionCutout.salientBox(in: image) ?? VisionCutout.middleBox
+                guard let coarse = Self.usableModelMask(try? MobileSAM.shared.mask(for: MobileSAM.Prompt(box: box), in: embedding)) else {
+                    return (nil, embedding)
+                }
+                return (MaskEdges.refine(coarse, guide: image, width: size.0, height: size.1) ?? coarse, embedding)
             }
             return (try? VisionCutout.subject(in: image, tap: tap, onlyTapped: removing), nil)
         }.value

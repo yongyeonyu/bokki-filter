@@ -12,18 +12,13 @@ struct CutoutSheet: View {
     var body: some View {
         @Bindable var desk = model.cutoutDesk
         VStack(spacing: 8) {
-            HStack {
-                Button { Task { desk.working = true; await model.selectSubject(); desk.working = false } } label: { Text("Subject") }
-                    .disabled(desk.working)
-                    .accessibilityIdentifier("bokki.filter.cutout.subject")
-                Spacer()
-                Button("Done") { dismiss() }.fontWeight(.semibold).accessibilityIdentifier("bokki.filter.cutout.done")
-            }
-            .font(.system(.subheadline, design: .rounded))
-            .frame(minHeight: 44)
             canvas
+                .padding(.top, 8)
             // The switches and then the sliders, all under the picture (대표 2026-11-27).
-            CutoutToolSwitches(model: model, id: "bokki.filter.cutout")
+            // Subject and Done share the tool line under the picture, as Reset and Done do in the light panel (대표 2026-12-01).
+            CutoutToolSwitches(model: model, id: "bokki.filter.cutout",
+                               onSubject: { Task { desk.working = true; await model.selectSubject(); desk.working = false } },
+                               onDone: { dismiss() })
             CutoutToolSliders(model: model, id: "bokki.filter.cutout")
         }
         .padding(.horizontal, 20)
@@ -31,6 +26,10 @@ struct CutoutSheet: View {
         .background(Style.paper)
         .tint(Style.rose)
         .presentationDetents([.large])
+        // The editor's alert cannot show over this sheet: a failure here is told here.
+        .alert(model.message ?? "", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
         .onChange(of: desk.adjusting) { model.dragging = desk.adjusting }
         .onDisappear { model.dragging = false; desk.adjusting = false }
     }

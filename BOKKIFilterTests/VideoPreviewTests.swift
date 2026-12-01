@@ -8,7 +8,7 @@ import UIKit
 /// The playing preview: frames drawn through `VideoFilter.previewComposition`, read back with an image generator.
 struct VideoPreviewTests {
     /// A look that visibly changes colour and can be used on a movie.
-    private static let look = FilterEngine.loadLooks().first { $0.id == "shotguide-hong_kong_street" }
+    private static let look = FilterEngine.loadLooks().first { $0.id == "shotguide-tokyo_street" }
         ?? FilterEngine.loadLooks().first { $0.cube != nil && !CameraLUTPresets.isPhotoOnly($0.id) }!
 
     @Test func theCompositionDeclaresTheSourcesTagsOnlyForHDR() {

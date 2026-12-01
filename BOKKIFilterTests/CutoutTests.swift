@@ -182,6 +182,23 @@ struct CutoutModelTests {
         #expect(LayerThumbnails.side(for: 60) == 44)
     }
 
+    /// Subject with nothing found by Apple's finder: the box MobileSAM is shown (대표 2026-12-01).
+    @Test func theSalientBoxIsTheLargestTurnedTopLeftFirstAndKeptOnThePicture() {
+        // Vision's boxes start at the bottom left.
+        let small = CGRect(x: 0.1, y: 0.1, width: 0.1, height: 0.1), large = CGRect(x: 0.2, y: 0.6, width: 0.4, height: 0.3)
+        let box = VisionCutout.topLeftBox(fromVision: [small, large])
+        #expect(box != nil)
+        if let box {
+            #expect(abs(box.minX - 0.18) < 1e-9 && abs(box.width - 0.44) < 1e-9)
+            #expect(abs(box.minY - 0.085) < 1e-9 && abs(box.height - 0.33) < 1e-9, "top 0.1, grown by 5 %")
+        }
+        let edge = VisionCutout.topLeftBox(fromVision: [CGRect(x: 0, y: 0, width: 1, height: 1)])
+        #expect(edge == CGRect(x: 0, y: 0, width: 1, height: 1), "never past the picture")
+        #expect(VisionCutout.topLeftBox(fromVision: []) == nil)
+        #expect(VisionCutout.topLeftBox(fromVision: [CGRect(x: 0.5, y: 0.5, width: 0, height: 0.2)]) == nil)
+        #expect(VisionCutout.middleBox == CGRect(x: 0.2, y: 0.2, width: 0.6, height: 0.6))
+    }
+
     /// Two previews only; the picked one lets go back to the whole picture (대표 2026-11-26).
     @Test func tappingThePickedLayerAgainShowsTheWholePicture() {
         #expect(LayerThumbnails.shown == [.selected, .background])
@@ -978,6 +995,38 @@ struct ColourModelTests {
         await model.selectInLoop([CGPoint(x: 0.5, y: 0.5), CGPoint(x: 0.5005, y: 0.5), CGPoint(x: 0.501, y: 0.5)])
         #expect(!model.cutoutHasPixels)
         #expect(model.message == EditorModel.nothingSelectedText)
+    }
+
+    /// Lasso on Remove (대표 2026-12-01): the drawn loop takes its part away as one undo step; a loop over nothing chosen
+    /// says so and leaves no step. A new visit starts on Add.
+    @Test func aLassoOnRemoveTakesTheLoopAway() async throws {
+        let model = try await model()
+        model.magneticLasso = true
+        model.lassoSensitivity = 0
+        let left = [CGPoint(x: 0.1, y: 0.1), CGPoint(x: 0.45, y: 0.1), CGPoint(x: 0.45, y: 0.9), CGPoint(x: 0.1, y: 0.9)]
+        let right = left.map { CGPoint(x: $0.x + 0.45, y: $0.y) }
+        model.cutoutDesk.lassoRemoves = true
+        await model.selectInLoop(left)
+        #expect(!model.cutoutHasPixels && !model.cutoutHistory.canUndo, "nothing chosen, nothing to take away")
+        #expect(model.message == EditorModel.nothingToRemoveText)
+        model.message = nil
+        model.cutoutDesk.lassoRemoves = false
+        await model.selectInLoop(left)
+        let canvas = try #require(model.cutoutCanvas)
+        #expect(canvas.value(at: CGPoint(x: 0.25, y: 0.5)) > 0.9)
+        model.cutoutDesk.lassoRemoves = true
+        await model.selectInLoop(right)
+        #expect(model.message == EditorModel.nothingToRemoveText, "the right half was never chosen")
+        model.message = nil
+        let half = [CGPoint(x: 0.05, y: 0.05), CGPoint(x: 0.3, y: 0.05), CGPoint(x: 0.3, y: 0.95), CGPoint(x: 0.05, y: 0.95)]
+        await model.selectInLoop(half)
+        #expect(canvas.value(at: CGPoint(x: 0.15, y: 0.5)) < 0.1, "taken away")
+        #expect(canvas.value(at: CGPoint(x: 0.4, y: 0.5)) > 0.9, "the rest stays")
+        model.undoCutout()
+        #expect(canvas.value(at: CGPoint(x: 0.15, y: 0.5)) > 0.9, "one step back")
+        model.showsCutout = false
+        model.openCutout()
+        #expect(!model.cutoutDesk.lassoRemoves, "a visit starts on Add")
     }
 
     @Test func theColourToolSaysWhenItCannotReadTheColour() async throws {

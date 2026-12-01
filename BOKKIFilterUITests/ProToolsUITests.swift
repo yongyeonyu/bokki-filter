@@ -24,13 +24,16 @@ final class ProToolsUITests: XCTestCase {
         // Pick, the first tool, has its Sensitivity slider; Brush swaps it for the brush size.
         XCTAssertTrue(app.sliders["bokki.filter.cutout.sensitivity"].waitForExistence(timeout: 5))
         // Pick's own switch: a tap adds, or takes away.
-        let mode = app.buttons["bokki.filter.cutout.pick-mode"]
-        XCTAssertTrue(mode.waitForExistence(timeout: 5))
-        XCTAssertEqual(mode.value as? String, "Add")
-        XCTAssertGreaterThan(mode.frame.minY, canvas.frame.maxY - 1)
-        mode.tap()
-        app.buttons["Remove"].tap()
-        XCTAssertEqual(mode.value as? String, "Remove")
+        let add = app.buttons["bokki.filter.cutout.pick-add"], remove = app.buttons["bokki.filter.cutout.pick-remove"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertTrue(add.isSelected && !remove.isSelected, "a visit starts on Add")
+        XCTAssertGreaterThan(add.frame.minY, canvas.frame.maxY - 1)
+        XCTAssertLessThan(add.frame.maxX, remove.frame.midX, "Add, then Remove")
+        remove.tap()
+        XCTAssertTrue(remove.isSelected && !add.isSelected, "one tap switches")
+        // Clear, Undo and Redo keep to the right edge.
+        XCTAssertLessThan(remove.frame.maxX, app.buttons["bokki.filter.cutout.clear"].frame.minX)
+        XCTAssertEqual(app.buttons["bokki.filter.cutout.redo"].frame.maxX, canvas.frame.maxX, accuracy: 6)
         attach(app, "tool-Pick")
         // Lasso: the Magnetic switch (on) and its own Sensitivity; Pick's slider is gone.
         // The switches and then the sliders are under the picture, and nothing moves when the tool changes.
@@ -119,8 +122,16 @@ final class ProToolsUITests: XCTestCase {
         XCTAssertTrue(background.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["bokki.filter.layer.whole"].exists, "no preview of the two together")
         XCTAssertFalse(selected.isSelected || background.isSelected, "the whole picture first")
-        XCTAssertLessThan(selected.frame.maxY, background.frame.maxY)
-        XCTAssertGreaterThan(selected.frame.minY, app.buttons["bokki.filter.close"].frame.midY)
+        // The previews sit side by side in the tool row, right of the light button and off the picture.
+        let lightButton = app.buttons["bokki.filter.light"]
+        XCTAssertLessThan(selected.frame.midX, background.frame.midX)
+        XCTAssertGreaterThan(selected.frame.midX, lightButton.frame.midX)
+        XCTAssertEqual(selected.frame.midY, lightButton.frame.midY, accuracy: 12)
+        XCTAssertGreaterThan(selected.frame.minY, app.descendants(matching: .any)["bokki.filter.picture"].frame.maxY - 1)
+        // Close is on the left beside Save project.
+        let close = app.buttons["bokki.filter.close"], saveProject = app.buttons["bokki.filter.project.save"]
+        XCTAssertGreaterThanOrEqual(close.frame.minX, saveProject.frame.maxX - 1)
+        XCTAssertEqual(close.frame.midY, saveProject.frame.midY, accuracy: 2)
         sleep(2)
         attach(app, "layers-main")
         // With a layer picked the palette goes, like the heart: both act on the whole picture's look.
@@ -284,7 +295,7 @@ final class ProToolsUITests: XCTestCase {
         app.buttons["bokki.filter.cutout.done"].tap()
         let inside = app.buttons["bokki.filter.layer.selected"], outside = app.buttons["bokki.filter.layer.background"]
         XCTAssertTrue(inside.waitForExistence(timeout: 10))
-        XCTAssertLessThan(inside.frame.midY, outside.frame.midY)
+        XCTAssertLessThan(inside.frame.midX, outside.frame.midX)
         XCTAssertTrue(outside.isSelected, "the layer picked in the light panel is still picked")
         outside.tap()
         XCTAssertFalse(outside.isSelected, "a second tap: the whole picture")

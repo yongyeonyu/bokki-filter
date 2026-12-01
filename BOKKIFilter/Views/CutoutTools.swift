@@ -7,6 +7,8 @@ import SwiftUI
     var tool = Tool.pick
     /// Pick: a tap takes the thing away instead of adding it.
     var pickRemoves = false
+    /// Lasso: the drawn loop takes its part away instead of adding it (대표 2026-12-01).
+    var lassoRemoves = false
     var brush = 0.04
     /// The Brush size slider is held: the circle is shown in the middle of the picture.
     var sizingBrush = false
@@ -85,24 +87,46 @@ import SwiftUI
 struct CutoutToolSwitches: View {
     @Bindable var model: EditorModel
     let id: String
+    /// Subject and Done, either side of the tools on one line (the light panel's Reset and Done).
+    var onSubject: (() -> Void)? = nil
+    var onDone: (() -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         @Bindable var desk = model.cutoutDesk
         VStack(spacing: 6) {
-            Picker("Tool", selection: $desk.tool) {
-                ForEach(CutoutDesk.Tool.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            HStack(spacing: 10) {
+                if let onSubject {
+                    Button("Subject", action: onSubject)
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                        .disabled(desk.working)
+                        .accessibilityIdentifier("\(id).subject")
+                }
+                Picker("Tool", selection: $desk.tool) {
+                    ForEach(CutoutDesk.Tool.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                // Five tool names share the phone's width: they stay at the default size, as the light panel's do.
+                .dynamicTypeSize(...DynamicTypeSize.large)
+                .accessibilityIdentifier("\(id).tool")
+                if let onDone {
+                    Button("Done", action: onDone)
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                        .fontWeight(.semibold)
+                        .accessibilityIdentifier("\(id).done")
+                }
             }
-            .pickerStyle(.segmented)
-            // Five tool names share the phone's width: they stay at the default size, as the light panel's do.
-            .dynamicTypeSize(...DynamicTypeSize.large)
-            .accessibilityIdentifier("\(id).tool")
+            // The light panel's header line: the same size, colour and plain buttons.
+            .font(.system(size: 15, design: .rounded))
+            .buttonStyle(.plain)
+            .foregroundStyle(Style.rose)
             // One row whatever the tool, so the photo never moves.
             HStack(spacing: 8) {
                 switch desk.tool {
                 case .pick:
                     pickModeMenu
                 case .lasso:
+                    lassoModeButtons
                     magnetic
                 case .colour:
                     swatch
@@ -122,35 +146,51 @@ struct CutoutToolSwitches: View {
         .tint(Style.rose)
     }
 
-    /// What a tap with Pick does: the thing joins the choice, or leaves it.
+    /// What a tap with Pick does: the thing joins the choice, or leaves it. Two buttons side by side, the chosen one filled
+    /// (2026-12-01, was a menu).
     private var pickModeMenu: some View {
         let desk = model.cutoutDesk
-        let removes = desk.pickRemoves
-        return Menu {
-            Button { desk.pickRemoves = false } label: {
-                if removes { Text("Add") } else { Label("Add", systemImage: "checkmark") }
-            }
-            Button { desk.pickRemoves = true } label: {
-                if removes { Label("Remove", systemImage: "checkmark") } else { Text("Remove") }
-            }
-        } label: {
-            chip {
-                HStack(spacing: 6) {
-                    Image(systemName: removes ? "minus" : "plus")
-                    Text(removes ? "Remove" : "Add")
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .bold))
+        return modePair(removes: desk.pickRemoves, name: "pick") { desk.pickRemoves = $0 }
+    }
+
+    /// Lasso's Add and Remove, the same two buttons as Pick's (대표 2026-12-01).
+    private var lassoModeButtons: some View {
+        let desk = model.cutoutDesk
+        return modePair(removes: desk.lassoRemoves, name: "lasso") { desk.lassoRemoves = $0 }
+    }
+
+    /// Add and Remove as two buttons; on a narrow phone they shrink to + and − so the row never runs over.
+    private func modePair(removes: Bool, name: String, set: @escaping (Bool) -> Void) -> some View {
+        func pair(words: Bool) -> some View {
+            HStack(spacing: 6) {
+                Button { set(false) } label: {
+                    chip(on: !removes, round: !words) { if words { Label("Add", systemImage: "plus") } else { Image(systemName: "plus") } }
                 }
+                .accessibilityLabel("Add")
+                .accessibilityAddTraits(!removes ? .isSelected : [])
+                .accessibilityIdentifier("\(id).\(name)-add")
+                Button { set(true) } label: {
+                    chip(on: removes, round: !words) { if words { Label("Remove", systemImage: "minus") } else { Image(systemName: "minus") } }
+                }
+                .accessibilityLabel("Remove")
+                .accessibilityAddTraits(removes ? .isSelected : [])
+                .accessibilityIdentifier("\(id).\(name)-remove")
             }
+            .buttonStyle(.plain)
         }
-        .accessibilityLabel("Pick mode")
-        .accessibilityValue(removes ? "Remove" : "Add")
-        .accessibilityIdentifier("\(id).pick-mode")
+        return ViewThatFits(in: .horizontal) {
+            pair(words: true)
+            pair(words: false)
+        }
     }
 
     private var magnetic: some View {
         let on = model.magneticLasso
         return Button { model.magneticLasso.toggle() } label: {
-            chip(on: on) { Label("Magnetic", systemImage: on ? "checkmark" : "circle") }
+            ViewThatFits(in: .horizontal) {
+                chip(on: on) { Label("Magnetic", systemImage: on ? "checkmark" : "circle") }
+                chip(on: on, round: true) { Image(systemName: "magnet") }
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Magnetic")
@@ -159,12 +199,22 @@ struct CutoutToolSwitches: View {
     }
 
     private var editBar: some View {
+        ViewThatFits(in: .horizontal) {
+            editButtons(clearWord: true)
+            editButtons(clearWord: false)
+        }
+    }
+
+    private func editButtons(clearWord: Bool) -> some View {
         HStack(spacing: 6) {
-            editButton("xmark", title: "Clear", name: "clear", enabled: model.cutoutHasPixels) { model.clearCutout() }
+            editButton("xmark", title: clearWord ? "Clear" : nil, label: "Clear", name: "clear", enabled: model.cutoutHasPixels) { model.clearCutout() }
             editButton("arrow.uturn.backward", label: "Undo", name: "undo", enabled: model.cutoutHistory.canUndo) { model.undoCutout() }
             editButton("arrow.uturn.forward", label: "Redo", name: "redo", enabled: model.cutoutHistory.canRedo) { model.redoCutout() }
         }
         .buttonStyle(.plain)
+        // The round chips sit in 44-point tap areas; the last one's spare 4 points hang past the edge so Redo's circle
+        // lines up with the picture's right edge (2026-12-01).
+        .padding(.trailing, -4)
     }
 
     private func editButton(_ symbol: String, title: String? = nil, label: String? = nil, name: String, enabled: Bool,
@@ -172,9 +222,12 @@ struct CutoutToolSwitches: View {
         let working = model.cutoutDesk.working
         return Button(action: action) {
             chip(round: title == nil) {
-                if let title { Label(title, systemImage: symbol) } else { Image(systemName: symbol) }
+                Group {
+                    if let title { Label(title, systemImage: symbol) } else { Image(systemName: symbol) }
+                }
+                // Only the mark fades: the capsule stays, so a button that cannot be used yet is still seen in its place.
+                .opacity(enabled && !working ? 1 : 0.35)
             }
-            .opacity(enabled && !working ? 1 : 0.35)
         }
         .disabled(!enabled || working)
         .accessibilityLabel(title ?? label ?? "")

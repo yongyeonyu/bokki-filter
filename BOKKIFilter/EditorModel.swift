@@ -577,6 +577,8 @@ final class EditorModel {
         }
         #endif
         // About 30 cube files: off the main thread, or the first screen waits for them.
+        // The high-performance looks are listed only on the phones that compute them (대표 2026-12-01).
+        HighPerformance.install()
         looks = await Task.detached(priority: .userInitiated) { FilterEngine.loadLooks() + [UserLooks.customLook] }.value
         // After the cities, so a large imported cube does not hold up the list.
         let bundled = looks

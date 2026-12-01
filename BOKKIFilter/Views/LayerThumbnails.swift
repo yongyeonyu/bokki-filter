@@ -6,15 +6,18 @@ import SwiftUI
 /// look list, the strength slider and the light panel change; a tap on the picked one lets it go, back to the whole picture.
 struct LayerThumbnails: View {
     let model: EditorModel
-    /// The room there is for the two, under the close button.
-    let height: CGFloat
+    /// The room there is for the two on the picture (the light panel open).
+    var height: CGFloat = 0
+    /// In the tool row, right of the light button (대표 2026-12-01): side by side and this small, off the picture.
+    var rowSide: CGFloat? = nil
 
     /// The whole picture has no preview of its own: it is what neither being picked means.
     nonisolated static let shown: [LightLayer] = [.selected, .background]
 
     var body: some View {
-        let side = Self.side(for: height)
-        VStack(spacing: Self.spacing) {
+        let side = rowSide ?? Self.side(for: height)
+        let layout = rowSide == nil ? AnyLayout(VStackLayout(spacing: Self.spacing)) : AnyLayout(HStackLayout(spacing: Self.spacing))
+        layout {
             ForEach(Self.shown) { layer in thumbnail(layer, side: side) }
         }
         .accessibilityElement(children: .contain)
@@ -43,10 +46,11 @@ struct LayerThumbnails: View {
             }
             .frame(width: side, height: side)
             .clipShape(shape)
-            .overlay(alignment: .bottomLeading) { if let look { badge(look) } }
-            .overlay(shape.stroke(on ? Style.rose : Color.white, lineWidth: on ? 3 : 1.5))
-            .shadow(color: .black.opacity(0.3), radius: 3)
-            .contentShape(shape)
+            .overlay(alignment: .bottomLeading) { if let look { badge(look, small: rowSide != nil) } }
+            .overlay(shape.stroke(on ? Style.rose : (rowSide == nil ? Color.white : Style.ink.opacity(0.2)), lineWidth: on ? (rowSide == nil ? 3 : 2) : 1))
+            .shadow(color: .black.opacity(rowSide == nil ? 0.3 : 0), radius: 3)
+            // A small one in the row still takes a finger: 44 points round it.
+            .contentShape(MinimumHitShape())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(layer.title) layer, \(look?.name ?? plainLook.name)")
@@ -61,16 +65,17 @@ struct LayerThumbnails: View {
     }
 
     /// The filter's country flag (its kind's mark when it has none).
-    private func badge(_ look: FilterLook) -> some View {
-        Group {
+    private func badge(_ look: FilterLook, small: Bool = false) -> some View {
+        let k: CGFloat = small ? 0.65 : 1
+        return Group {
             if let flag = UserLooks.flag(forLook: look.id) {
-                Text(flag).font(.system(size: 13))
+                Text(flag).font(.system(size: 13 * k))
             } else {
                 Image(systemName: LookKind.symbol(for: look)?.symbol ?? "camera.filters")
-                    .font(.system(size: 9, weight: .bold)).foregroundStyle(Style.rose)
+                    .font(.system(size: 9 * k, weight: .bold)).foregroundStyle(Style.rose)
             }
         }
-        .frame(width: 18, height: 18)
+        .frame(width: 18 * k, height: 18 * k)
         .background(Color.white.opacity(0.9), in: Circle())
         .padding(2)
         .accessibilityHidden(true)
