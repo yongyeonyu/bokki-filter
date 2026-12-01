@@ -94,6 +94,9 @@ struct ContentView: View {
         .sheet(isPresented: $model.showsCutout) {
             CutoutSheet(model: model)
         }
+        .sheet(isPresented: $model.showsRetouch) {
+            RetouchSheet(model: model)
+        }
         .fullScreenCover(item: $model.tuning, onDismiss: model.refreshTunedThumbnail) { look in
             // A bundled look and one from the Filter Market are never changed themselves: the first edit makes a copy.
             let bundled = model.isBundled(look) || UserLooks.isDownloaded(look.id)

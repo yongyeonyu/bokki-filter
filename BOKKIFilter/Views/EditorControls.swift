@@ -235,6 +235,21 @@ struct LookSign: View {
                 .accessibilityHint(locked ? "Part of PRO" : "")
                 .accessibilityIdentifier("bokki.filter.cutout")
             }
+            // Retouch (2026-12-01): beauty, spots, the eraser and old photo repair, for one photo at a time.
+            if model.canRetouch {
+                Button { if model.proTool(.retouch) { model.openRetouch() } } label: {
+                    Image(systemName: "wand.and.stars")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Style.ink)
+                        .frame(minWidth: width, minHeight: 28)
+                        .contentShape(MinimumHitShape())
+                }
+                .hoverEffect(.highlight)
+                .opacity(locked ? 0.35 : 1)
+                .accessibilityLabel("Retouch")
+                .accessibilityHint(locked ? "Part of PRO" : "")
+                .accessibilityIdentifier("bokki.filter.retouch")
+            }
             // A photo has all the light effects; a movie has the blur alone.
             if model.photo != nil || model.video != nil {
                 Button { if model.proTool(.light) { model.openLight() } } label: {

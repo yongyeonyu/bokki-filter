@@ -52,3 +52,10 @@
 | 2026-11-28 | (대표 선택) 조정한 가져온 큐브는 PRO. RAW를 바꿔 Original로 저장하면 화면대로 현상한 사진. 마켓 차단 해제 화면은 나중에 |
 | 2026-11-29 | (대표 선택) 무료 사용자가 빛 효과·누끼·색 기준표 보정 때문에 막힌 한 장(무료 룩)을 저장하면, 구매 화면에 그 이유 한 줄("The … on this photo is/are part of PRO.")과 "Save Without PRO Effects" 버튼(`bokki.filter.paywall.withoutpro`): 누르면 그 효과를 뺀 사진을 워터마크로 저장. 화면의 편집은 그대로 |
 | 2026-11-30 | (대표 승인 "알고리즘 적용해도 된다") 색 표 둘인 룩: `.cube`의 `#BOKKI_BACK` 줄을 배경용 표로 읽고, 사진을 자동으로 나눠(Vision 피사체 → 없으면 초점+어두움) 사람과 배경에 따로 건다. 새 컨트롤 없음 |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) 이름 아래 도구 줄 "Retouch" 버튼(마술봉, `bokki.filter.retouch`, PRO, 사진 한 장일 때만): 보정 화면을 연다. 위에 Cancel·Undo·Redo·Done(`…retouch.cancel/undo/redo/done`), 사진 오른쪽 아래 눈 버튼(누르고 있으면 원본, `…retouch.compare`), 도구 네 칸 Beauty·Spot·Erase·Restore(`…retouch.tool.*`) |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Retouch Beauty: "Smooth"·"Brighten" 슬라이더 각 하나(`…retouch.smooth`·`…retouch.brighten`, 0–100). 피부만, 얼굴 모양은 안 바꿈 |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Retouch Spot: 사진을 누르면 그 점을 주변 피부로 채움, "Size" 슬라이더(`…retouch.spot-size`) |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Retouch Erase: Brush·Lasso 고르기(`…retouch.mark`)와 "Size" 슬라이더(`…retouch.brush-size`, Lasso면 흐리게). 손을 떼면 바로 주변으로 채움 |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Retouch Restore: "Colour" 슬라이더(바랜 색 되살리기, `…retouch.revive`)와 "Find Scratches" 버튼(`…retouch.scratches`). 나머지 긁힘은 Erase로 |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Cutout 탭 Background 줄 맨 끝 "Photo" 타일(`…cutout.backdrop.photo`): 사진 보관함에서 고른 사진을 배경으로. 고르면 아래에 Fill·Fit(`…backdrop.fit`)과 "Match colours" 스위치(`…backdrop.match`) |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) 저장 옵션 Photo size에 "Upscale ×2"(`bokki.filter.options.photo.upscale2x`, PRO: 무료면 "· PRO"를 붙여 흐리게). 기본은 그대로 "Same as source" |

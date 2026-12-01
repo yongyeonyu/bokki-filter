@@ -54,6 +54,7 @@ extension EditorModel {
         }
         showsLight = false
         showsCutout = false
+        showsRetouch = false
         tuning = nil
         if usesColorReference, activeReference != nil { usesColorReference = false; referenceChanged() }
     }

@@ -299,6 +299,9 @@ final class EditorModel {
     var showsCutout = false
     /// The tool in hand and the finger's marks in the cut-out sheet.
     let cutoutDesk = CutoutDesk()
+    /// The Retouch screen (2026-12-01): beauty, spots, the eraser and old photo repair (`EditorModel+Retouch`).
+    var showsRetouch = false
+    let retouchDesk = RetouchDesk()
     /// The layer picked with the previews on the picture: the whole picture, or one of the two the Lasso separated. The look
     /// list, the strength slider and the light panel all change this one.
     var lightLayer = LightLayer.whole
