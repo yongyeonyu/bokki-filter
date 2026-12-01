@@ -35,7 +35,7 @@ struct LookSign: View {
         .overlay(alignment: .topLeading) {
             if model.comparing {
                 Text("As it came")
-                    .font(.system(size: nameSize, weight: .bold, design: .rounded))
+                    .font(.system(size: nameSize, weight: .semibold, design: .rounded))
                     .foregroundStyle(Style.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
@@ -184,7 +184,7 @@ struct LookSign: View {
     private func singleName(_ selectedLook: FilterLook?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(selectedLook?.name ?? "")
-                .font(.system(size: nameSize, weight: .bold, design: .rounded))
+                .font(.system(size: nameSize, weight: .semibold, design: .rounded))
                 .foregroundStyle(Style.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)

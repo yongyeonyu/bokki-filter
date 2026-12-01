@@ -65,6 +65,6 @@ struct CutoutSheet: View {
             .accessibilityIdentifier("bokki.filter.cutout.canvas")
         }
         .frame(maxHeight: .infinity)
-        .background(Color.white.opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color.white.opacity(0.5), in: RoundedRectangle(cornerRadius: Style.Radius.medium, style: .continuous))
     }
 }

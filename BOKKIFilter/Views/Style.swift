@@ -12,10 +12,51 @@ enum Style {
     static let rose = Color(red: 0.96, green: 0.60, blue: 0.72)
     /// The first screen, in full colour.
     static let dawn = LinearGradient(colors: [sky, pink, yellow], startPoint: .top, endPoint: .bottom)
-    /// Behind a picture, too pale to pull on the colours being judged.
-    static let paper = LinearGradient(colors: [sky.opacity(0.28), pink.opacity(0.2), yellow.opacity(0.28)],
+    /// Behind a picture, too pale to pull on the colours being judged. The picture leads and the room around it recedes
+    /// (DESIGN.md, 2026-12-01): the pastels are only a breath over white.
+    static let paper = LinearGradient(colors: [sky.opacity(0.16), pink.opacity(0.1), yellow.opacity(0.16)],
                                       startPoint: .top, endPoint: .bottom)
+    /// A one-point line around white surfaces, in place of a drop shadow.
+    static let hairline = ink.opacity(0.08)
     static func mono(_ size: CGFloat) -> Font { .system(size: size, design: .monospaced) }
+
+    /// Corner radii: three steps and a large one for big pictures. Capsules stay capsules.
+    enum Radius {
+        static let small: CGFloat = 8
+        static let medium: CGFloat = 12
+        static let large: CGFloat = 18
+        static let hero: CGFloat = 22
+    }
+
+    /// Spacing steps, in points.
+    enum Space {
+        static let xxs: CGFloat = 4
+        static let xs: CGFloat = 8
+        static let sm: CGFloat = 12
+        static let md: CGFloat = 16
+        static let lg: CGFloat = 24
+        static let xl: CGFloat = 32
+    }
+
+    /// The one soft shadow, kept for things that float over a picture (badges, cards); panels use a hairline instead.
+    static let floatShadow = ink.opacity(0.08)
+}
+
+/// A white surface that floats over the picture: a badge, a project card. A hairline gives the edge and a small soft
+/// shadow the lift; the old 14-point shadow read as a sticker on the photo.
+struct FloatingSurface<S: InsettableShape>: ViewModifier {
+    var shape: S
+
+    func body(content: Content) -> some View {
+        content
+            .background(.white, in: shape)
+            .overlay(shape.strokeBorder(Style.hairline, lineWidth: 1))
+            .shadow(color: Style.floatShadow, radius: 6, y: 2)
+    }
+}
+
+extension View {
+    func floatingSurface<S: InsettableShape>(_ shape: S) -> some View { modifier(FloatingSurface(shape: shape)) }
 }
 
 /// Text in the panels under the picture (light effects, Cutout, Filter), which follows the person's text size up to a cap:
@@ -97,4 +138,9 @@ struct MinimumHitShape: Shape {
     func path(in rect: CGRect) -> Path {
         Path(rect.insetBy(dx: -max(0, (44 - rect.width) / 2), dy: -max(0, (44 - rect.height) / 2)))
     }
+}
+
+extension View {
+    /// The one-point edge a white panel gets in place of a shadow.
+    func hairline<S: InsettableShape>(_ shape: S) -> some View { overlay(shape.strokeBorder(Style.hairline, lineWidth: 1)) }
 }

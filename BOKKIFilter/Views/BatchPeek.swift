@@ -82,15 +82,15 @@ struct BatchPeek: View {
         @State private var image: UIImage?
 
         var body: some View {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: Style.Radius.small, style: .continuous)
                 .fill(Color.black.opacity(0.12))
                 .overlay {
                     if let image {
                         Image(uiImage: image).resizable().scaledToFill()
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(.white.opacity(0.8), lineWidth: 1.5))
+                .clipShape(RoundedRectangle(cornerRadius: Style.Radius.small, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Style.Radius.small, style: .continuous).stroke(.white.opacity(0.8), lineWidth: 1.5))
                 .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
                 .task(id: item.id) { image = await Self.thumbnail(of: item) }
         }

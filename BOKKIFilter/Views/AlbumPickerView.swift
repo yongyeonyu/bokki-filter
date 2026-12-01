@@ -155,8 +155,8 @@ struct AlbumPickerView: View {
             }
             .padding(10)
             .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-            .background(isChosen ? Style.sky.opacity(0.55) : Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(isChosen ? Style.sky.opacity(0.55) : Color.white, in: RoundedRectangle(cornerRadius: Style.Radius.large, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Style.Radius.large, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -202,7 +202,8 @@ struct AlbumPickerView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity)
-        .background(Color.white.opacity(0.7), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Color.white.opacity(0.7), in: RoundedRectangle(cornerRadius: Style.Radius.large, style: .continuous))
+        .hairline(RoundedRectangle(cornerRadius: Style.Radius.large, style: .continuous))
     }
 
     /// "12 items · about 3 min of video" (the video part only when there is video).
@@ -275,7 +276,7 @@ private struct GroupThumbnail: View {
             }
         }
         .frame(width: 52, height: 52)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Style.Radius.medium, style: .continuous))
         .accessibilityHidden(true)
         // Started when the row appears and cancelled when it scrolls away (the request to the library goes with it).
         .task(id: group.id) {

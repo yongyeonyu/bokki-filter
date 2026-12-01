@@ -26,7 +26,7 @@ struct PaywallView: View {
                 VStack(spacing: 0) {
                     BokkiMark(size: 84).padding(.top, 36)
                     Text(ended ? "Your free trial has ended" : "Save your filtered photos and videos")
-                        .font(.system(.title, design: .rounded, weight: .bold))
+                        .font(.system(.title, design: .rounded, weight: .semibold))
                         .foregroundStyle(Style.ink)
                         .multilineTextAlignment(.center)
                         .padding(.top, 20)
@@ -225,7 +225,7 @@ struct PaywallView: View {
             .frame(maxWidth: .infinity, minHeight: 58)
             .padding(.horizontal, 12)
             .background(primary ? Style.ink : Color.white, in: Capsule())
-            .shadow(color: Style.ink.opacity(0.1), radius: 14, y: 6)
+            .overlay(Capsule().strokeBorder(primary ? Color.clear : Style.hairline, lineWidth: 1))
         }
         .disabled(store.busy)
         .hoverEffect(.lift)
