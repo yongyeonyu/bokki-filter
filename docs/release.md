@@ -67,7 +67,7 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
   - Device ID: App Attest 키 식별자·공개키.
   - 국가는 사용자가 고르는 프로필 항목이라 Location이 아니라고 본다. 심사에서 물으면 그대로 답하고, 필요하면 Coarse Location을 추가한다 **[결정]**.
   - 그 전 빌드(마켓 주소 없음)는 "데이터를 수집하지 않음" 그대로.
-  - 웹 방침: https://bokkiyaw.com/privacy/filter/ 에 "Filter Market (optional)" 구역을 넣었다(영어·한국어, 시행일 2026-11-20, 사이트 저장소에서 수정). 사이트 배포는 2026-11-20 끝(production). 남은 순서: 스토어 라벨 → 마켓 주소를 넣은 빌드.
+  - 웹 방침: https://bokkiyaw.com/privacy/filter/ 에 "Filter Market (optional)" 구역을 넣었다(영어·한국어, 시행일 2026-11-20, 사이트 저장소에서 수정). 사이트 배포는 2026-11-20 끝(production). 스토어 라벨은 2026-11-28에 다섯 가지로 게시했다.
 - 연령 등급: 해당 항목 없음(웹 접근 없음). 마켓을 켜는 빌드부터는 사용자 생성 콘텐츠가 있다: 신고·차단·3회 신고 숨김·관리자 검토가 있음을 설문과 심사 메모에 적는다(지침 1.2).
 
 ## 웹사이트 (bokkiyaw.com, 저장소 `~/Documents/bokkiyaw-site`)
