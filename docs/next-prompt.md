@@ -35,7 +35,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 - 빌드 27~31은 손으로 확인하지 않았다. 시험 숫자는 [todo.md](todo.md) 5.1에만 적는다.
 
 **서버** (`https://market.bokkiyaw.com`)
-- 배포 6df32398-5ef1-4755-b65f-cbc8f6aca5c9(2026-11-30, Sokcho를 PRO로 넣은 base-looks, 공개 목록 200). 그 앞 60a3a680(속성 테스트·리뷰 수정). D1 마이그레이션 0006까지, 비밀값 `AVATAR_KEY`·`ATTEST_KEY`. App Attest는 기록만(`ATTEST_REQUIRED=0`).
+- 배포 34e2e350-a2da-40f3-9c9b-e074b1064235(2026-12-01, 서버 코드는 6df32398과 같음, 공개 목록 200). 그 앞 6df32398(2026-11-30, Sokcho를 PRO로 넣은 base-looks), 60a3a680(속성 테스트·리뷰 수정). D1 마이그레이션 0006까지, 비밀값 `AVATAR_KEY`·`ATTEST_KEY`. App Attest는 기록만(`ATTEST_REQUIRED=0`).
 - 공식 계정 `BOKKI`의 룩 3개(Busan·Incheon·Daegu). 토큰 파일 내용은 출력하지 않는다.
 - `ASC_*` 비밀값은 이름만 등록(값 미확인). Access·HTTPS는 동작, Rate limiting은 확인 못 함.
 
