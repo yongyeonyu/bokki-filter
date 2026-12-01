@@ -208,8 +208,8 @@ struct PurchasesView: View {
                     }
                 }
                 .padding(18)
-                .background(RoundedRectangle(cornerRadius: 18).fill(Self.card))
-                .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Self.gold, lineWidth: 1.5))
+                .background(RoundedRectangle(cornerRadius: Style.Radius.large).fill(Self.card))
+                .overlay(RoundedRectangle(cornerRadius: Style.Radius.large).strokeBorder(Self.gold, lineWidth: 1.5))
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("bokki.filter.purchases.status")
                 let unlockSpins = PurchaseButton.unlock.spins(pressed: pressed, busy: store.busy)
@@ -276,7 +276,7 @@ struct PurchasesView: View {
             Spacer(minLength: 0)
         }
         .padding(18)
-        .background(RoundedRectangle(cornerRadius: 18).fill(Self.card))
+        .background(RoundedRectangle(cornerRadius: Style.Radius.large).fill(Self.card))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(store.access == .unlocked ? "bokki.filter.purchases.status" : "bokki.filter.purchases.trialstatus")
     }
@@ -318,7 +318,7 @@ struct PurchasesView: View {
                     ProgressView().tint(.white).frame(maxWidth: .infinity).padding(16)
                 }
             }
-            .background(RoundedRectangle(cornerRadius: 18).fill(Self.card))
+            .background(RoundedRectangle(cornerRadius: Style.Radius.large).fill(Self.card))
         }
     }
 

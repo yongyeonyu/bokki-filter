@@ -24,7 +24,8 @@ struct CurveEditor: View {
             }
         }
         .frame(height: height)
-        .background(Color.white.opacity(0.7), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color.white.opacity(0.7), in: RoundedRectangle(cornerRadius: Style.Radius.medium, style: .continuous))
+        .hairline(RoundedRectangle(cornerRadius: Style.Radius.medium, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bokki.filter.curve")
     }

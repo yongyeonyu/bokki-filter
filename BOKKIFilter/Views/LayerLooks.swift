@@ -31,7 +31,7 @@ struct LayerLooks: View {
                                     .overlay(Circle().stroke(isOn ? Style.rose : .white, lineWidth: isOn ? 3 : 2))
                                     HStack(spacing: 2) {
                                         if let flag = UserLooks.flag(forLook: look.id) { Text(flag).font(PanelType.font(11, design: .default, typeSize)) }
-                                        Text(look.name).font(PanelType.font(12, weight: isOn ? .bold : .regular, typeSize))
+                                        Text(look.name).font(PanelType.font(12, weight: isOn ? .semibold : .regular, typeSize))
                                             .foregroundStyle(isOn ? Style.ink : Style.faded).lineLimit(1).minimumScaleFactor(0.8)
                                     }
                                     .frame(maxWidth: PanelType.column(80, typeSize))
@@ -71,7 +71,7 @@ struct LayerLooks: View {
         case .outside?: Binding(get: { model.cutout?.outside ?? 1 }, set: { model.setOutside($0) })
         }
         return HStack(spacing: 8) {
-            Text("Strength").font(PanelType.font(13, weight: .medium, typeSize)).foregroundStyle(Style.faded)
+            Text("Strength").font(PanelType.font(13, weight: .regular, typeSize)).foregroundStyle(Style.faded)
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .frame(width: PanelType.column(104, typeSize), alignment: .leading)
             Group {

@@ -214,7 +214,8 @@ struct PointsView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 14)
-        .background(Color.white.opacity(0.85), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Color.white.opacity(0.85), in: RoundedRectangle(cornerRadius: Style.Radius.large, style: .continuous))
+        .hairline(RoundedRectangle(cornerRadius: Style.Radius.large, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }

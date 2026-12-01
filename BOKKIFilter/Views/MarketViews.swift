@@ -27,7 +27,7 @@ struct MarketView: View {
                             .foregroundStyle(Style.ink)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(12)
-                            .background(Style.pink.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .background(Style.pink.opacity(0.6), in: RoundedRectangle(cornerRadius: Style.Radius.medium, style: .continuous))
                             .accessibilityIdentifier("bokki.filter.market.error")
                     }
                     if let first = model.market.filters.first {
@@ -251,7 +251,7 @@ struct MarketSharePicker: View {
                             .foregroundStyle(Style.ink)
                             .padding(12)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Style.pink.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .background(Style.pink.opacity(0.6), in: RoundedRectangle(cornerRadius: Style.Radius.medium, style: .continuous))
                             .accessibilityIdentifier("bokki.filter.share.sample")
                     }
                     if looks.isEmpty {
@@ -280,7 +280,7 @@ struct MarketSharePicker: View {
                                             }
                                         }
                                         .frame(width: 100, height: 100)
-                                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                        .clipShape(RoundedRectangle(cornerRadius: Style.Radius.large, style: .continuous))
                                         .shadow(color: Style.ink.opacity(0.12), radius: 6, y: 3)
                                         Text(look.name)
                                             .font(.system(.footnote, design: .rounded).weight(.semibold))
@@ -461,7 +461,7 @@ private struct MarketCard: View {
         VStack(alignment: .leading, spacing: featured ? 12 : 10) {
             MarketImage(model: model, path: showsBefore ? filter.photos.before : filter.photos.after)
                 .aspectRatio(featured ? 4.0 / 3.0 : 1, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: featured ? 26 : 22, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: featured ? 26 : Style.Radius.hero, style: .continuous))
                 .overlay(alignment: .bottomLeading) {
                     if showsBefore {
                         Text("Original")
@@ -652,7 +652,7 @@ struct MarketShareSheet: View {
                                 ZStack { Style.track; ProgressView() }.frame(height: 260)
                             }
                         }
-                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: Style.Radius.hero, style: .continuous))
                         .shadow(color: Style.ink.opacity(0.14), radius: 12, y: 5)
                         if model.isSampleOpen {
                             Text(EditorModel.sampleShareMessage)
@@ -780,7 +780,7 @@ struct MarketAccountView: View {
                         HStack(alignment: .top, spacing: 12) {
                             MarketImage(model: model, path: filter.photos.after)
                                 .frame(width: 64, height: 64)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: Style.Radius.medium, style: .continuous))
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(filter.displayName).font(.system(.body, design: .rounded).weight(.semibold)).foregroundStyle(Style.ink)
                                 Text("\(filter.likes) likes · \(filter.uses) gets\(filter.official ? " · registered" : "")").font(.footnote).foregroundStyle(Style.faded)
@@ -914,7 +914,8 @@ struct MarketAccountView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 14)
-        .background(Color.white.opacity(0.85), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Color.white.opacity(0.85), in: RoundedRectangle(cornerRadius: Style.Radius.large, style: .continuous))
+        .hairline(RoundedRectangle(cornerRadius: Style.Radius.large, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
@@ -1061,7 +1062,7 @@ struct MarketDetailView: View {
                     .allowsHitTesting(false)
                 }
                 .frame(width: rect.width, height: rect.height)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Style.Radius.large, style: .continuous))
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { value in
                     split = SplitCompare.fraction(forDragAt: value.location.x, width: rect.width)

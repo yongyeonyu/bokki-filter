@@ -177,11 +177,11 @@ struct CutoutStylePanel: View {
     // MARK: Pieces
 
     private func heading(_ text: String) -> some View {
-        Text(text).font(PanelType.font(14, weight: .bold, typeSize)).foregroundStyle(Style.ink)
+        Text(text).font(PanelType.font(14, weight: .semibold, typeSize)).foregroundStyle(Style.ink)
     }
 
     private func label(_ text: String) -> some View {
-        Text(text).font(PanelType.font(13, weight: .medium, typeSize)).foregroundStyle(Style.faded)
+        Text(text).font(PanelType.font(13, weight: .regular, typeSize)).foregroundStyle(Style.faded)
             .lineLimit(1).minimumScaleFactor(0.7)
             .frame(width: PanelType.column(64, typeSize), alignment: .leading)
     }
@@ -194,7 +194,7 @@ struct CutoutStylePanel: View {
 
     private func tile<Picture: View>(_ name: String, on: Bool, id: String, action: @escaping () -> Void,
                                      @ViewBuilder picture: () -> Picture) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Style.Radius.medium, style: .continuous)
         return Button(action: action) {
             VStack(spacing: 4) {
                 picture()
@@ -215,7 +215,7 @@ struct CutoutStylePanel: View {
     /// The system's colour picker in a tile of the same size. `tapped`: opening the picker already chooses the tile, so the
     /// colour it has can be taken without changing it.
     private func colourTile(_ name: String, on: Bool, id: String, colour: Binding<Color>, tapped: @escaping () -> Void) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Style.Radius.medium, style: .continuous)
         return VStack(spacing: 4) {
             ColorPicker(name, selection: colour, supportsOpacity: false)
                 .labelsHidden()
@@ -231,7 +231,7 @@ struct CutoutStylePanel: View {
     }
 
     private func caption(_ name: String, on: Bool) -> some View {
-        Text(name).font(PanelType.font(11, weight: on ? .bold : .regular, typeSize))
+        Text(name).font(PanelType.font(11, weight: on ? .semibold : .regular, typeSize))
             .foregroundStyle(on ? Style.ink : Style.faded)
             .lineLimit(1)
             .minimumScaleFactor(0.7)

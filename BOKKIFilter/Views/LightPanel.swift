@@ -34,7 +34,7 @@ struct LightPanel: View {
                     .disabled(group == .cutout && !isMovie ? model.shownCutoutStyleIsEmpty : model.shownLayerIsEmpty)
                     .accessibilityIdentifier("bokki.filter.light.reset")
                 if isMovie {
-                    Text("Blur").font(PanelType.font(16, weight: .bold, typeSize)).foregroundStyle(Style.ink)
+                    Text("Blur").font(PanelType.font(16, weight: .semibold, typeSize)).foregroundStyle(Style.ink)
                         .frame(maxWidth: .infinity)
                 } else {
                     Picker("Group", selection: $group) {
@@ -540,7 +540,7 @@ struct LightPanel: View {
                     if isOn.wrappedValue { withAnimation(.snappy(duration: 0.2)) { open = expanded ? nil : id } }
                 } label: {
                     HStack(spacing: 6) {
-                        Text(title).font(PanelType.font(16, weight: .bold, typeSize)).foregroundStyle(Style.ink)
+                        Text(title).font(PanelType.font(16, weight: .semibold, typeSize)).foregroundStyle(Style.ink)
                         if isOn.wrappedValue {
                             Image(systemName: expanded ? "chevron.up" : "chevron.down")
                                 .font(PanelType.font(12, weight: .semibold, design: .default, typeSize)).foregroundStyle(Style.faded)
@@ -567,7 +567,8 @@ struct LightPanel: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 2)
-        .background(Color.white.opacity(0.7), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Color.white.opacity(0.7), in: RoundedRectangle(cornerRadius: Style.Radius.large, style: .continuous))
+        .hairline(RoundedRectangle(cornerRadius: Style.Radius.large, style: .continuous))
     }
 
     /// One number on one row: the name, the slider, the value. The name column has one width so the sliders line up.
@@ -591,7 +592,7 @@ struct LightPanel: View {
     }
 
     /// One look for every name, note and button in the panel.
-    private var labelFont: Font { PanelType.font(13, weight: .medium, typeSize) }
+    private var labelFont: Font { PanelType.font(13, weight: .regular, typeSize) }
     private var noteFont: Font { PanelType.font(12, typeSize) }
     private var buttonFont: Font { PanelType.font(13, weight: .semibold, typeSize) }
 

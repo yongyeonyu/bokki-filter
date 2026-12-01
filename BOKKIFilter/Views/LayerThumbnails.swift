@@ -32,7 +32,7 @@ struct LayerThumbnails: View {
     private func thumbnail(_ layer: LightLayer, side: CGFloat) -> some View {
         let on = model.shownLightLayer == layer
         let look = Self.badgeLook(model.cutoutLook(layer == .selected ? .inside : .outside))
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Style.Radius.medium, style: .continuous)
         return Button { model.lightLayer = Self.tapped(layer, shown: model.shownLightLayer) } label: {
             ZStack {
                 LayerOnly.missing

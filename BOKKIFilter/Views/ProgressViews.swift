@@ -16,8 +16,7 @@ struct OpeningBadge: View {
         }
         .padding(.horizontal, 18)
         .frame(minHeight: 44)
-        .background(.white, in: Capsule())
-        .shadow(color: Style.ink.opacity(0.1), radius: 14, y: 6)
+        .floatingSurface(Capsule())
         .allowsHitTesting(false)
     }
 }
@@ -37,8 +36,7 @@ struct ProgressTextBadge: View {
         }
         .padding(.horizontal, 18)
         .frame(minHeight: 44)
-        .background(.white, in: Capsule())
-        .shadow(color: Style.ink.opacity(0.1), radius: 14, y: 6)
+        .floatingSurface(Capsule())
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("bokki.filter.progress.text")
@@ -60,8 +58,7 @@ struct StatusBadge: View {
         }
         .padding(.horizontal, 18)
         .frame(minHeight: 44)
-        .background(.white, in: Capsule())
-        .shadow(color: Style.ink.opacity(0.1), radius: 14, y: 6)
+        .floatingSurface(Capsule())
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("bokki.filter.status")

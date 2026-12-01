@@ -46,7 +46,7 @@ struct GroupChips: View {
                 if let symbol { Image(systemName: symbol).font(.system(size: size * 0.85)).foregroundStyle(Style.rose) }
                 Text(title)
             }
-                .font(.system(size: size, weight: isOn ? .bold : .medium))
+                .font(.system(size: size, weight: isOn ? .semibold : .regular))
                 .foregroundStyle(isOn ? Style.ink : Style.faded)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 30)
@@ -127,7 +127,7 @@ private struct LookStation: View {
                     Text(flag).font(.system(size: labelSize * 0.9))
                 }
                 Text(look.name)
-                    .font(.system(size: labelSize, weight: isOn ? .bold : .regular))
+                    .font(.system(size: labelSize, weight: isOn ? .semibold : .regular))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .foregroundStyle(isOn ? Style.ink : Style.faded)

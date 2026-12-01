@@ -79,6 +79,7 @@ struct CountryPicker: View {
         .tint(Style.ink)
         .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
         .padding(.horizontal, 6)
-        .background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(.white, in: RoundedRectangle(cornerRadius: Style.Radius.medium, style: .continuous))
+        .hairline(RoundedRectangle(cornerRadius: Style.Radius.medium, style: .continuous))
     }
 }
