@@ -233,4 +233,21 @@ struct SplitLookTests {
         #expect(asFront > 0.02, "some of the photo takes the subject's table (\(asFront))")
         #expect(asBack > 0.02, "some of the photo takes the background's table (\(asBack))")
     }
+
+    /// A photo whose division cannot be made is not saved with one table: the save says so (AGENTS.md: failures are reported).
+    @Test func aSaveThatCannotDivideFailsAndSaysSo() async throws {
+        let engine = FilterEngine()
+        let url = try #require(Bundle.main.url(forResource: "sample-photo", withExtension: "heic"))
+        let loaded = try #require(await engine.load(try Data(contentsOf: url)))
+        // Nothing to divide from: the preview the division is made on is empty.
+        let photo = FilterEngine.Photo(source: loaded.source, preview: CIImage.empty(), thumbnail: loaded.thumbnail, faces: loaded.faces,
+                                       previewColors: loaded.previewColors, info: loaded.info)
+        let id = "user-split-fail"
+        let front = try CubeLUTParser().parse(Self.cube(back: false), identifier: id, name: "Two")
+        let look = FilterLook(id: id, name: "Two", group: nil, cube: front, back: front)
+        await #expect(throws: FilterEngine.PhotoError.notDivided) { _ = try await engine.export(photo, look: look) }
+        // An ordinary look saves as before.
+        let saved = try await engine.export(photo, look: FilterLook(id: id + "-one", name: "One", group: nil, cube: front))
+        ExportFiles.discard(saved)
+    }
 }

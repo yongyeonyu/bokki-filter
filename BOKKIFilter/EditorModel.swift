@@ -496,7 +496,7 @@ final class EditorModel {
 
     /// The looks of the chosen group. A movie is not offered the looks that are for photos only.
     var visibleLooks: [FilterLook] {
-        let usable = video == nil ? looks : looks.filter { !CameraLUTPresets.isPhotoOnly($0.id) }
+        let usable = video == nil ? looks : looks.filter { !$0.isPhotoOnly }
         guard let group else { return usable }
         if group == Favorites.groupName { return Favorites.looks(usable, favorites: favorites) }
         return usable.filter { $0.group == group }

@@ -238,7 +238,7 @@ enum VideoFilter {
                        blur: LayerBlur? = nil,
                        outputMetadata: (@Sendable ([AVMetadataItem]) -> [AVMetadataItem])? = nil, forceReencode: Bool = false, inFlight: Int = framesInFlight,
                        progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Exported {
-        if let look, CameraLUTPresets.isPhotoOnly(look.id) { throw ExportError.photoOnlyLook(look.name) }
+        if let look, look.isPhotoOnly { throw ExportError.photoOnlyLook(look.name) }
         let started = Date()
         // A look at strength 0 changes nothing, as for a photo: it counts as no look (unless the encode is forced).
         let cube = intensity <= 0 && !forceReencode ? nil : look?.cube
@@ -344,8 +344,9 @@ enum VideoFilter {
         return { image, time in
             let faces = tracker?.faces(in: image, at: time) ?? []
             do {
+                // A frame is never divided on its own: the edge between a two-table look's parts would move.
                 let graded = try renderer.filteredImage(image, lut: cube, intensity: intensity, preparedCube: prepared,
-                                                        canvas: image.extent, faces: faces)
+                                                        canvas: image.extent, faces: faces, division: .off)
                 // A custom look's own finish, as the engine draws a bundled look's (no style that is for photos only).
                 return UserFinish.apply(to: graded, id: cube.descriptor.identifier, canvas: image.extent, intensity: intensity,
                                         faces: faces, stills: false)

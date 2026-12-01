@@ -17,6 +17,10 @@ struct FilterLook: Identifiable, Hashable, Sendable {
     /// A second table for what is behind the subject (`SplitLook`); nil for an ordinary look.
     var back: CubeLUT? = nil
 
+    /// Not for movies: a look the engine keeps for photos, and every look with a second table (대표 2026-11-30): a movie
+    /// cannot be divided frame by frame, and the subject's table alone would flatten its background.
+    var isPhotoOnly: Bool { back != nil || CameraLUTPresets.isPhotoOnly(id) }
+
     static func == (a: FilterLook, b: FilterLook) -> Bool { a.id == b.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
@@ -114,10 +118,13 @@ actor FilterEngine {
     /// What an export refuses to do, in words the person can act on.
     enum PhotoError: Error, LocalizedError, Equatable {
         case tooLarge
+        /// A two-table look whose division could not be made: saved with one table, the background would be flattened.
+        case notDivided
 
         var errorDescription: String? {
             switch self {
             case .tooLarge: "This photo is too large to filter on this device."
+            case .notDivided: "This look could not separate the subject from the background, so the photo was not saved. Try again."
             }
         }
     }
@@ -341,7 +348,7 @@ actor FilterEngine {
     private func graded(_ image: CIImage, look: FilterLook, photo: Photo, intensity: Double, usesFaces: Bool = true,
                         includesFinish: Bool = true, preCorrection: PreCorrection? = nil,
                         match: ToneMatch.Adjustment? = nil, light: LightEffects = .off, cutout: Cutout? = nil,
-                        quickSplit: Bool = false) throws -> CIImage {
+                        quickSplit: Bool = false, mustDivide: Bool = false) throws -> CIImage {
         let image = Self.beforeLook(image, preCorrection: preCorrection, match: match)
         func apply(_ look: FilterLook) throws -> CIImage {
             guard let cube = look.cube else { return image }
@@ -367,8 +374,13 @@ actor FilterEngine {
             // A look with a table for the background: the photo is divided once and each part takes its own table. The
             // graphs' test strips (no finish) are not photos and take the subject's table alone.
             // A movie's still is not divided either: the movie takes the subject's table alone.
-            if includesFinish, !photo.isPoster, let back = look.back, let mask = splitMask(for: photo, quick: quickSplit ? image : nil) {
-                graded = SplitLook.blend(front: graded, back: try through(back, key: look.id + SplitLook.backKey), mask: mask, extent: image.extent)
+            if includesFinish, !photo.isPoster, let back = look.back {
+                if let mask = splitMask(for: photo, quick: quickSplit ? image : nil) {
+                    graded = SplitLook.blend(front: graded, back: try through(back, key: look.id + SplitLook.backKey), mask: mask, extent: image.extent)
+                } else if mustDivide {
+                    // A saved file must not quietly take one table (a preview may: it is drawn again).
+                    throw PhotoError.notDivided
+                }
             }
             // A custom look's own finish, where the engine draws a bundled look's.
             return includesFinish ? UserFinish.apply(to: graded, id: look.id, canvas: image.extent, intensity: intensity,
@@ -564,7 +576,7 @@ actor FilterEngine {
             let developed = exportBase(photo)
             let base = info.hasAlpha ? Self.flattenedOnWhite(developed) : developed
             let graded = try graded(base, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
-                                    preCorrection: preCorrection, match: match, light: light, cutout: cutout)
+                                    preCorrection: preCorrection, match: match, light: light, cutout: cutout, mustDivide: true)
             let resized = Self.resized(graded.cropped(to: developed.extent), maxLongEdge: maxLongEdge)
             // The mark goes on after the size is final, so it is the same share of every picture.
             // It keeps clear of a date stamp (same short-side share, so the box is found on the final size).

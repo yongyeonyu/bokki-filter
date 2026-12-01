@@ -48,7 +48,7 @@ extension EditorModel {
         let gone = !looks.isEmpty && choice.lookID != plainLook.id && !looks.contains { $0.id == choice.lookID }
         let lookID = gone ? plainLook.id : choice.lookID
         // A photo-only look does not suit a movie.
-        if video == nil || !CameraLUTPresets.isPhotoOnly(lookID) { selected = lookID }
+        if video == nil || !(looks.first { $0.id == lookID }?.isPhotoOnly ?? CameraLUTPresets.isPhotoOnly(lookID)) { selected = lookID }
     }
 
     /// Another batch, or nothing, is open now: the photos' own edits belonged to the one before. What the batch shared comes

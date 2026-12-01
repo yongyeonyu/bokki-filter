@@ -312,7 +312,9 @@ extension EditorModel {
         }
         // A look deleted since: the picture is left plain rather than with whatever look was open before.
         if hasLook(file.lookID) {
-            selected = file.lookID
+            // A photo-only look does not suit a movie (the project's photo may be gone and a movie opened instead).
+            let photoOnly = looks.first { $0.id == file.lookID }?.isPhotoOnly ?? CameraLUTPresets.isPhotoOnly(file.lookID)
+            selected = video != nil && photoOnly ? plainLook.id : file.lookID
         } else {
             selected = plainLook.id
             removed = true

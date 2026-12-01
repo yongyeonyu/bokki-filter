@@ -174,6 +174,16 @@ struct ProjectsTests {
         #expect(reopened.selected == look.id)
         #expect(reopened.activeCutout != nil && reopened.cutoutHasPixels, "the chosen part is alive again")
         #expect(reopened.cutout?.outsideLook?.id == other.id && reopened.cutout?.outside == 0.5 && reopened.cutout?.feather == 0.05)
+
+        // A project whose look is for photos only, put back while a movie is open, leaves the movie plain.
+        var onMovie = file
+        onMovie.lookID = "shotguide-sokcho_backlight"
+        let movie = await proModel()
+        #expect(movie.hasLook(onMovie.lookID))
+        movie.video = URL(fileURLWithPath: "/nonexistent/clip.mov")
+        defer { movie.video = nil }
+        await movie.applyProjectState(onMovie, id: saved.id)
+        #expect(movie.selected == plainLook.id)
     }
 
     @Test func aMissingFileLeavesTheOtherItemsOpenable() async throws {

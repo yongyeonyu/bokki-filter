@@ -528,7 +528,7 @@ enum BatchExport {
                           match: ToneMatch.Adjustment? = nil,
                           progress: @escaping @Sendable (Double) -> Void) async throws -> Made {
         // A look that is for photos only is not put on a movie.
-        if CameraLUTPresets.isPhotoOnly(options.look.id) { throw VideoFilter.ExportError.photoOnlyLook(options.look.name) }
+        if options.look.isPhotoOnly { throw VideoFilter.ExportError.photoOnlyLook(options.look.name) }
         let correction = active?.correction(enabled: options.usesReference)
         let conversion = await effectiveConversion(for: source, manual: options.conversion)
         let baked = changesMoviePixels(look: options.look, intensity: options.intensity, conversion: conversion, match: match)

@@ -167,6 +167,10 @@ struct ProLooksTests {
         let custom = UserLooks.customFilterLook(id: "user-custom-test", name: "Ulsan", base: sokcho)
         #expect(custom.cube?.values == sokcho.cube?.values && custom.back?.values == back.values)
         #expect(custom.back?.descriptor.identifier == "user-custom-test")
+        // Every look with a second table is for photos only (대표 2026-11-30), the custom one too; an ordinary one is not.
+        #expect(sokcho.isPhotoOnly && custom.isPhotoOnly)
+        #expect(!UserLooks.customFilterLook(id: "user-custom-test", name: "Ulsan", base: FilterEngine.loadLooks().first { $0.name == "Seoul" }).isPhotoOnly)
+        #expect(FilterLook(id: "user-x", name: "X", group: nil, cube: back, back: back).isPhotoOnly)
         #expect(UserLooks.customFilterLook(id: "user-custom-test", name: "Ulsan", base: FilterEngine.loadLooks().first { $0.name == "Seoul" }).back == nil)
     }
 

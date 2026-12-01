@@ -33,7 +33,7 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 - 픽셀이 안 바뀌면(Original, 보정 없음, 크기 그대로) 원본 파일을 그대로 저장합니다.
 - 크기 조절은 같은 렌더 단계의 Core Image로 합니다(HDR을 톤매핑하는 `AVVideoComposition` 스케일러는 쓰지 않음). 레터박스 오프셋과 크기는 짝수.
 - 동시에 처리하는 프레임 수는 해상도에 따라 줄입니다(8K에서 1).
-- 사진 전용 필터(`CameraLUTPresets.isPhotoOnly`)는 영상에 쓰지 않습니다.
+- 사진 전용 필터(`FilterLook.isPhotoOnly`: 엔진의 `CameraLUTPresets.isPhotoOnly`, 그리고 색 표가 둘인 모든 룩 — Sokcho, 그 위에 만든 커스텀 룩, 배경 표가 든 가져온 큐브, 대표 2026-11-30)는 영상에 쓰지 않습니다. 영상 프레임은 엔진에 `division: .off`로 넘겨 한 장씩 나누지 않습니다(`VideoFilter.grader`).
 - 저장하는 프레임은 파일에 담긴 방향이다. 색 보정·Log 변환·룩(얼굴 찾기 포함)·블러는 트랙의 `preferredTransform`으로 바로 세워 그린 뒤 되돌린다(`VideoBlur.upright`, 2026-11-28): 미리보기와 같은 그림이 된다.
 - 영상 트랙은 어디서나 `mainVideoTrack`(첫 켜진 영상 트랙, 없으면 첫 트랙) 하나로 고른다(정보·Log 판정·포스터·내보내기). 포스터는 첫 프레임 시각에서 뜬다. 내보내는 동안 200ms마다 writer 상태를 보고, writer가 혼자 실패하거나 취소되면 모든 파이프를 끝내 멈춘 채 기다리지 않는다(`Pipes.watch`).
 - 경고로 알리는 것: Dolby Vision이 HLG로 바뀜, 공간(MV-HEVC) 영상이 2D가 됨, H.264 10비트·HDR이 8비트가 됨, 4:2:2/4:4:4가 4:2:0으로 바뀜(H.264 포함), 복사하지 못한 트랙, 일부 프레임 필터 실패(프레임 3개까지는 경고, 그보다 많으면 저장 실패. 전체의 1%를 넘어도 실패지만 프레임이 100개 이상일 때만 본다: `VideoLimits.gradeVerdict`).
