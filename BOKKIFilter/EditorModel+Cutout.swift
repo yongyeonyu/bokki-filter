@@ -458,6 +458,8 @@ extension EditorModel {
         // slider asks for one on every tick. 0.0025 of the short side is under a pixel on the sheet's picture.
         let feather = Self.previewFeather(current.feather)
         guard feather > 0 else { return cutoutOverlay }
+        // While a finger paints, the plain wash follows the brush; the blurred one is made once, when the finger lifts.
+        guard !cutoutStroking else { return cutoutOverlay }
         if let cache = blendOverlayCache, cache.revision == current.revision, cache.feather == feather { return cache.image }
         let image = canvas.image.flatMap { Self.overlay(of: $0, feather: feather) }
         blendOverlayCache = (current.revision, feather, image)
@@ -477,6 +479,8 @@ extension EditorModel {
         guard let canvas = cutoutCanvas, let current = cutout else { return nil }
         let feather = Self.previewFeather(current.feather)
         guard feather > 0 else { return nil }
+        // While a finger paints, the last band stays; the new one is made when the finger lifts.
+        if cutoutStroking { return blendBandCache?.image }
         if let cache = blendBandCache, cache.revision == current.revision, cache.feather == feather { return cache.image }
         let image = canvas.image.flatMap { Self.band(of: $0, feather: feather) }
         blendBandCache = (current.revision, feather, image)

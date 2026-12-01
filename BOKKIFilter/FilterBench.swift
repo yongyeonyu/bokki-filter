@@ -5,6 +5,7 @@ import ImageIO
 import CoreImage
 import UIKit
 import VideoToolbox
+import simd
 
 /// Numbers and text gathered off the main actor, handed back once.
 private struct BenchValues: @unchecked Sendable { var values: [String: Any] }
@@ -43,6 +44,9 @@ enum FilterBench {
         if parts.contains("batch") { await batch(looks: looks, engine: engine, log: log) }
         if parts.contains("sam") { await sam(engine: engine, log: log) }
         if parts.contains("raw") { await raw(engine: engine, log: log) }
+        if parts.contains("brush") { await brush(engine: engine, log: log) }
+        if parts.contains("memory") { await memory(looks: looks, engine: engine, log: log) }
+        if parts.contains("order") { await order(looks: looks, engine: engine, log: log) }
         log.add("left_foreground", watcher.count)
         log.add("done", true)
     }
@@ -180,6 +184,196 @@ enum FilterBench {
         }.value.values
         for (key, value) in result { log.add(key, value) }
         log.add("sam_footprint_after_mb", footprintMB())
+    }
+
+    // MARK: Cut-out brush
+
+    /// What one move of the cut-out brush costs on the main actor: the stroke, the mask read back, the red overlay, and the
+    /// blurred wash and join band that Blend width shows (`EditorModel.blendOverlay`/`blendBand`).
+    @MainActor
+    private static func brush(engine: FilterEngine, log: Log) async {
+        guard let url = EditorModel.sampleURLs().first(where: { $0.lastPathComponent.hasPrefix("sample-photo") }),
+              let data = try? Data(contentsOf: url), let photo = await engine.load(data),
+              let canvas = MaskCanvas(shape: photo.preview.extent.size) else { log.add("brush_error", "no sample photo"); return }
+        log.add("brush_canvas", "\(canvas.width)x\(canvas.height)")
+        let moves = 60
+        var stroke = 0.0, read = 0.0, overlay = 0.0, wash = 0.0, band = 0.0
+        for move in 0..<moves {
+            let a = CGPoint(x: 0.2 + 0.6 * Double(move) / Double(moves), y: 0.5)
+            let b = CGPoint(x: 0.2 + 0.6 * Double(move + 1) / Double(moves), y: 0.52)
+            stroke += timed { canvas.stroke(from: a, to: b, radius: 0.05, erase: false) }
+            var mask: CGImage?
+            read += timed { mask = canvas.image }
+            guard let mask else { continue }
+            overlay += timed { _ = EditorModel.overlay(of: mask) }
+            wash += timed { _ = EditorModel.overlay(of: mask, feather: 0.02) }
+            band += timed { _ = EditorModel.band(of: mask, feather: 0.02) }
+        }
+        let n = Double(moves)
+        log.add("brush_stroke_ms", stroke / n)
+        log.add("brush_mask_read_ms", read / n)
+        log.add("brush_overlay_ms", overlay / n)
+        log.add("brush_blend_wash_ms", wash / n)
+        log.add("brush_blend_band_ms", band / n)
+        log.add("brush_per_move_before_ms", (stroke + read + overlay + wash + band) / n)
+        log.add("brush_per_move_after_ms", (stroke + read + overlay) / n)
+    }
+
+    // MARK: Memory
+
+    /// The largest `bench-raw*.dng` in Documents, developed, cut out (a disc in the middle with a second look outside),
+    /// exported once, then as a batch of 50 with its own layers: the most memory the app took at each step.
+    private static func memory(looks: [FilterLook], engine: FilterEngine, log: Log) async {
+        let manager = FileManager.default
+        guard let documents,
+              let name = ((try? manager.contentsOfDirectory(atPath: documents.path)) ?? [])
+                .filter({ $0.hasPrefix("bench-raw") && $0.hasSuffix(".dng") })
+                .max(by: { (try? manager.attributesOfItem(atPath: documents.appendingPathComponent($0).path)[.size] as? Int) ?? 0
+                          < (try? manager.attributesOfItem(atPath: documents.appendingPathComponent($1).path)[.size] as? Int) ?? 0 }),
+              let look = looks.first(where: { $0.id == lookID }), let other = looks.last(where: { $0.id != lookID && $0.cube != nil })
+        else { log.add("memory_error", "no bench-raw*.dng or looks"); return }
+        let file = documents.appendingPathComponent(name)
+        let watch = PeakWatch()
+        log.add("memory_file", name)
+        log.add("memory_start_mb", footprintMB())
+        guard let data = try? Data(contentsOf: file), let photo = await engine.load(data) else { log.add("memory_error", "not developed"); return }
+        log.add("memory_source", "\(Int(photo.source.extent.width))x\(Int(photo.source.extent.height))")
+        log.add("memory_developed_mb", footprintMB())
+        log.add("memory_developed_peak_mb", watch.takePeak())
+        guard let canvas = MaskCanvas(shape: photo.preview.extent.size) else { return }
+        canvas.dab(at: CGPoint(x: 0.5, y: 0.5), radius: 0.3, erase: false)
+        guard let mask = canvas.image else { return }
+        var cutout = Cutout(mask: mask)
+        cutout.outsideLook = other
+        let single = Date()
+        do {
+            let url = try await engine.export(photo, look: look, cutout: cutout)
+            log.add("memory_single_bytes", (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            ExportFiles.discard(url)
+        } catch { log.add("memory_single_error", String(describing: error)) }
+        log.add("memory_single_seconds", Date().timeIntervalSince(single))
+        log.add("memory_single_peak_mb", watch.takePeak())
+        let own = BatchOwn(look: look, intensity: 1, usesFaces: true, light: .off, cutout: cutout)
+        let items = (0..<50).map { index in
+            BatchItem(name: "item-\(index).dng", weight: 1, isMovie: false, fetch: { _ in file }, discardSourceAfter: false, own: own)
+        }
+        let batchStart = Date()
+        var after: [String: Any] = [:]
+        do {
+            let result = try await BatchExport.run(items: items, look: look, intensity: 1, usesFaces: true, engine: engine,
+                                                   sink: { url, _ in try? FileManager.default.removeItem(at: url) }) { _ in }
+            after["made"] = 50 - result.failed
+            after["failed"] = result.failed
+            after["failures"] = result.failures.prefix(3).map { "\($0.name): \($0.reason)" }
+        } catch { after["error"] = String(describing: error) }
+        after["seconds"] = Date().timeIntervalSince(batchStart)
+        after["peak_mb"] = watch.takePeak()
+        after["end_mb"] = footprintMB()
+        after["thermal"] = ProcessInfo.processInfo.thermalState.rawValue
+        log.add("memory_batch50", after)
+        watch.stop()
+    }
+
+    // MARK: Look, then smaller (todo §2)
+
+    /// The largest `bench-raw*.dng`, saved at each smaller size both ways: look first then smaller (today) and smaller first
+    /// then the look. Time and peak memory of each, and how far apart the two pictures are (8-bit sRGB: largest and mean
+    /// channel difference, mean and largest CIE76 ΔE, share of pixels over ΔE 2).
+    private static func order(looks: [FilterLook], engine: FilterEngine, log: Log) async {
+        let manager = FileManager.default
+        guard let documents,
+              let name = ((try? manager.contentsOfDirectory(atPath: documents.path)) ?? [])
+                .filter({ $0.hasPrefix("bench-raw") && $0.hasSuffix(".dng") })
+                .max(by: { (try? manager.attributesOfItem(atPath: documents.appendingPathComponent($0).path)[.size] as? Int) ?? 0
+                          < (try? manager.attributesOfItem(atPath: documents.appendingPathComponent($1).path)[.size] as? Int) ?? 0 }),
+              let look = looks.first(where: { $0.id == lookID }),
+              let data = try? Data(contentsOf: documents.appendingPathComponent(name)), let photo = await engine.load(data)
+        else { log.add("order_error", "no bench-raw*.dng or look"); return }
+        log.add("order_file", name)
+        log.add("order_look", look.id)
+        log.add("order_source", "\(Int(photo.source.extent.width))x\(Int(photo.source.extent.height))")
+        let watch = PeakWatch()
+        defer { watch.stop() }
+        for edge in [4096, 2048, 1080] {
+            var entry: [String: Any] = [:]
+            _ = watch.takePeak()
+            let base = footprintMB()
+            var start = Date()
+            let lookFirst = try? await engine.benchOrderRender(photo, look: look, maxLongEdge: edge, downscaleFirst: false)
+            entry["look_first_ms"] = Date().timeIntervalSince(start) * 1000
+            entry["look_first_peak_mb"] = watch.takePeak() - base
+            start = Date()
+            let smallFirst = try? await engine.benchOrderRender(photo, look: look, maxLongEdge: edge, downscaleFirst: true)
+            entry["small_first_ms"] = Date().timeIntervalSince(start) * 1000
+            entry["small_first_peak_mb"] = watch.takePeak() - base
+            if let lookFirst, let smallFirst { entry.merge(difference(lookFirst, smallFirst)) { a, _ in a } } else { entry["error"] = "not drawn" }
+            log.add("order_\(edge)", entry)
+        }
+    }
+
+    /// How far apart two pictures of the same size are.
+    private static func difference(_ a: CGImage, _ b: CGImage) -> [String: Any] {
+        guard a.width == b.width, a.height == b.height else { return ["error": "sizes \(a.width)x\(a.height) / \(b.width)x\(b.height)"] }
+        func bytes(_ image: CGImage) -> [UInt8] {
+            var out = [UInt8](repeating: 0, count: image.width * image.height * 4)
+            out.withUnsafeMutableBytes { raw in
+                let context = CGContext(data: raw.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+                                        bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                context?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            }
+            return out
+        }
+        func lab(_ r: UInt8, _ g: UInt8, _ b: UInt8) -> SIMD3<Double> {
+            func linear(_ v: UInt8) -> Double { let c = Double(v) / 255; return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+            let (lr, lg, lb) = (linear(r), linear(g), linear(b))
+            let x = (0.4124 * lr + 0.3576 * lg + 0.1805 * lb) / 0.95047
+            let y = 0.2126 * lr + 0.7152 * lg + 0.0722 * lb
+            let z = (0.0193 * lr + 0.1192 * lg + 0.9505 * lb) / 1.08883
+            func f(_ t: Double) -> Double { t > 0.008856 ? cbrt(t) : 7.787 * t + 16 / 116 }
+            return SIMD3(116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z)))
+        }
+        let pa = bytes(a), pb = bytes(b)
+        var maxChannel = 0, sumChannel = 0.0, sumE = 0.0, maxE = 0.0, over2 = 0
+        let pixels = a.width * a.height
+        for i in 0..<pixels {
+            let o = i * 4
+            for c in 0..<3 {
+                let d = abs(Int(pa[o + c]) - Int(pb[o + c]))
+                maxChannel = max(maxChannel, d)
+                sumChannel += Double(d)
+            }
+            let e = simd_length(lab(pa[o], pa[o + 1], pa[o + 2]) - lab(pb[o], pb[o + 1], pb[o + 2]))
+            sumE += e
+            maxE = max(maxE, e)
+            if e > 2 { over2 += 1 }
+        }
+        return ["size": "\(a.width)x\(a.height)", "max_channel_diff": maxChannel, "mean_channel_diff": sumChannel / Double(pixels * 3),
+                "mean_dE": sumE / Double(pixels), "max_dE": maxE, "share_over_dE2": Double(over2) / Double(pixels)]
+    }
+
+    /// The most memory seen, sampled every 50 ms on its own thread.
+    private final class PeakWatch: @unchecked Sendable {
+        private let lock = NSLock()
+        private var highest = 0.0
+        private var running = true
+
+        init() {
+            Thread.detachNewThread { [self] in
+                while lock.withLock({ running }) {
+                    let now = FilterBench.footprintMB()
+                    lock.withLock { highest = max(highest, now) }
+                    Thread.sleep(forTimeInterval: 0.05)
+                }
+            }
+        }
+
+        /// The peak since the last call; the next one starts from now.
+        func takePeak() -> Double {
+            lock.withLock { defer { highest = 0 }; return max(highest, FilterBench.footprintMB()) }
+        }
+
+        func stop() { lock.withLock { running = false } }
     }
 
     // MARK: Photo

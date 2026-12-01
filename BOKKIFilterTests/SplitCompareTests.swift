@@ -122,4 +122,15 @@ struct SplitCompareTests {
         let narrow = SplitCompare.captionCenters(rect: CGRect(x: 150, y: 0, width: 500, height: 450), bounds: bounds)
         #expect(narrow.before.x == 186 && narrow.after.x == 618)
     }
+
+    @Test func theHandleStopsHalfATouchFromTheSidesButTheLineGoesToTheEdge() {
+        #expect(SplitCompare.handleX(lineX: 0, width: 400) == 22, "a line at the left edge keeps its handle on the screen")
+        #expect(SplitCompare.handleX(lineX: 400, width: 400) == 378)
+        #expect(SplitCompare.handleX(lineX: 200, width: 400) == 200, "in the middle the handle is on the line")
+        #expect(SplitCompare.handleX(lineX: 30, width: 400) == 30)
+        #expect(SplitCompare.handleX(lineX: .nan, width: 400) == 200)
+        #expect(SplitCompare.handleX(lineX: 5, width: 30) == 15, "an area too narrow for the inset: the middle")
+        // The line itself still reaches both edges: one side can be shown whole.
+        #expect(SplitCompare.fraction(forDragAt: -30, width: 200) == 0 && SplitCompare.fraction(forDragAt: 999, width: 200) == 1)
+    }
 }

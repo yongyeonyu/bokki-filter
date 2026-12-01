@@ -69,6 +69,15 @@ enum SplitCompare {
             .cropped(to: extent)
     }
 
+    /// Where the handle sits for a line at `lineX` in an area `width` wide. The line itself goes edge to edge, but the round
+    /// handle (a 44 pt touch area) stops half a touch away from the area's sides, so a line moved to the very edge can still be
+    /// taken back, and the touch is not the system's swipe from the screen edge.
+    static func handleX(lineX: CGFloat, width: CGFloat) -> CGFloat {
+        let inset = cornerButton / 2
+        guard lineX.isFinite, width > 2 * inset else { return width / 2 }
+        return min(width - inset, max(inset, lineX))
+    }
+
     /// The line's position for a touch at `x` in a picture `width` wide.
     static func fraction(forDragAt x: CGFloat, width: CGFloat) -> Double {
         guard width > 0 else { return 0 }
