@@ -60,6 +60,8 @@ extension VideoFilter {
                           metadata: [AVMetadataItem]? = nil, inFlight: Int, flag: CancelFlag, failures: GradeFailures? = nil, progress: @escaping @Sendable (Double) -> Void) async throws -> [String] {
         let color = plan.color
         let reader = try AVAssetReader(asset: plan.asset)
+        // A trimmed movie reads only its kept part, sound and all.
+        if let range = plan.timeRange { reader.timeRange = range }
         let videoOut = AVAssetReaderTrackOutput(track: plan.video.track, outputSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: color.pixelFormat,
             kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
@@ -144,7 +146,8 @@ extension VideoFilter {
             if pixels > VideoLimits.largePixels { throw ExportError.tooLarge }
             throw failure(writer.error)
         }
-        writer.startSession(atSourceTime: .zero)
+        // The written movie starts at the trim's start (the file's own timeline starts at 0 again).
+        writer.startSession(atSourceTime: plan.timeRange?.start ?? .zero)
 
         // The other tracks feed themselves, so the writer never waits on them while frames are rendering.
         let pipes = Pipes()

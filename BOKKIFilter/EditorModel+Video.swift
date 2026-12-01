@@ -81,6 +81,7 @@ extension EditorModel {
         #endif
         facts = Self.videoFacts(url, size: info.size)
         videoSize = info.size
+        movieOpened(duration: info.duration, start: start)
         // "Opening" stays until the still is in place (`show` ends it): until then there is no photo, and a save would
         // stop without a word.
         let stored = await storedStill.value
@@ -132,6 +133,7 @@ extension EditorModel {
     /// The movie's blur follows `light.blur`, in the kinds a movie takes.
     func syncVideoBlur() {
         videoBlur.layers = light.blur.flatMap { $0.isEmpty ? nil : $0.forVideo }
+        videoBlur.enhance = light.movie
     }
 
     /// Swaps the look on the playing movie; each look's composition is built once. `corrected` false draws it without the

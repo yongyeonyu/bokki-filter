@@ -114,7 +114,7 @@ extension EditorModel {
 
     /// Reset in the panel: the shown layer's effects. The whole picture keeps the layers' own.
     func resetShownLayer() {
-        if video != nil { light.blur = nil; return }
+        if video != nil { light.blur = nil; light.movie = nil; return }
         guard let layer = shownLightLayer.effects else {
             let layers = light.layers
             light = .off
@@ -126,7 +126,7 @@ extension EditorModel {
 
     /// Nothing to reset on the shown layer.
     var shownLayerIsEmpty: Bool {
-        if video != nil { return light.blur?.isEmpty ?? true }
+        if video != nil { return (light.blur?.isEmpty ?? true) && (light.movie?.isEmpty ?? true) }
         guard let layer = shownLightLayer.effects else { return light.effectsOnly.isEmpty && (light.blur?.isEmpty ?? true) && light.dateStamp == nil }
         return light.layer(layer).isEmpty
     }

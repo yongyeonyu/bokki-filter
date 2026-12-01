@@ -52,3 +52,8 @@
 | 2026-11-28 | (대표 선택) 조정한 가져온 큐브는 PRO. RAW를 바꿔 Original로 저장하면 화면대로 현상한 사진. 마켓 차단 해제 화면은 나중에 |
 | 2026-11-29 | (대표 선택) 무료 사용자가 빛 효과·누끼·색 기준표 보정 때문에 막힌 한 장(무료 룩)을 저장하면, 구매 화면에 그 이유 한 줄("The … on this photo is/are part of PRO.")과 "Save Without PRO Effects" 버튼(`bokki.filter.paywall.withoutpro`): 누르면 그 효과를 뺀 사진을 워터마크로 저장. 화면의 편집은 그대로 |
 | 2026-11-30 | (대표 승인 "알고리즘 적용해도 된다") 색 표 둘인 룩: `.cube`의 `#BOKKI_BACK` 줄을 배경용 표로 읽고, 사진을 자동으로 나눠(Vision 피사체 → 없으면 초점+어두움) 사람과 배경에 따로 건다. 새 컨트롤 없음 |
+| 2026-12-01 | 영상 패널의 탭 넷 "Trim·Enhance·Blur·Join"(`bokki.filter.movie.tab`, Reset은 보이는 탭만) (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) |
+| 2026-12-01 | Trim 탭: 프레임 띠 위 시작·끝 손잡이(`bokki.filter.movie.trim.start`·`.end`), 남는 길이 줄. 단일·일괄 저장이 따른다 (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) |
+| 2026-12-01 | Enhance 탭: "Low light"·"Reduce noise"·"Colour boost" 스위치와 각 Strength 슬라이더, "Enhance makes saving a movie slower." (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) |
+| 2026-12-01 | Join 탭: Crossfade(None·0.5 s·1 s·2 s), "Add Music"(From Files·From Music Library)과 Remove, Music·Video sound 슬라이더, "Join and Save" 버튼(사진 보관함으로) (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) |
+| 2026-12-01 | 사진 빛 효과 "Flash"(Light 탭: Strength·Darker behind·Hard shadow), "Digicam"(Film 탭: Strength·Colour noise·Green to blue), "Comic"(Film 탭: Strength·Ink lines·Colour steps·Paper) (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) |

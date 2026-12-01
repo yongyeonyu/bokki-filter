@@ -24,6 +24,12 @@ struct LightEffects: Equatable, Codable, Sendable {
     var glitter: CameraGlitter?
     /// The blur of the chosen part and of the rest (the app's own, Core Image).
     var blur: LayerBlur?
+    /// The app's own looks (2026-12-01, `PhotoStyles`): a direct flash, an old digital camera, a comic drawing. Photos only.
+    var flash: FlashLook?
+    var digicam: DigicamLook?
+    var comic: ComicLook?
+    /// A movie's low light, noise and colour (2026-12-01, `MovieEnhance`), drawn before its look. Movies only, whole picture.
+    var movie: MovieEnhance?
     /// The effects of the two layers the Lasso separates (대표 2026-11-26, like a layer app): "chosen" and "rest", each with its
     /// own effects and values. The effects above are the whole picture's and lie on both. Only the effects count in a layer (no
     /// blur, date stamp or layers of its own: the blur has its own two parts, the stamp is one text in a corner).
@@ -54,6 +60,7 @@ struct LightEffects: Equatable, Codable, Sendable {
         var copy = self
         copy.blur = nil
         copy.dateStamp = nil
+        copy.movie = nil
         copy.layers = nil
         copy.places = nil
         return copy
@@ -96,11 +103,14 @@ struct LightEffects: Equatable, Codable, Sendable {
 
     static let off = LightEffects()
 
+    /// Whether nothing is drawn on a photo. A movie's enhancement (`movie`) is not counted: a photo never draws it, and a movie's
+    /// switch reads it on its own (`EditorModel.lightIsEmpty`).
     var isEmpty: Bool {
         (streak?.isEmpty ?? true) && (star?.isEmpty ?? true) && (sunRays?.isEmpty ?? true) && (flare?.isEmpty ?? true)
             && (bokeh?.isEmpty ?? true) && (leak?.isEmpty ?? true) && (prism?.isEmpty ?? true) && (damage?.isEmpty ?? true)
             && dateStamp == nil && (glow?.isEmpty ?? true) && (haze?.isEmpty ?? true) && (glitter?.isEmpty ?? true)
-            && (blur?.isEmpty ?? true) && (layers?.values.allSatisfy(\.isEmpty) ?? true)
+            && (blur?.isEmpty ?? true) && (flash?.isEmpty ?? true) && (digicam?.isEmpty ?? true) && (comic?.isEmpty ?? true)
+            && (layers?.values.allSatisfy(\.isEmpty) ?? true)
     }
 
     /// Changes whenever the picture has to be drawn again.
@@ -119,9 +129,10 @@ struct LightEffects: Equatable, Codable, Sendable {
         let h = haze.map { "h\($0.amount),\($0.colour),\($0.gradient),\($0.softness)" } ?? "-"
         let i = glitter.map { "i\($0.density),\($0.size),\($0.threshold),\($0.points),\($0.intensity),\($0.seed)" } ?? "-"
         let z = blur?.key ?? "-"
+        let y = [flash?.key, digicam?.key, comic?.key, movie.map { "m\($0.key)" }].map { $0 ?? "-" }.joined(separator: ",")
         let w = Layer.allCases.map { layers?[$0.rawValue].map { "[\($0.key)]" } ?? "-" }.joined(separator: ",")
         let o = places.map { $0.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",") } ?? "-"
-        return [s, t, r, f, b, l, p, d, a, g, h, i, z, w, o].joined(separator: "|")
+        return [s, t, r, f, b, l, p, d, a, g, h, i, z, y, w, o].joined(separator: "|")
     }
 
     /// The values the sliders can make: a stored or typed value is brought inside what the engine takes. Places from 1.0.1(24)
@@ -132,7 +143,8 @@ struct LightEffects: Equatable, Codable, Sendable {
                                  flare: from.flare?.normalized, bokeh: from.bokeh?.normalized, leak: from.leak?.normalized,
                                  prism: from.prism?.normalized, damage: from.damage?.normalized, dateStamp: from.dateStamp?.normalized,
                                  glow: from.glow?.normalized, haze: from.haze?.normalized, glitter: from.glitter?.normalized,
-                                 blur: from.blur?.normalized)
+                                 blur: from.blur?.normalized, flash: from.flash?.normalized,
+                                 digicam: from.digicam?.normalized, comic: from.comic?.normalized, movie: from.movie?.sanitized)
         // Only the layers there are, and each without layers of its own, so this goes one step down and no further.
         for layer in Layer.allCases {
             if let own = from.layers?[layer.rawValue] { clean.setLayer(layer, own.effectsOnly.sanitized) }
@@ -181,6 +193,10 @@ struct LightEffects: Equatable, Codable, Sendable {
     /// The effects that are on, in the order they are drawn. `keep` is what haze and the bokeh's background blur keep clear.
     private func steps(canvas: CGRect, keep: CIImage?, faces: [CGRect]) -> [(CIImage) -> CIImage] {
         var steps: [(CIImage) -> CIImage] = []
+        // The app's own looks change the whole picture, so they come first and the lights are drawn on top of them.
+        if let comic, !comic.isEmpty { steps.append { comic.apply(to: $0, canvas: canvas) } }
+        if let digicam, !digicam.isEmpty { steps.append { digicam.apply(to: $0, canvas: canvas) } }
+        if let flash, !flash.isEmpty { steps.append { flash.apply(to: $0, canvas: canvas, keep: keep, faces: faces) } }
         if let haze, !haze.isEmpty { steps.append { haze.apply(to: $0, canvas: canvas, keep: keep) } }
         if let bokeh, !bokeh.isEmpty { steps.append { bokeh.apply(to: $0, canvas: canvas, keep: keep) } }
         if let glow, !glow.isEmpty { steps.append { glow.apply(to: $0, canvas: canvas) } }

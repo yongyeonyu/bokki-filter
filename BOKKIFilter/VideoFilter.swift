@@ -152,9 +152,11 @@ enum VideoFilter {
             let converted = conversion?.apply(to: corrected) ?? corrected
             let before = match?.apply(to: converted) ?? converted
             var result = before
-            let blurred = blur.map { $0.layers.map { !$0.isEmpty } ?? false } ?? false
+            let blurred = blur?.isActive ?? false
             if grade != nil || blurred {
-                var graded = grade?(before, request.compositionTime.seconds) ?? before
+                // The enhancement (low light, noise, colour) is the movie's own: before the look, after the batch's match.
+                let lifted = blur?.enhanced(before) ?? before
+                var graded = grade?(lifted, request.compositionTime.seconds) ?? lifted
                 if blurred, let blur { graded = blur.apply(to: graded, canvas: canvas) }
                 result = split?.isOn == true
                     ? SplitCompare.composite(original: before, graded: graded, fraction: split?.fraction ?? 0.5, extent: canvas)
@@ -235,7 +237,7 @@ enum VideoFilter {
     static func export(_ source: URL, look: FilterLook?, intensity: Double = 1, usesFaces: Bool = true, conversion: DLogConversion? = nil,
                        settings: ExportSettings = ExportSettings(), preCorrection: (@Sendable (CIImage) -> CIImage)? = nil,
                        match: ToneMatch.Adjustment? = nil,
-                       blur: LayerBlur? = nil,
+                       blur: LayerBlur? = nil, enhance: MovieEnhance? = nil, trim: MovieTrim? = nil,
                        outputMetadata: (@Sendable ([AVMetadataItem]) -> [AVMetadataItem])? = nil, forceReencode: Bool = false, inFlight: Int = framesInFlight,
                        progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Exported {
         if let look, look.isPhotoOnly { throw ExportError.photoOnlyLook(look.name) }
@@ -245,7 +247,9 @@ enum VideoFilter {
         // A colour match that changes nothing (the movie already is the target) leaves the picture alone.
         let matches = match.map { !$0.isIdentity } ?? false
         let movieBlur = blur.flatMap { $0.isEmpty ? nil : $0.forVideo }
-        if cube == nil, conversion == nil, preCorrection == nil, !matches, movieBlur == nil, !settings.changesVideo, !forceReencode {
+        let lift = enhance.flatMap { $0.isEmpty ? nil : $0.sanitized }
+        if cube == nil, conversion == nil, preCorrection == nil, !matches, movieBlur == nil, lift == nil, trim == nil,
+           !settings.changesVideo, !forceReencode {
             guard FileManager.default.fileExists(atPath: source.path) else { throw CocoaError(.fileNoSuchFile) }
             let facts = await originalFacts(source, started: started)
             return Exported(url: source, isOriginal: true, warnings: [], facts: facts)
@@ -253,7 +257,9 @@ enum VideoFilter {
 
         let asset = AVURLAsset(url: source)
         // A converted Log picture is Rec.709 SDR: it is written and tagged as that, not with the source's Log tags.
-        let plan = try await Plan.make(asset: asset, settings: settings, convertsToRec709: conversion != nil)
+        var plan = try await Plan.make(asset: asset, settings: settings, convertsToRec709: conversion != nil)
+        // Only the kept part is read and written (대표 2026-12-01); a trim that keeps everything was already left out.
+        if let trim { plan.keep(trim) }
         try ExportFiles.requireRoom(forBytes: plan.estimatedBytes)
         let failures = GradeFailures()
         let lookGrade = try cube.map { try grader($0, intensity: intensity, usesFaces: usesFaces, failures: failures) }
@@ -261,14 +267,15 @@ enum VideoFilter {
         let matte = PersonMatte(quality: .balanced)
         // The export's frames lie as the file stores them; they are drawn on as they are seen, as the preview's are.
         let turn = plan.transform
-        if lookGrade != nil || conversion != nil || preCorrection != nil || matches || movieBlur != nil {
+        if lookGrade != nil || conversion != nil || preCorrection != nil || matches || movieBlur != nil || lift != nil {
             // The order: colour reference, Log conversion, colour match, look. The match is one fixed gain for the whole movie.
             grade = { image, time in
                 VideoBlur.upright(image, turned: turn) { frame in
                     let corrected = preCorrection?(frame) ?? frame
                     let converted = conversion?.apply(to: corrected) ?? corrected
                     let matched = match?.apply(to: converted) ?? converted
-                    let graded = lookGrade?(matched, time) ?? matched
+                    let lifted = lift?.apply(to: matched) ?? matched
+                    let graded = lookGrade?(lifted, time) ?? lifted
                     guard let movieBlur else { return graded }
                     return VideoBlur.draw(movieBlur, on: graded, canvas: graded.extent, matte: matte)
                 }
@@ -278,15 +285,16 @@ enum VideoFilter {
         let flag = CancelFlag()
         // A `var` cannot be handed to the detached task; this copy is final.
         let finalGrade = grade
+        let finalPlan = plan
 
         return try await withTaskCancellationHandler {
             try await Task.detached(priority: .userInitiated) {
                 do {
-                    let warnings = try await transcode(plan, output: output, grade: finalGrade, metadata: outputMetadata?(plan.metadata), inFlight: inFlight,
+                    let warnings = try await transcode(finalPlan, output: output, grade: finalGrade, metadata: outputMetadata?(plan.metadata), inFlight: inFlight,
                                                         flag: flag, failures: failures, progress: progress)
-                    let all = plan.warnings + warnings + [PersonMatte.warning(failedFrames: matte.failedFrames)].compactMap { $0 }
+                    let all = finalPlan.warnings + warnings + [PersonMatte.warning(failedFrames: matte.failedFrames)].compactMap { $0 }
                     return Exported(url: output, isOriginal: false, warnings: all,
-                                    facts: exportFacts(of: plan, output: output, source: source, started: started, warnings: all))
+                                    facts: exportFacts(of: finalPlan, output: output, source: source, started: started, warnings: all))
                 } catch {
                     ExportFiles.discard(output)
                     throw error

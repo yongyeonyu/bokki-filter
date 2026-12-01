@@ -34,6 +34,8 @@ struct BatchItem: Sendable {
     var cacheKey: String? = nil
     /// What this photo is made with in place of the batch's choice, when it has its own (its layers were separated).
     var own: BatchOwn? = nil
+    /// The part of this movie that is kept (2026-12-01); nil keeps all of it.
+    var trim: MovieTrim? = nil
 }
 
 /// A batch photo's own look, strength, face work, effects and layers.
@@ -206,6 +208,7 @@ enum BatchExport {
                     var itemOptions = options
                     if item.isMovie { itemOptions.settings = settings.sharingTarget(duration: item.weight, totalDuration: movieSeconds) }
                     if !item.isMovie, let own = item.own { itemOptions.take(own) }
+                    if item.isMovie { itemOptions.trim = item.trim }
                     let output = try await make(fetched, isMovie: item.isMovie, options: itemOptions, engine: engine, fallback: fallbackReference,
                                                 cache: cache, cacheKey: key) { fraction in
                         meter.report(overallProgress(overall(finished: base, weight: item.weight,
@@ -422,6 +425,8 @@ enum BatchExport {
         var light = LightEffects.off
         /// The layers of this photo (`BatchItem.own` in a batch).
         var cutout: Cutout?
+        /// The part of a movie that is kept (`BatchItem.trim` in a batch); nil keeps all of it.
+        var trim: MovieTrim?
 
         mutating func take(_ own: BatchOwn) {
             look = own.look; intensity = own.intensity; usesFaces = own.usesFaces; light = own.light; cutout = own.cutout
@@ -531,7 +536,9 @@ enum BatchExport {
         if options.look.isPhotoOnly { throw VideoFilter.ExportError.photoOnlyLook(options.look.name) }
         let correction = active?.correction(enabled: options.usesReference)
         let conversion = await effectiveConversion(for: source, manual: options.conversion)
+        // The enhancement changes the colours as a look does.
         let baked = changesMoviePixels(look: options.look, intensity: options.intensity, conversion: conversion, match: match)
+            || !(options.light.movie?.isEmpty ?? true)
         for attempt in 1...attempts {
             // A movie started in the foreground goes on in the background while the continued task is granted; any retry waits.
             await waitUntilActive(allowBackground: attempt == 1 && BackgroundExport.isRunning)
@@ -540,6 +547,7 @@ enum BatchExport {
                 let exported = try await VideoFilter.export(
                     source, look: options.look, intensity: options.intensity, usesFaces: options.usesFaces, conversion: conversion,
                     settings: options.settings, preCorrection: correction, match: match, blur: options.light.blur,
+                    enhance: options.light.movie, trim: options.trim,
                     outputMetadata: ColorReferences.videoMetadataWriter(active: active, correctionApplied: correction != nil,
                                                                         lookBaked: baked),
                     progress: progress)
