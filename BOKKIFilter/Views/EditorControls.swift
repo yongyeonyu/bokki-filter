@@ -382,6 +382,23 @@ struct RawControl: View {
                     .font(Style.mono(14))
                     .foregroundStyle(Style.ink)
                     .frame(width: 30, alignment: .trailing)
+                // RAWSTACK (대표 2026-12-02): only when the batch has frames of the same burst as the open RAW.
+                if let count = model.rawStackOffer {
+                    Button { model.stackRawBurst() } label: {
+                        Text(verbatim: "Stack \(count)")
+                            .font(Style.mono(12))
+                            .foregroundStyle(Style.ink)
+                            .padding(.horizontal, 10)
+                            .frame(minWidth: 44, minHeight: 28)
+                            .overlay(Capsule().stroke(Style.rose, lineWidth: 1))
+                            .contentShape(Rectangle().inset(by: -8))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(model.isStacking)
+                    .opacity(model.isStacking ? 0.4 : 1)
+                    .accessibilityLabel(RawStacking.buttonTitle(count))
+                    .accessibilityIdentifier("bokki.filter.raw.stack")
+                }
             }
             .frame(height: 32)
         }

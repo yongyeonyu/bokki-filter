@@ -63,8 +63,9 @@ actor FilterEngine {
         let gainMap: CameraLUTAuxiliaryImage?
         /// EXIF orientation of the stored pixels (1 when none); `Photo.source` is already upright.
         let orientation: Int
-        /// The whole ImageIO properties dictionary of the first image (EXIF, TIFF, GPS, maker data ...).
-        let properties: [String: Any]
+        /// The whole ImageIO properties dictionary of the first image (EXIF, TIFF, GPS, maker data ...). Var only so a save can
+        /// add the RAW develop recipe to the copy it writes (`withRawRecipe`).
+        var properties: [String: Any]
         /// The file's XMP and other tags.
         let metadata: CGImageMetadata?
         let colorReference: CameraColorReference?
@@ -93,6 +94,10 @@ actor FilterEngine {
         var rawDevelop: RawDevelopParams?
         /// Which develop path made the preview (and makes the export): nil for a file that is not RAW.
         var rawEngine: RawDevelopEngine?
+        /// The develop exposure the RAW took (matched or from a recipe), written into the recipe of what is saved from it.
+        var rawExposureEV: Float?
+        /// Several RAW frames merged into this one (`RawStacking`); `info` is then the reference frame's. nil for one frame.
+        var rawStack: RawStack?
         /// A movie's still, shown while the movie is edited. What a movie cannot have (a two-table look's division) is not drawn on it.
         var isPoster = false
 
@@ -104,7 +109,8 @@ actor FilterEngine {
             let k = side / long
             let scale = CGAffineTransform(scaleX: k, y: k)
             var small = Photo(source: source, preview: preview.transformed(by: scale), thumbnail: thumbnail, faces: faces,
-                              previewColors: previewColors, info: info, rawDevelop: rawDevelop, rawEngine: rawEngine)
+                              previewColors: previewColors, info: info, rawDevelop: rawDevelop, rawEngine: rawEngine,
+                              rawExposureEV: rawExposureEV, rawStack: rawStack)
             small.isPoster = isPoster
             return small
         }
@@ -197,8 +203,16 @@ actor FilterEngine {
         return uti == "com.adobe.raw-image" || UTType(uti)?.conforms(to: .rawImage) == true
     }
 
-    func load(_ data: Data, fileDate: Date? = nil, rawDevelop: RawDevelopParams = .standard) -> Photo? {
-        if Self.isRawFile(data), let raw = loadRaw(data, fileDate: fileDate, params: rawDevelop) { return raw }
+    /// Recipes known in this run (`RawRecipeBook`): a RAW whose exposure one describes opens with it.
+    nonisolated let recipes = RawRecipeBook()
+
+    /// `rawDevelop` nil: a RAW opens with the recipe known for its exposure, else with the standard values. A stack file
+    /// (`RawStacking.Bundle`) is merged and opens as one RAW.
+    func load(_ data: Data, fileDate: Date? = nil, rawDevelop: RawDevelopParams? = nil) -> Photo? {
+        if let frames = RawStacking.Bundle.frames(in: data) {
+            return loadStack(frames, fileDate: fileDate, params: rawDevelop ?? recipeParams(for: frames[0]))
+        }
+        if Self.isRawFile(data), let raw = loadRaw(data, fileDate: fileDate, params: rawDevelop ?? recipeParams(for: data)) { return raw }
         guard let source = CIImage(data: data, options: [.applyOrientationProperty: true]) else { return nil }
         var info = Self.sourceInfo(data: data, image: source)
         info.fileDate = fileDate
@@ -228,12 +242,15 @@ actor FilterEngine {
     /// A RAW developed to linear light by `CIRAWFilter`: the full-size picture stays lazy (it is only drawn at export), and the
     /// preview is decoded at its own size (`scaleFactor`) rather than decoded whole and shrunk. nil when the decoder cannot read
     /// the file; the caller then falls back to ImageIO.
-    private func loadRaw(_ data: Data, fileDate: Date?, params: RawDevelopParams) -> Photo? {
-        let params = params.clamped
+    private func loadRaw(_ data: Data, fileDate: Date?, params: RawDevelopParams, stack: RawStack? = nil) -> Photo? {
+        var params = params.clamped
+        // A stack is always the own engine's (as in BOKKI CAM): Apple's decoder takes one file.
+        if stack != nil { params.engine = .bokkiMetalZero }
         // The own engine first (Bayer DNG); Apple's decoder is the fallback and the lazy full-size picture.
-        let own = BayerDeveloper.develop(data, params: params)
-        let apple = RawDeveloper.develop(data, params: params)
-        guard let source = apple?.image ?? own else { return nil }
+        let developed = BayerDeveloper.developed(data, params: params, flat: stack?.flat)
+        let own = developed?.image
+        let apple = stack == nil ? RawDeveloper.develop(data, params: params) : nil
+        guard let source = stack == nil ? apple?.image ?? own : own else { return nil }
         var info = Self.sourceInfo(data: data, image: source)
         info.fileDate = fileDate
         let long = max(source.extent.width, source.extent.height)
@@ -262,21 +279,34 @@ actor FilterEngine {
         let faces = CameraFaceRegionDetector.detect(in: preview)
         return Photo(source: source, preview: preview, thumbnail: scaled(preview, Self.thumbnailSide), faces: faces,
                      previewColors: CameraFaceRegionDetector.colors(in: preview, faces: faces), info: info, rawDevelop: params,
-                     rawEngine: own == nil ? .appleCIRAW : .bokkiMetalZero)
+                     rawEngine: own == nil ? .appleCIRAW : .bokkiMetalZero,
+                     rawExposureEV: developed?.exposureEV ?? apple?.report.exposureEV, rawStack: stack)
+    }
+
+    /// The develop values of the recipe known for this RAW's exposure, else the standard ones.
+    private func recipeParams(for data: Data) -> RawDevelopParams {
+        recipes.recipe(forKey: RawRecipes.facts(of: data).captureKey).map { RawRecipes.params(from: $0) } ?? .standard
+    }
+
+    /// The frames merged by the engine (`stackBayerBurst`) into flat scene light, then developed like one frame of the first.
+    /// nil when the first frame is not a Bayer RAW.
+    private func loadStack(_ frames: [Data], fileDate: Date?, params: RawDevelopParams) -> Photo? {
+        guard let stack = RawStacking.merge(frames) else { return nil }
+        return loadRaw(frames[0], fileDate: fileDate, params: params, stack: stack)
     }
 
     /// What an export draws from: the own engine's full-size picture for a RAW it developed, else the photo's own source. Made at
     /// export time and dropped after it, so a 48 MP frame is not held while the person edits.
     private func exportBase(_ photo: Photo) -> CIImage {
         guard photo.rawEngine == .bokkiMetalZero, let params = photo.rawDevelop,
-              let own = BayerDeveloper.develop(photo.info.data, params: params) else { return photo.source }
-        return own
+              let own = BayerDeveloper.developed(photo.info.data, params: params, flat: photo.rawStack?.flat) else { return photo.source }
+        return own.image
     }
 
     /// The same RAW developed again with other values; any other photo comes back unchanged.
     func redeveloped(_ photo: Photo, params: RawDevelopParams) -> Photo {
         guard photo.rawDevelop != nil, photo.rawDevelop != params.clamped,
-              let again = loadRaw(photo.info.data, fileDate: photo.info.fileDate, params: params) else { return photo }
+              let again = loadRaw(photo.info.data, fileDate: photo.info.fileDate, params: params, stack: photo.rawStack) else { return photo }
         return again
     }
 
@@ -564,7 +594,8 @@ actor FilterEngine {
         let data: Data
         var facts: ExportFacts
         let matches = match.map { !$0.isIdentity } ?? false
-        if isOriginal, Self.keepsRawFile(photo.rawDevelop), preCorrection == nil, !matches, !resizes, watermark == nil, light.isEmpty {
+        // A stack is never handed back as its first frame's file.
+        if isOriginal, photo.rawStack == nil, Self.keepsRawFile(photo.rawDevelop), preCorrection == nil, !matches, !resizes, watermark == nil, light.isEmpty {
             data = info.data
             url = try ExportFiles.makeURL(look: look.name, extension: Self.originalExtension(for: info))
             facts = ExportFacts(kind: .photo, format: ExportFacts.photoName(info.format), bitDepth: info.bitDepth > 0 ? info.bitDepth : 8,
@@ -585,9 +616,11 @@ actor FilterEngine {
             // A background taken away needs a file that keeps transparency: PNG.
             let transparent = cutout?.style.isTransparent == true
             let used = reference ?? info.colorReference.map { ActiveColorReference($0) }
+            // A picture developed from a RAW says how, for this app (or BOKKI CAM) to open the RAW the same way again.
+            let withRecipe = Self.withRawRecipe(info, photo: photo, look: isOriginal ? nil : look, intensity: intensity)
             data = try transparent
-                ? encodePNG(finished, info: info, preCorrected: preCorrection != nil, lookBaked: !isOriginal, reference: used)
-                : encode(finished, info: info, preCorrected: preCorrection != nil, lookBaked: !isOriginal, reference: used)
+                ? encodePNG(finished, info: withRecipe, preCorrected: preCorrection != nil, lookBaked: !isOriginal, reference: used)
+                : encode(finished, info: withRecipe, preCorrected: preCorrection != nil, lookBaked: !isOriginal, reference: used)
             url = try ExportFiles.makeURL(look: look.name, extension: transparent ? "png" : info.format == .jpeg ? "jpg" : "heic")
             let written = transparent
                 ? (name: "PNG", bitDepth: info.isDeep && !info.isHDR ? 16 : 8, isHDR: false)
@@ -605,6 +638,22 @@ actor FilterEngine {
         facts.sourceBytes = Int64(info.data.count)
         facts.outputBytes = Int64(data.count)
         return PhotoExport(url: url, facts: facts)
+    }
+
+    /// `info` with the RAW develop recipe of `photo` in its Exif user comment (a RAW only; any other photo's info is unchanged).
+    nonisolated static func withRawRecipe(_ info: SourceInfo, photo: Photo, look: FilterLook?, intensity: Double) -> SourceInfo {
+        guard let params = photo.rawDevelop else { return info }
+        var exif = info.properties[kCGImagePropertyExifDictionary as String] as? [String: Any] ?? [:]
+        let key = RawDevelopHandover.captureKey(dateTimeOriginal: exif[kCGImagePropertyExifDateTimeOriginal as String] as? String,
+                                                subsecond: exif[kCGImagePropertyExifSubsecTimeOriginal as String].map { "\($0)" })
+        let bundled = look.flatMap { $0.cube != nil && CameraLUTPresets.group(forIdentifier: $0.id) != nil ? $0.id : nil }
+        let recipe = RawRecipes.recipe(engine: photo.rawEngine, params: params, exposureEV: photo.rawExposureEV, captureKey: key,
+                                       stack: photo.rawStack.map { ($0.mode, $0.merged) }, lookID: bundled, lookAmount: intensity)
+        guard let comment = RawDevelopHandover.comment(for: recipe) else { return info }
+        exif[kCGImagePropertyExifUserComment as String] = comment
+        var out = info
+        out.properties[kCGImagePropertyExifDictionary as String] = exif
+        return out
     }
 
     /// Whether an untouched save may hand back the file itself: not for a RAW developed with other values than it opens with,

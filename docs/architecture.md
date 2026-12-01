@@ -1,6 +1,6 @@
 # BOKKI Filter 구조
 
-코드를 고치기 전에 읽는 설계 요약입니다(2026-11-30 갱신). 바꿀 때 이 문서도 같이 고칩니다.
+코드를 고치기 전에 읽는 설계 요약입니다(2026-12-02 갱신). 바꿀 때 이 문서도 같이 고칩니다.
 
 ## 화면과 상태
 
@@ -205,3 +205,13 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 ## RAW(DNG) 현상
 
 `FilterEngine.load`는 RAW를 `loadRaw`로 연다. 자체 Metal 엔진(`BayerDeveloper`, 원본은 BOKKI CAM `CameraBayerDebayer`) → 못 읽으면 Apple `CIRAWFilter`(`RawDeveloper`) → 그것도 못 읽으면 ImageIO 순서다. 자체 엔진은 디모자이크 뒤 파일 속 미리보기의 로그 평균 밝기에 노출을 맞추고(-1~+2.5 EV) 하이라이트 롤오프를 건다. 미리보기는 1800px로 줄여 half-float 픽셀로 한 번 구워 두고, 원본 크기 현상은 내보낼 때만 한다(`exportBase`). 값은 `RawDevelopParams`(Codable), 화면은 "RAW" 슬라이더 하나(`RawControl`, Boost 0~0.35 = 롤오프 0~1)이고 프로젝트 파일의 `rawBoost`에 저장된다.
+
+**BOKKI CAM 레시피(RAWRECIPE, 2026-12-02)**: BOKKI CAM은 DNG와 현상 결과(HEIC/JPEG)를 따로 저장하고, 결과의 Exif 사용자 주석(`bokki-recipe:` + JSON, `RawDevelopRecipe`)이나 Files의 옆 파일(`IMG_0001.bokki.json`)에 현상값을 남긴다. 둘은 촬영 시각(`DateTimeOriginal`+`SubsecTimeOriginal` = `captureKey`)으로 짝을 짓는다. 이 앱은 `RawHandover.swift`에서 읽는다:
+- **검증**(`RawRecipes.validated`): 16KB 이하, JSON 객체, 버전 1~`currentVersion`(더 새 버전은 "Update BOKKI Filter" 안내 후 무시), 엔진(`RawDevelopEngine`)·쌓기 모드(`RawBurstStackMode`) 이름, `ev` -8~8·`rolloff`/`grain`/`lutAmount` 0~1·`frames` 1~16 정수, 키 64자·룩 id 200자. 디코더가 범위를 조용히 자르기 전에 원래 값을 본다. 하나라도 어긋나면 레시피 전체를 쓰지 않고 한 줄로 알린다.
+- **종류**(`RawRecipes.facts` → `RawDevelopHandover.kind`): DNG·기타 RAW는 원본(주석이 있어도 레시피로 보지 않음), HEIC/JPEG는 결과(레시피는 결과에서만 읽음), `.bokki.json`은 레시피. 결과는 RAW가 아니므로 다시 현상하지 않는다.
+- **레시피 책**(`FilterEngine.recipes` = `RawRecipeBook`, 이번 실행 동안 키별 최대 500개): 결과 사진을 열 때(`EditorModel.open` → `learnRawRecipe`), 가져오기 직전(`prepareRawHandover`: 파일은 머리만, 사진 선택기는 RAW가 섞이고 20장 이하일 때만 미리 읽음, 앨범 항목은 미리 받지 않음), Files의 옆 파일(`takeRecipeSidecars`, 키가 없으면 같은 이름의 RAW 키), 프로젝트를 열 때 채운다. `FilterEngine.load(rawDevelop: nil)`은 RAW의 키로 책을 찾아 `RawRecipes.params(from:)`로 연다(일괄 저장도 같은 경로).
+- **값 옮기기**: 레시피 `ev` = 현상 노출 전체 → `RawDevelopParams.baseEV`(자체 엔진은 미리보기 밝기 맞춤, Apple 경로는 `SystemBrightness` 대신 씀. `exposure`는 그 위에 더함). `rolloff`(자체 엔진만) → Boost = rolloff × 0.35. Apple 경로 레시피는 앱 Boost를 그대로 둔다. `grain`·룩은 열 때 쓰지 않는다. `baseEV`가 있으면 `keepsRawFile`이 거짓이라 Original 저장도 화면대로 현상한다.
+- **결과 빼기**(대표 2026-12-02): 한 번에 가져온 것 중 결과의 레시피가 같은 가져오기의 RAW와 짝이 맞으면(`RawRecipes.plan`) 그 결과는 묶음에서 빼고 "1 developed copy was left out; its RAW opens with the same develop settings."를 알린다. 짝 없는 결과는 그대로 열리고 레시피만 남는다.
+- **쓰기**: RAW에서 현상해 저장한 사진(Original 통과가 아닌 모든 저장)은 `FilterEngine.withRawRecipe`가 Exif 사용자 주석에 이 앱의 레시피(`author: filter`, 실제 경로, 실제 쓴 노출 `Photo.rawExposureEV`, RAW 슬라이더 → rolloff, 쌓기 모드·장수, 번들 룩 id와 강도)를 넣는다. 그 사진과 DNG를 다시 함께 열면 같은 현상으로 열린다. 프로젝트 파일은 아는 레시피를 `rawRecipes`(최대 200, 열 때 검증)로 담고, 열 때 항목보다 먼저 책에 넣는다. `rawBoost`는 그대로 그 위에 건다.
+
+**여러 장 쌓기(RAWSTACK, 대표 2026-12-02 "RAW 줄에 Stack 버튼")**: 자체 엔진으로 연 Bayer DNG(쌓은 것 제외)가 묶음 안에 있으면 앞뒤 4칸의 RAW 항목을 읽어(`scanRawStack`, 항목별 결과는 `rawFrameFacts`에 둠) 같은 크기·2초 안·가까운 순 최대 4장(`RawStacking.selection`, 같은 노출의 자기 자신은 뺌)이 2장 이상이면 RAW 줄 오른쪽에 "Stack N"(`bokki.filter.raw.stack`)을 보인다. 누르면 프레임을 한 파일(`RawStacking.Bundle`, "BOKKISTK" + 길이 + DNG들, 정확히 맞지 않으면 쌓기 파일이 아님)로 묶어 묶음 맨 앞에 새 항목으로 넣고 그리로 넘어간다. 원래 DNG들은 그대로 남는다. 열 때 `FilterEngine.loadStack`이 엔진 `stackBayerBurst`(노출 0·롤오프 0·그레인 0, 프레임별 노출 차는 Exif 노출시간×ISO÷f² 로그)로 평평한 빛을 합치고(`RawStack.flat`), 첫 프레임 미리보기에 밝기를 맞춰 한 장의 RAW처럼 현상한다. RAW 슬라이더·저장·일괄·프로젝트가 같은 길이다(쌓은 사진은 첫 프레임 파일을 돌려주지 않음). 합쳐진 장수가 적으면 알리고, 정보 줄에 " · N stacked"가 붙는다.

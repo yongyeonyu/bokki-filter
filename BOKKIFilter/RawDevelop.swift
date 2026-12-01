@@ -16,6 +16,9 @@ struct RawDevelopParams: Codable, Equatable, Sendable {
     /// the look (a cube made for ordinary photos) gets a flat base and does not crush the highlights twice.
     var boostAmount: Float = RawDevelopParams.defaultBoost
     var exposure: Float?
+    /// The develop exposure a recipe gave (BOKKI CAM's, or this app's own on a saved result or project): used instead of matching
+    /// the file's preview (own engine) or the system's rendering (Apple's). `exposure` still adds to it. nil: matched as before.
+    var baseEV: Float?
     var neutralTemperature: Float?
     var neutralTint: Float?
     var shadowBias: Float?
@@ -41,6 +44,7 @@ struct RawDevelopParams: Codable, Equatable, Sendable {
             return min(max(value, range.lowerBound), range.upperBound)
         }
         out.exposure = finite(exposure, -5...5)
+        out.baseEV = finite(baseEV, -8...8)
         out.neutralTemperature = finite(neutralTemperature, 1_000...25_000)
         out.neutralTint = finite(neutralTint, -150...150)
         out.shadowBias = finite(shadowBias, -1...1)
@@ -55,6 +59,8 @@ struct RawDevelopParams: Codable, Equatable, Sendable {
 struct RawDevelopReport: Equatable, Sendable {
     var applied: [String] = []
     var skipped: [String] = []
+    /// The exposure the develop added on top of the decoder's own (brightness match or recipe, plus `exposure`), for the recipe.
+    var exposureEV: Float = 0
 }
 
 /// A DNG / RAW developed by Core Image's `CIRAWFilter` into extended-linear half-float light (Core Image's working space), upright.
@@ -66,11 +72,18 @@ enum RawDeveloper {
     static func develop(_ data: Data, identifierHint: String? = nil, params: RawDevelopParams = .standard,
                         scale: Float = 1) -> (image: CIImage, report: RawDevelopReport)? {
         guard let filter = CIRAWFilter(imageData: data, identifierHint: identifierHint) else { return nil }
-        var report = configure(filter, with: params.clamped)
+        let params = params.clamped
+        var report = configure(filter, with: params)
+        report.exposureEV = params.exposure ?? 0
         // The decoder's output runs brighter than the system's own rendering (ProRAW: about 20 levels in a measurement); the
         // exposure that matches them is found once per file and kept, so the slider still moves the picture around it.
-        if params.exposure == nil, params.matchesSystemBrightness, let offset = SystemBrightness.offset(for: data, identifierHint: identifierHint) {
+        if let base = params.baseEV {
+            filter.exposure += base
+            report.exposureEV += base
+            report.applied.append("recipeExposure")
+        } else if params.exposure == nil, params.matchesSystemBrightness, let offset = SystemBrightness.offset(for: data, identifierHint: identifierHint) {
             filter.exposure += offset
+            report.exposureEV += offset
             report.applied.append("brightnessMatch")
         }
         if scale > 0, scale < 1 { filter.scaleFactor = scale }
@@ -128,11 +141,24 @@ enum BayerDeveloper {
 
     /// The developed picture (extended linear sRGB, upright, cropped), or nil when the file is not a Bayer DNG or Metal is missing.
     static func develop(_ data: Data, params: RawDevelopParams) -> CIImage? {
-        guard params.engine == .bokkiMetalZero, let raw = BayerRawImage(dngData: data), let debayer = CameraBayerDebayer.shared,
-              let flat = debayer.linearImage(from: raw, settings: BayerDevelopSettings(exposureEV: 0, highlightRolloff: 0)) else { return nil }
-        let ev = matchedEV(of: flat, data: data) + (params.exposure ?? 0)
+        developed(data, params: params)?.image
+    }
+
+    /// The developed picture and the exposure it took (for the recipe). `flat`: scene light already demosaicked, such as a
+    /// merged stack (`RawStacking`); `data` is then the reference frame, whose preview the exposure is matched to.
+    static func developed(_ data: Data, params: RawDevelopParams, flat given: CIImage? = nil) -> (image: CIImage, exposureEV: Float)? {
+        guard params.engine == .bokkiMetalZero else { return nil }
+        let flat: CIImage
+        if let given {
+            flat = given
+        } else {
+            guard let raw = BayerRawImage(dngData: data), let debayer = CameraBayerDebayer.shared,
+                  let made = debayer.linearImage(from: raw, settings: BayerDevelopSettings(exposureEV: 0, highlightRolloff: 0)) else { return nil }
+            flat = made
+        }
+        let ev = (params.baseEV ?? matchedEV(of: flat, data: data)) + (params.exposure ?? 0)
         let lifted = flat.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: ev])
-        return CameraFilmRolloff.apply(to: lifted, strength: params.rolloffStrength)
+        return (CameraFilmRolloff.apply(to: lifted, strength: params.rolloffStrength), ev)
     }
 
     /// Exposure that puts the log-average level of `image` where the file's own preview has it.

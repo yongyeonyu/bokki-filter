@@ -1,3 +1,4 @@
+import CameraContracts
 import CameraLUTRender
 import Foundation
 import ImageIO
@@ -40,6 +41,11 @@ struct ProjectFile: Codable, Equatable, Sendable {
     var auto: Bool?
     /// How many items past `itemLimit` were not kept when it was written; nil when none were, and in older projects.
     var leftOut: Int?
+    /// The RAW develop recipes known when it was written (BOKKI CAM's, and the RAW slider's own), so its RAWs open developed the
+    /// same way in a later run. nil in older projects.
+    var rawRecipes: [RawDevelopRecipe]?
+    /// The most recipes a project keeps.
+    static let recipeLimit = 200
 }
 
 /// One batch photo's own choice. Its mask is a picture in the project's folder.
@@ -157,6 +163,8 @@ enum Projects {
         clean.recipe = file.recipe.map(CustomRecipe.sanitized)
         clean.cutout = file.cutout?.sanitized
         clean.rawBoost = file.rawBoost.map(sanitizedBoost)
+        let recipes = (file.rawRecipes ?? []).filter { RawRecipes.check($0) == nil && !$0.captureKey.isEmpty }.suffix(ProjectFile.recipeLimit)
+        clean.rawRecipes = recipes.isEmpty ? nil : Array(recipes)
         clean.leftOut = file.leftOut.flatMap { $0 > 0 ? min($0, 1_000_000) : nil }
         if clean.lookID.count > 80 { clean.lookID = plainLook.id }
         return (clean, kept.filter { !$0 }.count)

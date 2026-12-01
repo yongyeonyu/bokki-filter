@@ -1,3 +1,4 @@
+import CameraContracts
 import CameraLUTRender
 import SwiftUI
 
@@ -70,7 +71,8 @@ extension EditorModel {
                                                position: Projects.mappedPosition(position, kept: keptFlags) ?? 0,
                                                lookID: state.lookID, strength: state.strength, usesFaces: state.usesFaces,
                                                light: state.light, recipe: state.recipe, cutout: cutout,
-                                               rawBoost: state.rawBoost, leftOut: left > 0 ? left : nil), id: id)
+                                               rawBoost: state.rawBoost, leftOut: left > 0 ? left : nil,
+                                               rawRecipes: state.rawRecipes), id: id)
                 self.projects = Projects.list()
                 self.showStatus("Project saved")
                 let notes = [skipped > 0 ? Self.skippedText(count: skipped, reason: firstError.map(Self.keepFailureText)) : nil,
@@ -118,7 +120,12 @@ extension EditorModel {
                            cutout: cutout, mask: cutout == nil ? nil : mask)
     }
 
-    struct ProjectState: Sendable { var lookID: String; var strength: Double; var usesFaces: Bool; var light: LightEffects; var recipe: CameraLUTRecipe?; var rawBoost: Float? }
+    /// The newest recipes, as many as a project keeps; nil when there are none.
+    nonisolated static func projectRecipes(_ all: [RawDevelopRecipe]) -> [RawDevelopRecipe]? {
+        all.isEmpty ? nil : Array(all.suffix(ProjectFile.recipeLimit))
+    }
+
+    struct ProjectState: Sendable { var lookID: String; var strength: Double; var usesFaces: Bool; var light: LightEffects; var recipe: CameraLUTRecipe?; var rawBoost: Float?; var rawRecipes: [RawDevelopRecipe]? = nil }
 
     func currentProjectState() -> ProjectState {
         // A batch keeps what its items share; a photo with its own choice carries that on its item.
@@ -126,7 +133,7 @@ extension EditorModel {
         let look = looks.first { $0.id == choice.lookID }
         return ProjectState(lookID: choice.lookID, strength: choice.strength, usesFaces: choice.usesFaces, light: choice.light,
                      recipe: look.flatMap { isColorEditable($0) ? CameraLUTRecipe.recipe(forIdentifier: $0.id) : nil },
-                     rawBoost: photo?.rawDevelop?.boostAmount)
+                     rawBoost: photo?.rawDevelop?.boostAmount, rawRecipes: Self.projectRecipes(engine.recipes.all))
     }
 
     /// What is open, as things to keep: the batch's items, or the one open item.
@@ -215,6 +222,8 @@ extension EditorModel {
             return
         }
         let file = checked.file, dropped = checked.dropped
+        // Learnt before any item opens, so the project's RAWs come back developed as they were.
+        file.rawRecipes?.forEach(engine.recipes.remember)
         // A project save still copying is stopped: what it copies from is about to be replaced.
         if let saving = projectTask {
             saving.cancel()
