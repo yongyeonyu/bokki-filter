@@ -99,11 +99,20 @@ actor MarketClient {
         let filters: [Filter]
         let registrations: [Registration]
         /// The accounts this person blocked, kept on the server so a block holds on a new phone.
-        let blocked: [String]?
+        var blocked: [String]?
+        /// The same accounts with the name each has now, newest block first. Nil from an older server.
+        var blockedCreators: [BlockedCreator]?
         /// The newest points earned and spent, newest first. Nil from a server older than the history.
         let history: [PointsEntry]?
         /// The person's own profile photo, as a path on the market; nil when there is none (or from an older server).
         let avatar: String?
+    }
+
+    /// A creator this person blocked, as the list of blocked creators shows them.
+    struct BlockedCreator: Codable, Sendable, Hashable, Identifiable {
+        let id: String
+        let nickname: String
+        let country: String
     }
 
     /// One line of the points history.

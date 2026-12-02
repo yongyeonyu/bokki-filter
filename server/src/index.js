@@ -340,7 +340,10 @@ async function me(request, env) {
     env.DB.prepare("SELECT look_id FROM unlocks WHERE account_id = ?").bind(a.id).all(),
     env.DB.prepare("SELECT * FROM filters WHERE account_id = ? ORDER BY created_at DESC").bind(a.id).all(),
     env.DB.prepare("SELECT * FROM registrations WHERE account_id = ? ORDER BY created_at DESC").bind(a.id).all(),
-    env.DB.prepare("SELECT blocked_id FROM blocks WHERE account_id = ?").bind(a.id).all(),
+    env.DB.prepare(
+      `SELECT b.blocked_id, x.nickname, x.country FROM blocks b JOIN accounts x ON x.id = b.blocked_id
+       WHERE b.account_id = ? ORDER BY b.created_at DESC`,
+    ).bind(a.id).all(),
     env.DB.prepare(
       `SELECT p.delta, p.kind, p.ref, p.available_at, p.created_at, r.name AS registration_name,
               COALESCE(fl.official_name, fl.city) AS filter_name
@@ -366,6 +369,8 @@ async function me(request, env) {
     filters: filters.results.map((f) => summary(f, a)),
     registrations: registrations.results.map(registrationOut),
     blocked: blocks.results.map((b) => b.blocked_id),
+    // Who they are, for the app's list of blocked creators (Unblock): the account's name now, newest block first.
+    blockedCreators: blocks.results.map((b) => ({ id: b.blocked_id, nickname: b.nickname, country: b.country })),
     history: history.results.map(historyOut),
   });
 }

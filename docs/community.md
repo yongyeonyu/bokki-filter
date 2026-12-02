@@ -1,6 +1,6 @@
 # 커뮤니티 필터 설계
 
-2026-11-20 (갱신 2026-12-01, User filters·필터 링크 반영). 사용자가 만든 필터를 올리고, 순위를 보고, 내려받고, 포인트를 모아 보상을 받는 기능의 설계. 앱 쪽 구조는 [architecture.md](architecture.md), 운영·배포는 [release.md](release.md).
+2026-11-20 (갱신 2026-12-02, User filters·필터 링크·차단 해제 반영). 사용자가 만든 필터를 올리고, 순위를 보고, 내려받고, 포인트를 모아 보상을 받는 기능의 설계. 앱 쪽 구조는 [architecture.md](architecture.md), 운영·배포는 [release.md](release.md).
 
 ## 한눈에
 
@@ -144,7 +144,7 @@ PRO 사용자: 내 필터 + 원하는 이름(아무 언어, 1~20 글자) + 나�
 
 ## 신고와 숨김 (지침 1.2)
 
-- 모든 필터에 Report(사유 선택)와 Block user(그 사람 필터를 내 목록에서 숨김, 계정 id로 서버 `blocks`에 저장해 다른 기기에서도 유지)가 있습니다.
+- 모든 필터에 Report(사유 선택)와 Block user(그 사람 필터를 내 목록에서 숨김, 계정 id로 서버 `blocks`에 저장해 다른 기기에서도 유지)가 있습니다. 해제는 프로필 시트의 "Blocked creators" 목록에서 Unblock으로 합니다(2026-12-02).
 - 서로 다른 계정 3명이 신고하면 자동으로 숨기고, 관리자가 확인합니다. 숨긴 필터는 목록·순위·내려받기에서 빠집니다.
 - 내가 신고한 룩은 목록·만든 사람 페이지를 다시 불러와도 나에게는 빠지고, 내가 신고한 프로필 사진은 나에게 사람 기호로 보입니다(차단처럼 서버에서 거름).
 - 관리자가 "Show again"을 누르면 그 룩(프로필 사진)의 신고 기록을 지우고 신고 수를 0으로 합니다. 다시 숨기려면 새 신고 3개가 필요합니다(스키마 변경 없음). 그래서 그 전에 신고한 사람에게도 다시 보입니다.
@@ -192,7 +192,7 @@ PRO 사용자: 내 필터 + 원하는 이름(아무 언어, 1~20 글자) + 나�
 | POST | /v1/filters/:id/use | Get: 레시피를 받음. 남의 룩은 처음 한 번 200 points(만든 사람 100) |
 | POST | /v1/filters/:id/report | 신고 `{reason}` |
 | GET | /v1/creators/:id | 만든 사람 페이지(보이는 룩 60개까지) |
-| PUT/DELETE | /v1/blocks/:id | 차단/해제(서버에 저장, `GET /v1/me`의 `blocked`) |
+| PUT/DELETE | /v1/blocks/:id | 차단/해제(서버에 저장, `GET /v1/me`의 `blocked`와 지금 이름·나라를 단 `blockedCreators`) |
 | POST | /v1/unlocks | 무료: 200 points로 PRO 룩 열기 `{lookId}` |
 | POST | /v1/registrations | PRO: 등록 요청 `{filterId, name, country}` |
 | PUT | /v1/registrations/:id | 재등록(새 이름) |

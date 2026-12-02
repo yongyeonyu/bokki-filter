@@ -87,6 +87,8 @@ extension EditorModel {
 
     nonisolated static let pendingNicknameKey = "bokki.filter.market.pendingNickname"
     nonisolated static let blockedKey = "bokki.filter.market.blocked"
+    /// The name and country of each creator blocked on this phone (id → [nickname, country]), for the list of blocked creators.
+    nonisolated static let blockedNamesKey = "bokki.filter.market.blockedNames"
 
     /// The nickname the person chose in Profile before there was an account (the account is made when the market is first used).
     var pendingNickname: String? { defaults.string(forKey: Self.pendingNicknameKey) }
@@ -478,8 +480,47 @@ extension EditorModel {
         var blocked = Set(defaults.stringArray(forKey: Self.blockedKey) ?? [])
         blocked.insert(id)
         defaults.set(Array(blocked), forKey: Self.blockedKey)
+        var names = defaults.dictionary(forKey: Self.blockedNamesKey) as? [String: [String]] ?? [:]
+        names[id] = [creator.nickname, creator.country]
+        defaults.set(names, forKey: Self.blockedNamesKey)
         removeMarketFilters { $0.creator.id == id }
         Task { await marketAction { try await marketClient.block(id, true) } }
+    }
+
+    /// What "Blocked creators" (in the profile sheet) lists: blocks made on this phone and those the server keeps, once each.
+    /// The server's name wins, since it is the name the account has now; a block known only by its id is still listed.
+    nonisolated static let unknownBlockedName = "Someone you blocked"
+    nonisolated static func blockedList(local: [String], names: [String: [String]], server: [MarketClient.BlockedCreator]?,
+                                        serverIDs: [String]?) -> [MarketClient.BlockedCreator] {
+        var byID: [String: MarketClient.BlockedCreator] = [:]
+        for id in local + (serverIDs ?? []) {
+            let known = names[id]
+            byID[id] = .init(id: id, nickname: known?.first ?? unknownBlockedName, country: known.flatMap { $0.count > 1 ? $0[1] : nil } ?? "")
+        }
+        for creator in server ?? [] { byID[creator.id] = creator }
+        return byID.values.sorted { ($0.nickname.lowercased(), $0.id) < ($1.nickname.lowercased(), $1.id) }
+    }
+
+    var blockedList: [MarketClient.BlockedCreator] {
+        Self.blockedList(local: defaults.stringArray(forKey: Self.blockedKey) ?? [],
+                         names: defaults.dictionary(forKey: Self.blockedNamesKey) as? [String: [String]] ?? [:],
+                         server: market.me?.blockedCreators, serverIDs: market.me?.blocked)
+    }
+
+    /// Takes the block off at once on this phone, then on the server. Their looks come back the next time the market list loads.
+    /// Without a market account there is nothing on the server to change, and none is made for it.
+    func unblock(_ id: String) async {
+        var blocked = defaults.stringArray(forKey: Self.blockedKey) ?? []
+        blocked.removeAll { $0 == id }
+        defaults.set(blocked, forKey: Self.blockedKey)
+        var names = defaults.dictionary(forKey: Self.blockedNamesKey) as? [String: [String]] ?? [:]
+        names[id] = nil
+        defaults.set(names, forKey: Self.blockedNamesKey)
+        market.me?.blocked?.removeAll { $0 == id }
+        market.me?.blockedCreators?.removeAll { $0.id == id }
+        if Self.demoMarket { return }
+        guard await marketClient.hasAccount else { return }
+        await marketAction { try await marketClient.block(id, false) }
     }
 
     // MARK: Sharing a look

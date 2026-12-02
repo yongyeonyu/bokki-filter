@@ -441,10 +441,15 @@ test("a block holds by account, not by nickname, and hides the maker from the li
   await db.prepare("UPDATE accounts SET nickname_is_default = 1, nickname_changed_at = NULL WHERE id = ?").bind(maker.id).run();
   await call("PUT", "/v1/me", { token: maker.token, body: { nickname: "Maker_Two" } });
   assert.ok(!(await ids("new")).includes(f.id), "still blocked after a new nickname");
+  const listed = (await call("GET", "/v1/me", { token: viewer.token })).data.blockedCreators;
+  assert.deepEqual(listed, [{ id: maker.id, nickname: "Maker_Two", country: "KR" }], "the list of blocked creators shows the name they have now");
   assert.ok((await call("GET", "/v1/filters?sort=new")).data.filters.some((x) => x.id === f.id), "everyone else still sees it");
   assert.equal((await call("PUT", `/v1/blocks/${viewer.id}`, { token: viewer.token })).status, 400, "not yourself");
-  await call("DELETE", `/v1/blocks/${maker.id}`, { token: viewer.token });
+  assert.equal((await call("DELETE", `/v1/blocks/${maker.id}`, { token: viewer.token })).status, 200);
   assert.ok((await ids("new")).includes(f.id));
+  const after = (await call("GET", "/v1/me", { token: viewer.token })).data;
+  assert.deepEqual([after.blocked, after.blockedCreators], [[], []], "unblocked: gone from the list");
+  assert.equal((await call("DELETE", `/v1/blocks/${maker.id}`, { token: viewer.token })).status, 200, "unblocking twice is fine");
   const page = (await call("GET", `/v1/creators/${maker.id}`)).data;
   assert.equal(page.creator.nickname, "Maker_Two");
   assert.ok(page.filters.some((x) => x.id === f.id));
