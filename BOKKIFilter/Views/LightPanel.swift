@@ -9,6 +9,8 @@ import SwiftUI
 struct LightPanel: View {
     @Bindable var model: EditorModel
     @State private var group = Group.light
+    /// A movie's tab (2026-12-01): Trim, Enhance, Blur, Join.
+    @State private var movieTab = MovieTab.trim
     /// The one effect whose controls are open; the others that are on fold to one line (대표 2026-11-22).
     @State private var open: String?
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -26,16 +28,20 @@ struct LightPanel: View {
             // One low line: Reset, the tabs, Done.
             HStack(spacing: 10) {
                 Button("Reset") {
-                    // The shown layer's effects only. A movie has the blur alone: the rest belongs to a photo and stays.
-                    if group == .cutout, !isMovie { model.resetCutoutStyle() } else { model.resetShownLayer() }
+                    // The shown layer's effects only. A movie resets the shown tab: the rest belongs to a photo and stays.
+                    if isMovie { resetMovieTab() } else if group == .cutout { model.resetCutoutStyle() } else { model.resetShownLayer() }
                     open = nil
                 }
                     .frame(minHeight: 44).contentShape(Rectangle())
-                    .disabled(group == .cutout && !isMovie ? model.shownCutoutStyleIsEmpty : model.shownLayerIsEmpty)
+                    .disabled(isMovie ? movieTabIsEmpty : group == .cutout ? model.shownCutoutStyleIsEmpty : model.shownLayerIsEmpty)
                     .accessibilityIdentifier("bokki.filter.light.reset")
                 if isMovie {
-                    Text("Blur").font(PanelType.font(16, weight: .semibold, typeSize)).foregroundStyle(Style.ink)
-                        .frame(maxWidth: .infinity)
+                    Picker("Movie tools", selection: $movieTab) {
+                        ForEach(MovieTab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .dynamicTypeSize(...DynamicTypeSize.large)
+                    .accessibilityIdentifier("bokki.filter.movie.tab")
                 } else {
                     Picker("Group", selection: $group) {
                         ForEach(Group.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -57,7 +63,9 @@ struct LightPanel: View {
             .padding(.horizontal, 20)
             if isMovie {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 6) { blur }
+                    VStack(alignment: .leading, spacing: 6) {
+                        if movieTab == .blur { blur } else { MovieTools(model: model, tab: movieTab) }
+                    }
                         .padding(.horizontal, 20).padding(.bottom, 28)
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -85,6 +93,8 @@ struct LightPanel: View {
         }
         .padding(.top, 4)
         .onAppear { if isMovie, model.light.blur != nil { open = "blur" } }
+        // A movie's player stops on a handle's frame; leaving the panel plays it again.
+        .onChange(of: movieTab) { _, tab in if tab != .trim, isMovie { model.player?.play() } }
         .onChange(of: model.shownLightLayer) { open = nil }
         .onChange(of: group == .light ? open.flatMap(PlacedLight.init) : nil, initial: true) { _, light in model.placingLight = light }
         .onDisappear { model.dragging = false; model.placingLight = nil }
@@ -98,6 +108,7 @@ struct LightPanel: View {
         case .look:
             LayerLooks(model: model)
         case .light:
+            flash
             trail
             star
             sunRays
@@ -110,10 +121,77 @@ struct LightPanel: View {
             glow
             haze
         case .film:
+            digicam
+            comic
             leak
             damage
             // The date stamp is one text on the whole picture.
             if model.shownLightLayer == .whole { dateStamp }
+        }
+    }
+
+    // MARK: Movie
+
+    /// Reset on a movie: the shown tab's own settings.
+    private func resetMovieTab() {
+        switch movieTab {
+        case .trim: model.movieTrim = nil
+        case .enhance: model.light.movie = nil
+        case .blur: model.light.blur = nil
+        case .join:
+            model.removeMusic()
+            model.movieDesk.join = MovieJoin.Settings()
+        }
+    }
+
+    private var movieTabIsEmpty: Bool {
+        switch movieTab {
+        case .trim: model.movieTrim == nil
+        case .enhance: model.light.movie?.isEmpty ?? true
+        case .blur: model.light.blur?.isEmpty ?? true
+        case .join: model.movieDesk.join.music == nil && model.movieDesk.join.transition == MovieJoin.defaultTransition
+            && model.movieDesk.join.musicVolume == MovieJoin.defaultMusicVolume && model.movieDesk.join.videoVolume == MovieJoin.defaultVideoVolume
+        }
+    }
+
+    // MARK: App looks (2026-12-01)
+
+    private var flash: some View {
+        section("Flash", isOn: toggle(\.flash, FlashLook.default), id: "flash") {
+            if model.layerLight.flash != nil {
+                field(\.flash, \.strength, "Strength", 0...1, id: "flash.strength")
+                field(\.flash, \.background, "Darker behind", 0...1, id: "flash.background")
+                field(\.flash, \.shadow, "Hard shadow", 0...1, id: "flash.shadow")
+                Text(model.activeCutout != nil ? "Lights the Selected layer; its shadow falls behind it."
+                                               : "Lights the faces, or the middle. Cut out a subject to light it and cast a shadow.")
+                    .font(noteFont).foregroundStyle(Style.faded)
+                    .accessibilityIdentifier("bokki.filter.light.flash.note")
+            }
+        }
+    }
+
+    private var digicam: some View {
+        section("Digicam", isOn: toggle(\.digicam, DigicamLook.default), id: "digicam") {
+            if model.layerLight.digicam != nil {
+                field(\.digicam, \.strength, "Strength", 0...1, id: "digicam.strength")
+                field(\.digicam, \.noise, "Colour noise", 0...1, id: "digicam.noise")
+                field(\.digicam, \.cast, "Green to blue", -1...1, id: "digicam.cast")
+                Text("An old compact camera. Add the Date stamp below for the full look.")
+                    .font(noteFont).foregroundStyle(Style.faded)
+            }
+        }
+    }
+
+    private var comic: some View {
+        section("Comic", isOn: toggle(\.comic, ComicLook.default), id: "comic") {
+            if let comic = model.layerLight.comic {
+                field(\.comic, \.strength, "Strength", 0...1, id: "comic.strength")
+                field(\.comic, \.lines, "Ink lines", 0...1, id: "comic.lines")
+                slider("Colour steps", value: comic.steps, range: ComicLook.stepRange, id: "comic.steps", count: true) { v in
+                    model.layerLight.comic?.steps = ComicLook.levels(v)
+                }
+                field(\.comic, \.paper, "Paper", 0...1, id: "comic.paper")
+            }
         }
     }
 

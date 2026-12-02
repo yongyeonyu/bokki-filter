@@ -67,3 +67,8 @@
 | 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Frame 탭: None·White·Polaroid·Film·Shot info 타일 5개. Shot info는 EXIF(기종·렌즈·초점거리·조리개·셔터·ISO·날짜)를 카드에 씀, 없으면 날짜 |
 | 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) 사진 고르기 메뉴에 "Collage"(`bokki.filter.collage`, PRO): 2–9장 고르기 → 전체 화면 콜라주(Cancel·Save, Reset · Layout/Look/Style 탭). Layout: 장수마다 템플릿 4개 + Freestyle, 비율 칩 1:1·4:5·3:4·9:16·3:2. Look: 칸을 누르고 룩 칩, "Use This Look for All". Style: Spacing·Corners 슬라이더, 배경색 10개. 칸 안 끌기·두 손가락 확대, 누르고 끌어 자리 바꾸기, Freestyle은 끌기·크기·회전. Save는 사진 앱에 한 장 |
 | 2026-12-02 | (대표 요청) 첫 화면 프로젝트: 겹친 3장 카드 대신 저장된 프로젝트 전부를 세로 카드 줄로(그림·이름·개수·날짜, 넘치면 아래로 스크롤, `bokki.filter.projects.list`). 임시(자동) 프로젝트는 작업마다 지울 때까지 남고 이름은 "Temp · <파일 이름>", 사진 선택기 항목의 파일 이름을 읽으려고 보관함 권한을 한 번 묻는다. 새 컨트롤 없음(11-26 "최근 프로젝트 카드"를 대신함) |
+| 2026-12-01 | 영상 패널의 탭 넷 "Trim·Enhance·Blur·Join"(`bokki.filter.movie.tab`, Reset은 보이는 탭만) (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) |
+| 2026-12-01 | Trim 탭: 프레임 띠 위 시작·끝 손잡이(`bokki.filter.movie.trim.start`·`.end`), 남는 길이 줄. 단일·일괄 저장이 따른다 (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) |
+| 2026-12-01 | Enhance 탭: "Low light"·"Reduce noise"·"Colour boost" 스위치와 각 Strength 슬라이더, "Enhance makes saving a movie slower." (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) |
+| 2026-12-01 | Join 탭: Crossfade(None·0.5 s·1 s·2 s), "Add Music"(From Files·From Music Library)과 Remove, Music·Video sound 슬라이더, "Join and Save" 버튼(사진 보관함으로) (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) |
+| 2026-12-01 | 사진 빛 효과 "Flash"(Light 탭: Strength·Darker behind·Hard shadow), "Digicam"(Film 탭: Strength·Colour noise·Green to blue), "Comic"(Film 탭: Strength·Ink lines·Colour steps·Paper) (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) |

@@ -94,6 +94,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: BOKKI Filter
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: BOKKI Filter saves the photos and videos you filter to your library.
+        INFOPLIST_KEY_NSAppleMusicUsageDescription: BOKKI Filter plays the song you choose from your Music library under the videos you join. It stays on your device.
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: BOKKI Filter reads the album or day you choose so it can filter those photos and videos. Photos are filtered on your device and are only sent if you share a look or set a profile photo on the Filter Market.
   BOKKIFilterTests:
     type: bundle.unit-test

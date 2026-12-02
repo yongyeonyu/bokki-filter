@@ -323,6 +323,8 @@ extension EditorModel {
                          light: LightEffects, cutout: Cutout?, usesReference: Bool,
                          deliveredSoFar: DeliveredCount) async throws -> Produced {
         guard let photo else { throw CancellationError() }
+        // The movie panel's Join: one movie made of the batch's movies.
+        if movieDesk.joining { return try await produceJoin(look: look, run: run, usesReference: usesReference) }
         if !batch.isEmpty {
             // The open photo may have its own choice; the batch's items without one are made with what they share.
             let edits = batchEdits()
@@ -340,6 +342,7 @@ extension EditorModel {
         options.light = light
         options.cutout = cutout
         options.decor = decorForSave
+        options.trim = movieTrim
         if let video {
             // The look on a movie takes real time; the phone stays awake for it.
             run.beginLong(title: "Filtering video", subtitle: look.name)
@@ -528,6 +531,10 @@ extension EditorModel {
                                         intensity: Self.intensity(forStrength: edit.choice.strength),
                                         usesFaces: edit.choice.usesFaces, light: edit.choice.light, cutout: edit.cutout)
         }
+        // Each movie's own trim.
+        for (index, item) in batch.enumerated() where items.indices.contains(index) && item.isMovie {
+            items[index].trim = movieDesk.trims[item.id]
+        }
         try Task.checkCancellation()
 
         let toPhotos = destination == .photos
@@ -579,7 +586,7 @@ extension EditorModel {
 
     /// The batch's items as `BatchItem`s. A file's own copy stays (the batch can be saved again); a pick is fetched into
     /// `folder` when its turn comes and deleted after it.
-    private func batchItems(in folder: URL) async -> [BatchItem] {
+    func batchItems(in folder: URL) async -> [BatchItem] {
         var items: [BatchItem] = []
         for (index, item) in batch.enumerated() {
             let number = String(format: "%03d", index + 1)

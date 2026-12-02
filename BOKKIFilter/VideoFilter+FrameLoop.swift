@@ -107,7 +107,7 @@ extension VideoFilter {
                         guard adaptor.append(next.buffer, withPresentationTime: next.time) else { throw VideoFilter.failure(writer.error) }
                         frames += 1
                         lastTime = next.time
-                        if frames % VideoLimits.progressStep == 0, plan.duration > 0 { progress(min(1, next.time.seconds / plan.duration)) }
+                        if frames % VideoLimits.progressStep == 0, plan.duration > 0 { progress(min(1, max(0, next.time.seconds - plan.startSeconds) / plan.duration)) }
                         // A look that keeps failing is not worth rendering the rest of the movie for.
                         if let failures, failures.count > VideoLimits.gradeFailureCount { throw ExportError.lookFailed }
                         try topUp()

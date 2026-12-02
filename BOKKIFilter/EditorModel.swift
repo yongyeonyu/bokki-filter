@@ -274,10 +274,12 @@ final class EditorModel {
     @ObservationIgnored var batchAlbumTitle: String?
     /// What was measured of the batch's items for Match colors, kept so nothing is measured twice.
     @ObservationIgnored let matchStats = MatchStatsCache()
+    /// Trim, join and music of the movie panel (2026-12-01).
+    var movieDesk = MovieDesk()
     /// Light trails and stars (PRO), photos only.
     var light = LightEffects.off {
         didSet {
-            guard light.blur != oldValue.blur, video != nil else { return }
+            guard light.blur != oldValue.blur || light.movie != oldValue.movie, video != nil else { return }
             syncVideoBlur()
             refreshVideoFrame()
         }

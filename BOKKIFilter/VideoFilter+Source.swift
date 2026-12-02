@@ -367,10 +367,10 @@ extension VideoFilter {
         let frameCount: Int
         let color: SourceColor
         let firstFrame: CMTime
-        let duration: Double
+        var duration: Double
         let movieTimeScale: CMTimeScale
         let mediaTimeScale: CMTimeScale
-        let estimatedBytes: Int64
+        var estimatedBytes: Int64
         let warnings: [String]
         /// When the movie was made, for a file whose own metadata does not say.
         let creationDate: Date?
@@ -379,6 +379,21 @@ extension VideoFilter {
         var sourceEnd: CMTime = .invalid
         /// How long one frame of the picture lasts; invalid when the file does not say.
         var frameDuration: CMTime = .invalid
+        /// The part that is read and written (a trim, 2026-12-01); nil for the whole movie.
+        var timeRange: CMTimeRange?
+
+        /// Seconds of the source where the written movie starts: 0, or the trim's start.
+        var startSeconds: Double { timeRange.map { Plan.finiteSeconds($0.start.seconds) } ?? 0 }
+
+        /// Reads and writes only `trim`: the length, the room it needs and the end of the written movie follow it.
+        mutating func keep(_ trim: MovieTrim) {
+            let range = trim.timeRange(timescale: movieTimeScale)
+            let whole = duration
+            timeRange = range
+            duration = trim.length
+            sourceEnd = range.end
+            if whole > 0 { estimatedBytes = Int64(Double(estimatedBytes) * min(1, trim.length / whole)) }
+        }
 
         /// The tracks other than the picture that go through untouched.
         static let carriedTypes: [AVMediaType] = [.audio, .timecode, .metadata, .text, .subtitle, .closedCaption]

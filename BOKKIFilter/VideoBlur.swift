@@ -7,6 +7,7 @@ import Vision
 final class VideoBlur: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: LayerBlur?
+    private var storedEnhance: MovieEnhance?
     /// Used for all of one movie's frames, so the sequence stays in order; the next movie gets its own (`startMovie`).
     private var matte = PersonMatte(quality: .fast)
 
@@ -14,6 +15,23 @@ final class VideoBlur: @unchecked Sendable {
     var layers: LayerBlur? {
         get { lock.lock(); defer { lock.unlock() }; return stored }
         set { lock.lock(); stored = newValue; lock.unlock() }
+    }
+
+    /// The movie's low light, noise and colour (2026-12-01), drawn before the look; nil or empty for none.
+    var enhance: MovieEnhance? {
+        get { lock.withLock { storedEnhance } }
+        set { lock.withLock { storedEnhance = newValue.flatMap { $0.isEmpty ? nil : $0 } } }
+    }
+
+    /// Whether anything is drawn on the frames: a blur or an enhancement.
+    var isActive: Bool {
+        lock.withLock { !(stored?.isEmpty ?? true) || storedEnhance != nil }
+    }
+
+    /// `image` with the enhancement now set, before the look; unchanged when there is none.
+    func enhanced(_ image: CIImage) -> CIImage {
+        guard let enhance = lock.withLock({ storedEnhance }) else { return image }
+        return enhance.apply(to: image)
     }
 
     /// Another movie is being opened: nothing found in the last one (the people kept from its last frame) is used on it.
