@@ -48,6 +48,27 @@ final class MarketUITests: XCTestCase {
         app.buttons["bokki.filter.market.done"].tap()
     }
 
+    /// The share sheet has "Choose Photo" under the preview (대표 2026-12-02); the open photo is the default, so the preview
+    /// is drawn and no sample line shows. The picker itself is the system's and is only opened, then closed.
+    func testTheShareSheetOffersAnotherPhoto() {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoFile", "share-photo-ui", "-BokkiDemoPhoto", "-BokkiDemoMarket", "-BokkiDemoMarketShare"]
+        app.launch()
+        let choose = app.descendants(matching: .any)["bokki.filter.share.photo"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 60))
+        XCTAssertTrue(choose.isHittable)
+        XCTAssertFalse(app.descendants(matching: .any)["bokki.filter.share.sample"].exists, "the open photo is the user's own")
+        sleep(2)
+        attach(app, "share-choose-photo")
+        choose.tap()
+        // The system photo picker comes up over the sheet; Cancel leaves the open photo as it was.
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 15))
+        attach(app, "share-photo-picker")
+        cancel.tap()
+        XCTAssertTrue(choose.waitForExistence(timeout: 10))
+    }
+
     func testACardOpensUpCloseWithStrengthAndTheLineAndAnOwnLookCanBeDeleted() {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoMarket", "-BokkiDemoMarketAccount", "-BokkiDemoMarketCards"]
@@ -75,5 +96,31 @@ final class MarketUITests: XCTestCase {
         attach(app, "delete")
         confirm.tap()
         XCTAssertTrue(app.descendants(matching: .any)["bokki.filter.market.open.demo0"].waitForNonExistence(timeout: 10))
+    }
+
+    /// Profile → Blocked creators (대표 2026-12-02): the list, Unblock, and the words when nobody is left.
+    func testBlockedCreatorsCanBeUnblockedFromTheProfile() {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoPoints", "-BokkiDemoBlocked"]
+        app.launch()
+        let row = app.buttons["bokki.filter.market.blocked"]
+        XCTAssertTrue(app.buttons["bokki.filter.points.done"].waitForExistence(timeout: 60), "the profile sheet")
+        for _ in 0..<8 where !row.isHittable { app.swipeUp() }
+        XCTAssertTrue(row.isHittable, "Blocked creators is in the profile sheet")
+        XCTAssertGreaterThanOrEqual(row.frame.height, 44)
+        row.tap()
+        let ingrid = app.buttons["bokki.filter.market.blocked.unblock.c4"]
+        let ren = app.buttons["bokki.filter.market.blocked.unblock.c5"]
+        XCTAssertTrue(ingrid.waitForExistence(timeout: 10))
+        XCTAssertTrue(ren.exists)
+        XCTAssertEqual(ingrid.label, "Unblock ingrid")
+        XCTAssertGreaterThanOrEqual(ingrid.frame.height, 44)
+        attach(app, "blocked-creators")
+        ingrid.tap()
+        XCTAssertTrue(ingrid.waitForNonExistence(timeout: 5), "unblocked: off the list")
+        XCTAssertTrue(ren.exists)
+        ren.tap()
+        XCTAssertTrue(app.staticTexts["bokki.filter.market.blocked.empty"].waitForExistence(timeout: 5), "nobody left")
+        attach(app, "blocked-creators-empty")
     }
 }

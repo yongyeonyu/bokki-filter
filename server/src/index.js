@@ -208,8 +208,11 @@ async function attest(request, env) {
 }
 
 /** Whether this signed request is proven: a key of this account, a fresh time, this method, path and body, and a counter
- *  never used before. `rekey` asks the app for a new key: the one it signed with is not kept here (any more). */
+ *  never used before. `rekey` asks the app for a new key: the one it signed with is not kept here (any more).
+ *  The body is hashed from a copy (`clone`), so a route may read its own body before or after this. One whose body was
+ *  read already is a mistake in this file, not a refused proof: it throws rather than hash nothing. */
 async function proven(request, env, a) {
+  if (request.bodyUsed) throw new Error("proven() needs the request body unread");
   let ok = false, rekey = false;
   try {
     const keyId = request.headers.get("x-bokki-key"), assertion = request.headers.get("x-bokki-assertion");
@@ -218,7 +221,7 @@ async function proven(request, env, a) {
       const key = await env.DB.prepare("SELECT public_key FROM attest_keys WHERE key_id = ? AND account_id = ?").bind(keyId, a.id).first();
       rekey = !key;
       if (key) {
-        const bytes = await cappedBytes(request, RULES.maxJSON);
+        const bytes = await cappedBytes(request.clone(), RULES.maxJSON);
         const text = signedText({
           method: request.method, path: new URL(request.url).pathname, time,
           bodyHash: hex(await crypto.subtle.digest("SHA-256", bytes)), tokenHash: a.token_hash,
@@ -337,7 +340,10 @@ async function me(request, env) {
     env.DB.prepare("SELECT look_id FROM unlocks WHERE account_id = ?").bind(a.id).all(),
     env.DB.prepare("SELECT * FROM filters WHERE account_id = ? ORDER BY created_at DESC").bind(a.id).all(),
     env.DB.prepare("SELECT * FROM registrations WHERE account_id = ? ORDER BY created_at DESC").bind(a.id).all(),
-    env.DB.prepare("SELECT blocked_id FROM blocks WHERE account_id = ?").bind(a.id).all(),
+    env.DB.prepare(
+      `SELECT b.blocked_id, x.nickname, x.country FROM blocks b JOIN accounts x ON x.id = b.blocked_id
+       WHERE b.account_id = ? ORDER BY b.created_at DESC`,
+    ).bind(a.id).all(),
     env.DB.prepare(
       `SELECT p.delta, p.kind, p.ref, p.available_at, p.created_at, r.name AS registration_name,
               COALESCE(fl.official_name, fl.city) AS filter_name
@@ -363,6 +369,8 @@ async function me(request, env) {
     filters: filters.results.map((f) => summary(f, a)),
     registrations: registrations.results.map(registrationOut),
     blocked: blocks.results.map((b) => b.blocked_id),
+    // Who they are, for the app's list of blocked creators (Unblock): the account's name now, newest block first.
+    blockedCreators: blocks.results.map((b) => ({ id: b.blocked_id, nickname: b.nickname, country: b.country })),
     history: history.results.map(historyOut),
   });
 }
@@ -1294,6 +1302,18 @@ async function route(request, env, ctx) {
   fail(404, "notFound", "No such page.");
 }
 
+/** The website's card for a shared filter link (`https://bokkiyaw.com/f/<id>`) reads that one shown filter from the browser:
+ *  only `GET /v1/filters/:id`, and only for the site itself and its preview deployments. Everything else stays app-only. */
+const SITE_ORIGIN = /^https:\/\/((www\.)?bokkiyaw\.com|([a-z0-9-]+\.)?bokkiyaw\.pages\.dev)$/;
+function forSite(request, response) {
+  const origin = request.headers.get("origin") ?? "";
+  if (request.method !== "GET" || !SITE_ORIGIN.test(origin) || !/^\/v1\/filters\/[^/]+$/.test(routeOf(request))) return response;
+  const out = new Response(response.body, response);
+  out.headers.set("access-control-allow-origin", origin);
+  out.headers.append("vary", "origin");
+  return out;
+}
+
 /** The path of a request for the log: no query (a query may carry what a person typed). */
 function routeOf(request) {
   try { return new URL(request.url).pathname; } catch { return "?"; }
@@ -1301,18 +1321,23 @@ function routeOf(request) {
 
 export default {
   async fetch(request, env, ctx) {
-    try {
-      return await route(request, env, ctx);
-    } catch (e) {
-      if (e instanceof Failure) return json({ error: e.code, message: e.message }, e.status);
-      // What the request wrote about (a look, an account) was deleted while it ran; nothing was written.
-      if (String(e?.message).includes("FOREIGN KEY constraint failed")) {
-        // Expected only for that race; logged so a real foreign-key mistake in a statement leaves a trace.
-        console.error(`foreign key: ${request.method} ${routeOf(request)}: ${e.message}`);
-        return json({ error: "notFound", message: "That is gone now." }, 404);
-      }
-      console.error(e);
-      return json({ error: "server", message: "Something went wrong. Try again." }, 500);
-    }
+    return forSite(request, await answer(request, env, ctx));
   },
 };
+
+/** The answer to a request, a refusal included (`Failure` as `{error, message}`). */
+async function answer(request, env, ctx) {
+  try {
+    return await route(request, env, ctx);
+  } catch (e) {
+    if (e instanceof Failure) return json({ error: e.code, message: e.message }, e.status);
+    // What the request wrote about (a look, an account) was deleted while it ran; nothing was written.
+    if (String(e?.message).includes("FOREIGN KEY constraint failed")) {
+      // Expected only for that race; logged so a real foreign-key mistake in a statement leaves a trace.
+      console.error(`foreign key: ${request.method} ${routeOf(request)}: ${e.message}`);
+      return json({ error: "notFound", message: "That is gone now." }, 404);
+    }
+    console.error(e);
+    return json({ error: "server", message: "Something went wrong. Try again." }, 500);
+  }
+}

@@ -1,4 +1,5 @@
 import CameraLUTRender
+import PhotosUI
 import SwiftUI
 
 /// The Filter Market: looks people made, Popular and New. A card shows the maker's photo with the look (hold for the
@@ -101,6 +102,12 @@ struct MarketView: View {
             }
         }
         .onChange(of: model.market.sort) { Task { await model.reloadMarket() } }
+        // A filter link was opened: its card, as if it had been tapped.
+        .onChange(of: model.market.linked, initial: true) { _, linked in
+            guard let linked else { return }
+            detail = linked
+            model.market.linked = nil
+        }
         .tint(Style.ink)
     }
 
@@ -637,6 +644,8 @@ struct MarketShareSheet: View {
     @State private var country = "US"
     @State private var agreed = false
     @State private var preview: UIImage?
+    @State private var picking: PhotosPickerItem?
+    @State private var reading = false
 
     private var problem: NameRules.Problem? { nickname.isEmpty ? nil : NameRules.nicknameProblem(nickname) }
 
@@ -654,11 +663,18 @@ struct MarketShareSheet: View {
                         }
                         .clipShape(RoundedRectangle(cornerRadius: Style.Radius.hero, style: .continuous))
                         .shadow(color: Style.ink.opacity(0.14), radius: 12, y: 5)
-                        if model.isSampleOpen {
+                        if model.sharePhotoSource == nil {
                             Text(EditorModel.sampleShareMessage)
                                 .foregroundStyle(Style.rose)
                                 .accessibilityIdentifier("bokki.filter.share.sample")
                         }
+                        // Another of the person's photos for the previews (대표 2026-12-02); the open one is the default.
+                        PhotosPicker(selection: $picking, matching: .images) {
+                            Label(reading ? "Opening…" : "Choose Photo", systemImage: "photo.on.rectangle")
+                                .frame(minHeight: 44)
+                        }
+                        .disabled(reading)
+                        .accessibilityIdentifier("bokki.filter.share.photo")
                         VStack(alignment: .leading, spacing: 2) {
                             Text(look.name).font(.system(.title3, design: .rounded).weight(.bold)).foregroundStyle(Style.ink)
                             Text("\(CityNames.flag(for: country)) \(nickname.isEmpty ? (model.market.me?.nickname ?? "You") : nickname)")
@@ -706,13 +722,31 @@ struct MarketShareSheet: View {
                             }
                         }
                     }
-                    .disabled(!agreed || problem != nil || model.market.busy || model.isSampleOpen)
+                    .disabled(!agreed || problem != nil || model.market.busy || model.sharePhotoSource == nil || reading)
                     .accessibilityIdentifier("bokki.filter.share.send")
                 }
             }
         }
+        .onChange(of: picking) {
+            guard let item = picking else { return }
+            picking = nil
+            reading = true
+            Task {
+                defer { reading = false }
+                guard let data = try? await item.loadTransferable(type: Data.self) else {
+                    model.market.error = EditorModel.sharePhotoMessage
+                    return
+                }
+                guard await model.chooseSharePhoto(data) else { return }
+                preview = nil
+                if let photos = await model.marketPhotos(for: look) { preview = UIImage(data: photos.after) }
+            }
+        }
+        // A chosen photo is for this share only; full size, it is not kept in memory after.
+        .onDisappear { model.market.sharePhoto = nil }
         .task {
             model.market.error = nil
+            model.market.sharePhoto = nil
             country = model.accountCountry
             nickname = model.pendingNickname ?? ""
             // The account is made here if there is none yet (a nickname from us, or the one chosen in Profile), to be checked.

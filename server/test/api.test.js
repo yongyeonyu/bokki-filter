@@ -157,6 +157,31 @@ test("a market photo is kept in the edge cache, and a hidden filter's photo is r
   assert.equal((await call("GET", `/v1/filters/${f.id}/photo/before`)).status, 404, "hidden: refused before the cache is read");
 });
 
+test("the website's link card may read one shown filter from the browser, and nothing else", async () => {
+  const maker = await newAccount();
+  const f = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm() })).data;
+  const read = (path, origin, method = "GET") => mf.fetch(path, { method, headers: { origin, "cf-connecting-ip": "10.9.9.9" } });
+  for (const origin of ["https://bokkiyaw.com", "https://www.bokkiyaw.com", "https://preview.bokkiyaw.pages.dev"]) {
+    const r = await read(`/v1/filters/${f.id}`, origin);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("access-control-allow-origin"), origin);
+    assert.match(r.headers.get("vary") ?? "", /origin/i);
+    assert.equal((await r.json()).id, f.id);
+  }
+  for (const origin of ["https://evil.example", "https://bokkiyaw.com.evil.example", "http://bokkiyaw.com"]) {
+    assert.equal((await read(`/v1/filters/${f.id}`, origin)).headers.get("access-control-allow-origin"), null, origin);
+  }
+  for (const path of ["/v1/filters?sort=new", `/v1/filters/${f.id}/photo/after`, "/v1/me"]) {
+    assert.equal((await read(path, "https://bokkiyaw.com")).headers.get("access-control-allow-origin"), null, path);
+  }
+  assert.equal((await read(`/v1/filters/${f.id}`, "https://bokkiyaw.com", "DELETE")).headers.get("access-control-allow-origin"), null);
+  // A gone filter says so to the card too, so it can show "no longer on the market".
+  await env.DB.prepare("UPDATE filters SET hidden = 1 WHERE id = ?").bind(f.id).run();
+  const gone = await read(`/v1/filters/${f.id}`, "https://bokkiyaw.com");
+  assert.equal(gone.status, 404);
+  assert.equal(gone.headers.get("access-control-allow-origin"), "https://bokkiyaw.com");
+});
+
 test("likes and downloads pay the maker once each, held a day for a new account, never for their own", async () => {
   const maker = await newAccount();
   await staff(maker.id);
@@ -416,10 +441,15 @@ test("a block holds by account, not by nickname, and hides the maker from the li
   await db.prepare("UPDATE accounts SET nickname_is_default = 1, nickname_changed_at = NULL WHERE id = ?").bind(maker.id).run();
   await call("PUT", "/v1/me", { token: maker.token, body: { nickname: "Maker_Two" } });
   assert.ok(!(await ids("new")).includes(f.id), "still blocked after a new nickname");
+  const listed = (await call("GET", "/v1/me", { token: viewer.token })).data.blockedCreators;
+  assert.deepEqual(listed, [{ id: maker.id, nickname: "Maker_Two", country: "KR" }], "the list of blocked creators shows the name they have now");
   assert.ok((await call("GET", "/v1/filters?sort=new")).data.filters.some((x) => x.id === f.id), "everyone else still sees it");
   assert.equal((await call("PUT", `/v1/blocks/${viewer.id}`, { token: viewer.token })).status, 400, "not yourself");
-  await call("DELETE", `/v1/blocks/${maker.id}`, { token: viewer.token });
+  assert.equal((await call("DELETE", `/v1/blocks/${maker.id}`, { token: viewer.token })).status, 200);
   assert.ok((await ids("new")).includes(f.id));
+  const after = (await call("GET", "/v1/me", { token: viewer.token })).data;
+  assert.deepEqual([after.blocked, after.blockedCreators], [[], []], "unblocked: gone from the list");
+  assert.equal((await call("DELETE", `/v1/blocks/${maker.id}`, { token: viewer.token })).status, 200, "unblocking twice is fine");
   const page = (await call("GET", `/v1/creators/${maker.id}`)).data;
   assert.equal(page.creator.nickname, "Maker_Two");
   assert.ok(page.filters.some((x) => x.id === f.id));

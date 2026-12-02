@@ -89,8 +89,8 @@ async function attestation({ app = APP_ID, environment = "appattest\0\0\0\0\0\0\
 }
 const wire = ({ keyId, attestation: object, challenge }) => ({ keyId, attestation: object, challenge });
 
-function sign(device, token, method, path, { time = Math.floor(Date.now() / 1000), counter = ++device.counter, app = APP_ID } = {}) {
-  const text = signedText({ method, path, bodyHash: sha("").toString("hex"), tokenHash: sha(token).toString("hex"), time });
+function sign(device, token, method, path, { time = Math.floor(Date.now() / 1000), counter = ++device.counter, app = APP_ID, body = "" } = {}) {
+  const text = signedText({ method, path, bodyHash: sha(body).toString("hex"), tokenHash: sha(token).toString("hex"), time });
   const authData = Buffer.concat([sha(app), Buffer.from([0x40]), Buffer.from([0, 0, counter >> 8, counter & 255])]);
   const signature = createSign("SHA256").update(sha(authData, sha(text))).sign(device.privateKey);
   return {
@@ -161,6 +161,23 @@ test("only a signed like or get earns: no proof, a stale time, a reused counter 
   const use = `/v1/filters/${filter}/use`;
   assert.equal((await call("POST", use, { token: person.token, headers: sign(device, person.token, "POST", use) })).status, 200);
   assert.equal(await earned(maker.id), 2);
+});
+
+test("a signed request with a body is proven by that body, read from a copy", async () => {
+  const maker = (await newAccount()).data;
+  const filter = await look(maker);
+  const use = `/v1/filters/${filter}/use`;
+  const device = await attestation();
+  const person = (await newAccount(device)).data;
+  const body = { note: "a body the route does not need" };
+  // Signed over another body: the hash is of what came, so it is not proven (the get itself still goes through).
+  const wrong = await call("POST", use, { token: person.token, body, headers: sign(device, person.token, "POST", use, { body: "{}" }) });
+  assert.equal(wrong.status, 200);
+  assert.equal(await earned(maker.id), 0);
+  await db.prepare("DELETE FROM uses WHERE filter_id = ?").bind(filter).run();
+  const right = await call("POST", use, { token: person.token, body, headers: sign(device, person.token, "POST", use, { body: JSON.stringify(body) }) });
+  assert.equal(right.status, 200);
+  assert.equal(await earned(maker.id), 1, "the body was hashed as sent");
 });
 
 test("an existing account can prove itself later; its keys go with it", async () => {

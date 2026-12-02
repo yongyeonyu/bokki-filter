@@ -177,8 +177,17 @@ extension EditorModel {
             let mine = market.filters.prefix(3).map { f in
                 "{\"id\":\"\(f.id)\",\"name\":\"\(f.name)\",\"displayName\":\"\(f.displayName)\",\"city\":\"City\",\"cityId\":1,\"cityCountry\":\"KR\",\"official\":\(f.id == "demo2"),\"creator\":{\"id\":\"me\",\"nickname\":\"U_MO_C\",\"country\":\"KR\"},\"baseId\":null,\"likes\":\(f.likes),\"uses\":\(f.uses),\"createdAt\":0,\"photos\":{\"after\":\"\(f.photos.after)\",\"before\":\"\(f.photos.before)\"}}"
             }.joined(separator: ",")
+            // `-BokkiDemoBlocked`: two blocked creators for the list of blocked creators.
+            let blocked = arguments.contains("-BokkiDemoBlocked")
+                ? "\"blocked\":[\"c4\",\"c5\"],\"blockedCreators\":[{\"id\":\"c4\",\"nickname\":\"ingrid\",\"country\":\"NO\"},{\"id\":\"c5\",\"nickname\":\"ren\",\"country\":\"JP\"}],"
+                : ""
+            if !blocked.isEmpty {
+                // Only the made-up ones: blocks left on this simulator by an earlier run are cleared.
+                defaults.removeObject(forKey: Self.blockedKey)
+                defaults.removeObject(forKey: Self.blockedNamesKey)
+            }
             let json = """
-            {"id":"me","nickname":"U_MO_C","nicknameIsDefault":false,"nicknameChangeableAt":4000000000,"country":"KR","acceptedTerms":true,"paid":true,
+            {\(blocked)"id":"me","nickname":"U_MO_C","nicknameIsDefault":false,"nicknameChangeableAt":4000000000,"country":"KR","acceptedTerms":true,"paid":true,
              "banned":false,"points":{"available":340,"pending":12},"unlocks":[],"filters":[\(mine)],
              "registrations":[{"id":"r1","filterId":"demo0","name":"Daegu Film","country":"KR","status":"pending","note":null,"shippedVersion":null},
                               {"id":"r2","filterId":"demo1","name":"Busan Rain","country":"KR","status":"needs_rename","note":"Could you pick another name?","shippedVersion":null}],
@@ -206,6 +215,8 @@ extension EditorModel {
         } else {
             market.shows = true
         }
+        // `-BokkiDemoMarketShare`: the share sheet over the market, on the first city look, with the open photo.
+        if arguments.contains("-BokkiDemoMarketShare") { market.sharing = looks.first { $0.id.hasPrefix("shotguide-") } }
     }
     #endif
 }

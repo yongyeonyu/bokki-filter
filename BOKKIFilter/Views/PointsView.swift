@@ -80,6 +80,14 @@ struct PointsView: View {
                             .accessibilityIdentifier("bokki.filter.points.none")
                     }
                 }
+                Section {
+                    NavigationLink { BlockedCreatorsView(model: model) } label: {
+                        Label("Blocked creators", systemImage: "hand.raised")
+                            .foregroundStyle(Style.ink)
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("bokki.filter.market.blocked")
+                }
             }
             .scrollContentBackground(.hidden)
             .background(Style.paper.ignoresSafeArea())

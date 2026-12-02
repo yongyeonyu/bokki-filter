@@ -301,6 +301,20 @@ struct MarketClientTests {
         let closed = MarketClient(base: nil)
         await #expect(throws: MarketClient.Failure.closed) { _ = try await closed.filters(sort: "new", cursor: nil) }
     }
+
+    /// A filter link brings one shown filter, without an account; a deleted or hidden one is the server's 404, and an id
+    /// that is not one is refused before anything is sent.
+    @Test func aFilterLinkBringsOneFilter() async throws {
+        let (client, _) = client()
+        MarketStub.routes = ["GET /v1/filters/0123456789abcdef01234567": (200, Self.filterJSON)]
+        let filter = try await client.filter("0123456789abcdef01234567")
+        #expect(filter.id == "0123456789abcdef01234567" && filter.displayName == "U_MO_C · Daegu")
+        #expect(MarketStub.sent.last?.value(forHTTPHeaderField: "Authorization") == nil, "no account needed")
+        await #expect(throws: MarketClient.Failure.self) { try await client.filter("fedcba9876543210fedcba98") }
+        let sent = MarketStub.sent.count
+        await #expect(throws: MarketClient.Failure(code: "notFound", message: "That filter is gone.")) { try await client.filter("../me") }
+        #expect(MarketStub.sent.count == sent, "nothing sent for an id that is not one")
+    }
 }
 
 @MainActor @Suite(.serialized)

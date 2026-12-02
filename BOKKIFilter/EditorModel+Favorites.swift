@@ -137,7 +137,7 @@ extension EditorModel {
     /// Market is never changed itself, its first edit makes a copy, so that needs room (and a free city name) for one more made.
     func openTune(_ look: FilterLook) {
         guard proTool(.colour) else { return }
-        if isBundled(look) || UserLooks.isDownloaded(look.id) {
+        if isCopiedToEdit(look) {
             guard hasMakeRoom else { message = CustomAllowance.fullMessage; return }
             guard !cityChoices(for: look).isEmpty else { message = CustomAllowance.noCityMessage; return }
         }
@@ -175,8 +175,15 @@ extension EditorModel {
         look.id != plainLook.id && look.id != CameraLUTRecipe.customIdentifier && !look.id.hasPrefix("user-")
     }
 
-    /// The bundled look a look stands on: itself, or a custom look's base.
+    /// A look that is never changed itself, so the colour editor's first change makes a copy: a bundled look, one from the
+    /// Filter Market, and a User filter shipped with the app.
+    func isCopiedToEdit(_ look: FilterLook) -> Bool {
+        isBundled(look) || UserLooks.isDownloaded(look.id) || CommunityLooks.isCommunity(look.id)
+    }
+
+    /// The bundled look a look stands on: itself, or a custom look's (or a User filter's) base.
     func baseLook(of look: FilterLook) -> FilterLook? {
+        if CommunityLooks.isCommunity(look.id) { return CommunityLooks.base(of: look.id).flatMap { id in looks.first { $0.id == id } } }
         if isColorEditable(look) { return UserLooks.base(of: look.id).flatMap { id in looks.first { $0.id == id } } }
         return look.id == plainLook.id ? nil : look
     }
@@ -217,12 +224,12 @@ extension EditorModel {
 
     /// The save button by the name shows for the looks the colour editor works on: the person's own and the app's city looks.
     func canSaveAs(_ look: FilterLook) -> Bool {
-        isColorEditable(look) || isBundled(look)
+        isColorEditable(look) || isBundled(look) || CommunityLooks.isCommunity(look.id)
     }
 
     /// The trash button by the name: the person's own looks (made here, from the Filter Market, or a cube brought in).
     func canDelete(_ look: FilterLook) -> Bool {
-        look.id.hasPrefix("user-")
+        look.id.hasPrefix("user-") && !CommunityLooks.isCommunity(look.id)
     }
 
     /// The recipe and finish the look has now, as the colour editor would start from them.

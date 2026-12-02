@@ -135,7 +135,7 @@ TestFlight 사전 점검이다. 통과하면 `Scripts/testflight_release.sh`로 
 3. 배포는 요청이 있을 때만 한다.
    - 배포 뒤 공개 목록을 불러 200이 오는지 확인한다: `curl -s -o /dev/null -w "%{http_code}" https://market.bokkiyaw.com/v1/filters?sort=popular`
    - 배포한 버전 ID를 next-prompt에 적는다.
-4. 토큰 파일(`~/.bokki-filter-market-admin-token`, `~/.bokki-filter-market-official-token`)의 내용은 출력하지 않는다.
+4. 토큰 파일(`~/.bokki-filter-market-admin-token`, `~/.bokki-filter-market-official-token`, Access 서비스 토큰 `~/.bokki-filter-market-access`)의 내용은 출력하지 않는다.
 
 ### 실기기 측정 (공용 아이폰 11 Pro)
 1. 기기 잠금을 잡고 디버그 빌드를 설치한다: `xcrun devicectl device install app --device <UDID> <앱 경로>`
