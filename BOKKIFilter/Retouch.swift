@@ -62,15 +62,22 @@ enum Beauty {
     /// The blur radii of the frequency separation, as shares of the short side: the finest detail kept, and the band removed.
     static func radii(smooth: Double, shortSide: CGFloat) -> (fine: Double, coarse: Double) {
         let s = Double(shortSide)
-        return (fine: max(0.6, s * 0.0012), coarse: max(2, s * (0.003 + 0.006 * RetouchSettings.clamped(smooth))))
+        return (fine: max(0.6, s * 0.0012), coarse: max(2, s * (0.004 + 0.010 * RetouchSettings.clamped(smooth))))
     }
 
     /// How much of the finest detail stays on smoothed skin: less at full smoothing.
-    static func detailKept(smooth: Double) -> Double { 1 - 0.45 * RetouchSettings.clamped(smooth) }
+    static func detailKept(smooth: Double) -> Double { 1 - 0.6 * RetouchSettings.clamped(smooth) }
+
+    /// How far apart two tones may be and still be smoothed together: wider at strong smoothing (blotches and pores go), still
+    /// well under the step to hair, brows or lips.
+    static func edgeTone(smooth: Double) -> Double { 0.06 + 0.04 * RetouchSettings.clamped(smooth) }
+
+    /// How much of the smoothed skin is laid over the photo.
+    static func smoothBlend(_ smooth: Double) -> Double { 0.5 + 0.5 * RetouchSettings.clamped(smooth) }
 
     /// The brightening curve on one 0…1 value: a soft lift that keeps black and white where they are.
     static func brightened(_ value: Double, amount: Double) -> Double {
-        let a = RetouchSettings.clamped(amount) * 0.45
+        let a = RetouchSettings.clamped(amount) * 0.6
         let v = min(1, max(0, value))
         return v + a * v * (1 - v) * 1.6
     }
@@ -87,13 +94,12 @@ enum Beauty {
             let clamped = encoded.clampedToExtent()
             let fine = clamped.applyingGaussianBlur(sigma: r.fine).cropped(to: extent)
             // Edge-keeping blur: neighbours of another tone (hair, eyes, lips, the edge of the face) do not mix in.
-            guard let surface = surfaceBlur(clamped, radius: r.coarse, tone: 0.07)?.cropped(to: extent),
+            guard let surface = surfaceBlur(clamped, radius: r.coarse, tone: edgeTone(smooth: smooth))?.cropped(to: extent),
                   let kernel = separation,
                   let joined = kernel.apply(extent: extent, arguments: [encoded, fine, surface, Float(detailKept(smooth: smooth))]) else {
                 return image
             }
-            let amount = 0.35 + 0.65 * RetouchSettings.clamped(smooth)
-            out = blend(joined.cropped(to: extent), over: out, mask: mask, amount: amount)
+            out = blend(joined.cropped(to: extent), over: out, mask: mask, amount: smoothBlend(smooth))
         }
         if brighten > 0 {
             let a = RetouchSettings.clamped(brighten)
