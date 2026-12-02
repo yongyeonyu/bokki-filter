@@ -9,10 +9,13 @@ struct AutosaveSession: Sendable {
     var root = Projects.root
     var folder: URL { root.appendingPathComponent(id, isDirectory: true) }
     var stored: [Int: ProjectFile.Item] = [:]
+    /// "Temp · IMG_1234": found once, on the first write, and kept for this work.
+    var name: String?
 }
 
-/// What was separated or lit is kept by itself, in one project named "Autosave" (PRO, 대표 2026-11-27): it follows the edits,
-/// and the next piece of work replaces it.
+/// What was separated or lit is kept by itself as a temporary project (PRO, 대표 2026-11-27): it follows the edits. Every piece
+/// of work keeps its own, named "Temp · <first file name>", until the person deletes it (대표 2026-12-02); before that the next
+/// piece of work replaced it.
 extension EditorModel {
     nonisolated static let autosaveDelay: Duration = .milliseconds(1500)
 
@@ -49,7 +52,8 @@ extension EditorModel {
         let snapshot = AutosaveSnapshot(state: currentProjectState(), edits: edits, ids: batch.map(\.id),
                                         position: batch.isEmpty ? 0 : batchPosition,
                                         cutout: batch.isEmpty && video == nil ? activeCutout : nil,
-                                        leftOut: all.count - sources.count)
+                                        leftOut: all.count - sources.count, picture: graded)
+        let nameSource = tempNameSource()
         let before = autosaveTask
         if running != nil { before?.cancel() }
         do {
@@ -73,6 +77,12 @@ extension EditorModel {
                 do {
                     try Task.checkCancellation()
                     var session = session
+                    if session.name == nil {
+                        let first = await nameSource.resolve()
+                        try Task.checkCancellation()
+                        session.name = Projects.tempName(firstFile: first, count: all.count, date: Date())
+                        if self.autosave?.id == session.id { self.autosave?.name = session.name }
+                    }
                     for (index, source) in waiting {
                         let item: ProjectFile.Item?
                         if case .openPhoto(let data) = source { item = try await Self.writeOpenPhoto(data, index: index, inFolder: session.folder) }
@@ -85,11 +95,8 @@ extension EditorModel {
                     // A newer write of the same work took over while this one was writing: it writes the project file itself.
                     try Task.checkCancellation()
                     try Projects.write(file, toFolder: session.folder)
-                    // One automatic project: the one before goes only now that this one is written.
-                    if Projects.root == root {
-                        for other in Projects.list() where other.isAuto && other.id != session.id { Projects.delete(other.id) }
-                        self.projects = Projects.list()
-                    }
+                    // Every temporary project stays (대표 2026-12-02): the ones before are left as they are.
+                    if Projects.root == root { self.projects = Projects.list() }
                     self.autosaveFailed = false
                 } catch {
                     // A cancelled copy can fail with any error. Its folder goes when no newer write is using it.
@@ -112,6 +119,21 @@ extension EditorModel {
         let position: Int
         let cutout: Cutout?
         let leftOut: Int
+        /// What was on screen, for the card's picture.
+        var picture: UIImage?
+    }
+
+    /// Where the temporary project's name comes from: the first item of the work.
+    func tempNameSource() -> TempNameSource {
+        if let first = batch.first {
+            switch first {
+            case .file(let url): return .file(url.lastPathComponent)
+            case .asset(let item): return .library(id: item.id, name: item.originalFilename)
+            case .picker(let item): return item.itemIdentifier.map { .library(id: $0, name: "") } ?? .none
+            }
+        }
+        if let video { return .file(video.lastPathComponent) }
+        return .none
     }
 
     /// Kept without waiting: a file is linked in (or copied when the link cannot be made), a library item is only named. Nil
@@ -166,7 +188,8 @@ extension EditorModel {
         }
         let cutout = try snapshot.cutout.map { try writeCutout($0, as: ProjectCutout.maskFile, inFolder: session.folder) }
         let state = snapshot.state
-        return ProjectFile(name: Projects.autoName, savedAt: Date(), items: items,
+        if let picture = snapshot.picture { Projects.writeThumbnail(Projects.thumbnailData(picture), toFolder: session.folder) }
+        return ProjectFile(name: session.name ?? Projects.autoName, savedAt: Date(), items: items,
                            position: min(max(snapshot.position, 0), items.count - 1), lookID: state.lookID,
                            strength: state.strength, usesFaces: state.usesFaces, light: state.light,
                            recipe: state.recipe, cutout: cutout, rawBoost: state.rawBoost, auto: true,

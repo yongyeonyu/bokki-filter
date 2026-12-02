@@ -1,4 +1,5 @@
 import AVFoundation
+import Photos
 import SwiftUI
 
 /// The line's dimming while nobody holds it.
@@ -93,7 +94,7 @@ struct PictureSurface: View {
             .coordinateSpace(name: "bokki.split")
             .overlay(alignment: .topLeading) {
                 if !model.showsEditor, model.importProgress == nil, !model.projects.isEmpty {
-                    RecentProjects(model: model)
+                    RecentProjects(model: model, maxHeight: max(60, proxy.size.height / 2 - 100))
                 } else if model.showsEditor {
                     // Close sits beside Save project, away from the layer previews on the right (2026-12-01).
                     HStack(spacing: 0) {
@@ -361,36 +362,105 @@ struct AddPictureButton: View {
     }
 }
 
-/// The latest projects, stacked like cards at the top left while nothing is open: tap the top card to open it, the others peek out
-/// behind it and open with a tap too; hold a card to delete it. The rest of them are under the plus ("Projects").
+/// Every saved project as a card in a column at the top left while nothing is open, newest first (대표 2026-12-02: all of
+/// them visible, scrolling down when they don't fit). Tap a card to open it; hold it to delete it. The plus lists them too.
 struct RecentProjects: View {
     let model: EditorModel
+    /// The most the column may take before it scrolls (it keeps clear of the plus).
+    var maxHeight: CGFloat = .infinity
 
     var body: some View {
-        let recent = Array(model.projects.prefix(3))
-        ZStack(alignment: .topLeading) {
-            ForEach(Array(recent.enumerated().reversed()), id: \.element.id) { index, project in
-                Button { model.openProject(project.id) } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(project.name).font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(Style.ink).lineLimit(1)
-                        Text("\(project.count) \(project.count == 1 ? "item" : "items") · \(project.savedAt.formatted(date: .abbreviated, time: .omitted))")
-                            .font(.system(size: 10, design: .rounded)).foregroundStyle(Style.faded).lineLimit(1)
-                    }
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .frame(width: 150, alignment: .leading)
-                    .floatingSurface(RoundedRectangle(cornerRadius: Style.Radius.medium, style: .continuous))
-                    .contentShape(Rectangle())
+        ViewThatFits(in: .vertical) {
+            column
+            ScrollView(.vertical) { column.padding(.bottom, 6) }
+                .scrollIndicators(.visible)
+                .scrollBounceBehavior(.basedOnSize)
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.9),
+                                             .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+        }
+        .frame(maxHeight: maxHeight, alignment: .top)
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.leading, 12).padding(.top, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("bokki.filter.projects.list")
+    }
+
+    private var column: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(model.projects) { project in card(project) }
+        }
+        .padding(.horizontal, 2).padding(.vertical, 4)
+    }
+
+    private func card(_ project: Projects.Summary) -> some View {
+        Button { model.openProject(project.id) } label: {
+            HStack(spacing: 10) {
+                ProjectThumbnail(project: project)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(project.name).font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(Style.ink).lineLimit(1)
+                    Text(Projects.cardDetail(count: project.count, savedAt: project.savedAt, isAuto: project.isAuto))
+                        .font(.system(size: 10, design: .rounded)).foregroundStyle(Style.faded).lineLimit(1)
                 }
-                .buttonStyle(.plain)
-                .offset(x: CGFloat(index) * 7, y: CGFloat(index) * 9)
-                .contextMenu {
-                    Button(role: .destructive) { model.deleteProject(project.id) } label: { Label("Delete", systemImage: "trash") }
-                }
-                .accessibilityLabel("Project \(project.name)")
-                .accessibilityIdentifier("bokki.filter.project.\(project.id)")
+            }
+            .padding(.leading, 6).padding(.trailing, 12).padding(.vertical, 6)
+            .frame(width: 210, alignment: .leading)
+            .floatingSurface(RoundedRectangle(cornerRadius: Style.Radius.medium, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button(role: .destructive) { model.deleteProject(project.id) } label: { Label("Delete", systemImage: "trash") }
+        }
+        .accessibilityLabel("Project \(project.name), \(Projects.cardDetail(count: project.count, savedAt: project.savedAt, isAuto: project.isAuto))")
+        .accessibilityIdentifier("bokki.filter.project.\(project.id)")
+    }
+}
+
+/// A project card's picture: the one saved with it, its first photo, or, for a project of library items, the library's.
+private struct ProjectThumbnail: View {
+    let project: Projects.Summary
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Style.sky.opacity(0.25))
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Image(systemName: "photo").font(.system(size: 14)).foregroundStyle(Style.faded)
             }
         }
-        .padding(.leading, 12).padding(.top, 8)
+        .frame(width: 40, height: 40)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .accessibilityHidden(true)
+        .task(id: "\(project.id)|\(project.savedAt.timeIntervalSince1970)") {
+            let id = project.id
+            if let made = await Task.detached(priority: .utility, operation: { Projects.thumbnail(of: id) }).value {
+                image = UIImage(cgImage: made)
+            } else if let asset = Projects.libraryThumbID(of: id) {
+                image = await Self.libraryImage(asset)
+            }
+        }
+    }
+
+    /// The library's own small picture of an item, when the app may read the library.
+    private static func libraryImage(_ id: String) async -> UIImage? {
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard status == .authorized || status == .limited,
+              let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else { return nil }
+        let options = PHImageRequestOptions()
+        options.deliveryMode = .opportunistic
+        options.isNetworkAccessAllowed = true
+        return await withCheckedContinuation { done in
+            var finished = false
+            PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 120, height: 120), contentMode: .aspectFill,
+                                                  options: options) { picture, info in
+                let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
+                guard !finished, !degraded || picture == nil else { return }
+                finished = true
+                done.resume(returning: picture)
+            }
+        }
     }
 }
 

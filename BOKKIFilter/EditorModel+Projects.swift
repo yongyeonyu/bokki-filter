@@ -19,6 +19,7 @@ extension EditorModel {
         let position = min(max(batchPosition, 0), max(sources.count - 1, 0))
         // The chosen part belongs to one photo: a batch or a movie keeps none.
         let kept = (batch.count <= 1 && video == nil) ? activeCutout : nil
+        let picture = graded
         importProgress = 0
         // The import running now, if any: a newer one owns the progress badge, and this save leaves it alone.
         let importBefore = importTask
@@ -66,6 +67,11 @@ extension EditorModel {
                 if let kept { cutout = try Self.writeCutout(kept, as: ProjectCutout.maskFile, in: id) }
                 guard !Task.isCancelled else { throw CancellationError() }
                 let left = all.count - sources.count
+                if let picture {
+                    let small = await Task.detached(priority: .utility) { Projects.thumbnailData(picture) }.value
+                    Projects.writeThumbnail(small, toFolder: Projects.folder(id))
+                }
+                guard !Task.isCancelled else { throw CancellationError() }
                 try Projects.write(ProjectFile(name: Projects.cleanName(name), savedAt: Date(), items: items,
                                                position: Projects.mappedPosition(position, kept: keptFlags) ?? 0,
                                                lookID: state.lookID, strength: state.strength, usesFaces: state.usesFaces,
@@ -264,6 +270,17 @@ extension EditorModel {
             var notes: [String] = []
             if mine {
                 await self.applyProjectState(file, id: id, openID: openID, edits: edits, partMask: partMask, removedLook: removed)
+                // A temporary project opened again goes on in its own folder, under its own name, rather than a new one each time.
+                if file.auto == true, missing == 0, self.batch.count == file.items.count {
+                    var session = AutosaveSession(id: id, sources: self.batch.prefix(ProjectFile.itemLimit).map(\.id))
+                    session.stored = Dictionary(uniqueKeysWithValues: file.items.enumerated().map { entry in
+                        var item = entry.element
+                        item.edit = nil  // written again from the edits as they are now
+                        return (entry.offset, item)
+                    })
+                    session.name = file.name
+                    self.autosave = session
+                }
                 if self.message != importSaid, let said = self.message { notes.append(said) }
                 if unreadable { notes.append(Self.unreadablePartText) }
                 if file.leftOut != nil { notes.append(Projects.cappedText) }

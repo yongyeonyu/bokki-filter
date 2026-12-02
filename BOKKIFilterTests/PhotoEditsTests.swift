@@ -135,7 +135,8 @@ struct PhotoEditsTests {
         model.autosaveNow()
         await model.autosaveTask?.value
         let first = try #require(Projects.list().first)
-        #expect(Projects.list().count == 1 && first.isAuto && first.name == "Autosave" && first.count == 3)
+        #expect(Projects.list().count == 1 && first.isAuto && first.count == 3)
+        #expect(first.name.hasPrefix("Temp · source-") && first.name.hasSuffix(" +2"), "named after the first file: \(first.name)")
 
         // Closing keeps it, and the files it needs are its own.
         model.closeAll()
@@ -149,11 +150,13 @@ struct PhotoEditsTests {
         #expect(other.activeCutout != nil && other.selected == looks[0].id)
         #expect(other.cutoutLook(.outside)?.id == looks[1].id)
 
-        // The next piece of work replaces it.
+        // Opened again, it goes on in itself, under its own name (대표 2026-12-02), rather than making another.
+        #expect(other.autosave?.id == first.id)
+        other.selected = looks[0].id
         other.autosaveNow()
         await other.autosaveTask?.value
-        #expect(Projects.list().count == 1)
-        #expect(Projects.list().first?.id != first.id)
+        #expect(Projects.list().map(\.id) == [first.id])
+        #expect(Projects.read(first.id)?.name == first.name && Projects.read(first.id)?.lookID == looks[0].id)
     }
 
     @Test func aSinglePhotosLayersAreWrittenWhenItCloses() async throws {
@@ -183,7 +186,7 @@ struct PhotoEditsTests {
         #expect(try Data(contentsOf: target) == Data(repeating: 7, count: 4096))
     }
 
-    @Test func closingAndOpeningOtherWorkAtOnceLeavesOnlyTheNewAutomaticProject() async throws {
+    @Test func closingAndOpeningOtherWorkAtOnceKeepsBothTemporaryProjects() async throws {
         let undo = sandbox()
         defer { undo() }
         let model = await model()
@@ -197,8 +200,9 @@ struct PhotoEditsTests {
         await model.autosaveTask?.value
         await closing?.value
         let kept = Projects.list().filter(\.isAuto)
-        #expect(kept.count == 1 && kept.first?.count == 1, "the closing write finished first, and the new one replaced it")
-        #expect(kept.first?.id == model.autosave?.id)
+        // Every piece of work stays until it is deleted (대표 2026-12-02): the closing one and the new one.
+        #expect(kept.count == 2 && Set(kept.map(\.count)) == [1, 2], "\(kept.map(\.count))")
+        #expect(kept.first?.id == model.autosave?.id, "the newest is first")
     }
 
     @Test func withoutPRONothingIsKept() async throws {
