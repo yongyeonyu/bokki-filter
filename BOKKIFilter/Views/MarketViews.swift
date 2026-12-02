@@ -572,6 +572,13 @@ private struct MarketCard: View {
         if let openCreator, filter.creator.id != nil {
             Button(action: openCreator) { Label("See all by \(filter.creator.nickname)", systemImage: "person.crop.square") }
         }
+        // 대표 승인 2026-12-02: the look's link (https://bokkiyaw.com/f/<id>) through the system share sheet.
+        if let link = FilterLink.url(for: filter.id) {
+            ShareLink(item: link, subject: Text(filter.displayName), message: Text("\(filter.displayName) on BOKKI Filter")) {
+                Label("Share Link", systemImage: "link")
+            }
+            .accessibilityIdentifier("bokki.filter.market.shareLink.\(filter.id)")
+        }
         if isOwn, let register, !filter.official, let me = model.market.me {
             let reason = Registering.block(filter, me: me)
             Button(action: register) {

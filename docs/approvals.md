@@ -60,6 +60,7 @@
 | 2026-12-02 | (대표 선택) 마켓 공유 시트에 미리보기 사진을 따로 고르는 버튼("Choose Photo"). 기본은 지금처럼 열린 사진 |
 | 2026-12-02 | (대표 선택) 고성능 기기에서 Mono·Art 무료가 5분의 1 아래로 떨어져 Dublin·Amsterdam을 모든 기기에서 무료로(`ProLooks.alsoFree`, `base-looks.json`). 새 컨트롤 없음 |
 | 2026-12-02 | (대표 선택) 프로필 시트에 "Blocked creators" 행 → 내가 차단한 사람 목록과 사람마다 Unblock 버튼(마켓 차단 해제) |
+| 2026-12-02 | (대표 승인) 마켓 카드 … 메뉴의 "Share Link" → 시스템 공유 시트로 룩 링크(`https://bokkiyaw.com/f/<id>`) 보내기. `bokki.filter.market.shareLink.<id>` |
 | 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) 이름 아래 도구 줄 "Decorate" 버튼(글자 아이콘, `bokki.filter.decorate`, PRO, 사진 한 장일 때만): 빛 효과 패널 자리에 Decorate 패널(Reset · Text/Stickers/Draw/Frame 탭 · Done, `bokki.filter.decor.*`) |
 | 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Text 탭: Add Text 버튼, 글자 입력 칸, 글꼴 칩 5개(Classic·Serif·Typewriter·Marker·Script), 스타일 칩 4개(Plain·Shadow·Outline·Label), 색 10개. 사진 위 글자는 끌어 옮기고, 두 손가락·모서리 핸들로 크기·회전, X로 삭제, 다시 누르면 편집 |
 | 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Stickers 탭: 직접 그린 벡터 스티커 12개 격자와 고른 스티커의 색 10개. 글자와 같은 손동작·핸들 |
