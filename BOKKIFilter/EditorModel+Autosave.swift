@@ -193,7 +193,8 @@ extension EditorModel {
                            position: min(max(snapshot.position, 0), items.count - 1), lookID: state.lookID,
                            strength: state.strength, usesFaces: state.usesFaces, light: state.light,
                            recipe: state.recipe, cutout: cutout, rawBoost: state.rawBoost, auto: true,
-                           leftOut: snapshot.leftOut > 0 ? snapshot.leftOut : nil, decor: state.decor)
+                           leftOut: snapshot.leftOut > 0 ? snapshot.leftOut : nil, decor: state.decor,
+                           rawRecipes: state.rawRecipes)
     }
 
     /// Said once, until a later write works.

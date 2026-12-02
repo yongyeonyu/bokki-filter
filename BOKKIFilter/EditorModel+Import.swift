@@ -20,8 +20,12 @@ extension EditorModel {
             if case .failure(let error) = result { message = error.localizedDescription }
             return
         }
-        beginImport(reporting: {
-            let copied = await Self.copiedIntoAppReporting(urls)
+        let book = engine.recipes
+        beginImport(reporting: { [weak self] in
+            // RAW develop side files are recipes to learn, not photos to open.
+            let sidecars = await Task.detached(priority: .userInitiated) { Self.takeRecipeSidecars(urls, into: book) }.value
+            self?.pendingRawNote = sidecars.note
+            let copied = await Self.copiedIntoAppReporting(sidecars.rest)
             return (copied.copies.map(ImportedItem.file), Skipped(count: copied.failed, reason: copied.firstReason))
         })
     }
@@ -131,9 +135,16 @@ extension EditorModel {
         #endif
         importProgress = 0
         importTask = Task {
-            let (list, skipped) = await items()
+            let (all, skipped) = await items()
+            guard !Task.isCancelled else { all.forEach(removeCopy); return }
+            // RAWRECIPE: recipes learnt, and a developed copy of a RAW in the same import left out.
+            let prepared = await prepareRawHandover(all)
+            let list = prepared.items
             guard !Task.isCancelled else { list.forEach(removeCopy); return }
             await open(items: list, group: group, skipped: skipped)
+            let notes = [pendingRawNote, prepared.note].compactMap { $0 }
+            pendingRawNote = nil
+            if !notes.isEmpty, !Task.isCancelled { message = ([message].compactMap { $0 } + notes).joined(separator: " ") }
         }
     }
 

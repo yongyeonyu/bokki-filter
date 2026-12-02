@@ -397,6 +397,17 @@ final class EditorModel {
     /// Counts RAW developments, so the picture is drawn again after one.
     var rawRevision = 0
     @ObservationIgnored var rawTask: Task<Void, Never>?
+    /// How many RAW photos of the batch the open one can be stacked with (itself included); nil hides "Stack".
+    var rawStackOffer: Int?
+    /// A stack is being made from the batch.
+    var isStacking = false
+    /// The batch items the offer would stack with the open photo, nearest in time first (`RawStacking.selection`).
+    @ObservationIgnored var rawStackPlan: [String] = []
+    /// What the batch's RAW items said about themselves, by item id, so a swipe back does not read them again.
+    @ObservationIgnored var rawFrameFacts: [String: RawStacking.Frame] = [:]
+    @ObservationIgnored var stackScanTask: Task<Void, Never>?
+    /// What the RAW handover of the running import has to say (side files refused), shown once it has opened.
+    @ObservationIgnored var pendingRawNote: String?
     var strength = 10.0 {
         didSet { if oldValue != strength { syncFavorite() } }
     }
@@ -710,6 +721,8 @@ final class EditorModel {
     func open(_ data: Data, fileDate: Date? = nil, reportsFailure: Bool = true, waitsForRow: Bool = true) async -> OpenOutcome {
         openingSerial += 1
         let token = openingSerial
+        // A developed result carries its recipe: kept, so its RAW opens the same way when it comes.
+        learnRawRecipe(from: data)
         let loaded = await engine.load(data, fileDate: fileDate)
         guard token == openingSerial, !Task.isCancelled else { return .superseded }
         guard let loaded else {
@@ -720,6 +733,10 @@ final class EditorModel {
         closeVideo()
         selected = plainLook.id
         facts = "\(loaded.formatLabel) \(Int(loaded.source.extent.width))×\(Int(loaded.source.extent.height))"
+        if let stack = loaded.rawStack {
+            facts += " · \(stack.merged) stacked"
+            if let note = RawStacking.mergedText(merged: stack.merged, of: stack.frames), reportsFailure { message = note }
+        }
         setReference(own: loaded.colorReference)
         // The chart correction is PRO: without it the picture opens as it came.
         usesColorReference = allows(.chart)
@@ -765,6 +782,7 @@ final class EditorModel {
         photo = loaded
         rawBoostDraft = loaded.rawDevelop?.boostAmount ?? RawDevelopParams.defaultBoost
         rawTask?.cancel()
+        scanRawStack()
         opened += 1
         resetCutout()
         thumbnails = [:]
