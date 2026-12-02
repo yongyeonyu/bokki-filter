@@ -569,6 +569,25 @@ struct CutoutUndoModelTests {
         #expect(model.layerCoverageCache?.key == nil && model.layerEdgeCache?.path == nil)
     }
 
+    /// The blurred wash and the join band are a blur and a read back each: a brush move does not make them again.
+    @Test func theBlendPicturesWaitForTheFingerToLift() async throws {
+        let model = try await proModel()
+        model.paintCutout(from: CGPoint(x: 0.2, y: 0.5), to: CGPoint(x: 0.4, y: 0.5), radius: 0.1, erase: false)
+        model.setBlend(0.03)
+        let band = try #require(model.blendBand())
+        _ = try #require(model.blendOverlay())
+        model.beginCutoutStroke()
+        model.paintCutout(from: CGPoint(x: 0.6, y: 0.5), to: CGPoint(x: 0.8, y: 0.5), radius: 0.1, erase: false)
+        #expect(model.blendOverlay() === model.cutoutOverlay, "the plain wash follows the brush")
+        #expect(model.blendBand() === band, "the last band stays")
+        model.paintCutout(from: CGPoint(x: 0.8, y: 0.5), to: CGPoint(x: 0.8, y: 0.7), radius: 0.1, erase: false)
+        #expect(model.blendOverlayCache?.revision != model.cutout?.revision, "nothing blurred while painting")
+        model.endCutoutStroke()
+        let wash = try #require(model.blendOverlay())
+        #expect(wash !== model.cutoutOverlay && model.blendOverlayCache?.revision == model.cutout?.revision, "made once at the end")
+        #expect(model.blendBand() !== band)
+    }
+
     @Test func theLayerDrawingsWaitForTheFingerToLift() async throws {
         let model = try await proModel()
         model.paintCutout(from: CGPoint(x: 0.2, y: 0.5), to: CGPoint(x: 0.4, y: 0.5), radius: 0.1, erase: false)

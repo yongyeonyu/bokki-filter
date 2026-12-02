@@ -298,6 +298,10 @@ struct StoreKitTests {
         let url = try #require(Bundle(for: BundleAnchor.self).url(forResource: "Products", withExtension: "storekit"))
         session = try SKTestSession(contentsOf: url)
         session.resetToDefaultState()
+        // The phone's own App Store region would otherwise set the currency (a Korean phone shows won): the file's prices are
+        // US ones.
+        session.storefront = "USA"
+        session.locale = Locale(identifier: "en_US")
         session.disableDialogs = true
         session.clearTransactions()
     }

@@ -39,6 +39,14 @@ final class MarketStub: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
+/// A device without App Attest, as the simulator is: on a phone the default `AppleAttestor` would ask Apple first.
+struct NoAttestor: DeviceAttesting {
+    var isSupported: Bool { false }
+    func generateKey() async throws -> String { throw CancellationError() }
+    func attestKey(_ keyID: String, clientDataHash: Data) async throws -> Data { throw CancellationError() }
+    func generateAssertion(_ keyID: String, clientDataHash: Data) async throws -> Data { throw CancellationError() }
+}
+
 /// A device that attests: key names are numbered, the proof is the name itself.
 final class AttestorStub: DeviceAttesting, @unchecked Sendable {
     var isSupported = true
@@ -79,7 +87,8 @@ struct MarketClientTests {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MarketStub.self]
         let keychain = MarketKeychain(service: "com.bokki.filter.market.tests.\(UUID().uuidString)")
-        return (MarketClient(base: URL(string: "https://market.test")!, session: URLSession(configuration: configuration), keychain: keychain), keychain)
+        return (MarketClient(base: URL(string: "https://market.test")!, session: URLSession(configuration: configuration), keychain: keychain,
+                             attestor: NoAttestor()), keychain)
     }
 
     @Test func anAccountIsMadeOnceAndItsTokenGoesOnlyInTheHeader() async throws {
@@ -553,7 +562,11 @@ struct MarketLooksTests {
 struct ProfileTests {
     @Test func theProfileChecksTheNicknameAndWaitsForTheAccount() async throws {
         let defaults = try #require(UserDefaults(suiteName: "test-\(UUID().uuidString)"))
-        let model = EditorModel(defaults: defaults)
+        // Its own empty keychain: a market account left on the phone would send the nickname to the server instead.
+        let keychain = MarketKeychain(service: "com.bokki.filter.market.tests.\(UUID().uuidString)")
+        let model = EditorModel(defaults: defaults, marketClient: MarketClient(base: URL(string: "https://market.test")!, keychain: keychain,
+                                                                               attestor: NoAttestor(), shelf: nil))
+        #expect(await !model.marketClient.hasAccount)
         #expect(model.profileNickname.isEmpty, "nothing is asked or set at the start")
         let problem = await model.saveProfile(nickname: "1mia", country: "KR")
         #expect(problem == "Start with a letter.", "a bad nickname comes back as text and nothing is kept")

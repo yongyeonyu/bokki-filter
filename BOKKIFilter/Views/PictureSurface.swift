@@ -220,11 +220,14 @@ struct PictureSurface: View {
 
     private func splitLine(in rect: CGRect, bounds: CGSize) -> some View {
         let x = rect.minX + rect.width * model.splitFraction
+        // At the very edge the line stays where it is and the handle stops short of the side (SplitCompare.handleX).
+        let handleX = SplitCompare.handleX(lineX: x, width: bounds.width)
         return ZStack {
             captions(in: rect, bounds: bounds)
             ZStack {
                 Rectangle().fill(.white).frame(width: 2)
                     .shadow(color: .black.opacity(0.45), radius: 2)
+                    .offset(x: x - handleX)
                 Image(systemName: "arrow.left.and.right")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Style.ink)
@@ -261,7 +264,7 @@ struct PictureSurface: View {
                         grabbedAt = Date()
                     }
             )
-            .position(x: x, y: rect.midY)
+            .position(x: handleX, y: rect.midY)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Before and after divider")
             .accessibilityValue("\(Int((model.splitFraction * 100).rounded())) percent")

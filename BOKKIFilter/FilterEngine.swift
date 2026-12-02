@@ -929,3 +929,23 @@ actor FilterEngine {
         return CameraLUTAuxiliaryImage(type: map.type, info: newInfo as CFDictionary)
     }
 }
+
+#if DEBUG
+extension FilterEngine {
+    /// FilterBench "order": the look drawn on the full picture and then made smaller (what a save does), or the picture made
+    /// smaller first and the look drawn on that. Faces are left out of both, since their places are the full picture's.
+    func benchOrderRender(_ photo: Photo, look: FilterLook, maxLongEdge: Int, downscaleFirst: Bool) throws -> CGImage? {
+        let developed = exportBase(photo)
+        let out: CIImage
+        if downscaleFirst {
+            let small = Self.resized(developed, maxLongEdge: maxLongEdge)
+            out = try graded(small, look: look, photo: photo, intensity: 1, usesFaces: false).cropped(to: small.extent)
+        } else {
+            let full = try graded(developed, look: look, photo: photo, intensity: 1, usesFaces: false).cropped(to: developed.extent)
+            out = Self.resized(full, maxLongEdge: maxLongEdge)
+        }
+        let context = CIContext(options: [.cacheIntermediates: false])
+        return context.createCGImage(out, from: out.extent, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+    }
+}
+#endif

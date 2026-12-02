@@ -255,17 +255,24 @@ struct ToneBatchTests {
         // The measurement is stable: the same clip gives the same stats.
         #expect(await ToneMeasure.movie(url: source, correction: nil, conversion: nil) == own)
         let target = ToneMatch.Stats(logLuminance: own.logLuminance + 0.6, neutral: own.neutral, reliable: true)
+        // A flat grey clip is a few kilobits a second, and "Same as source" keeps that rate: a phone's hardware encoder then
+        // starts the movie on a coarse first frame (measured on an iPhone 11 Pro, 2026-12-01: 118 against 123 after). A real
+        // movie's rate is far above that, so the gain is looked at with an ordinary rate.
+        var chosen = settings(.openItem)
+        chosen.videoSize = .high
         let result = try await BatchExport.run([source], look: plainLook, intensity: 1, usesFaces: false, engine: FilterEngine(),
-                                               settings: settings(.openItem), openItemStats: target) { _ in }
+                                               settings: chosen, openItemStats: target) { _ in }
         let out = try #require(result.saved.first)
         defer { ExportFiles.discard(out) }
         #expect(result.failed == 0 && result.facts.first?.isOriginal == false)
-        var ratios: [Double] = []
+        var ratios: [Double] = [], levels: [String] = []
         for time in [0.05, 1.0, 1.9] {
-            ratios.append(try await frameLevel(out, at: time) / frameLevel(source, at: time))
+            let made = try await frameLevel(out, at: time), was = try await frameLevel(source, at: time)
+            ratios.append(made / was)
+            levels.append(String(format: "%.2f→%.2f", was, made))
         }
-        #expect(ratios.allSatisfy { $0 > 1.1 }, "brighter, saw \(ratios)")
-        #expect(ratios.max()! - ratios.min()! < 0.03, "the same gain on the first and the last frame, saw \(ratios)")
+        #expect(ratios.allSatisfy { $0 > 1.1 }, "brighter, saw \(ratios) \(levels)")
+        #expect(ratios.max()! - ratios.min()! < 0.03, "the same gain on the first and the last frame, saw \(ratios) \(levels)")
     }
 
     @Test func aMovieThatAlreadyMatchesIsPassedThrough() async throws {

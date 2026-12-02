@@ -250,7 +250,7 @@ final class EditorModel {
     var message: String?
     /// The Filter Market sheet and what it shows (EditorModel+Market.swift).
     var market = MarketState()
-    @ObservationIgnored let marketClient = MarketClient()
+    @ObservationIgnored let marketClient: MarketClient
     var facts = ""
     // The open movie: the state lives in `VideoSession`, forwarded here.
     @ObservationIgnored let videoSession = VideoSession()
@@ -431,9 +431,11 @@ final class EditorModel {
     /// Counts what has been opened, so a slower, older load can tell that something newer came in and drop its result.
     @ObservationIgnored var openingSerial = 0
 
-    init(store: Store? = nil, defaults: UserDefaults = .standard) {
+    /// `marketClient`: tests give one with its own keychain, so an account left on the phone is not seen.
+    init(store: Store? = nil, defaults: UserDefaults = .standard, marketClient: MarketClient = MarketClient()) {
         self.store = store ?? Store()
         self.defaults = defaults
+        self.marketClient = marketClient
         exportSettings = Self.loadSettings(from: defaults)
         favorites = Favorites.load(from: defaults)
         installDebugLibrary()
