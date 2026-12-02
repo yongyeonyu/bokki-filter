@@ -48,6 +48,9 @@ targets:
         # Filter links (https://bokkiyaw.com/f/<id>) open in the app; the site serves the AASA file. App ID capability on 2026-12-02.
         com.apple.developer.associated-domains:
           - applinks:bokkiyaw.com
+        # The on-device sensitive photo check before market uploads (SensitivePhotoCheck). App ID capability on 2026-12-02.
+        com.apple.developer.sensitivecontentanalysis.client:
+          - analysis
     info:
       path: BOKKIFilter/Info.plist
       properties:
