@@ -538,9 +538,10 @@ enum BatchExport {
         if options.look.isPhotoOnly { throw VideoFilter.ExportError.photoOnlyLook(options.look.name) }
         let correction = active?.correction(enabled: options.usesReference)
         let conversion = await effectiveConversion(for: source, manual: options.conversion)
-        // The enhancement changes the colours as a look does.
+        // The enhancement and the adjustments change the colours as a look does.
         let baked = changesMoviePixels(look: options.look, intensity: options.intensity, conversion: conversion, match: match)
             || !(options.light.movie?.isEmpty ?? true)
+            || options.light.activePicture.map { !$0.adjust.tonesAreEmpty } ?? false
         for attempt in 1...attempts {
             // A movie started in the foreground goes on in the background while the continued task is granted; any retry waits.
             await waitUntilActive(allowBackground: attempt == 1 && BackgroundExport.isRunning)
@@ -550,6 +551,7 @@ enum BatchExport {
                     source, look: options.look, intensity: options.intensity, usesFaces: options.usesFaces, conversion: conversion,
                     settings: options.settings, preCorrection: correction, match: match, blur: options.light.blur,
                     enhance: options.light.movie, trim: options.trim,
+                    picture: options.light.activePicture,
                     outputMetadata: ColorReferences.videoMetadataWriter(active: active, correctionApplied: correction != nil,
                                                                         lookBaked: baked),
                     progress: progress)

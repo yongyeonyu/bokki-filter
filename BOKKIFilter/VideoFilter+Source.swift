@@ -395,6 +395,17 @@ extension VideoFilter {
             if whole > 0 { estimatedBytes = Int64(Double(estimatedBytes) * min(1, trim.length / whole)) }
         }
 
+        /// The framing (2026-12-01): frames are written upright, framed, at `outputSize`, with no turn on the track.
+        var framing: PictureGeometry?
+        /// Sharpening, vignette and grain, on the finished frame.
+        var finishing: PictureAdjust?
+        /// What the frames are before the resize: the framed size, or the stored size.
+        var drawnSize: CGSize { framing == nil ? size : framing.map { $0.outputSize(VideoFilter.uprightSize(size, transform: transform), even: true) } ?? size }
+        /// The turn the written track carries: none for framed frames (they are written upright).
+        var writtenTransform: CGAffineTransform { framing == nil ? transform : .identity }
+        /// Nothing about the picture changes: the frames can go through as they are.
+        var drawsNothing: Bool { framing == nil && finishing == nil }
+
         /// The tracks other than the picture that go through untouched.
         static let carriedTypes: [AVMediaType] = [.audio, .timecode, .metadata, .text, .subtitle, .closedCaption]
 
@@ -434,7 +445,7 @@ extension VideoFilter {
         }
 
         /// `convertsToRec709`: a Log conversion is on the picture, so it comes out as SDR Rec.709 (`SourceColor.convertedToRec709`).
-        static func make(asset: AVURLAsset, settings: ExportSettings, convertsToRec709: Bool = false) async throws -> Plan {
+        static func make(asset: AVURLAsset, settings: ExportSettings, convertsToRec709: Bool = false, picture: PictureEdit? = nil) async throws -> Plan {
             let tracks = try await asset.load(.tracks)
             let videos = tracks.filter { $0.mediaType == .video }
             guard let track = await mainVideoTrack(among: videos) else { throw CocoaError(.fileReadCorruptFile) }
@@ -454,7 +465,10 @@ extension VideoFilter {
                 others.append(try await TrackSource(other))
             }
             let audioRate = others.filter { $0.mediaType == .audio }.reduce(0.0) { $0 + Double($1.dataRate) }
-            let outputSize = settings.outputSize(source: size, transform: transform)
+            let framing = picture.flatMap { $0.geometry.isIdentity ? nil : $0.geometry }
+            // A framed movie is resized from its framed, upright size.
+            let outputSize = framing.map { settings.outputSize(source: $0.outputSize(VideoFilter.uprightSize(size, transform: transform), even: true)) }
+                ?? settings.outputSize(source: size, transform: transform)
             let bitRate = settings.videoBitrate(sourceSize: size, outputSize: outputSize, sourceBitrate: Double(rate),
                                                 frameRate: Double(frameRate), duration: duration, audioBitrate: audioRate,
                                                 sourceIsDelivery: color.isDelivery)
@@ -465,7 +479,7 @@ extension VideoFilter {
             let creationDate = try? await asset.load(.creationDate)?.load(.dateValue)
             let frames = frameCount(frameRate: Double(frameRate), seconds: range.duration.seconds)
             let bytes = estimatedBytes(bitRate: bitRate, audioRate: audioRate, duration: duration)
-            return Plan(asset: asset, video: try await TrackSource(track), others: others,
+            var plan = Plan(asset: asset, video: try await TrackSource(track), others: others,
                         trackGroups: try await asset.load(.trackGroups).map { $0.trackIDs.map(\.int32Value) },
                         metadata: try await asset.load(.metadata), size: size, outputSize: outputSize, transform: transform,
                         settings: settings, bitRate: bitRate, frameRate: frameRate, frameCount: frames, color: color,
@@ -475,6 +489,9 @@ extension VideoFilter {
                         creationDate: creationDate ?? nil,
                         sourceEnd: sourceEnd(videoEnd: range.end, movieLength: assetDuration),
                         frameDuration: frameDuration(minimum: minFrameDuration, frameRate: frameRate, timescale: timescale))
+            plan.framing = framing
+            plan.finishing = picture.flatMap { $0.adjust.finishIsEmpty ? nil : $0.adjust }
+            return plan
         }
     }
 }

@@ -224,6 +224,19 @@ final class EditorModel {
     var importingCube = false
     /// The light-effects sheet is up.
     var showsLight = false
+    /// The crop and adjust panel is up (2026-12-01, `EditorModel+Picture`), on `pictureTab`.
+    var showsPicture = false
+    var pictureTab = PicturePanelTab.crop
+    /// The adjustment the Adjust tab's slider moves.
+    var adjustSlider = PictureAdjust.Slider.exposure
+    /// The crop box is being dragged: the thirds grid shows.
+    var croppingNow = false
+    /// The before picture framed like the picture (nil when the picture on screen is not framed), so the split line and the
+    /// hold compare the same part.
+    var framedOriginal: UIImage?
+    @ObservationIgnored var framedOriginalKey = ""
+    /// The open movie's adjustments, read by its preview on every frame.
+    @ObservationIgnored let videoPicture = VideoPicture()
     /// The effect whose light the photo places now: its controls are open on the Light tab (`lightPoint`).
     var placingLight: PlacedLight?
     /// The person folded the graphs and the look's name away to see the picture larger (`hidesGraphs` says whether they are).
@@ -279,8 +292,12 @@ final class EditorModel {
     /// Light trails and stars (PRO), photos only.
     var light = LightEffects.off {
         didSet {
-            guard light.blur != oldValue.blur || light.movie != oldValue.movie, video != nil else { return }
-            syncVideoBlur()
+            guard video != nil else { return }
+            // The movie's adjustments are read on every frame, like its blur: a paused movie is drawn again.
+            if light.picture?.adjust != oldValue.picture?.adjust { syncVideoPicture() }
+            let blurChanged = light.blur != oldValue.blur || light.movie != oldValue.movie
+            guard blurChanged || light.picture?.adjust != oldValue.picture?.adjust else { return }
+            if blurChanged { syncVideoBlur() }
             refreshVideoFrame()
         }
     }
@@ -517,13 +534,13 @@ final class EditorModel {
 
     /// Changes whenever the picture or its graphs have to be drawn again.
     var renderKey: String {
-        "\(opened)|\(looks.count)|\(selected)|\(strength)|\(usesFaces)|\(logKey)|\(recipeRevision)|\(referenceKey)|\(matchKey)|\(light.key)|\(activeCutout?.key ?? "-")|\(dragging)|\(rawRevision)"
+        "\(opened)|\(looks.count)|\(selected)|\(strength)|\(usesFaces)|\(logKey)|\(recipeRevision)|\(referenceKey)|\(matchKey)|\(light.key)|\(activeCutout?.key ?? "-")|\(dragging)|\(rawRevision)|\(pictureViewKey)"
     }
 
     var showsEditor: Bool { photo != nil || player != nil }
 
     /// Whether the graphs and the look's name are folded away now.
-    var hidesGraphs: Bool { Self.hidesGraphs(folded: foldsGraphs, light: showsLight) }
+    var hidesGraphs: Bool { Self.hidesGraphs(folded: foldsGraphs, light: showsLight || showsPicture) }
 
     /// Never under the light panel: it takes the room of the controls, so they keep their full height while it is open.
     nonisolated static func hidesGraphs(folded: Bool, light: Bool) -> Bool { folded && !light }
@@ -748,6 +765,7 @@ final class EditorModel {
         thumbnailTask?.cancel()
         usesFaces = true
         graded = nil
+        framedOriginal = nil
         arriveFromHandover()
         // What it came as: never corrected, so holding the picture shows the untouched original.
         // From here on `loaded` is the open photo (the one before is gone), so a cancelled import (a newer pick still being
@@ -845,9 +863,12 @@ final class EditorModel {
         guard let photo else { return }
         // "Original" has nothing to draw, unless the colour correction changes the picture.
         // A cut-out can give its parts looks of their own, so it has something to draw even when the whole picture is the original.
-        guard look.cube != nil || correction != nil || matchAdjustment != nil || !light.isEmpty || activeCutout != nil else { graded = nil; return }
-        let image = await engine.preview(photo, look: look, intensity: intensity, usesFaces: usesFaces, preCorrection: previewCorrection, light: light,
+        guard look.cube != nil || correction != nil || matchAdjustment != nil || !light.isEmpty || activeCutout != nil else { graded = nil; framedOriginal = nil; return }
+        let shown = previewLight
+        let image = await engine.preview(photo, look: look, intensity: intensity, usesFaces: usesFaces, preCorrection: previewCorrection, light: shown,
                                          cutout: activeCutout, side: dragging ? Self.draftSide : nil)
+        guard !Task.isCancelled else { return }
+        await frameOriginal(photo, geometry: shown.picture?.geometry)
         if !Task.isCancelled { graded = image }
     }
 

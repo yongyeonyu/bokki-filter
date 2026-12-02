@@ -349,7 +349,9 @@ actor FilterEngine {
                         includesFinish: Bool = true, preCorrection: PreCorrection? = nil,
                         match: ToneMatch.Adjustment? = nil, light: LightEffects = .off, cutout: Cutout? = nil,
                         quickSplit: Bool = false, mustDivide: Bool = false) throws -> CIImage {
-        let image = Self.beforeLook(image, preCorrection: preCorrection, match: match)
+        // The basic adjustments (and Auto) run on what the look is given, after the colour reference and the match.
+        let before = Self.beforeLook(image, preCorrection: preCorrection, match: match)
+        let image = light.activePicture.map { $0.tone(before) } ?? before
         func apply(_ look: FilterLook) throws -> CIImage {
             guard let cube = look.cube else { return image }
             let colors = Self.faceColors(for: photo, lookID: look.id, usesFaces: usesFaces, preCorrection: preCorrection, match: match)
@@ -520,9 +522,11 @@ actor FilterEngine {
                         preCorrection: PreCorrection? = nil, match: ToneMatch.Adjustment? = nil, light: LightEffects = .off,
                         cutout: Cutout? = nil, quickSplit: Bool = false) -> UIImage? {
         guard let output = try? graded(image, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
-                                       preCorrection: preCorrection, match: match, light: light, cutout: cutout, quickSplit: quickSplit),
-              let cgImage = try? renderer.createCGImage(cutout?.style.isTransparent == true
-                  ? Self.overCheckerboard(output.cropped(to: image.extent)) : output.cropped(to: image.extent)) else { return nil }
+                                       preCorrection: preCorrection, match: match, light: light, cutout: cutout, quickSplit: quickSplit) else { return nil }
+        // The framing, sharpening, vignette and grain come last, on the finished picture.
+        let cropped = output.cropped(to: image.extent)
+        let framed = light.activePicture.map { $0.finish(cropped) } ?? cropped
+        guard let cgImage = try? renderer.createCGImage(cutout?.style.isTransparent == true ? Self.overCheckerboard(framed) : framed) else { return nil }
         return UIImage(cgImage: cgImage)
     }
 
@@ -579,6 +583,8 @@ actor FilterEngine {
             let graded = try graded(base, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
                                     preCorrection: preCorrection, match: match, light: light, cutout: cutout, mustDivide: true)
             var whole = graded.cropped(to: developed.extent)
+            // Framed (and sharpened, vignetted, grained) at full size, before any resize.
+            whole = light.activePicture.map { $0.finish(whole) } ?? whole
             // Words, stickers, a drawing and a frame, drawn at the photo's own size (`DecorRenderer`), before any resize.
             if let decor { whole = DecorRenderer.applied(decor, to: whole, info: ShotInfo.read(info.properties, date: info.stampDate)) }
             let resized = Self.resized(whole, maxLongEdge: maxLongEdge)
@@ -586,12 +592,15 @@ actor FilterEngine {
             // It keeps clear of a date stamp (same short-side share, so the box is found on the final size).
             let stamp = light.stampBox(canvas: resized.extent, date: info.stampDate)
             let finished = watermark.map { Watermark.apply($0, to: resized, avoiding: stamp) } ?? resized
+            // The adjustments change the colours as a look does: the colour reference no longer describes the pixels.
+            let bakesColour = !isOriginal || light.activePicture.map { !$0.adjust.tonesAreEmpty } ?? false
             // A background taken away needs a file that keeps transparency: PNG.
             let transparent = cutout?.style.isTransparent == true
             let used = reference ?? info.colorReference.map { ActiveColorReference($0) }
             data = try transparent
-                ? encodePNG(finished, info: info, preCorrected: preCorrection != nil, lookBaked: !isOriginal, reference: used)
-                : encode(finished, info: info, preCorrected: preCorrection != nil, lookBaked: !isOriginal, reference: used)
+                ? encodePNG(finished, info: info, preCorrected: preCorrection != nil, lookBaked: bakesColour, reference: used)
+                : encode(finished, info: info, preCorrected: preCorrection != nil, lookBaked: bakesColour, reference: used,
+                         framing: light.activePicture?.geometry, uprightSize: developed.extent.size)
             url = try ExportFiles.makeURL(look: look.name, extension: transparent ? "png" : info.format == .jpeg ? "jpg" : "heic")
             let written = transparent
                 ? (name: "PNG", bitDepth: info.isDeep && !info.isHDR ? 16 : 8, isHDR: false)
@@ -669,12 +678,15 @@ actor FilterEngine {
     }
 
     private func encode(_ image: CIImage, info: SourceInfo, preCorrected: Bool, lookBaked: Bool,
-                        reference: ActiveColorReference?) throws -> Data {
+                        reference: ActiveColorReference?, framing: PictureGeometry? = nil, uprightSize: CGSize = .zero) throws -> Data {
         let size = image.extent.size
         let properties = Self.outputProperties(from: info.properties, width: Int(size.width), height: Int(size.height))
         let metadata = Self.outputMetadata(info.metadata, width: Int(size.width), height: Int(size.height))
         let carried = Self.carriedMetadata(metadata, preCorrected: preCorrected, lookBaked: lookBaked, reference: reference)
-        let auxiliary = info.gainMap.flatMap { Self.upright($0, orientation: info.orientation) }.map { [$0] } ?? []
+        // A framed picture takes its gain map framed the same way (left out if it cannot be read).
+        let auxiliary = info.gainMap.flatMap { Self.upright($0, orientation: info.orientation) }
+            .flatMap { map in framing.map { $0.isIdentity ? map : $0.framedGainMap(map, source: uprightSize) } ?? map }
+            .map { [$0] } ?? []
         let contract = Self.outputContract(for: info)
         if info.format == .jpeg {
             return try renderer.jpegRepresentation(of: image, colorContract: contract, quality: Self.jpegQuality,

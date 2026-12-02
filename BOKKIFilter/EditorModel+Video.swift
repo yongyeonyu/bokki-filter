@@ -43,6 +43,7 @@ extension EditorModel {
         resetCutout()
         graded = nil
         original = nil
+        framedOriginal = nil
         scopes = nil
         thumbnails = [:]
         selected = plainLook.id
@@ -141,7 +142,9 @@ extension EditorModel {
     func apply(lookID: String, corrected: Bool = true) async {
         guard let video, let look = lookID == plainLook.id ? plainLook : looks.first(where: { $0.id == lookID }) else { return }
         syncVideoBlur()
+        syncVideoPicture()
         let key = compositionKey(lookID, corrected: corrected)
+        let framing = shownVideoGeometry
         if compositions[key] == nil {
             let built: AVVideoComposition
             do {
@@ -150,7 +153,8 @@ extension EditorModel {
                                                                          preCorrection: corrected ? correction : nil,
                                                                          match: corrected ? matchAdjustment : nil,
                                                                          split: split,
-                                                                         blur: corrected ? videoBlur : nil)
+                                                                         blur: corrected ? videoBlur : nil,
+                                                                         picture: corrected ? videoPicture : nil, framing: framing)
             } catch {
                 // Not marked as shown and not kept, so the next choice of it tries again; the movie is not left playing
                 // without its look (or its Log conversion) without a word.
@@ -185,8 +189,10 @@ extension EditorModel {
         let match = corrected ? matchKey : "match-off"
         // The picture as it came never shares a composition with the corrected one: that one carries the blur.
         let held = corrected ? "" : "|asis"
-        return lookID == plainLook.id && logKey == "off" && reference == "ref-off" && match == "match-off"
-            ? lookID + held : "\(lookID)|\(strength)|\(usesFaces)|\(logKey)|\(reference)|\(match)\(held)"
+        // A framed movie has a composition of its own size; the held one is framed the same, so the two line up.
+        let framed = shownVideoGeometry.map { "|g" + $0.key } ?? ""
+        return lookID == plainLook.id && logKey == "off" && reference == "ref-off" && match == "match-off" && framed.isEmpty
+            ? lookID + held : "\(lookID)|\(strength)|\(usesFaces)|\(logKey)|\(reference)|\(match)\(held)\(framed)"
     }
 
     func showComparison() async {

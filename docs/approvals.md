@@ -72,3 +72,8 @@
 | 2026-12-01 | Enhance 탭: "Low light"·"Reduce noise"·"Colour boost" 스위치와 각 Strength 슬라이더, "Enhance makes saving a movie slower." (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) |
 | 2026-12-01 | Join 탭: Crossfade(None·0.5 s·1 s·2 s), "Add Music"(From Files·From Music Library)과 Remove, Music·Video sound 슬라이더, "Join and Save" 버튼(사진 보관함으로) (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) |
 | 2026-12-01 | 사진 빛 효과 "Flash"(Light 탭: Strength·Darker behind·Hard shadow), "Digicam"(Film 탭: Strength·Colour noise·Green to blue), "Comic"(Film 탭: Strength·Ink lines·Colour steps·Paper) (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) 이름 아래 도구 줄의 자르기 버튼(`crop.rotate`, `bokki.filter.crop`)과 조정 버튼(`dial.low`, `bokki.filter.adjust`), 둘 다 PRO(무료는 흐리고 한 줄 안내). 사진·영상 |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Light 패널 자리의 Crop·Adjust 패널: 위 줄 Reset(지금 탭만)·Crop/Adjust 탭·Done(`bokki.filter.picture.*`) |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Crop 탭: 비율 칩 Original·Free·1:1·4:5·3:4·9:16·16:9(`…crop.ratio.*`), 90° 회전(`…crop.rotate`), 좌우 뒤집기(`…crop.flip`), Straighten 슬라이더 ±45°(`…crop.straighten`, 두 번 탭하면 0) |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) 사진 위 자르기 상자(`…crop.box`): 바깥 어둡게, 모서리·변 손잡이, 안을 끌면 이동, 끄는 동안 3분할 격자 |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Adjust 탭: 맨 앞 Auto(`…adjust.auto`, 노출·화이트밸런스·대비를 슬라이더에 채움), 항목 아이콘 줄 Exposure·Brightness·Contrast·Highlights·Shadows·Saturation·Warmth·Tint·Sharpness·Vignette·Grain(`…adjust.<항목>`, 바뀐 만큼 링), 고른 항목의 슬라이더 하나(`…adjust.slider`, 두 번 탭하면 0) |

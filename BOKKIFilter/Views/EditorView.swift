@@ -127,7 +127,7 @@ private struct LightPanelOver: ViewModifier {
 
     func body(content: Content) -> some View {
         // The Decorate panel covers the same place in the same way.
-        let covered = model.showsLight || model.showsDecor
+        let covered = model.showsLight || model.showsDecor || model.showsPicture
         content
             .opacity(covered ? 0 : 1)
             .allowsHitTesting(!covered)
@@ -137,6 +137,9 @@ private struct LightPanelOver: ViewModifier {
                     LightPanel(model: model)
                 } else if model.showsDecor, model.store.hasPro, model.canDecorate {
                     DecorPanel(model: model)
+                } else if model.showsPicture, model.store.hasPro, model.photo != nil || model.video != nil {
+                    // Crop and Adjust take the same place (2026-12-01).
+                    PicturePanel(model: model)
                 }
             }
     }

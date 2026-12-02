@@ -36,6 +36,9 @@ struct LightEffects: Equatable, Codable, Sendable {
     var layers: [String: LightEffects]?
     /// Read from builds that put one effect on a part instead (1.0.1(24)); moved into `layers` by `sanitized`, never written.
     var places: [String: String]?
+    /// The framing and the basic adjustments (2026-12-01, `PictureEdit`): not a light effect, but carried with them so the batch,
+    /// the projects and the saves take it the same way. Never in a layer, a custom look or the Filter Market.
+    var picture: PictureEdit?
 
     /// The two layers a cut-out makes.
     enum Layer: String, CaseIterable, Sendable { case chosen, rest }
@@ -63,8 +66,19 @@ struct LightEffects: Equatable, Codable, Sendable {
         copy.movie = nil
         copy.layers = nil
         copy.places = nil
+        copy.picture = nil
         return copy
     }
+
+    /// Everything but the framing and the adjustments (what the Light button shows as on or off, what a look may keep).
+    var withoutPicture: LightEffects {
+        var copy = self
+        copy.picture = nil
+        return copy
+    }
+
+    /// The framing and adjustments that change something, or nil.
+    var activePicture: PictureEdit? { picture.flatMap { $0.isEmpty ? nil : $0 } }
 
     /// Moves `effect` from `source` to `target` (an effect a builds-24 value placed on one part goes to that layer).
     private static func move(_ effect: Effect, from source: inout LightEffects, to target: inout LightEffects) {
@@ -110,7 +124,7 @@ struct LightEffects: Equatable, Codable, Sendable {
             && (bokeh?.isEmpty ?? true) && (leak?.isEmpty ?? true) && (prism?.isEmpty ?? true) && (damage?.isEmpty ?? true)
             && dateStamp == nil && (glow?.isEmpty ?? true) && (haze?.isEmpty ?? true) && (glitter?.isEmpty ?? true)
             && (blur?.isEmpty ?? true) && (flash?.isEmpty ?? true) && (digicam?.isEmpty ?? true) && (comic?.isEmpty ?? true)
-            && (layers?.values.allSatisfy(\.isEmpty) ?? true)
+            && (layers?.values.allSatisfy(\.isEmpty) ?? true) && (picture?.isEmpty ?? true)
     }
 
     /// Changes whenever the picture has to be drawn again.
@@ -132,7 +146,8 @@ struct LightEffects: Equatable, Codable, Sendable {
         let y = [flash?.key, digicam?.key, comic?.key, movie.map { "m\($0.key)" }].map { $0 ?? "-" }.joined(separator: ",")
         let w = Layer.allCases.map { layers?[$0.rawValue].map { "[\($0.key)]" } ?? "-" }.joined(separator: ",")
         let o = places.map { $0.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",") } ?? "-"
-        return [s, t, r, f, b, l, p, d, a, g, h, i, z, y, w, o].joined(separator: "|")
+        let e = picture?.key ?? "-"
+        return [s, t, r, f, b, l, p, d, a, g, h, i, z, y, w, o, e].joined(separator: "|")
     }
 
     /// The values the sliders can make: a stored or typed value is brought inside what the engine takes. Places from 1.0.1(24)
@@ -145,6 +160,7 @@ struct LightEffects: Equatable, Codable, Sendable {
                                  glow: from.glow?.normalized, haze: from.haze?.normalized, glitter: from.glitter?.normalized,
                                  blur: from.blur?.normalized, flash: from.flash?.normalized,
                                  digicam: from.digicam?.normalized, comic: from.comic?.normalized, movie: from.movie?.sanitized)
+        clean.picture = from.picture.map(\.sanitized).flatMap { $0.isEmpty ? nil : $0 }
         // Only the layers there are, and each without layers of its own, so this goes one step down and no further.
         for layer in Layer.allCases {
             if let own = from.layers?[layer.rawValue] { clean.setLayer(layer, own.effectsOnly.sanitized) }

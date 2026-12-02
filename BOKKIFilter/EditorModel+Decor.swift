@@ -178,6 +178,7 @@ extension EditorModel {
     func openDecor() {
         guard canDecorate, proTool(.decorate) else { return }
         showsLight = false
+        showsPicture = false
         showsDecor = true
     }
 

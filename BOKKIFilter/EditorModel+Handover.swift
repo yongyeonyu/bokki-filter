@@ -54,6 +54,7 @@ extension EditorModel {
             return
         }
         showsLight = false
+        showsPicture = false
         showsCutout = false
         showsDecor = false
         showsCollage = false

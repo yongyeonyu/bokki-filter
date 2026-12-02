@@ -31,6 +31,7 @@ extension EditorModel {
         showsLight = false
         showsDecor = false
         decorDesk.reset()
+        showsPicture = false
         foldsGraphs = false
         // Files of the batch and the one kept from the library.
         let leftovers = batch
@@ -51,6 +52,7 @@ extension EditorModel {
         if !store.hasPro { clearLockedLight() }
         photo = nil
         original = nil
+        framedOriginal = nil
         graded = nil
         scopes = nil
         thumbnails = [:]
