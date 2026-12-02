@@ -10,7 +10,7 @@ settings:
     DEVELOPMENT_TEAM: 4FWG8XXYM7
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "1.0.2"
-    CURRENT_PROJECT_VERSION: "32"
+    CURRENT_PROJECT_VERSION: "33"
     # Empty: the Filter Market stays closed (debug and test builds). Release builds point at the deployed server.
     BOKKI_MARKET_URL: ""
   configs:
