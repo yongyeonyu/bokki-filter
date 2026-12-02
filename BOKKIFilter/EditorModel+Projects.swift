@@ -322,6 +322,8 @@ extension EditorModel {
     /// `removedLook`: a photo's own look, or one of its layers', was deleted since the project was saved (found by the caller).
     func applyProjectState(_ file: ProjectFile, id: String? = nil, openID: String? = nil, edits: [String: PhotoEdit] = [:],
                            partMask: CGImage? = nil, removedLook: Bool = false) async {
+        applyingProject = true
+        defer { applyingProject = false }
         var notes: [String] = []
         var removed = removedLook
         if let recipe = file.recipe, CameraLUTRecipe.isUserEditable(file.lookID) {

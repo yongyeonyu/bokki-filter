@@ -43,6 +43,17 @@ extension Projects {
         return smallImage(at: url)
     }
 
+    /// Card pictures are made one at a time on a queue of their own, not on Swift's shared threads: a decoder that stalls
+    /// (the simulator's HEIC decoder can hang for good) then holds one thread, not every thread the app's tasks run on.
+    nonisolated private static let thumbQueue = DispatchQueue(label: "bokki.filter.project-thumbnails", qos: .utility)
+
+    /// `thumbnail(of:)`, made on the card-picture queue.
+    nonisolated static func loadThumbnail(of id: String) async -> CGImage? {
+        await withCheckedContinuation { done in
+            thumbQueue.async { done.resume(returning: thumbnail(of: id)) }
+        }
+    }
+
     /// The library item the card can ask for when the project kept no file of its own.
     nonisolated static func libraryThumbID(of id: String) -> String? {
         guard isProjectID(id), let first = read(id)?.items.first, first.kind == .library else { return nil }

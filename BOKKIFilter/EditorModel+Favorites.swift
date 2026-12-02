@@ -69,7 +69,7 @@ extension EditorModel {
     /// The tool buttons under the look's name that are PRO. Without PRO they are dimmed, and a tap says so in one line
     /// instead of opening the purchase screen (대표 2026-11-21).
     enum ProTool: CaseIterable {
-        case light, cutout, colour, saveLook, chart, decorate, collage, crop, adjust
+        case light, cutout, colour, saveLook, chart, decorate, collage, crop, adjust, retouch
 
         var notice: String {
             switch self {
@@ -82,6 +82,7 @@ extension EditorModel {
             case .collage: "Collage is part of PRO."
             case .crop: "Crop and rotate are part of PRO."
             case .adjust: "Adjustments are part of PRO."
+            case .retouch: "Retouch is part of PRO."
             }
         }
     }

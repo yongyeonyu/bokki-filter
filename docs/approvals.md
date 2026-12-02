@@ -77,3 +77,10 @@
 | 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Crop 탭: 비율 칩 Original·Free·1:1·4:5·3:4·9:16·16:9(`…crop.ratio.*`), 90° 회전(`…crop.rotate`), 좌우 뒤집기(`…crop.flip`), Straighten 슬라이더 ±45°(`…crop.straighten`, 두 번 탭하면 0) |
 | 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) 사진 위 자르기 상자(`…crop.box`): 바깥 어둡게, 모서리·변 손잡이, 안을 끌면 이동, 끄는 동안 3분할 격자 |
 | 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Adjust 탭: 맨 앞 Auto(`…adjust.auto`, 노출·화이트밸런스·대비를 슬라이더에 채움), 항목 아이콘 줄 Exposure·Brightness·Contrast·Highlights·Shadows·Saturation·Warmth·Tint·Sharpness·Vignette·Grain(`…adjust.<항목>`, 바뀐 만큼 링), 고른 항목의 슬라이더 하나(`…adjust.slider`, 두 번 탭하면 0) |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) 이름 아래 도구 줄 "Retouch" 버튼(마술봉, `bokki.filter.retouch`, PRO, 사진 한 장일 때만): 보정 화면을 연다. 위에 Cancel·Undo·Redo·Done(`…retouch.cancel/undo/redo/done`), 사진 오른쪽 아래 눈 버튼(누르고 있으면 원본, `…retouch.compare`), 도구 네 칸 Beauty·Spot·Erase·Restore(`…retouch.tool.*`) |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Retouch Beauty: "Smooth"·"Brighten" 슬라이더 각 하나(`…retouch.smooth`·`…retouch.brighten`, 0–100). 피부만, 얼굴 모양은 안 바꿈 |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Retouch Spot: 사진을 누르면 그 점을 주변 피부로 채움, "Size" 슬라이더(`…retouch.spot-size`) |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Retouch Erase: Brush·Lasso 고르기(`…retouch.mark`)와 "Size" 슬라이더(`…retouch.brush-size`, Lasso면 흐리게). 손을 떼면 바로 주변으로 채움 |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Retouch Restore: "Colour" 슬라이더(바랜 색 되살리기, `…retouch.revive`)와 "Find Scratches" 버튼(`…retouch.scratches`). 나머지 긁힘은 Erase로 |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Cutout 탭 Background 줄 맨 끝 "Photo" 타일(`…cutout.backdrop.photo`): 사진 보관함에서 고른 사진을 배경으로. 고르면 아래에 Fill·Fit(`…backdrop.fit`)과 "Match colours" 스위치(`…backdrop.match`) |
+| 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) 저장 옵션 Photo size에 "Upscale ×2"(`bokki.filter.options.photo.upscale2x`, PRO: 무료면 "· PRO"를 붙여 흐리게). 기본은 그대로 "Same as source" |

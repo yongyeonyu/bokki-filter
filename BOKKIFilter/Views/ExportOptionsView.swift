@@ -108,14 +108,17 @@ struct ExportOptionsView: View {
                 }
                 Section {
                     ForEach(ExportSettings.PhotoLongEdge.allCases, id: \.self) { edge in
-                        row(Self.title(edge), selected: settings.photoLongEdge == edge, enabled: true, id: "photo.\(edge.rawValue)") {
+                        // Upscale is PRO (2026-12-01): without it the row stays in sight, greyed, and says so.
+                        let locked = edge == .upscale2x && !model.store.hasPro
+                        row(Self.title(edge) + (locked ? " · PRO" : ""), selected: settings.photoLongEdge == edge, enabled: !locked,
+                            id: "photo.\(edge.rawValue)") {
                             model.exportSettings.photoLongEdge = edge
                         }
                     }
                 } header: {
                     Text("Photo size")
                 } footer: {
-                    Text("The long edge. A photo is never enlarged.")
+                    Text("The long edge. Only Upscale ×2 makes a photo larger: it doubles each side on this iPhone, sharpening edges as it goes.")
                 }
                 Section {
                     NavigationLink { ProfileView(model: model) } label: {
@@ -232,6 +235,7 @@ struct ExportOptionsView: View {
     static func title(_ edge: ExportSettings.PhotoLongEdge) -> String {
         switch edge {
         case .source: "Same as source"
+        case .upscale2x: "Upscale ×2"
         case .px4096: "4096 px"
         case .px2048: "2048 px"
         case .px1080: "1080 px"

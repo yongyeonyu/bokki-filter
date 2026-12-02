@@ -441,7 +441,7 @@ private struct ProjectThumbnail: View {
         .accessibilityHidden(true)
         .task(id: "\(project.id)|\(project.savedAt.timeIntervalSince1970)") {
             let id = project.id
-            if let made = await Task.detached(priority: .utility, operation: { Projects.thumbnail(of: id) }).value {
+            if let made = await Projects.loadThumbnail(of: id) {
                 image = UIImage(cgImage: made)
             } else if let asset = Projects.libraryThumbID(of: id) {
                 image = await Self.libraryImage(asset)

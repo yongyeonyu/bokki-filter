@@ -493,7 +493,8 @@ enum BatchExport {
                                                   match: match,
                                                   watermark: options.watermarked
                                                     ? Watermark.spec(lookName: options.look.name, properties: photo.info.properties) : nil,
-                                                  light: options.light, cutout: options.cutout, decor: options.decor)
+                                                  light: options.light, cutout: options.cutout, decor: options.decor,
+                                                  upscale: options.settings.photoLongEdge.upscale)
                 if Task.isCancelled {
                     ExportFiles.discard(made.url)
                     throw CancellationError()

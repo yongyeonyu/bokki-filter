@@ -120,6 +120,7 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 ## 제3자 모델
 
 - MobileSAM(Core ML 변환, Apache-2.0)이 앱 번들에 들어 있다. 저작자 표시는 `BOKKIFilter/Models/MobileSAM/NOTICE.md`. 사진은 기기 밖으로 나가지 않는다(개인정보 방침 변경 없음). 앱 용량이 약 24MB 늘었다.
+- **지우개 모델(2026-12-01 검토, 넣지 않음)**: 후보 둘. LaMa(Apache-2.0) Core ML 변환은 187MB(FP32)·약 40MB(6비트 팔레트), MI-GAN(Picsart AI Research, MIT, 약 590만 파라미터, FP16 512 약 16MB)은 작다. 이번에는 넣지 않았다: 출처가 분명한 Core ML 파일이 없고(MI-GAN Core ML 변환 저장소는 원본 라이선스를 가리키기만 함), 아이폰 11 Pro(A13, MobileSAM처럼 CPU 고정) 속도를 재지 못했다. 대신 모델 없는 PatchMatch 채우기(`Inpaint.swift`)를 넣었다. 넣으려면: MI-GAN 512를 직접 변환하고 MIT 고지(NOTICE)를 붙인 뒤 A13 CPU에서 512×512 한 번이 1초 안인지 재고, 앱 용량 증가를 여기에 적는다. 보정·지우개·배경 사진·Upscale은 모두 기기 안에서만 돌아 개인정보 라벨·`PrivacyInfo.xcprivacy`는 바꾸지 않았다.
 
 ## TestFlight 기록
 

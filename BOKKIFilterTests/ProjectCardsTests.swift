@@ -3,6 +3,8 @@ import Testing
 import UIKit
 @testable import BOKKIFilter
 
+// It points `Projects.root` at a folder of its own, so it runs with the other suites that do (`ProjectsDisk`).
+extension ProjectsDisk {
 /// The project cards on the first screen: their picture, and the temporary projects' names (대표 2026-12-02).
 @MainActor
 @Suite(.serialized) struct ProjectCardsTests {
@@ -41,7 +43,7 @@ import UIKit
         #expect(await TempNameSource.none.resolve() == nil)
     }
 
-    @Test func theCardPictureIsSmallAndReadBack() throws {
+    @Test func theCardPictureIsSmallAndReadBack() async throws {
         let undo = sandbox()
         defer { undo() }
         let big = UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 800)).image { context in
@@ -57,6 +59,8 @@ import UIKit
         let image = try #require(Projects.thumbnail(of: id))
         #expect(max(image.width, image.height) <= Int(Projects.thumbSide) && image.width > image.height)
         #expect(Projects.thumbnail(of: "../\(id)") == nil, "only a project's own folder")
+        let loaded = await Projects.loadThumbnail(of: id)
+        #expect(loaded?.width == image.width, "the card's queue gives the same picture")
         #expect(Projects.thumbnailData(UIImage()) == nil)
     }
 
@@ -73,4 +77,5 @@ import UIKit
         #expect(max(image.width, image.height) <= Int(Projects.thumbSide))
         #expect(Projects.libraryThumbID(of: id) == nil)
     }
+}
 }

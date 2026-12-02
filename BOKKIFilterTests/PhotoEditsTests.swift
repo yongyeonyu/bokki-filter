@@ -152,11 +152,15 @@ struct PhotoEditsTests {
 
         // Opened again, it goes on in itself, under its own name (대표 2026-12-02), rather than making another.
         #expect(other.autosave?.id == first.id)
-        other.selected = looks[0].id
+        // A change on the item that shares the common look is what the project's own look keeps.
+        await step(other, 1)
+        other.selected = looks[1].id
+        await other.previewTask?.value  // the app writes once the picture is drawn (`autosaveKey` waits for it)
         other.autosaveNow()
         await other.autosaveTask?.value
-        #expect(Projects.list().map(\.id) == [first.id])
-        #expect(Projects.read(first.id)?.name == first.name && Projects.read(first.id)?.lookID == looks[0].id)
+        #expect(Projects.list().map(\.id) == [first.id], "\(Projects.list().map(\.name))")
+        #expect(Projects.read(first.id)?.name == first.name)
+        #expect(Projects.read(first.id)?.lookID == looks[1].id, "\(String(describing: Projects.read(first.id)?.lookID))")
     }
 
     @Test func aSinglePhotosLayersAreWrittenWhenItCloses() async throws {

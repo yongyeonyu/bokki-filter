@@ -341,6 +341,8 @@ extension EditorModel {
         // by `makeMovie` itself; only the manual D-Log setting is passed.
         var single = exportSettings
         single.toneMatch = .off
+        // Upscale is PRO: a free, watermarked save keeps the photo's own size.
+        if watermarked, single.photoLongEdge == .upscale2x { single.photoLongEdge = .source }
         var options = BatchExport.ItemOptions(look: look, intensity: intensity, usesFaces: usesFaces, settings: single,
                                               usesReference: usesReference, conversion: manualLogConversion)
         options.watermarked = watermarked

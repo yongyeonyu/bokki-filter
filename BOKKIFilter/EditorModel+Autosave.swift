@@ -38,7 +38,7 @@ extension EditorModel {
     /// and items picked from the library without a file are written in the background. Writes run one after another: a newer
     /// write of the same work replaces one still waiting, and another work's write (the one closing) is let finish first.
     func autosaveNow() {
-        guard store.hasPro, showsEditor, importProgress == nil, previewTask == nil, importsInFlight == 0, handover?.left != true else { return }
+        guard store.hasPro, !applyingProject, showsEditor, importProgress == nil, previewTask == nil, importsInFlight == 0, handover?.left != true else { return }
         let edits = batchEdits()
         let keys = autosaveSources
         let running = autosave.flatMap { $0.sources == keys ? $0 : nil }

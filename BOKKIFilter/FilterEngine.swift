@@ -273,6 +273,32 @@ actor FilterEngine {
         return own
     }
 
+    // MARK: Retouch (2026-12-01)
+
+    /// The photo's full-size picture as 8-bit Display P3 pixels, for the Retouch tools to change in place. nil when it is
+    /// larger than `RetouchSession.maxPixels` or cannot be drawn.
+    func retouchPixels(_ photo: Photo) -> CGImage? {
+        let base = photo.info.hasAlpha ? Self.flattenedOnWhite(exportBase(photo)) : exportBase(photo)
+        let extent = base.extent
+        guard !extent.isInfinite, extent.width * extent.height <= RetouchSession.maxPixels,
+              let space = CGColorSpace(name: CGColorSpace.displayP3) else { return nil }
+        return readback.createCGImage(base, from: extent, format: .RGBA8, colorSpace: space)
+    }
+
+    /// The photo with its picture replaced by the retouched one: written as a new file of the same kind (JPEG stays JPEG,
+    /// everything else HEIC) with the source's metadata, and opened again, so saving, projects and "Original" all use the
+    /// retouched picture. The HDR gain map is left out: it still holds what was erased. nil when it cannot be written.
+    func retouched(_ photo: Photo, image: CIImage) -> Photo? {
+        let old = photo.info
+        let info = SourceInfo(data: old.data, uti: old.uti, format: old.format == .jpeg ? .jpeg : .heic, bitDepth: 8,
+                              colorSpaceName: old.isWideGamut ? (CGColorSpace.displayP3 as String) : old.colorSpaceName,
+                              isWideGamut: old.isWideGamut, isHDR: false, gainMap: nil, orientation: 1, properties: old.properties,
+                              metadata: old.metadata, colorReference: old.colorReference, fileDate: old.fileDate)
+        guard let data = try? encode(image.cropped(to: image.extent), info: info, preCorrected: false, lookBaked: false, reference: nil),
+              let again = load(data, fileDate: old.fileDate) else { return nil }
+        return again
+    }
+
     /// The same RAW developed again with other values; any other photo comes back unchanged.
     func redeveloped(_ photo: Photo, params: RawDevelopParams) -> Photo {
         guard photo.rawDevelop != nil, photo.rawDevelop != params.clamped,
@@ -558,11 +584,14 @@ actor FilterEngine {
     func exportWithFacts(_ photo: Photo, look: FilterLook, intensity: Double = 1, usesFaces: Bool = true, maxLongEdge: Int? = nil,
                          preCorrection: PreCorrection? = nil, reference: ActiveColorReference? = nil,
                          match: ToneMatch.Adjustment? = nil, watermark: Watermark.Spec? = nil,
-                         light: LightEffects = .off, cutout: Cutout? = nil, decor: Decoration? = nil) throws -> PhotoExport {
+                         light: LightEffects = .off, cutout: Cutout? = nil, decor: Decoration? = nil,
+                         upscale: CGFloat = 1) throws -> PhotoExport {
         let started = Date()
         let info = photo.info
         let long = max(photo.source.extent.width, photo.source.extent.height)
-        let resizes = maxLongEdge.map { $0 > 0 && CGFloat($0) < long } ?? false
+        // "Upscale ×2" (2026-12-01): held to what a save may hold; it replaces the long-edge limit.
+        let enlarge = Upscale.factor(for: photo.source.extent.size, wanted: upscale, deep: info.isDeep || info.isHDR)
+        let resizes = enlarge > 1 || (maxLongEdge.map { $0 > 0 && CGFloat($0) < long } ?? false)
         let isOriginal = (look.cube == nil || intensity <= 0) && cutout == nil
         let url: URL
         let data: Data
@@ -587,7 +616,8 @@ actor FilterEngine {
             whole = light.activePicture.map { $0.finish(whole) } ?? whole
             // Words, stickers, a drawing and a frame, drawn at the photo's own size (`DecorRenderer`), before any resize.
             if let decor { whole = DecorRenderer.applied(decor, to: whole, info: ShotInfo.read(info.properties, date: info.stampDate)) }
-            let resized = Self.resized(whole, maxLongEdge: maxLongEdge)
+            // "Upscale ×2" enlarges what is made; otherwise the long-edge limit.
+            let resized = enlarge > 1 ? Upscale.apply(whole, factor: enlarge) : Self.resized(whole, maxLongEdge: maxLongEdge)
             // The mark goes on after the size is final, so it is the same share of every picture.
             // It keeps clear of a date stamp (same short-side share, so the box is found on the final size).
             let stamp = light.stampBox(canvas: resized.extent, date: info.stampDate)

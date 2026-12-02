@@ -324,6 +324,9 @@ final class EditorModel {
     /// The collage maker is open (`CollageView`), and what it is making.
     var showsCollage = false
     let collageDesk = CollageDesk()
+    /// The Retouch screen (2026-12-01): beauty, spots, the eraser and old photo repair (`EditorModel+Retouch`).
+    var showsRetouch = false
+    let retouchDesk = RetouchDesk()
     /// The layer picked with the previews on the picture: the whole picture, or one of the two the Lasso separated. The look
     /// list, the strength slider and the light panel all change this one.
     var lightLayer = LightLayer.whole
@@ -340,6 +343,9 @@ final class EditorModel {
     var sharedChoice: LookChoice?
     /// A kept edit is being put back: nothing of it is the person's new choice.
     @ObservationIgnored var restoringEdit = false
+    /// A project's state is being put back: an item move inside it writes no automatic project (it would be a new one, as the
+    /// opened project's own is joined only after).
+    @ObservationIgnored var applyingProject = false
     /// The automatic project (`EditorModel+Autosave`).
     @ObservationIgnored var autosave: AutosaveSession?
     @ObservationIgnored var autosaveTask: Task<Void, Never>?

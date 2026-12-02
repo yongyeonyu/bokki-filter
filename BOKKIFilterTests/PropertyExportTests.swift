@@ -160,12 +160,12 @@ struct PropertyExportTests {
         #expect(found == nil, "\(found ?? "")")
     }
 
-    /// A photo is never enlarged: both sides at most the source's, at least 1, the long edge exactly the chosen one when it
+    /// A photo is never enlarged (except by the explicit "Upscale ×2" choice, checked in RetouchTests): both sides at most the source's, at least 1, the long edge exactly the chosen one when it
     /// shrinks, and the shape kept to within a pixel.
     @Test func photoOutputNeverEnlargesAndKeepsItsShape() {
         let found = counterexample(cases: 4_000) { g in
             let source = g.size(maxSide: 20_000)
-            let settings = ExportSettings(photoLongEdge: g.pick(ExportSettings.PhotoLongEdge.allCases))
+            let settings = ExportSettings(photoLongEdge: g.pick(ExportSettings.PhotoLongEdge.allCases.filter { $0.upscale == 1 }))
             let out = settings.photoOutputSize(for: source)
             let describe = "\(settings.photoLongEdge) \(source) -> \(out)"
             guard let edge = settings.photoLongEdge.pixels, source.width > 0, source.height > 0,

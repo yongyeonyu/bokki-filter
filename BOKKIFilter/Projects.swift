@@ -213,9 +213,19 @@ enum Projects {
     /// Newest first. A folder that does not read is left out.
     static func list() -> [Summary] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-        return names.compactMap { id in
+        let summaries = names.compactMap { id in
             read(id).map { Summary(id: id, name: $0.name, savedAt: $0.savedAt, count: $0.items.count, isAuto: $0.auto == true) }
-        }.sorted { $0.savedAt > $1.savedAt }
+        }
+        // The saved time is kept to the second: two written in the same second are told apart by when their file was written.
+        let written = Dictionary(summaries.map { ($0.id, writtenAt($0.id)) }, uniquingKeysWith: { first, _ in first })
+        return summaries.sorted {
+            $0.savedAt != $1.savedAt ? $0.savedAt > $1.savedAt : (written[$0.id] ?? .distantPast) > (written[$1.id] ?? .distantPast)
+        }
+    }
+
+    private static func writtenAt(_ id: String) -> Date {
+        let url = folder(id).appendingPathComponent(fileName)
+        return ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date) ?? .distantPast
     }
 
     /// The mask of the project's cut-out, if it is there and is a picture.

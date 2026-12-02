@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// The Cutout tab of the light panel (대표 2026-11-26): rows of tiles for the picked layer. The Background layer takes a
@@ -8,6 +9,8 @@ struct CutoutStylePanel: View {
 
     private static let side: CGFloat = 56
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The photo picked for the "Photo" backdrop tile.
+    @State private var backdropItem: PhotosPickerItem?
 
     var body: some View {
         if model.activeCutout == nil {
@@ -36,7 +39,7 @@ struct CutoutStylePanel: View {
         return VStack(alignment: .leading, spacing: 6) {
             heading("Background")
             row {
-                ForEach(Backdrop.Kind.allCases.filter { $0 != .colour }, id: \.self) { kind in
+                ForEach(Backdrop.Kind.allCases.filter { $0 != .colour && $0 != .photo }, id: \.self) { kind in
                     tile(Self.name(kind), on: chosen == kind, id: "backdrop.\(kind.rawValue)") {
                         model.cutoutStyle.backdrop.kind = kind
                     } picture: {
@@ -50,8 +53,61 @@ struct CutoutStylePanel: View {
                            })) {
                     model.cutoutStyle.backdrop.kind = .colour
                 }
+                photoTile(on: chosen == .photo)
             }
+            if chosen == .photo, let picture = model.cutoutStyle.backdrop.picture { photoChoices(picture) }
         }
+        .onChange(of: backdropItem) { _, item in
+            guard let item else { return }
+            backdropItem = nil
+            Task { await model.pickBackdropPhoto(item) }
+        }
+    }
+
+    /// Another photo behind the subject (2026-12-01): each tap picks one from Photos; the tile then shows it.
+    private func photoTile(on: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Style.Radius.medium, style: .continuous)
+        return PhotosPicker(selection: $backdropItem, matching: .images, preferredItemEncoding: .current, photoLibrary: .shared()) {
+            VStack(spacing: 4) {
+                Group {
+                    if let thumb = model.backdropThumbnail { Image(uiImage: thumb).resizable().scaledToFill() }
+                    else { Image(systemName: "photo.on.rectangle").font(.system(size: 22)).foregroundStyle(Style.ink) }
+                }
+                .frame(width: Self.side, height: Self.side)
+                .background(Color.white.opacity(0.85))
+                .clipShape(shape)
+                .overlay(shape.stroke(on ? Style.rose : Color.black.opacity(0.12), lineWidth: on ? 3 : 1))
+                caption("Photo", on: on)
+            }
+            .frame(width: PanelType.column(66, typeSize))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Photo")
+        .accessibilityHint("Pick a photo from your library for the background")
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("bokki.filter.light.cutout.backdrop.photo")
+    }
+
+    private func photoChoices(_ picture: BackdropPicture) -> some View {
+        HStack(spacing: 12) {
+            Picker("Photo size", selection: Binding(get: { picture.fills }, set: { fills in
+                model.cutoutStyle.backdrop.picture?.fills = fills
+            })) {
+                Text("Fill").tag(true)
+                Text("Fit").tag(false)
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 160)
+            .accessibilityIdentifier("bokki.filter.light.cutout.backdrop.fit")
+            Toggle(isOn: Binding(get: { picture.matchesColour }, set: { model.cutoutStyle.backdrop.picture?.matchesColour = $0 })) {
+                Text("Match colours").font(PanelType.font(13, weight: .regular, typeSize)).foregroundStyle(Style.ink)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .tint(Style.rose)
+            .accessibilityIdentifier("bokki.filter.light.cutout.backdrop.match")
+        }
+        .frame(minHeight: 44)
     }
 
     private static func name(_ kind: Backdrop.Kind) -> String {
@@ -61,6 +117,7 @@ struct CutoutStylePanel: View {
         case .white: "White"
         case .black: "Black"
         case .colour: "Colour"
+        case .photo: "Photo"
         }
     }
 
@@ -73,6 +130,7 @@ struct CutoutStylePanel: View {
         case .white: Color.white
         case .black: Color.black
         case .colour: model.cutoutStyle.backdrop.colour.color
+        case .photo: Color.gray
         }
     }
 

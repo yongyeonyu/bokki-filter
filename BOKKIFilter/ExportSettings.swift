@@ -53,16 +53,19 @@ struct ExportSettings: Sendable, Equatable, Codable {
     }
 
     enum PhotoLongEdge: String, Sendable, Equatable, Codable, CaseIterable {
-        case source, px4096, px2048, px1080
+        case source, upscale2x, px4096, px2048, px1080
 
         var pixels: CGFloat? {
             switch self {
-            case .source: nil
+            case .source, .upscale2x: nil
             case .px4096: 4096
             case .px2048: 2048
             case .px1080: 1080
             }
         }
+
+        /// How many times larger the photo is made: 2 for "Upscale ×2" (PRO, 2026-12-01), 1 for every other size.
+        var upscale: CGFloat { self == .upscale2x ? 2 : 1 }
     }
 
     var videoResolution = VideoResolution.source
@@ -236,6 +239,7 @@ struct ExportSettings: Sendable, Equatable, Codable {
 
     /// The pixel size of a photo after the long edge is set; a photo is never enlarged.
     func photoOutputSize(for source: CGSize) -> CGSize {
+        if photoLongEdge == .upscale2x { return Upscale.size(of: source, factor: Upscale.factor(for: source, wanted: 2)) }
         guard let edge = photoLongEdge.pixels, source.width > 0, source.height > 0 else { return source }
         let long = max(source.width, source.height)
         guard long > edge else { return source }

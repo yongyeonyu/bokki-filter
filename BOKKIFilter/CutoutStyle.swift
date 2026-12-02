@@ -21,16 +21,18 @@ struct PaintColour: Codable, Equatable, Sendable {
 
 /// What the Background layer is: the photo's own, nothing at all, or one colour (대표 2026-11-26).
 struct Backdrop: Codable, Equatable, Sendable {
-    enum Kind: String, Codable, CaseIterable, Sendable { case original, transparent, white, black, colour }
+    enum Kind: String, Codable, CaseIterable, Sendable { case original, transparent, white, black, colour, photo }
 
     var kind = Kind.original
     /// Used by `colour`.
     var colour = PaintColour(red: 0.96, green: 0.6, blue: 0.72)
+    /// Used by `photo` (2026-12-01): another photo behind the subject.
+    var picture: BackdropPicture?
 
-    /// The one colour it is painted with; nil for the photo's own and for none.
+    /// The one colour it is painted with; nil for the photo's own, for none and for another photo.
     var paint: PaintColour? {
         switch kind {
-        case .original, .transparent: nil
+        case .original, .transparent, .photo: nil
         case .white: .white
         case .black: .black
         case .colour: colour
@@ -83,7 +85,7 @@ struct CutoutStyle: Codable, Equatable, Sendable {
     var isPlain: Bool { backdrop.kind == .original && outline.style == .off }
     var isTransparent: Bool { backdrop.kind == .transparent }
 
-    var key: String { "\(backdrop.kind.rawValue),\(backdrop.colour.key),\(outline.style.rawValue),\(outline.colour.key),\(outline.width),\(outline.angle)" }
+    var key: String { "\(backdrop.kind.rawValue),\(backdrop.picture?.key ?? "-"),\(backdrop.colour.key),\(outline.style.rawValue),\(outline.colour.key),\(outline.width),\(outline.angle)" }
 
     var sanitized: CutoutStyle {
         var clean = self
@@ -123,8 +125,13 @@ struct CutoutStyle: Codable, Equatable, Sendable {
 
     /// A colour backdrop, painted before the light effects so that they lie on it too.
     func paintingBackdrop(_ image: CIImage, cutout: Cutout) -> CIImage {
-        guard let paint = backdrop.paint, !image.extent.isInfinite else { return image }
+        guard !image.extent.isInfinite else { return image }
         let extent = image.extent
+        if backdrop.kind == .photo {
+            guard let behind = backdrop.picture?.drawn(in: extent) else { return image }
+            return Self.blend(image, over: behind, mask: subject(cutout, extent: extent), extent: extent)
+        }
+        guard let paint = backdrop.paint else { return image }
         return Self.blend(image, over: CIImage(color: paint.ciColor).cropped(to: extent), mask: subject(cutout, extent: extent), extent: extent)
     }
 
