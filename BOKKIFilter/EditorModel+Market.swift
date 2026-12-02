@@ -518,7 +518,9 @@ extension EditorModel {
         defaults.set(names, forKey: Self.blockedNamesKey)
         market.me?.blocked?.removeAll { $0 == id }
         market.me?.blockedCreators?.removeAll { $0.id == id }
+        #if DEBUG
         if Self.demoMarket { return }
+        #endif
         guard await marketClient.hasAccount else { return }
         await marketAction { try await marketClient.block(id, false) }
     }
