@@ -410,6 +410,10 @@ extension EditorModel {
             market.avatarError = Self.avatarPhotoMessage
             return market.avatarError
         }
+        if await SensitivePhotoCheck.check([jpeg]) == .sensitive {
+            market.avatarError = SensitivePhotoCheck.message
+            return market.avatarError
+        }
         return await avatarChange { try await self.marketClient.setAvatar(jpeg: jpeg) }
     }
 
@@ -615,6 +619,9 @@ extension EditorModel {
         var done = false
         await marketAction {
             guard let photos = await marketPhotos(for: look) else { throw MarketClient.Failure(code: "photo", message: "Open one of your own photos to share the look with it.") }
+            if await SensitivePhotoCheck.check([photos.after, photos.before]) == .sensitive {
+                throw MarketClient.Failure(code: "sensitive", message: SensitivePhotoCheck.message)
+            }
             let me = try await marketClient.update(nickname: nickname, country: country, acceptTerms: true)
             market.me = me
             let data = try Self.marketRecipe(recipe, finish: finish, light: nil)

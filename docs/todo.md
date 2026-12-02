@@ -29,13 +29,10 @@
 - [ ] **App Attest 켜기**(서버는 2026-11-25 배포, `ATTEST_REQUIRED=0`. 앱은 아직 출시 전. [community.md](community.md) "App Attest"): 순서대로 한다.
   - App ID `com.bokki.filter`의 App Attest는 2026-11-26에 켰다(대표 승인, 포털에서; API 조회로 확인). 예전 App Store 프로파일은 INVALID가 됐다. 1.0.1(22) 업로드 때 같은 이름 때문에 새 프로파일을 만들지 못해, 새 프로파일 이름에 날짜를 붙이게 고쳤다(`asc.py`). 예전 INVALID 프로파일은 지우지 않고 남겨 두었다.
   - 새 버전 출시 → 관리 페이지의 증명 비율 확인 → 대표 결정으로 `ATTEST_REQUIRED=1`(대표 2026-12-02: 비율을 보고 정한다).
-- [ ] **올리기 전 기기 내 민감 사진 검사**(`SensitiveContentAnalysis`, 심사 지침 1.2). 2026-12-01 확인: 권한 `com.apple.developer.sensitivecontentanalysis.client`(값 `analysis`)는 App ID에서 "Sensitive Content Analysis" 기능을 켜야 프로파일에 들어간다. 지금 App ID 기능은 In-App Purchase·App Attest뿐이고(API 조회), 설치된 App Store 프로파일(`BOKKI Filter filter App Store 20261126-0447`)과 개발 프로파일에도 이 권한이 없다. 권한만 넣으면 `testflight_release.sh`의 App Store 내보내기가 프로파일 불일치로 실패하므로 코드는 넣지 않았다.
-  - 대표(포털): developer.apple.com → Certificates, Identifiers & Profiles → Identifiers → `com.bokki.filter` → Capabilities에서 "Sensitive Content Analysis" 체크 → Save. 켜면 지금 App Store 프로파일이 INVALID가 되고, 다음 업로드 때 `asc.py`가 날짜 붙은 새 프로파일을 만든다(App Attest 때와 같음).
-  - 그 뒤 코드: `project.yml` 권한, 올리기 전 `SCSensitivityAnalyzer`로 두 사진 검사. 설정의 "민감한 콘텐츠 경고"(또는 자녀 보호)가 꺼진 기기에서는 정책이 `.disabled`라 검사가 돌지 않는다(애플 규칙). 그래서 서버 신고·숨김은 그대로 필요하다.
-- [ ] **필터 링크 공유**(2026-12-01 일부 구현: 링크 읽기·마켓 카드 열기, 서버 CORS, 사이트 카드·AASA. [community.md](community.md) "필터 링크"). 남은 것:
-  - 대표(포털): App ID `com.bokki.filter`에 "Associated Domains" 켜기(위와 같은 화면). 그 전에는 권한을 넣으면 서명이 깨진다.
-  - 그 뒤 코드: `project.yml` 권한 `com.apple.developer.associated-domains: [applinks:bokkiyaw.com]`.
-  - 사이트 `/f/<id>` 카드와 AASA는 2026-12-02 실제 사이트에 배포했다(카드 200·룩 사진 확인, AASA JSON). 남은 것은 위 포털·권한뿐이다.
+- [ ] **올리기 전 기기 내 민감 사진 검사**(`SensitivePhotoCheck`, 심사 지침 1.2): 코드는 2026-12-02에 넣었다(룩 미리보기 두 장·프로필 사진을 올리기 전에 검사, 민감하면 막고 "Choose another one", 정책이 꺼졌거나 검사 실패면 그대로 올림). 남은 것:
+  - 대표(포털): developer.apple.com → Certificates, Identifiers & Profiles → Identifiers → `com.bokki.filter` → Capabilities에서 "Sensitive Content Analysis" 체크 → Save. App Store Connect API에는 이 기능이 없다(2026-12-02 시도: 409, 목록에 없음).
+  - 켠 뒤: `project.yml` 권한 `com.apple.developer.sensitivecontentanalysis.client: [analysis]`를 넣는다. 그 전에는 넣으면 서명이 깨진다. 권한이 없으면 검사가 실패해 그대로 올라간다.
+- [ ] **필터 링크**: App ID에 Associated Domains를 켰고(2026-12-02, API), 권한 `applinks:bokkiyaw.com`을 넣었다. 사이트 카드·AASA도 배포됨. 다음 업로드 때 새 프로파일로 서명되는지(`testflight_release.sh --check`)와, 실기기에서 링크를 누르면 앱이 열리는지 본다.
 - [ ] **User filters 운영**(2026-12-01 앱·스크립트 구현, [community.md](community.md) "정식 등록 요청"): `community_pull.py`가 관리 API를 부르려면 Cloudflare Access 서비스 토큰이 필요하다(대표: Zero Trust → Access → Service Auth에서 만들고 `/v1/admin/*` 정책에 Service Auth 허용, 값은 `~/.bokki-filter-market-access` 두 줄, 권한 600). 지금 `UserFilters.json`은 비어 있다(승인된 룩을 아직 넣지 않음).
 - [ ] (선택) 엔진의 `CameraLUTFinish.setUserFinish(_:forIdentifier:)`를 쓰면 `FilterEngine.graded`·`VideoFilter.grader`에서 `UserFinish.apply`를 두 번 부르는 것을 뺄 수 있다.
   - 얼굴 빛과, 영상에서 사진 전용 스타일을 빼는 처리는 앱에 남는다.

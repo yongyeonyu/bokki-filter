@@ -25,7 +25,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 
 **합치기(2026-12-02)**: 하위 세션 브랜치 7개를 모두 main에 합쳤다(마지막 6377632). 각 세션은 닫았고 브랜치 `claude/*`는 남아 있다(지워도 된다, 대표 결정). 합친 main의 단위 1191개 1187 통과·0 실패·4 건너뜀, UI 61개 51 통과·0 실패·10 건너뜀, 서버 79 통과. 룩 뒤 축소 순서는 지금처럼 룩 먼저로 정했다(대표 2026-12-02, 실측: 축소 먼저가 10~13% 빠르지만 픽셀이 달라지고 메모리는 더 씀).
 
-**출시(2026-12-02)**: TestFlight 1.0.2(33)(229f641, VALID, 내부 그룹, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261202T043723Z/verification.json`)에 합친 main 전부가 들어갔다. 서버는 5ee9e4c1-9ea5-4f64-85cc-fa5d4da898b6(2026-12-02, 공개 목록 200, 차단 목록 포함). 2026-12-02 1.0.2(33) 심사 제출(WAITING_FOR_REVIEW, 승인 뒤 자동 출시). 사이트: 개인정보 방침(음악 보관함·파일 이름), 필터 링크 카드 `/f/<id>`·AASA, 제품 페이지 App Store 링크 배포. 포털 권한 작업은 [portal-entitlements-prompt.md](portal-entitlements-prompt.md)를 다른 에이전트에게 준다.
+**출시(2026-12-02)**: TestFlight 1.0.2(33)(229f641, VALID, 내부 그룹, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261202T043723Z/verification.json`)에 합친 main 전부가 들어갔다. 서버는 5ee9e4c1-9ea5-4f64-85cc-fa5d4da898b6(2026-12-02, 공개 목록 200, 차단 목록 포함). 2026-12-02 1.0.2(33) 심사 제출(WAITING_FOR_REVIEW, 승인 뒤 자동 출시). 사이트: 개인정보 방침(음악 보관함·파일 이름), 필터 링크 카드 `/f/<id>`·AASA, 제품 페이지 App Store 링크 배포. 포털: Associated Domains는 켰고(권한 넣음), Sensitive Content Analysis는 대표가 포털에서 켜야 한다(todo.md 3).
 
 **출시**
 - **1.0(21) 판매 중**(READY_FOR_SALE). 앱 무료(175개 국가), 7일 체험 + 한 번 구매. 가격은 App Store Connect에서만 정한다.

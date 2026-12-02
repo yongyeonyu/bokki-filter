@@ -45,6 +45,9 @@ targets:
       path: BOKKIFilter/BOKKIFilter.entitlements
       properties:
         com.apple.developer.devicecheck.appattest-environment: development
+        # Filter links (https://bokkiyaw.com/f/<id>) open in the app; the site serves the AASA file. App ID capability on 2026-12-02.
+        com.apple.developer.associated-domains:
+          - applinks:bokkiyaw.com
     info:
       path: BOKKIFilter/Info.plist
       properties:
