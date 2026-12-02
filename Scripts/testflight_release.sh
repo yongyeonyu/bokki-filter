@@ -515,8 +515,13 @@ ASSIGN_RESULT="$(python3 "$SCRIPT_DIR/testflight/asc.py" assign \
     --group "$TF_BETA_GROUP_ID" --build "$BUILD_ID" 2>&1 | tail -1)"
 echo "  assign: $ASSIGN_RESULT"
 
-python3 "$SCRIPT_DIR/testflight/asc.py" group-builds --group "$TF_BETA_GROUP_ID" --limit 10 \
-    >"$RUN_DIR/group-builds.txt" 2>&1 || true
+# The group list can show a new build some time after it is VALID (34 on 2026-12-03): ask again for up to 5 minutes.
+for attempt in $(seq 1 "${TF_GROUP_ATTEMPTS:-11}"); do
+    python3 "$SCRIPT_DIR/testflight/asc.py" group-builds --group "$TF_BETA_GROUP_ID" --limit 10 \
+        >"$RUN_DIR/group-builds.txt" 2>&1 || true
+    if awk -v v="$NEXT_BUILD" '$1 == v { found = 1 } END { exit !found }' "$RUN_DIR/group-builds.txt"; then break; fi
+    if [ "$attempt" -lt "${TF_GROUP_ATTEMPTS:-11}" ]; then sleep "${TF_GROUP_WAIT:-30}"; fi
+done
 cat "$RUN_DIR/group-builds.txt" | sed 's/^/  /'
 
 if ! awk -v v="$NEXT_BUILD" '$1 == v { found = 1 } END { exit !found }' "$RUN_DIR/group-builds.txt"; then
