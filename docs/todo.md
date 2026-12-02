@@ -10,7 +10,6 @@
   - Rate limiting: `/v1/*`에 IP당 분당 120회 정도.
   - Cloudflare Access의 허용 대상이 대표 이메일만인지 본다.
 - [ ] **실기기 검증**(아래 5.2): 1.0.1(28)은 2026-12-01 판매 중(READY_FOR_SALE). 28에 든 항목은 App Store 앱으로, "1.0.2(32)" 항목은 TestFlight 1.0.2(32)로 본다.
-- [ ] **홈페이지 App Store 링크**(1.0 판매 시작, 2026-11-25 확인): 제품 페이지의 "Coming to the App Store"를 App Store 링크로 바꾼다.
 
 ## 2. 대표 결정 (2026-12-02)
 
@@ -20,7 +19,6 @@
 ## 3. 코드
 
 **지금 할 것 (2026-11-30)**
-- [ ] **1.0.2 심사 제출**: Meitu 무료 기능(병렬 세션 6개)까지 넣은 빌드로 낸다(대표 2026-12-02). "새로운 기능"·What to Test 문구는 그 빌드에 맞춰 쓴다.
 
 **속성 테스트 (2026-11-30)**
 
@@ -37,7 +35,7 @@
 - [ ] **필터 링크 공유**(2026-12-01 일부 구현: 링크 읽기·마켓 카드 열기, 서버 CORS, 사이트 카드·AASA. [community.md](community.md) "필터 링크"). 남은 것:
   - 대표(포털): App ID `com.bokki.filter`에 "Associated Domains" 켜기(위와 같은 화면). 그 전에는 권한을 넣으면 서명이 깨진다.
   - 그 뒤 코드: `project.yml` 권한 `com.apple.developer.associated-domains: [applinks:bokkiyaw.com]`.
-  - 배포(요청 때): 서버(`forSite` CORS), 사이트 브랜치 `filter/links`(앱의 "Share Link"가 보내는 `/f/<id>` 카드. 합치기 전에는 웹에서 404)(`~/Documents/bokkiyaw-site/.claude/worktrees/filter-links`)를 main에 합친 뒤 미리보기 → 실제 사이트. AASA는 `https://bokkiyaw.com/.well-known/apple-app-site-association`이 JSON으로 오는지 curl로 본다.
+  - 사이트 `/f/<id>` 카드와 AASA는 2026-12-02 실제 사이트에 배포했다(카드 200·룩 사진 확인, AASA JSON). 남은 것은 위 포털·권한뿐이다.
 - [ ] **User filters 운영**(2026-12-01 앱·스크립트 구현, [community.md](community.md) "정식 등록 요청"): `community_pull.py`가 관리 API를 부르려면 Cloudflare Access 서비스 토큰이 필요하다(대표: Zero Trust → Access → Service Auth에서 만들고 `/v1/admin/*` 정책에 Service Auth 허용, 값은 `~/.bokki-filter-market-access` 두 줄, 권한 600). 지금 `UserFilters.json`은 비어 있다(승인된 룩을 아직 넣지 않음).
 - [ ] (선택) 엔진의 `CameraLUTFinish.setUserFinish(_:forIdentifier:)`를 쓰면 `FilterEngine.graded`·`VideoFilter.grader`에서 `UserFinish.apply`를 두 번 부르는 것을 뺄 수 있다.
   - 얼굴 빛과, 영상에서 사진 전용 스타일을 빼는 처리는 앱에 남는다.

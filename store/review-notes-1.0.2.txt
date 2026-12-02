@@ -1,0 +1,21 @@
+BOKKI Filter is free to download. The 7-day trial is the free non-consumable "7-day Trial" (com.bokki.filter.trial7), as described in App Review Guideline 3.1.1. After the trial, previews stay free, a single photo can still be saved or shared with a small BOKKI Filter watermark, and PRO looks, PRO tools (colour editing, light effects, cut-out, projects, crop and adjust, retouch, decorate, collage), videos and batches ask for the one-time unlock (com.bokki.filter.unlock). Purchases and Restore Purchases are behind the bag button left of the app name. To try it, tap + in the middle of the screen and choose "Sample" (two photos and a video); Save then offers the free trial. To see the watermark save without the trial, pick one photo from Photos with + instead, keep a look without a PRO badge, and tap Save. Photo and video processing happens on the device. The optional Filter Market (user-shared looks, points) is explained in the notes below.
+
+New in 1.0.2 (all PRO, all on the device): Crop and Adjust (tool row under the look's name), Retouch (magic wand button: Beauty, Spot, Erase, Restore), Decorate (text, stickers, drawing, frames), Collage (in the + menu, 2–9 photos), a photo as the cut-out background, "Upscale ×2" in the photo size options, and for videos Trim, Enhance (low light, noise) and Join (crossfades and music). Join can add a song the person chooses from Files or from their Music library; the Music library permission is asked only then, and the song is used only on the device. New effects Flash, Digicam and Comic, RAW burst stacking, and project cards on the first screen. Filter Market: "Choose Photo" in the share sheet picks a different preview photo, and Profile → "Blocked creators" lists blocked people with Unblock.
+
+Filter Market
+BOKKI Filter has an optional Filter Market where people share looks they tuned and use looks others shared. There is no sign-in: the app creates an anonymous account (random ID, optional nickname, country) the first time the Filter Market is used (like, get or share). No demo account is needed.
+
+User-generated content (Guideline 1.2):
+- Shared looks come with two small preview photos made from the sharer's own photo. The photos are re-created from pixels (no EXIF or location). Before anyone can share, they accept the market rules, which forbid nudity, hate, harassment and photos of people who have not agreed.
+- Reporting: every look has a "…" menu with Report (reasons: hateful or offensive, sexual, shows someone without consent, spam, other).
+- Profile photos (optional): re-encoded on the device (no metadata). The "…" menu has Report Profile Photo; three reports hide it.
+- Blocking: the same menu has Block <nickname>. Blocked people disappear from every list, on every device of that account.
+- A look reported by three accounts that are at least a day old and have accepted the rules is hidden automatically; the market operator has an admin page that lists every newly shared look with its photos and every report, and can hide a look or ban an account.
+- Contact: support@bokkiyaw.com, shown on the market screen.
+- A person can delete their account and everything they shared from the market's account screen ("Delete my account").
+
+Points (Guideline 3.1.1):
+- Points are earned only when other people like or get a look you shared (10 points each per person, at most 1000 a day). They can't be bought, sold, gifted or exchanged for money, and have no use outside the app.
+- Getting a look shared by another person costs 200 points the first time (100 of them go to the person who shared it); looks shared by the BOKKI team are free, and getting a look again is free. The app asks before spending points.
+
+Network: the app talks to https://market.bokkiyaw.com only when the Filter Market is opened or used; for a person who already has a market account it also refreshes their points when the app opens.
