@@ -1,4 +1,4 @@
-# 액션 아이템과 검증 (2026-12-02 기준)
+# 액션 아이템과 검증 (2026-12-03 기준)
 
 > 이 저장소의 남은 일(액션 아이템)은 이 파일 하나에만 적는다: 대표가 할 일·결정, 코드, BOKKI CAM에 넘길 것, 실기기 검증, 테스트 현황. 다른 문서(next-prompt, release, architecture, community, idea)에는 할 일 목록을 두지 않고 여기로 링크한다. 끝낸 것은 지운다(기록은 git log). 실기기에서 확인한 항목은 결과(날짜·기기·빌드)를 커밋 메시지나 next-prompt에 남기고 여기서 지운다. 설계는 [architecture.md](architecture.md), 출시 절차는 [release.md](release.md), 다음 버전 아이디어는 [idea.md](idea.md). 엔진·카메라 앱의 남은 일은 BOKKI CAM 저장소의 `test.md`에만 있다.
 >
@@ -29,8 +29,8 @@
 - [ ] **App Attest 켜기**(서버는 2026-11-25 배포, `ATTEST_REQUIRED=0`. 앱은 아직 출시 전. [community.md](community.md) "App Attest"): 순서대로 한다.
   - App ID `com.bokki.filter`의 App Attest는 2026-11-26에 켰다(대표 승인, 포털에서; API 조회로 확인). 예전 App Store 프로파일은 INVALID가 됐다. 1.0.1(22) 업로드 때 같은 이름 때문에 새 프로파일을 만들지 못해, 새 프로파일 이름에 날짜를 붙이게 고쳤다(`asc.py`). 예전 INVALID 프로파일은 지우지 않고 남겨 두었다.
   - 새 버전 출시 → 관리 페이지의 증명 비율 확인 → 대표 결정으로 `ATTEST_REQUIRED=1`(대표 2026-12-02: 비율을 보고 정한다).
-- [ ] **올리기 전 기기 내 민감 사진 검사**(`SensitivePhotoCheck`, 심사 지침 1.2): 코드와 권한 `sensitivecontentanalysis.client: [analysis]`를 2026-12-02에 넣었다(포털은 대표가 켬). 남은 것: 다음 업로드 때 새 프로파일에 이 권한이 들어가 서명되는지 본다(API 권한 목록에는 안 나온다). 그 빌드로 실기기에서 설정의 "민감한 콘텐츠 경고"를 켠 채 보통 사진이 그대로 올라가는지 본다.
-- [ ] **필터 링크**: App ID에 Associated Domains를 켰고(2026-12-02, API), 권한 `applinks:bokkiyaw.com`을 넣었다. 사이트 카드·AASA도 배포됨. 다음 업로드 때 새 프로파일로 서명되는지(`testflight_release.sh --check`)와, 실기기에서 링크를 누르면 앱이 열리는지 본다.
+- [ ] **올리기 전 기기 내 민감 사진 검사**(`SensitivePhotoCheck`): 1.0.3(34) 서명에 권한이 들어간 것을 확인했다(2026-12-03). 남은 것: 실기기(34)에서 설정의 "민감한 콘텐츠 경고"를 켠 채 보통 사진이 그대로 올라가는지 본다.
+- [ ] **필터 링크**: 1.0.3(34) 서명에 `applinks:bokkiyaw.com`이 들어간 것을 확인했다(2026-12-03). 남은 것: 실기기(34)에서 링크를 누르면 앱이 열리는지 본다.
 - [ ] **User filters 운영**(2026-12-01 앱·스크립트 구현, [community.md](community.md) "정식 등록 요청"): `community_pull.py`가 관리 API를 부르려면 Cloudflare Access 서비스 토큰이 필요하다(대표: Zero Trust → Access → Service Auth에서 만들고 `/v1/admin/*` 정책에 Service Auth 허용, 값은 `~/.bokki-filter-market-access` 두 줄, 권한 600). 지금 `UserFilters.json`은 비어 있다(승인된 룩을 아직 넣지 않음).
 - [ ] (선택) 엔진의 `CameraLUTFinish.setUserFinish(_:forIdentifier:)`를 쓰면 `FilterEngine.graded`·`VideoFilter.grader`에서 `UserFinish.apply`를 두 번 부르는 것을 뺄 수 있다.
   - 얼굴 빛과, 영상에서 사진 전용 스타일을 빼는 처리는 앱에 남는다.

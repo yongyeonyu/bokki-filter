@@ -1,6 +1,6 @@
 # 다음 세션 프롬프트
 
-> 이 파일은 하나만 두고 덮어쓴다. 마지막 갱신: 2026-12-02(하위 세션 전부 main에 합침). 아래 "붙여 넣을 프롬프트"를 새 대화에 그대로 붙이면 이어서 할 수 있다. 할 일 목록은 [todo.md](todo.md)에만 있고, 빌드별 변경은 [release.md](release.md) "TestFlight 기록"에 있다.
+> 이 파일은 하나만 두고 덮어쓴다. 마지막 갱신: 2026-12-03(TestFlight 1.0.3(34)). 아래 "붙여 넣을 프롬프트"를 새 대화에 그대로 붙이면 이어서 할 수 있다. 할 일 목록은 [todo.md](todo.md)에만 있고, 빌드별 변경은 [release.md](release.md) "TestFlight 기록"에 있다.
 
 ## 붙여 넣을 프롬프트
 
@@ -10,26 +10,28 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 먼저 AGENTS.md를 읽고 규칙을 따라. 그다음 docs/next-prompt.md의 "지금 상태"와 docs/todo.md(액션 아이템 전체)를 읽어.
 
 할 일(순서대로):
-0. git status로 미커밋 변경을 본다. 커밋은 내가 요청할 때만. main은 origin보다 18커밋 앞서 있다(푸시도 요청할 때만).
+0. git status로 미커밋 변경을 본다. 커밋·푸시는 내가 요청할 때만.
 1. 하위 브랜치(꾸미기·영상·자르기·보정·RAW·마켓·device-debug)는 모두 main에 합쳤고 세션은 닫았다. 다음 빌드(1.0.3 후보) 전에 todo.md 5.2의 "다음 빌드" 항목을 실기기로 본다. 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다.
-1-1. 실기기 확인은 TestFlight 1.0.2(33)으로 한다.
-2. 다음 업로드 때 새 프로파일에 Associated Domains·Sensitive Content Analysis 권한이 들어가는지 본다(todo.md 3).
-3. 1.0.2 심사 결과를 본다(거절되면 이유를 나에게 알린다).
+1-1. 실기기 확인은 TestFlight 1.0.3(34)로 한다.
+2. 필터 링크·민감 사진 검사의 실기기 결과를 나에게 묻는다(todo.md 3).
+3. 1.0.3 심사 제출은 내가 요청할 때만 한다.
 
 내가 직접 할 일(너는 확인만 알려 줘): Cloudflare Rate limiting·Access 허용 대상, 홈페이지 App Store 링크.
 
 끝나면 시험 결과를 통과·실패·건너뜀 숫자로 보고하고(돌리지 않은 것은 돌리지 않았다고), todo에서 끝낸 것을 지우고 이 파일의 "지금 상태"를 고쳐. 커밋·푸시·TestFlight·서버 배포·심사 제출은 내가 요청할 때만 해.
 ```
 
-## 지금 상태 (2026-12-02)
+## 지금 상태 (2026-12-03)
+
+**2026-12-03**: 1.0.2(33)은 판매 중(READY_FOR_SALE). TestFlight 1.0.3(34)(fcf75f9, VALID, 내부 그룹, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261202T224017Z/verification.json`): Associated Domains·Sensitive Content Analysis 권한이 서명에 들어갔다. 심사 제출은 안 함.
 
 **합치기(2026-12-02)**: 하위 세션 브랜치 7개를 모두 main에 합쳤다(마지막 6377632). 각 세션은 닫았고 브랜치 `claude/*`는 남아 있다(지워도 된다, 대표 결정). 합친 main의 단위 1191개 1187 통과·0 실패·4 건너뜀, UI 61개 51 통과·0 실패·10 건너뜀, 서버 79 통과. 룩 뒤 축소 순서는 지금처럼 룩 먼저로 정했다(대표 2026-12-02, 실측: 축소 먼저가 10~13% 빠르지만 픽셀이 달라지고 메모리는 더 씀).
 
-**출시(2026-12-02)**: TestFlight 1.0.2(33)(229f641, VALID, 내부 그룹, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261202T043723Z/verification.json`)에 합친 main 전부가 들어갔다. 서버는 5ee9e4c1-9ea5-4f64-85cc-fa5d4da898b6(2026-12-02, 공개 목록 200, 차단 목록 포함). 2026-12-02 1.0.2(33) 심사 제출(WAITING_FOR_REVIEW, 승인 뒤 자동 출시). 사이트: 개인정보 방침(음악 보관함·파일 이름), 필터 링크 카드 `/f/<id>`·AASA, 제품 페이지 App Store 링크 배포. 포털: Associated Domains는 켰고(권한 넣음), Sensitive Content Analysis도 대표가 포털에서 켜서 권한을 넣었다. 둘 다 1.0.2(33)에는 없고 다음 빌드부터다(todo.md 3).
+**출시(2026-12-02)**: TestFlight 1.0.2(33)(229f641, VALID, 내부 그룹, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261202T043723Z/verification.json`)에 합친 main 전부가 들어갔다. 서버는 5ee9e4c1-9ea5-4f64-85cc-fa5d4da898b6(2026-12-02, 공개 목록 200, 차단 목록 포함). 2026-12-02 1.0.2(33) 심사 제출. 사이트: 개인정보 방침(음악 보관함·파일 이름), 필터 링크 카드 `/f/<id>`·AASA, 제품 페이지 App Store 링크 배포. 포털: Associated Domains는 켰고(권한 넣음), Sensitive Content Analysis도 대표가 포털에서 켜서 권한을 넣었다. 둘 다 1.0.2(33)에는 없고 1.0.3(34)부터다.
 
 **출시**
-- **1.0(21) 판매 중**(READY_FOR_SALE). 앱 무료(175개 국가), 7일 체험 + 한 번 구매. 가격은 App Store Connect에서만 정한다.
-- **1.0.1(28) 판매 중**: 2026-12-01 조회 READY_FOR_SALE(자동 출시). 1.0.1 기차는 닫혔다.
+- **1.0(21)**부터 앱 무료(175개 국가), 7일 체험 + 한 번 구매. 가격은 App Store Connect에서만 정한다.
+- 1.0.1·1.0.2는 출시돼 새 빌드를 더 못 올린다.
 - **TestFlight 1.0.2(32)**(2026-12-01, 22e65e9, VALID, 내부 그룹, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261201T050509Z/verification.json`): 31 뒤 main 전부(Sokcho·리뷰 수정·디자인 PR #1 포함). 심사 제출은 안 함.
 - 개인정보 라벨은 2026-11-28에 "기기 ID"까지 다섯 가지로 게시했다.
 
