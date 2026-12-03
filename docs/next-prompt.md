@@ -1,6 +1,6 @@
 # 다음 세션 프롬프트
 
-> 이 파일은 하나만 두고 덮어쓴다. 마지막 갱신: 2026-12-03(TestFlight 1.0.3(34)). 아래 "붙여 넣을 프롬프트"를 새 대화에 그대로 붙이면 이어서 할 수 있다. 할 일 목록은 [todo.md](todo.md)에만 있고, 빌드별 변경은 [release.md](release.md) "TestFlight 기록"에 있다.
+> 이 파일은 하나만 두고 덮어쓴다. 마지막 갱신: 2026-12-04(TestFlight 1.0.3(35)). 아래 "붙여 넣을 프롬프트"를 새 대화에 그대로 붙이면 이어서 할 수 있다. 할 일 목록은 [todo.md](todo.md)에만 있고, 빌드별 변경은 [release.md](release.md) "TestFlight 기록"에 있다.
 
 ## 붙여 넣을 프롬프트
 
@@ -12,8 +12,8 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 할 일(순서대로):
 0. git status로 미커밋 변경을 본다. 커밋·푸시는 내가 요청할 때만.
 1. 하위 브랜치(꾸미기·영상·자르기·보정·RAW·마켓·device-debug)는 모두 main에 합쳤고 세션은 닫았다. 다음 빌드(1.0.3 후보) 전에 todo.md 5.2의 "다음 빌드" 항목을 실기기로 본다. 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다.
-1-1. 실기기 확인은 TestFlight 1.0.3(34)로 한다.
-2. 필터 링크·민감 사진 검사의 실기기 결과를 나에게 묻는다(todo.md 3).
+1-1. 실기기 확인은 TestFlight 1.0.3(35)로 한다.
+2. 민감 사진 검사의 실기기 결과를 나에게 묻는다(todo.md 3). 카카오톡 버튼은 1.0.3 출시 뒤 실제 사이트에 올릴지 묻는다.
 3. 1.0.3 심사 제출은 내가 요청할 때만 한다.
 
 내가 직접 할 일: 실기기 확인. (Cloudflare는 2026-12-03에 끝냄: 접속 제한 IP당 10초 120회, 관리자 이메일 둘, 서비스 토큰.)
@@ -21,7 +21,9 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 끝나면 시험 결과를 통과·실패·건너뜀 숫자로 보고하고(돌리지 않은 것은 돌리지 않았다고), todo에서 끝낸 것을 지우고 이 파일의 "지금 상태"를 고쳐. 커밋·푸시·TestFlight·서버 배포·심사 제출은 내가 요청할 때만 해.
 ```
 
-## 지금 상태 (2026-12-03)
+## 지금 상태 (2026-12-04)
+
+**2026-12-04**: TestFlight 1.0.3(35)(3fcf817, VALID, 내부 그룹, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261203T163713Z/verification.json`): 앱 전용 주소 `bokkifilter://f/<id>`. 카카오톡 버튼은 시험 주소(kakao-test.bokkiyaw.pages.dev, 사이트 브랜치 `filter/kakao-open` 8bb5fef, 푸시 안 함)에만 있다. 심사 제출은 안 함.
 
 **2026-12-03**: 1.0.2(33)은 판매 중(READY_FOR_SALE). TestFlight 1.0.3(34)(fcf75f9, VALID, 내부 그룹, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261202T224017Z/verification.json`): Associated Domains·Sensitive Content Analysis 권한이 서명에 들어갔다. 심사 제출은 안 함.
 
