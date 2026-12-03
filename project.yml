@@ -56,6 +56,12 @@ targets:
       properties:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        # The app's own address for a look, bokkifilter://f/<id> (FilterLink), for browsers inside other apps.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.bokki.filter.link
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes:
+              - bokkifilter
         # The Filter Market server (https only); empty until it is deployed, and the market then says it opens soon.
         BokkiMarketURL: "$(BOKKI_MARKET_URL)"
         # Long exports go on in the background (BGContinuedProcessingTask), under these identifiers.

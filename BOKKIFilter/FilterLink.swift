@@ -5,6 +5,9 @@ import Foundation
 /// card with the look's before and after photos and a link to the App Store (`site/f/` in the website's repository).
 enum FilterLink {
     static let host = "bokkiyaw.com"
+    /// The app's own address for a look, `bokkifilter://f/<id>`: for a browser inside another app (KakaoTalk) that does not
+    /// hand the site's links to the app. Declared in `project.yml` (CFBundleURLTypes). The app never shares it.
+    static let scheme = "bokkifilter"
     private static let hosts: Set<String> = [host, "www.\(host)"]
 
     /// The link for a market filter id (24 hex digits, as the server makes them); nil for anything else.
@@ -13,14 +16,23 @@ enum FilterLink {
         return URL(string: "https://\(host)/f/\(id)")
     }
 
-    /// The market filter a link names: https on the site's own host, the path `/f/<id>` (a closing slash allowed). A query
+    /// The market filter a link names: the app's own address, or https on the site's own host, the path `/f/<id>` (a closing slash allowed). A query
     /// or fragment a messenger adds is ignored; any other host, scheme or path is not a filter link.
     static func filterID(from url: URL) -> String? {
+        if url.scheme?.lowercased() == scheme {
+            guard url.host()?.lowercased() == "f", url.port == nil, url.user() == nil else { return nil }
+            let parts = url.path(percentEncoded: true).split(separator: "/", omittingEmptySubsequences: true)
+            return parts.count == 1 ? validID(parts[0]) : nil
+        }
         guard url.scheme?.lowercased() == "https", let host = url.host()?.lowercased(), hosts.contains(host),
               url.port == nil || url.port == 443 else { return nil }
         let parts = url.path(percentEncoded: true).split(separator: "/", omittingEmptySubsequences: true)
         guard parts.count == 2, parts[0] == "f" else { return nil }
-        let id = String(parts[1]).lowercased()
+        return validID(parts[1])
+    }
+
+    private static func validID(_ text: Substring) -> String? {
+        let id = text.lowercased()
         return isFilterID(id) ? id : nil
     }
 

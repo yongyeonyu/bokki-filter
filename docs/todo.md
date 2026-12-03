@@ -27,7 +27,7 @@
   - App ID `com.bokki.filter`의 App Attest는 2026-11-26에 켰다(대표 승인, 포털에서; API 조회로 확인). 예전 App Store 프로파일은 INVALID가 됐다. 1.0.1(22) 업로드 때 같은 이름 때문에 새 프로파일을 만들지 못해, 새 프로파일 이름에 날짜를 붙이게 고쳤다(`asc.py`). 예전 INVALID 프로파일은 지우지 않고 남겨 두었다.
   - 새 버전 출시 → 관리 페이지의 증명 비율 확인 → 대표 결정으로 `ATTEST_REQUIRED=1`(대표 2026-12-02: 비율을 보고 정한다).
 - [ ] **올리기 전 기기 내 민감 사진 검사**(`SensitivePhotoCheck`): 1.0.3(34) 서명에 권한이 들어간 것을 확인했다(2026-12-03). 남은 것: 실기기(34)에서 설정의 "민감한 콘텐츠 경고"를 켠 채 보통 사진이 그대로 올라가는지 본다.
-- [ ] **필터 링크**: 1.0.3(34) 서명에 `applinks:bokkiyaw.com`이 들어간 것을 확인했다(2026-12-03). 남은 것: 실기기(34)에서 링크를 누르면 앱이 열리는지 본다.
+- [ ] **필터 링크, 카카오톡**: 실기기 확인(2026-12-04, 아이폰 18 Pro Max, 맥에서 설치한 1.0.3(34)): Share Link로 링크가 보내지고, 메모 앱에서 누르면 앱이 열린다. 카카오톡에서 누르면 홈페이지 카드(`/f/<id>`)가 열린다(카카오톡이 자기 안에서 여는 것으로 추정). 카드의 GET BOKKI FILTER는 App Store로만 간다. 시험(2026-12-04): `kakaotalk://web/openExternal` 버튼은 앱을 열지 못했다고 보고됐다(버튼을 실제로 눌렀는지는 확인하지 않음). 앱 전용 주소 `bokkifilter://f/<id>` 버튼(사이트 브랜치 `filter/kakao-open` 8bb5fef, 푸시 안 함, kakao-test.bokkiyaw.pages.dev)은 카카오톡에서 누르면 앱이 열린다(아이폰 18 Pro Max, 맥에서 설치한 커밋 전 1.0.3(34)). 남은 것: 앱 변경을 새 빌드에 넣고, 그 버전이 출시된 뒤 실제 사이트에 버튼을 올린다(예전 앱은 이 주소를 모른다).
 - [ ] **User filters 운영**([community.md](community.md) "정식 등록 요청"): Access 서비스 토큰 `bokki-filter-community-pull`(1년, 2027-12 초 만료)과 관리자 주소의 Service Auth 정책을 만들었고 `/v1/admin/approved`가 200인 것을 확인했다(2026-12-03, 승인된 룩 0개). 남은 것: 승인된 룩이 생기면 `community_pull.py`로 넣고, 만료 전에 토큰을 바꾼다.
 - [ ] (선택) 엔진의 `CameraLUTFinish.setUserFinish(_:forIdentifier:)`를 쓰면 `FilterEngine.graded`·`VideoFilter.grader`에서 `UserFinish.apply`를 두 번 부르는 것을 뺄 수 있다.
   - 얼굴 빛과, 영상에서 사진 전용 스타일을 빼는 처리는 앱에 남는다.
