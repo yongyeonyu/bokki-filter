@@ -6,9 +6,6 @@
 
 ## 1. 대표가 할 일 (출시를 막는 순서)
 
-- [ ] **Cloudflare 대시보드 설정** (2026-11-25 바깥에서 확인: `/admin`·`/v1/admin/*`은 Access 로그인으로 넘어가고, http는 301)
-  - Rate limiting: `/v1/*`에 IP당 분당 120회 정도.
-  - Cloudflare Access의 허용 대상이 대표 이메일만인지 본다.
 - [ ] **실기기 검증**(아래 5.2): 1.0.1(28)은 2026-12-01 판매 중(READY_FOR_SALE). 28에 든 항목은 App Store 앱으로, "1.0.2(32)" 항목은 TestFlight 1.0.2(32)로 본다.
 
 ## 2. 대표 결정 (2026-12-02)
@@ -31,7 +28,7 @@
   - 새 버전 출시 → 관리 페이지의 증명 비율 확인 → 대표 결정으로 `ATTEST_REQUIRED=1`(대표 2026-12-02: 비율을 보고 정한다).
 - [ ] **올리기 전 기기 내 민감 사진 검사**(`SensitivePhotoCheck`): 1.0.3(34) 서명에 권한이 들어간 것을 확인했다(2026-12-03). 남은 것: 실기기(34)에서 설정의 "민감한 콘텐츠 경고"를 켠 채 보통 사진이 그대로 올라가는지 본다.
 - [ ] **필터 링크**: 1.0.3(34) 서명에 `applinks:bokkiyaw.com`이 들어간 것을 확인했다(2026-12-03). 남은 것: 실기기(34)에서 링크를 누르면 앱이 열리는지 본다.
-- [ ] **User filters 운영**(2026-12-01 앱·스크립트 구현, [community.md](community.md) "정식 등록 요청"): `community_pull.py`가 관리 API를 부르려면 Cloudflare Access 서비스 토큰이 필요하다(대표: Zero Trust → Access → Service Auth에서 만들고 `/v1/admin/*` 정책에 Service Auth 허용, 값은 `~/.bokki-filter-market-access` 두 줄, 권한 600). 지금 `UserFilters.json`은 비어 있다(승인된 룩을 아직 넣지 않음).
+- [ ] **User filters 운영**([community.md](community.md) "정식 등록 요청"): Access 서비스 토큰 `bokki-filter-community-pull`(1년, 2027-12 초 만료)과 관리자 주소의 Service Auth 정책을 만들었고 `/v1/admin/approved`가 200인 것을 확인했다(2026-12-03, 승인된 룩 0개). 남은 것: 승인된 룩이 생기면 `community_pull.py`로 넣고, 만료 전에 토큰을 바꾼다.
 - [ ] (선택) 엔진의 `CameraLUTFinish.setUserFinish(_:forIdentifier:)`를 쓰면 `FilterEngine.graded`·`VideoFilter.grader`에서 `UserFinish.apply`를 두 번 부르는 것을 뺄 수 있다.
   - 얼굴 빛과, 영상에서 사진 전용 스타일을 빼는 처리는 앱에 남는다.
   - 실기기에서 화질·속도를 확인한 뒤에 한다.
@@ -41,6 +38,7 @@
 - [ ] 기준 컷 차트: 반사광 때문에 맞춤이 나쁘면 거절만 한다. 이상치를 빼고 다시 맞추지는 않는다.
 
 **테스트·디버그**
+- [ ] **부하가 높을 때 나온 실패 둘(2026-12-03, 기록 `/Volumes/BOKKIFilterWork/tmp/flaky-1203`)**: (1) `testEachLayerTakesItsOwnLookAndEffectsInTheLightPanel`: 첫 화면에서 2분 동안 썸네일이 하나도 안 그려지고 사진이 안 열렸다(15번 중 1번; 부하가 낮을 때 25번은 모두 통과). 작업이 막힌 것인지 멈춘 순간의 스택을 못 잡아 모른다. (2) `StoreKitTests`: 30번 반복에서 `startTrial()` 직후 access가 notStarted로 남은 것이 1번(구매 직후 `currentEntitlements`가 늦는 것으로 추정, 구매 코드라 고치기 전에 대표에게 묻는다), Ask to Buy가 바로 구매된 것이 2번(테스트 설정이 늦게 적용된 것으로 추정).
 - [ ] 실기기에서 실패하는 시험(2026-11-28, 아이폰 11 Pro). 앱 결함으로 확인한 것은 없다.
   - `aMovieGetsOneFixedGainForAllItsFrames`: 프레임 밝기 비 1.18·1.23·1.23(허용 차 0.03). 원인은 확인하지 않았다.
   - `anAccountIsMadeOnceAndItsTokenGoesOnlyInTheHeader`: 요청이 2개(기본 증명기가 실기기에서 App Attest를 시도하는 것으로 보임). `theProfileChecksTheNicknameAndWaitsForTheAccount`: 폰에 남은 마켓 계정 때문으로 보임.
