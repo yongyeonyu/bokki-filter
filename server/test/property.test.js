@@ -24,7 +24,7 @@ registerHooks({
     return next(url, context);
   },
 });
-const { default: worker, RULES, rescore } = await import("../src/index.js");
+const { default: worker, RULES, rescore, withPhotoBackup, syncPhotoBackup } = await import("../src/index.js");
 const { nicknameProblem, registrationProblem, tidied, isClean } = await import("../src/names.js");
 const { cleanRecipe, isIdentity } = await import("../src/recipe.js");
 const { signedText } = await import("../src/attest.js");
@@ -191,12 +191,29 @@ class FakeD1 {
 
 class FakeR2 {
   objects = new Map();
-  async put(key, value) { this.objects.set(key, new Uint8Array(value instanceof ArrayBuffer ? value : value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength))); }
+  async put(key, value) {
+    // Like R2: a string, an ArrayBuffer or a view.
+    const bytes = typeof value === "string" ? new TextEncoder().encode(value)
+      : new Uint8Array(value instanceof ArrayBuffer ? value : value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength));
+    this.objects.set(key, bytes);
+  }
   async get(key) {
     const bytes = this.objects.get(key);
     return bytes ? { body: bytes.slice(), arrayBuffer: async () => bytes.slice().buffer } : null;
   }
   async delete(keys) { for (const k of [keys].flat()) this.objects.delete(k); }
+  async list({ prefix = "", cursor, limit = 1000 } = {}) {
+    const keys = [...this.objects.keys()].filter((k) => k.startsWith(prefix)).sort();
+    const from = cursor ? Number(cursor) : 0;
+    return { objects: keys.slice(from, from + limit).map((key) => ({ key })), truncated: from + limit < keys.length, cursor: String(from + limit) };
+  }
+}
+
+/** An R2 bucket that can be made to fail, for the backup's repair. */
+class FailingR2 extends FakeR2 {
+  failing = false;
+  async put(key, value) { if (this.failing) throw new Error("R2 down"); return super.put(key, value); }
+  async delete(keys) { if (this.failing) throw new Error("R2 down"); return super.delete(keys); }
 }
 
 const MIGRATIONS = readdirSync(new URL("../migrations/", import.meta.url)).filter((f) => f.endsWith(".sql")).sort()
@@ -997,6 +1014,36 @@ test("popular: a look's week of likes lifts it at once, and the cron takes the l
   } finally {
     clock.t = t;
   }
+});
+
+test("photo backup: a failed backup write or delete is put right by the cron, so the backup ends up matching the main bucket", async () => {
+  const BACKUP_SYNC = "backup-sync/";   // the marker prefix in src/index.js
+  const main = new FakeR2(), copy = new FailingR2();
+  const env = { PHOTOS: main, PHOTOS_BACKUP: copy };
+  const store = withPhotoBackup(env).PHOTOS;
+  const bytes = (n) => new Uint8Array([0xff, 0xd8, n]);
+  const has = (bucket, key) => bucket.objects.has(key);
+  await store.put("photos/a/after.jpg", bytes(1));
+  await store.put("photos/b/after.jpg", bytes(2));
+  assert.ok(has(copy, "photos/a/after.jpg") && has(copy, "photos/b/after.jpg"));
+  // The backup is down: a new photo is not copied, a removed one stays there; each leaves a marker.
+  copy.failing = true;
+  await store.put("photos/c/after.jpg", bytes(3));
+  await store.delete(["photos/a/after.jpg"]);
+  assert.ok(!has(copy, "photos/c/after.jpg") && has(copy, "photos/a/after.jpg"));
+  assert.deepEqual([...main.objects.keys()].filter((k) => k.startsWith(BACKUP_SYNC)).sort(), [`${BACKUP_SYNC}photos/a/after.jpg`, `${BACKUP_SYNC}photos/c/after.jpg`]);
+  // Still down at the cron: the markers stay for the next run.
+  await syncPhotoBackup(env);
+  assert.equal([...main.objects.keys()].filter((k) => k.startsWith(BACKUP_SYNC)).length, 2);
+  // Back up: the cron copies what is missing, removes what was removed, and drops its markers.
+  copy.failing = false;
+  await syncPhotoBackup(env);
+  assert.deepEqual([...copy.objects.keys()].sort(), ["photos/b/after.jpg", "photos/c/after.jpg"]);
+  assert.deepEqual([...main.objects.keys()].sort(), ["photos/b/after.jpg", "photos/c/after.jpg"]);
+  // The main bucket lost a photo: it is read from the backup.
+  main.objects.delete("photos/b/after.jpg");
+  assert.deepEqual(new Uint8Array(await (await store.get("photos/b/after.jpg")).arrayBuffer()), bytes(2));
+  assert.equal(await store.get("photos/z/after.jpg"), null);
 });
 
 test("signatures: only an untouched assertion for this account, request and body, within five minutes, with a new counter, is proven", async () => {
