@@ -1338,7 +1338,8 @@ export default {
     return forSite(request, await answer(request, env, ctx));
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(rescore(env));
+    // Logged as an error, so the dashboard's error alert sees a cron that failed.
+    ctx.waitUntil(rescore(env).catch((e) => console.error(`cron failed: ${e?.message ?? e}`)));
   },
 };
 
@@ -1354,7 +1355,7 @@ async function answer(request, env, ctx) {
       console.error(`foreign key: ${request.method} ${routeOf(request)}: ${e.message}`);
       return json({ error: "notFound", message: "That is gone now." }, 404);
     }
-    console.error(e);
+    console.error(`server error: ${request.method} ${routeOf(request)}:`, e);
     return json({ error: "server", message: "Something went wrong. Try again." }, 500);
   }
 }

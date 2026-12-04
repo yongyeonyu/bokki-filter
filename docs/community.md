@@ -207,6 +207,7 @@ PRO 사용자: 내 필터 + 원하는 이름(아무 언어, 1~20 글자) + 나�
 - 오류는 `{error: "code", message: "English sentence"}` 형식이고, 앱은 그 문구를 그대로 보여 줍니다.
 - 애플 App Store Server API 호출이 네트워크 오류로 실패하거나 응답을 못 읽으면 500이 아니라 503 `busy`입니다(`apple.js`의 `network`).
 - 인기순(2026-12-04 대표): 점수 = 좋아요 + 받기 + 3 × 최근 7일의 좋아요·받기. 목록마다 세지 않고 `filters.score`(마이그레이션 0007)에 두고 인덱스 `filters_score`로 읽습니다(한 페이지에 약 20행). 좋아요·받기와 그 취소, 계정 지우기는 그 룩의 점수를 바로 다시 셉니다(`recount`). 7일이 지나 낮아지는 점수는 15분마다 도는 cron(`wrangler.toml` `[triggers]`, `rescore`)이 `score != likes + uses`인 룩만 다시 셉니다. 그래서 순위는 최대 15분 늦게 내려갈 수 있습니다. 같은 cron이 지난 하루 한도 행(`limits`)을 지웁니다. 로그인한 사람이 신고한 룩을 거르는 데는 `reports_account` 인덱스를 씁니다.
+- 로그와 오류 알림(2026-12-04 대표): `wrangler.toml` `[observability]`로 Workers Logs를 켰습니다. 요청마다 남는 호출 기록(`invocation_logs`)은 껐습니다. 이 기록에는 요청 헤더(계정 토큰, IP)가 들어가기 때문입니다. 그래서 Worker가 직접 쓰는 줄만 남습니다: 500의 `server error: 메서드 경로:`, cron 실패의 `cron failed:`, 외래 키 경쟁, 증명 거절. 경로만 쓰고 쿼리·본문은 쓰지 않습니다. Cloudflare 대시보드 관찰 가능성 → 모니터(베타)의 "Filter Market server error" 모니터가 1분마다 Workers Logs에서 `level = error`이고 `scriptName = bokki-filter-market`인 줄을 세어, 1개 이상이면 support@bokkiyaw.com으로 메일을 보냅니다(같은 알림은 1시간에 한 번).
 - 앱의 목록은 세대 번호(`MarketState.generation`)를 가집니다. 정렬을 바꾸거나 당겨서 새로 고치면 페이지를 받는 중이어도 새 목록을 시작하고, 늦게 온 옛 목록의 페이지는 버립니다.
 
 ## App Attest (2026-11-25 대표 결정: 기록 후 전환, 증명·서명까지. 구현함. 서버는 2026-11-25 배포, 앱은 출시 전)

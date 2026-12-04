@@ -9,6 +9,16 @@ preview_urls = false
 # The app talks to this address (a subdomain of bokkiyaw.com, which is on this Cloudflare account).
 routes = [{ pattern = "market.bokkiyaw.com", custom_domain = true }]
 
+# Workers Logs (2026-12-04, 대표): what the Worker itself logs (console.error on a 500 or a failed cron, console.log on a
+# refused attestation), kept by Cloudflare for the error alert in the dashboard. Invocation logs stay off: they would keep
+# each request's headers (the account token, the address). Our lines carry the path only (routeOf).
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+invocation_logs = false
+
 # Every 15 minutes: popular scores whose recent week has passed come down, run-out day counters go (src/index.js rescore).
 [triggers]
 crons = ["*/15 * * * *"]

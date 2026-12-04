@@ -23,7 +23,7 @@
 - [ ] 앱 대상에 `SWIFT_STRICT_CONCURRENCY: complete`를 켰다(경고만). 메인 액터 static·테스트용 static은 고쳤고, `PictureSurface`의 `loop`·`firstFrame`은 `nonisolated(unsafe)`로 고쳤다(경고 없음, 실기기 영상 반복 재생은 아직 안 봄). `LightPanel`의 슬라이더 `set`과 `VideoFilter.export`의 `sending` 클로저도 고쳤다. `FilterBench`(디버그 전용)도 고쳤다. 앱 쪽에 남은 경고는 `VideoFilter.previewComposition`의 `AVMutableVideoComposition`(iOS 26 지원 중단) 하나다: 새 `AVVideoComposition(applyingFiltersTo:)`는 만든 뒤 `renderSize`·색 태그를 바꿀 수 없어(`Configuration`에서 합성을 되돌려 받는 길이 없음) 작은 미리보기 크기와 HDR 태그를 못 준다. 맞는 대체가 생기면 바꾼다. `PictureSurface`는 UIKit 수명주기라 건드릴 때 실기기 영상 반복 재생을 같이 본다.
 
 **마켓 서버·앱 (설계: [community.md](community.md))**
-- [ ] **인기순 점수 저장 배포**(2026-12-04, 코드·테스트만, 커밋·배포 안 함): 대표 요청이 있으면 `npx wrangler d1 migrations apply bokki-market --remote`(0007) 뒤 `npx wrangler deploy`. 배포 뒤 공개 목록 200, Cloudflare 대시보드에서 cron(15분) 실행 기록을 본다. 다음 서버 개선 후보(대표 결정 전): `[observability]` 로그·오류 알림, R2 사진 백업.
+- [ ] 다음 서버 개선 후보(대표 결정 전, 2026-12-04 설계 점검): R2 사진 백업. 오류 알림 모니터는 만들었지만, 실제 오류로 메일이 오는지는 아직 보지 않았다. 처음 오류가 나면 support@bokkiyaw.com에 메일이 왔는지 확인한다.
 - [ ] **App Attest 켜기**(서버는 2026-11-25 배포, `ATTEST_REQUIRED=0`. 앱은 아직 출시 전. [community.md](community.md) "App Attest"): 순서대로 한다.
   - App ID `com.bokki.filter`의 App Attest는 2026-11-26에 켰다(대표 승인, 포털에서; API 조회로 확인). 예전 App Store 프로파일은 INVALID가 됐다. 1.0.1(22) 업로드 때 같은 이름 때문에 새 프로파일을 만들지 못해, 새 프로파일 이름에 날짜를 붙이게 고쳤다(`asc.py`). 예전 INVALID 프로파일은 지우지 않고 남겨 두었다.
   - 새 버전 출시 → 관리 페이지의 증명 비율 확인 → 대표 결정으로 `ATTEST_REQUIRED=1`(대표 2026-12-02: 비율을 보고 정한다).
