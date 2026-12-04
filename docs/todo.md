@@ -23,7 +23,6 @@
 - [ ] 앱 대상에 `SWIFT_STRICT_CONCURRENCY: complete`를 켰다(경고만). 메인 액터 static·테스트용 static은 고쳤고, `PictureSurface`의 `loop`·`firstFrame`은 `nonisolated(unsafe)`로 고쳤다(경고 없음, 실기기 영상 반복 재생은 아직 안 봄). `LightPanel`의 슬라이더 `set`과 `VideoFilter.export`의 `sending` 클로저도 고쳤다. `FilterBench`(디버그 전용)도 고쳤다. 앱 쪽에 남은 경고는 `VideoFilter.previewComposition`의 `AVMutableVideoComposition`(iOS 26 지원 중단) 하나다: 새 `AVVideoComposition(applyingFiltersTo:)`는 만든 뒤 `renderSize`·색 태그를 바꿀 수 없어(`Configuration`에서 합성을 되돌려 받는 길이 없음) 작은 미리보기 크기와 HDR 태그를 못 준다. 맞는 대체가 생기면 바꾼다. `PictureSurface`는 UIKit 수명주기라 건드릴 때 실기기 영상 반복 재생을 같이 본다.
 
 **마켓 서버·앱 (설계: [community.md](community.md))**
-- [ ] **배포 대기**(2026-12-04 리뷰 수정, 커밋만 함): 사진 백업 복구 cron(`syncPhotoBackup`). 대표 요청이 있으면 `cd server && npx wrangler deploy`(스키마 변경 없음).
 - [ ] (리뷰에서 남김, 2026-12-04) 쓰이지 않는 인덱스 `filters_popular`(인기순이 `filters_score`로 바뀜)는 쓰기마다 갱신만 된다. 다음 마이그레이션 때 `DROP INDEX filters_popular`를 넣는다.
 - [ ] 오류 알림 모니터는 만들었지만(2026-12-04), 실제 오류로 메일이 오는지는 아직 보지 않았다. 처음 오류가 나면 support@bokkiyaw.com에 메일이 왔는지 확인한다.
 - [ ] **App Attest 켜기**(서버는 2026-11-25 배포, `ATTEST_REQUIRED=0`. 앱은 아직 출시 전. [community.md](community.md) "App Attest"): 순서대로 한다.

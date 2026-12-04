@@ -23,7 +23,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 
 ## 지금 상태 (2026-12-04)
 
-**2026-12-04 리뷰**: 오늘 서버 변경을 리뷰하고 고쳤다: 백업 쓰기·지우기 실패를 cron이 고치는 `syncPhotoBackup`(커밋만, 배포 안 함). 서버 83 통과.
+**2026-12-04 리뷰**: 오늘 서버 변경을 리뷰하고 고쳤다: 백업 쓰기·지우기 실패를 cron이 고치는 `syncPhotoBackup`(cdfd4d2). 서버 83 통과. 서버 be1b3f61-8e6b-4ac3-a590-0d10dd850460 배포(2026-12-04, 공개 목록 200).
 
 **2026-12-04 심사**: 1.0.3(35) 심사 제출(WAITING_FOR_REVIEW, reviewSubmission 40a13bec, 승인 뒤 자동 출시). 출시되면 카카오톡 OPEN IN APP 버튼을 실제 사이트에 올릴지 대표에게 묻는다.
 
