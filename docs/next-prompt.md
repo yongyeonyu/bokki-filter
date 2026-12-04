@@ -23,7 +23,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘. �
 
 ## 지금 상태 (2026-12-04)
 
-**2026-12-04 서버**: 인기순 점수 저장(52ef09c). 원격 D1에 마이그레이션 0007 적용, 서버 a6da2dfc-1630-4b97-806f-ee48c1ed54bb 배포(cron `*/15 * * * *`, 06:30 UTC 첫 실행에서 지난 한도 행 10→0 확인), 공개 목록 popular·new 200. 이어서 Workers Logs(호출 기록 끔)와 500·cron 실패의 오류 줄: 서버 b2fc072f-550f-4e1e-9f55-bbd786183bdb. Cloudflare 모니터 "Filter Market server error"(Workers Logs level=error, 1분, support@bokkiyaw.com).
+**2026-12-04 서버**: 인기순 점수 저장(52ef09c). 원격 D1에 마이그레이션 0007 적용, 서버 a6da2dfc-1630-4b97-806f-ee48c1ed54bb 배포(cron `*/15 * * * *`, 06:30 UTC 첫 실행에서 지난 한도 행 10→0 확인), 공개 목록 popular·new 200. 이어서 Workers Logs(호출 기록 끔)와 500·cron 실패의 오류 줄: 서버 b2fc072f-550f-4e1e-9f55-bbd786183bdb. Cloudflare 모니터 "Filter Market server error"(Workers Logs level=error, 1분, support@bokkiyaw.com). 사진 백업: R2 `bokki-market-photos-backup-wnam`(WNAM)에 같이 쓰고 지움, 기존 7개 복사, 서버 d25dfe93-88c9-4192-b756-5f226edfefaa.
 
 **2026-12-04**: TestFlight 1.0.3(35)(3fcf817, VALID, 내부 그룹, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261203T163713Z/verification.json`): 앱 전용 주소 `bokkifilter://f/<id>`. 카카오톡 버튼은 시험 주소(kakao-test.bokkiyaw.pages.dev, 사이트 브랜치 `filter/kakao-open` 8bb5fef, 푸시 안 함)에만 있다. 심사 제출은 안 함.
 

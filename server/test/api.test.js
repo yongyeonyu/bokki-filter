@@ -846,3 +846,39 @@ test("an App Store that can't be reached is a busy answer, not a server error", 
   assert.deepEqual(await checkTransaction(config, "42", async () => { throw new TypeError("fetch failed"); }), { ok: false, reason: "network" });
   assert.deepEqual(await checkTransaction(config, "42", async () => new Response("not json", { status: 200 })), { ok: false, reason: "network" });
 });
+
+test("every photo has a copy in the backup bucket, deleted with it, and served from it when the main bucket lost it", async () => {
+  const a = await newAccount();
+  await staff(a.id);
+  const shared = await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ cityId: DAEGU }) });
+  assert.equal(shared.status, 201, JSON.stringify(shared.data));
+  const f = shared.data;
+  for (const which of ["after", "before"]) {
+    assert.deepEqual(await bytesOf(await env.PHOTOS_BACKUP.get(`photos/${f.id}/${which}.jpg`)), await bytesOf(await env.PHOTOS.get(`photos/${f.id}/${which}.jpg`)));
+  }
+  // The main bucket lost the photo: the backup's copy is served.
+  await env.PHOTOS.delete(`photos/${f.id}/after.jpg`);
+  const served = await mf.fetch(`/v1/filters/${f.id}/photo/after`);
+  assert.equal(served.status, 200);
+  assert.deepEqual(new Uint8Array(await served.arrayBuffer()), jpeg());
+  // A profile photo too; and removing it removes the copy.
+  assert.equal((await call("PUT", "/v1/me/avatar", { token: a.token, raw: jpeg(512, 512) })).status, 200);
+  assert.notEqual(await env.PHOTOS_BACKUP.get(`avatars/${a.id}.bin`), null);
+  assert.equal((await call("DELETE", "/v1/me/avatar", { token: a.token })).status, 200);
+  assert.equal(await env.PHOTOS_BACKUP.get(`avatars/${a.id}.bin`), null);
+  // Deleting the look deletes both copies: the backup never keeps what a person removed.
+  assert.equal((await call("DELETE", `/v1/filters/${f.id}`, { token: a.token })).status, 200);
+  for (const which of ["after", "before"]) assert.equal(await env.PHOTOS_BACKUP.get(`photos/${f.id}/${which}.jpg`), null);
+});
+
+test("deleting the account deletes the backup's copies too", async () => {
+  const a = await newAccount();
+  await staff(a.id);
+  const shared = await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ cityId: DAEGU }) });
+  assert.equal(shared.status, 201, JSON.stringify(shared.data));
+  const f = shared.data;
+  assert.equal((await call("PUT", "/v1/me/avatar", { token: a.token, raw: jpeg(512, 512) })).status, 200);
+  assert.equal((await call("DELETE", "/v1/me", { token: a.token })).status, 200);
+  assert.equal(await env.PHOTOS_BACKUP.get(`photos/${f.id}/after.jpg`), null);
+  assert.equal(await env.PHOTOS_BACKUP.get(`avatars/${a.id}.bin`), null);
+});

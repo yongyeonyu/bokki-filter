@@ -1333,9 +1333,41 @@ function routeOf(request) {
   try { return new URL(request.url).pathname; } catch { return "?"; }
 }
 
+/** The photo store with its backup (2026-12-04, 대표): every photo written to `PHOTOS` is written to `PHOTOS_BACKUP` too, and
+ *  every delete deletes both, so the backup never keeps a photo a person removed (privacy policy unchanged). It guards
+ *  against a bucket or object lost by mistake, not against a wrong delete in this code. A photo missing from `PHOTOS` is
+ *  read from the backup, and logged as an error so the dashboard's alert says the main bucket lost something. A backup
+ *  write or delete that fails does not fail the request: it is logged as an error for the same alert. Without the
+ *  binding (tests, local runs) the store is `PHOTOS` alone. */
+export function withPhotoBackup(env) {
+  const main = env.PHOTOS, copy = env.PHOTOS_BACKUP;
+  if (!main || !copy) return env;
+  // The key's first part only (photos, avatars): no look or account id in the log.
+  const logged = (what, key) => (e) => { console.error(`photo backup ${what} failed (${String(key).split("/")[0]}): ${e?.message ?? e}`); };
+  const photos = {
+    async get(key, options) {
+      const object = await main.get(key, options);
+      if (object) return object;
+      const saved = await copy.get(key, options).catch(logged("read", key));
+      if (saved) console.error(`photo read from backup (${key.split("/")[0]}): missing from the main bucket`);
+      return saved ?? null;
+    },
+    async put(key, value, options) {
+      const stored = await main.put(key, value, options);
+      await copy.put(key, value, options).catch(logged("write", key));
+      return stored;
+    },
+    async delete(keys) {
+      await main.delete(keys);
+      await copy.delete(keys).catch(logged("delete", [keys].flat()[0]));
+    },
+  };
+  return { ...env, PHOTOS: photos };
+}
+
 export default {
   async fetch(request, env, ctx) {
-    return forSite(request, await answer(request, env, ctx));
+    return forSite(request, await answer(request, withPhotoBackup(env), ctx));
   },
   async scheduled(event, env, ctx) {
     // Logged as an error, so the dashboard's error alert sees a cron that failed.

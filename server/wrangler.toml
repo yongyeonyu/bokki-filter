@@ -39,6 +39,11 @@ migrations_dir = "migrations"
 binding = "PHOTOS"
 bucket_name = "bokki-market-photos"
 
+# 2026-12-04 (대표): a copy of every photo in another region (WNAM; the main bucket is APAC), written and deleted together with PHOTOS (src/index.js withPhotoBackup).
+[[r2_buckets]]
+binding = "PHOTOS_BACKUP"
+bucket_name = "bokki-market-photos-backup-wnam"
+
 [vars]
 BUNDLE_ID = "com.bokki.filter"
 UNLOCK_PRODUCT_ID = "com.bokki.filter.unlock"
