@@ -132,7 +132,6 @@ async function underLimit(env, key, limit) {
   const row = await env.DB.prepare(
     "INSERT INTO limits (key, count, expires_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = count + 1 RETURNING count",
   ).bind(full, (day + 1) * 86400).first();
-  if (Math.random() < 0.02) await env.DB.prepare("DELETE FROM limits WHERE expires_at < ?").bind(t).run();
   return row.count <= limit;
 }
 
@@ -430,15 +429,16 @@ async function deleteMe(request, env) {
       `UPDATE points SET ref = 'deleted-' || lower(hex(randomblob(8))) || substr(ref, 25)
        WHERE account_id != ?1 AND kind IN ('purchase', 'sale') AND substr(ref, 1, 24) IN (SELECT id FROM filters WHERE account_id = ?1)`,
     ).bind(a.id),
-    // Other people's filters this account liked, used or reported lose those counts: counted in the batch without its rows,
-    // so a like still on its way when the account goes is not left in a count.
+    // Other people's filters this account liked, used or reported lose those counts and their score: counted in the batch
+    // without its rows, so a like still on its way when the account goes is not left in a count.
     env.DB.prepare(
       `UPDATE filters SET likes = (SELECT COUNT(*) FROM likes WHERE filter_id = filters.id AND account_id != ?1),
                           uses = (SELECT COUNT(*) FROM uses WHERE filter_id = filters.id AND account_id != ?1),
-                          reports = (SELECT COUNT(*) FROM reports WHERE filter_id = filters.id AND account_id != ?1)
+                          reports = (SELECT COUNT(*) FROM reports WHERE filter_id = filters.id AND account_id != ?1),
+                          score = ${scoreSQL("?2", "?1")}
        WHERE id IN (SELECT filter_id FROM likes WHERE account_id = ?1 UNION SELECT filter_id FROM uses WHERE account_id = ?1
                     UNION SELECT filter_id FROM reports WHERE account_id = ?1)`,
-    ).bind(a.id),
+    ).bind(a.id, now() - RULES.recentWindow),
     ...["likes", "uses", "reports"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE account_id = ?1 OR filter_id IN (SELECT id FROM filters WHERE account_id = ?1)`).bind(a.id)),
     // A request still open ends with the account; one the admin approved or shipped stays, without the nickname.
     env.DB.prepare("DELETE FROM registrations WHERE account_id = ? AND status NOT IN ('approved', 'shipped')").bind(a.id),
@@ -488,13 +488,33 @@ function displayName(f, creator) {
   return `${creator.nickname} · ${f.official_name ?? f.city}`;
 }
 
-/** Counts of a filter, made again from the rows that hold them (after an account's likes, uses and reports are gone). */
+/** SQL for a filter's popular score (`filters.id`), from its rows: likes and gets so far, and those since `since` (a bind,
+ *  the start of the recent week) `RULES.recentWeight` times over, so a new look can climb past an old one. `except` (a bind)
+ *  leaves out an account whose rows are on their way out. Kept in `filters.score` (migration 0007). */
+function scoreSQL(since, except = null) {
+  const not = except ? ` AND account_id != ${except}` : "";
+  const n = (table, extra = "") => `(SELECT COUNT(*) FROM ${table} WHERE filter_id = filters.id${extra}${not})`;
+  const recent = ` AND created_at >= ${since}`;
+  return `${n("likes")} + ${n("uses")} + ${RULES.recentWeight} * (${n("likes", recent)} + ${n("uses", recent)})`;
+}
+
+/** Counts and score of a filter, made again from the rows that hold them (after an account's likes, uses and reports are gone). */
 function recount(env, filterId) {
   return env.DB.prepare(
     `UPDATE filters SET likes = (SELECT COUNT(*) FROM likes WHERE filter_id = filters.id),
                         uses = (SELECT COUNT(*) FROM uses WHERE filter_id = filters.id),
-                        reports = (SELECT COUNT(*) FROM reports WHERE filter_id = filters.id) WHERE id = ?`,
-  ).bind(filterId);
+                        reports = (SELECT COUNT(*) FROM reports WHERE filter_id = filters.id),
+                        score = ${scoreSQL("?2")} WHERE id = ?1`,
+  ).bind(filterId, now() - RULES.recentWindow);
+}
+
+/** The cron's work (wrangler.toml, every 15 minutes): a score with likes or gets from the recent week is worked out again, so
+ *  the ones whose week has passed come down; a score that is just the counts has nothing left to lose and is not read. Also
+ *  drops the day counters that have run out. */
+export async function rescore(env) {
+  const t = now();
+  await env.DB.prepare(`UPDATE filters SET score = ${scoreSQL("?1")} WHERE score != likes + uses`).bind(t - RULES.recentWindow).run();
+  await env.DB.prepare("DELETE FROM limits WHERE expires_at < ?").bind(t).run();
 }
 
 const creatorOf = (f) => ({
@@ -537,18 +557,12 @@ function summary(f, creator) {
 async function listFilters(request, env, url) {
   const sort = url.searchParams.get("sort") === "new" ? "new" : "popular";
   const offset = Math.min(Math.max(parseInt(url.searchParams.get("cursor") ?? "0", 10) || 0, 0), 2000);
-  const t = now();
   const token = bearer(request);
   const viewer = /^[0-9a-f]{64}$/.test(token)
     ? await env.DB.prepare("SELECT id FROM accounts WHERE token_hash = ?").bind(await sha256(token)).first()
     : null;
-  // Popular: everything so far, and the last week three times over, so a new look can climb past an old one.
-  const recent = t - RULES.recentWindow;
-  const order = sort === "new"
-    ? "f.created_at DESC, f.id"
-    : `(f.likes + f.uses + ? * ((SELECT COUNT(*) FROM likes l WHERE l.filter_id = f.id AND l.created_at >= ?)
-         + (SELECT COUNT(*) FROM uses u WHERE u.filter_id = f.id AND u.created_at >= ?))) DESC, f.created_at DESC, f.id`;
-  const binds = sort === "new" ? [] : [RULES.recentWeight, recent, recent];
+  // Popular: the kept score (`scoreSQL`): everything so far, and the last week three times over.
+  const order = sort === "new" ? "f.created_at DESC, f.id" : "f.score DESC, f.created_at DESC, f.id";
   // A person's blocks hold on every list, whatever nickname the blocked account takes; a look they reported stays gone for
   // them, as it went from their screen when they reported it.
   const blocked = viewer
@@ -557,7 +571,7 @@ async function listFilters(request, env, url) {
   const rows = await env.DB.prepare(
     `SELECT f.*, a.nickname, a.country AS creator_country, a.staff AS creator_staff, a.avatar_version AS creator_avatar, a.avatar_hidden AS creator_avatar_hidden FROM filters f JOIN accounts a ON a.id = f.account_id
      WHERE f.hidden = 0 AND a.banned = 0 ${blocked} ORDER BY ${order} LIMIT ? OFFSET ?`,
-  ).bind(...(viewer ? [viewer.id, viewer.id] : []), ...binds, RULES.pageSize + 1, offset).all();
+  ).bind(...(viewer ? [viewer.id, viewer.id] : []), RULES.pageSize + 1, offset).all();
   const page = rows.results.slice(0, RULES.pageSize);
   let liked = new Set();
   if (page.length && viewer) {
@@ -1322,6 +1336,9 @@ function routeOf(request) {
 export default {
   async fetch(request, env, ctx) {
     return forSite(request, await answer(request, env, ctx));
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(rescore(env));
   },
 };
 

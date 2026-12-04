@@ -9,6 +9,10 @@ preview_urls = false
 # The app talks to this address (a subdomain of bokkiyaw.com, which is on this Cloudflare account).
 routes = [{ pattern = "market.bokkiyaw.com", custom_domain = true }]
 
+# Every 15 minutes: popular scores whose recent week has passed come down, run-out day counters go (src/index.js rescore).
+[triggers]
+crons = ["*/15 * * * *"]
+
 [[rules]]
 type = "Text"
 globs = ["**/*.html"]

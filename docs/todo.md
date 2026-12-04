@@ -1,4 +1,4 @@
-# 액션 아이템과 검증 (2026-12-03 기준)
+# 액션 아이템과 검증 (2026-12-04 기준)
 
 > 이 저장소의 남은 일(액션 아이템)은 이 파일 하나에만 적는다: 대표가 할 일·결정, 코드, BOKKI CAM에 넘길 것, 실기기 검증, 테스트 현황. 다른 문서(next-prompt, release, architecture, community, idea)에는 할 일 목록을 두지 않고 여기로 링크한다. 끝낸 것은 지운다(기록은 git log). 실기기에서 확인한 항목은 결과(날짜·기기·빌드)를 커밋 메시지나 next-prompt에 남기고 여기서 지운다. 설계는 [architecture.md](architecture.md), 출시 절차는 [release.md](release.md), 다음 버전 아이디어는 [idea.md](idea.md). 엔진·카메라 앱의 남은 일은 BOKKI CAM 저장소의 `test.md`에만 있다.
 >
@@ -23,6 +23,7 @@
 - [ ] 앱 대상에 `SWIFT_STRICT_CONCURRENCY: complete`를 켰다(경고만). 메인 액터 static·테스트용 static은 고쳤고, `PictureSurface`의 `loop`·`firstFrame`은 `nonisolated(unsafe)`로 고쳤다(경고 없음, 실기기 영상 반복 재생은 아직 안 봄). `LightPanel`의 슬라이더 `set`과 `VideoFilter.export`의 `sending` 클로저도 고쳤다. `FilterBench`(디버그 전용)도 고쳤다. 앱 쪽에 남은 경고는 `VideoFilter.previewComposition`의 `AVMutableVideoComposition`(iOS 26 지원 중단) 하나다: 새 `AVVideoComposition(applyingFiltersTo:)`는 만든 뒤 `renderSize`·색 태그를 바꿀 수 없어(`Configuration`에서 합성을 되돌려 받는 길이 없음) 작은 미리보기 크기와 HDR 태그를 못 준다. 맞는 대체가 생기면 바꾼다. `PictureSurface`는 UIKit 수명주기라 건드릴 때 실기기 영상 반복 재생을 같이 본다.
 
 **마켓 서버·앱 (설계: [community.md](community.md))**
+- [ ] **인기순 점수 저장 배포**(2026-12-04, 코드·테스트만, 커밋·배포 안 함): 대표 요청이 있으면 `npx wrangler d1 migrations apply bokki-market --remote`(0007) 뒤 `npx wrangler deploy`. 배포 뒤 공개 목록 200, Cloudflare 대시보드에서 cron(15분) 실행 기록을 본다. 다음 서버 개선 후보(대표 결정 전): `[observability]` 로그·오류 알림, R2 사진 백업.
 - [ ] **App Attest 켜기**(서버는 2026-11-25 배포, `ATTEST_REQUIRED=0`. 앱은 아직 출시 전. [community.md](community.md) "App Attest"): 순서대로 한다.
   - App ID `com.bokki.filter`의 App Attest는 2026-11-26에 켰다(대표 승인, 포털에서; API 조회로 확인). 예전 App Store 프로파일은 INVALID가 됐다. 1.0.1(22) 업로드 때 같은 이름 때문에 새 프로파일을 만들지 못해, 새 프로파일 이름에 날짜를 붙이게 고쳤다(`asc.py`). 예전 INVALID 프로파일은 지우지 않고 남겨 두었다.
   - 새 버전 출시 → 관리 페이지의 증명 비율 확인 → 대표 결정으로 `ATTEST_REQUIRED=1`(대표 2026-12-02: 비율을 보고 정한다).
@@ -66,7 +67,7 @@
 - 실기기 단위(아이폰 11 Pro iOS 27.2.1, 디버그, 2026-12-01, device-debug 브랜치): Market·Profile·ToneBatch·StoreKit·Cutout·SplitCompare 75개 중 74 통과·1 실패 → 영상 게인 시험을 고친 뒤 그 시험 통과. 11-28에 실패하던 마켓 2개·StoreKit은 통과. 영상 게인 실패 원인: 평평한 회색 시험 영상은 원본 비트레이트가 수 kbps이고 "Same as source"가 그 값을 지켜, 기기 하드웨어 인코더가 첫 프레임을 거칠게 만든다(원본 100 → 첫 프레임 118, 뒤 123). 게인은 고정이었다. 시험은 `.high` 크기로 본다. 측정(`-BokkiBench brush,memory`): 누끼 붓 한 움직임 메인 12.1ms(빨간 면 2.1·흐린 면 4.4·이음 띠 5.4) → 획 중 흐린 면·띠를 빼 2.3ms. 48MP ProRAW(6048×8064) + 누끼(바깥 다른 룩): 현상 최고 821MB, 한 장 저장 최고 1,436MB·24초, 같은 것 50장 배치 50/50 성공·최고 1,450MB(늘지 않음)·1,229초·끝 214MB·발열 serious. 12MP RAW는 한 장 754MB, 50장 739MB·128초.
 - 마켓 E2E는 `Scripts/market_e2e.sh`로 따로 1개 통과(2026-11-25).
 - UI(XCTest, 2026-12-02, 6377632 = 하위 브랜치 모두 합친 main): 61개 중 51 통과·0 실패·10 건너뜀(스토어 캡처 등). 약 24분. 그 앞 2026-12-01 c299f5b: 49개 중 39 통과·0 실패.
-- 서버(`cd server && npm test`, 2026-12-02, market 브랜치 합친 뒤): 79 통과·0 실패. 그 앞 2026-11-30 fb9f359: 76 통과·0 실패·1 todo(DER 태그). 속성 테스트(`test/property.test.js`)는 D1 문장 하나씩 섞어 경쟁을 만들고, 실패하면 `PROPERTY_SEED`·`PROPERTY_CASE`를 낸다(약 11초). 6df32398로 배포함.
+- 서버(`cd server && npm test`, 2026-12-04, 인기순 점수 저장): 80 통과·0 실패. 그 앞 2026-12-02, market 브랜치 합친 뒤: 79 통과·0 실패. 그 앞 2026-11-30 fb9f359: 76 통과·0 실패·1 todo(DER 태그). 속성 테스트(`test/property.test.js`)는 D1 문장 하나씩 섞어 경쟁을 만들고, 실패하면 `PROPERTY_SEED`·`PROPERTY_CASE`를 낸다(약 11초). 6df32398로 배포함.
 - 실행 방법과 함정은 [AGENTS.md](../AGENTS.md)의 "명령어"와 "알려진 함정"에 있다.
 
 ### 5.2 실기기 검증 (TestFlight 최신 빌드, 공용 아이폰 11 Pro는 기기 잠금을 잡고 쓴다)

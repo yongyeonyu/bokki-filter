@@ -24,7 +24,7 @@ registerHooks({
     return next(url, context);
   },
 });
-const { default: worker, RULES } = await import("../src/index.js");
+const { default: worker, RULES, rescore } = await import("../src/index.js");
 const { nicknameProblem, registrationProblem, tidied, isClean } = await import("../src/names.js");
 const { cleanRecipe, isIdentity } = await import("../src/recipe.js");
 const { signedText } = await import("../src/attest.js");
@@ -650,6 +650,11 @@ function compareWithModel(world, model) {
     const likes = [...model.likes].filter((k) => k.startsWith(`${f.id}|`)).length;
     const uses = [...model.uses].filter((k) => k.startsWith(`${f.id}|`)).length;
     assert.deepEqual({ ...row }, { likes, uses, hidden: f.hidden }, `filter ${f.id.slice(0, 6)}`);
+    // The popular score is never stale: a like, a get, their undoing or an account going sets it at once, and the cron
+    // (run below whenever the clock moves) brings down the ones whose week has passed.
+    const recent = world.one(`SELECT (SELECT COUNT(*) FROM likes WHERE filter_id = ?1 AND created_at >= ?2)
+      + (SELECT COUNT(*) FROM uses WHERE filter_id = ?1 AND created_at >= ?2) AS n`, f.id, clock.t - RULES.recentWindow).n;
+    assert.equal(world.one("SELECT score FROM filters WHERE id = ?", f.id).score, likes + uses + RULES.recentWeight * recent, `score of ${f.id.slice(0, 6)}`);
   }
   for (const r of model.regs.values()) {
     assert.equal(world.one("SELECT status FROM registrations WHERE id = ?", r.id)?.status, r.status, `request ${r.id.slice(0, 6)}`);
@@ -663,11 +668,15 @@ test("model: points, likes, Gets, reports, requests and blocks follow the rules 
   await forAll("model", 30, async (rng, steps) => {
     const world = new World(), model = new Model();
     await startWorld(rng, model, world);
+    await rescore(world.env);
     for (let s = 0; s < 45; s++) {
       const op = randomOp(rng, model);
       if (op.kind !== "time" && op.kind !== "give" && op.kind !== "share" && op.filter === undefined && ["like", "use", "report", "deleteFilter", "moderate"].includes(op.kind)) continue;
       steps.push(describe(op));
-      if (localStep(world, model, op)) continue;
+      if (localStep(world, model, op)) {
+        if (op.kind === "time") await rescore(world.env);   // the cron, every 15 minutes in the deployed Worker
+        continue;
+      }
       const want = model.expect(op);
       const got = await perform(world, model, op);
       const status = typeof want === "number" ? want : want.status;
@@ -883,7 +892,7 @@ test("lists: pages never repeat or skip, keep their order, and leave out hidden,
           if (table === "likes") likes++; else uses++;
         }
       }
-      world.exec("UPDATE filters SET likes = ?, uses = ? WHERE id = ?", likes, uses, id);
+      world.exec("UPDATE filters SET likes = ?, uses = ? WHERE id = ?", likes, uses, id);   // the score: the cron, below
       filters.push({ id, maker, created, score: likes + uses + RULES.recentWeight * recent, hidden: world.one("SELECT hidden FROM filters WHERE id = ?", id).hidden });
     }
     const blocked = new Set(), reported = new Set();
@@ -891,6 +900,7 @@ test("lists: pages never repeat or skip, keep their order, and leave out hidden,
       for (const m of makers) if (rng.chance(0.2)) { blocked.add(m.id); world.exec("INSERT INTO blocks (account_id, blocked_id, created_at) VALUES (?, ?, 0)", viewer.id, m.id); }
       for (const f of filters) if (rng.chance(0.1)) { reported.add(f.id); world.exec("INSERT INTO reports (filter_id, account_id, reason, created_at) VALUES (?, ?, 'spam', 0)", f.id, viewer.id); world.exec("UPDATE filters SET reports = reports + 1 WHERE id = ?", f.id); }
     }
+    await rescore(world.env);
     steps.push(`${filters.length} looks, ${makers.length} makers, viewer ${!!viewer}, ${blocked.size} blocked, ${reported.size} reported`);
     const visible = (view) => filters.filter((f) => f.hidden === 0 && !f.maker.banned && !(view && (blocked.has(f.maker.id) || reported.has(f.id))));
     const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -955,6 +965,39 @@ function assertion({ key, token, method, path, body = "", time, counter, app = A
   }
   return encode({ signature, authenticatorData: authData });
 }
+
+test("popular: a look's week of likes lifts it at once, and the cron takes the lift away once that week has passed", async () => {
+  const world = new World();
+  const t = clock.t;
+  const maker = "c".repeat(24), fans = Array.from({ length: 6 }, (_, i) => `fan${i}`.padEnd(24, "0"));
+  for (const id of [maker, ...fans]) {
+    world.exec("INSERT INTO accounts (id, token_hash, nickname, nickname_key, country, created_at, terms_at) VALUES (?, ?, ?, ?, 'KR', 0, 0)",
+      id, `h${id}`, `N${id}`, `n${id}`);
+  }
+  const old = "a".repeat(24), fresh = "b".repeat(24);
+  for (const [id, city, created] of [[old, 1, t - 40 * 86400], [fresh, 2, t - 86400]]) {
+    world.exec("INSERT INTO filters (id, account_id, city_id, city, country, recipe, created_at) VALUES (?, ?, ?, 'X', 'KR', '{}', ?)", id, maker, city, created);
+  }
+  // The old look: four likes a month ago. The fresh one: two likes today, so 2 + 3 × 2 = 8 beats 4.
+  fans.slice(0, 4).forEach((fan) => world.exec("INSERT INTO likes (filter_id, account_id, created_at) VALUES (?, ?, ?)", old, fan, t - 30 * 86400));
+  fans.slice(4).forEach((fan) => world.exec("INSERT INTO likes (filter_id, account_id, created_at) VALUES (?, ?, ?)", fresh, fan, t));
+  world.exec("UPDATE filters SET likes = (SELECT COUNT(*) FROM likes WHERE filter_id = filters.id)");
+  await rescore(world.env);
+  const score = (id) => world.one("SELECT score FROM filters WHERE id = ?", id).score;
+  assert.deepEqual([score(old), score(fresh)], [4, 8]);
+  assert.deepEqual(await walk(world, "popular"), [fresh, old]);
+  // Eight days on, the fresh look's week has passed: until the cron runs the list may lag, after it the old look leads.
+  clock.t += 8 * 86400;
+  try {
+    await rescore(world.env);
+    assert.deepEqual([score(old), score(fresh)], [4, 2]);
+    assert.deepEqual(await walk(world, "popular"), [old, fresh]);
+    // A score that is only its counts is left alone (the cron reads just the looks it can still bring down).
+    assert.equal(world.one("SELECT COUNT(*) AS n FROM filters WHERE score != likes + uses").n, 0);
+  } finally {
+    clock.t = t;
+  }
+});
 
 test("signatures: only an untouched assertion for this account, request and body, within five minutes, with a new counter, is proven", async () => {
   await forAll("signatures", 30, async (rng, steps) => {

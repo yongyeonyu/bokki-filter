@@ -461,13 +461,15 @@ test("you cannot like your own look, and a new look can climb past an old one", 
   const fresh = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: 1835553, recipe: { warmth: 0.07 } }) })).data;
   assert.equal((await call("PUT", `/v1/filters/${old.id}/like`, { token: maker.token })).status, 403);
   // The old one has more in all, but long ago; the fresh one has fewer, all this week.
-  await db.prepare("UPDATE filters SET likes = 6 WHERE id = ?").bind(old.id).run();
+  await db.prepare("UPDATE filters SET likes = 6, score = 6 WHERE id = ?").bind(old.id).run();
   const longAgo = Math.floor(Date.now() / 1000) - 30 * 86400;
   for (let i = 0; i < 6; i++) await db.prepare("INSERT INTO likes (filter_id, account_id, created_at) VALUES (?, ?, ?)").bind(old.id, `old${i}`, longAgo).run().catch(() => {});
   const fans = [];
   for (let i = 0; i < 3; i++) { const a = await newAccount(); fans.push(a); await call("PUT", `/v1/filters/${fresh.id}/like`, { token: a.token }); }
   const order = (await call("GET", "/v1/filters?sort=popular")).data.filters.map((x) => x.id);
   assert.ok(order.indexOf(fresh.id) < order.indexOf(old.id), "3 this week beat 6 long ago");
+  // The like set the fresh look's kept score at once: 3 so far and the same 3 this week, three times over.
+  assert.equal((await db.prepare("SELECT score FROM filters WHERE id = ?").bind(fresh.id).first()).score, 3 + 3 * 3);
 });
 
 test("an approved request outlives the filter and the account; a filter's detail says what needs a fast phone", async () => {
