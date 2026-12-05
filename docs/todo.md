@@ -1,4 +1,4 @@
-# 액션 아이템과 검증 (2026-12-05 기준)
+# 액션 아이템과 검증 (2026-12-06 기준)
 
 > 이 저장소의 남은 일(액션 아이템)은 이 파일 하나에만 적는다: 대표가 할 일·결정, 코드, BOKKI CAM에 넘길 것, 실기기 검증, 테스트 현황. 다른 문서(next-prompt, release, architecture, community, idea)에는 할 일 목록을 두지 않고 여기로 링크한다. 끝낸 것은 지운다(기록은 git log). 실기기에서 확인한 항목은 결과(날짜·기기·빌드)를 커밋 메시지나 next-prompt에 남기고 여기서 지운다. 설계는 [architecture.md](architecture.md), 출시 절차는 [release.md](release.md), 다음 버전 아이디어는 [idea.md](idea.md). 엔진·카메라 앱의 남은 일은 BOKKI CAM 저장소의 `test.md`에만 있다.
 >
@@ -30,23 +30,21 @@
 - [ ] **올리기 전 기기 내 민감 사진 검사**(`SensitivePhotoCheck`): 1.0.3(34) 서명에 권한이 들어간 것을 확인했다(2026-12-03). 남은 것: 실기기(35)에서 설정의 "민감한 콘텐츠 경고"를 켠 채 보통 사진이 그대로 올라가는지 본다.
 - [ ] **필터 링크, 카카오톡**: 실기기 확인(2026-12-04, 아이폰 18 Pro Max, 맥에서 설치한 1.0.3(34)): Share Link로 링크가 보내지고, 메모 앱에서 누르면 앱이 열린다. 카카오톡에서 누르면 홈페이지 카드(`/f/<id>`)가 열린다(카카오톡이 자기 안에서 여는 것으로 추정). 카드의 GET BOKKI FILTER는 App Store로만 간다. 시험(2026-12-04): `kakaotalk://web/openExternal` 버튼은 앱을 열지 못했다고 보고됐다(버튼을 실제로 눌렀는지는 확인하지 않음). 앱 전용 주소 `bokkifilter://f/<id>` 버튼(사이트 브랜치 `filter/kakao-open` 8bb5fef, 푸시 안 함, kakao-test.bokkiyaw.pages.dev)은 카카오톡에서 누르면 앱이 열린다(아이폰 18 Pro Max, 맥에서 설치한 커밋 전 1.0.3(34)). 앱 변경은 TestFlight 1.0.3(35)에 들어갔다. 남은 것: TestFlight 35에서 카카오톡 버튼을 다시 보고, 1.0.3이 출시된 뒤 대표 승인을 받아 실제 사이트에 버튼을 올린다(예전 앱은 이 주소를 모른다).
 - [ ] **User filters 운영**([community.md](community.md) "정식 등록 요청"): Access 서비스 토큰 `bokki-filter-community-pull`(1년, 2027-12 초 만료)과 관리자 주소의 Service Auth 정책을 만들었고 `/v1/admin/approved`가 200인 것을 확인했다(2026-12-03, 승인된 룩 0개). 남은 것: 승인된 룩이 생기면 `community_pull.py`로 넣고, 만료 전에 토큰을 바꾼다.
-- [ ] (선택) 엔진의 `CameraLUTFinish.setUserFinish(_:forIdentifier:)`를 쓰면 `FilterEngine.graded`·`VideoFilter.grader`에서 `UserFinish.apply`를 두 번 부르는 것을 뺄 수 있다.
   - 얼굴 빛과, 영상에서 사진 전용 스타일을 빼는 처리는 앱에 남는다.
   - 실기기에서 화질·속도를 확인한 뒤에 한다.
 
 **앱**
 - [ ] 워터마크가 HDR 게인맵에는 찍히지 않는다(SDR 표시 기준). 실기기의 HDR 사진으로 보고 정한다.
-- [ ] 기준 컷 차트: 반사광 때문에 맞춤이 나쁘면 거절만 한다. 이상치를 빼고 다시 맞추지는 않는다.
 
 **테스트·디버그**
-- [ ] **부하가 높을 때 나온 실패 둘(2026-12-03, 기록 `/Volumes/BOKKIFilterWork/tmp/flaky-1203`)**: (1) `testEachLayerTakesItsOwnLookAndEffectsInTheLightPanel`: 첫 화면에서 2분 동안 썸네일이 하나도 안 그려지고 사진이 안 열렸다(15번 중 1번; 부하가 낮을 때 25번은 모두 통과). 작업이 막힌 것인지 멈춘 순간의 스택을 못 잡아 모른다. (2) `StoreKitTests`: 30번 반복에서 `startTrial()` 직후 access가 notStarted로 남은 것이 1번(구매 직후 `currentEntitlements`가 늦는 것으로 추정, 구매 코드라 고치기 전에 대표에게 묻는다), Ask to Buy가 바로 구매된 것이 2번(테스트 설정이 늦게 적용된 것으로 추정).
+- [ ] **부하가 높을 때 나온 실패 둘(2026-12-03, 기록 `/Volumes/BOKKIFilterWork/tmp/flaky-1203`)**: (1) `testEachLayerTakesItsOwnLookAndEffectsInTheLightPanel`: 첫 화면에서 2분 동안 썸네일이 하나도 안 그려지고 사진이 안 열렸다(15번 중 1번; 부하가 낮을 때 25번은 모두 통과). 작업이 막힌 것인지 멈춘 순간의 스택을 못 잡아 모른다. (2) `StoreKitTests`: 30번 반복에서 `startTrial()` 직후 access가 notStarted로 남은 것이 1번(구매 직후 `currentEntitlements`가 늦는 것으로 추정. 2026-12-05 대표 승인으로 확인된 거래를 바로 세도록 고침(`Store.Entitlements.merging`): 또 나오면 다른 원인), Ask to Buy가 바로 구매된 것이 2번(테스트 설정이 늦게 적용된 것으로 추정).
 - [ ] 실기기에서 실패하는 시험(2026-11-28, 아이폰 11 Pro). 앱 결함으로 확인한 것은 없다.
   - `aMovieGetsOneFixedGainForAllItsFrames`: 프레임 밝기 비 1.18·1.23·1.23(허용 차 0.03). 원인은 확인하지 않았다.
   - `anAccountIsMadeOnceAndItsTokenGoesOnlyInTheHeader`: 요청이 2개(기본 증명기가 실기기에서 App Attest를 시도하는 것으로 보임). `theProfileChecksTheNicknameAndWaitsForTheAccount`: 폰에 남은 마켓 계정 때문으로 보임.
   - `StoreKitTests`: 기기 스토어 지역의 가격, 체험 시작에서 멈춤(확인 창으로 추정).
 - [ ] `StoreKitTests`가 다른 묶음과 함께 돌 때 가끔 실패한다. `askToBuyIsPendingNotAFailure`는 2026-11-25 수정 뒤 통과가 이어졌다(2026-12-01 시뮬레이터 단독 4회·실기기 1회 모두 13/13). 대신 2026-12-01 6묶음 함께 돈 시뮬레이터 1회에서 `aRefundTakesAccessAway`·`restoreWithNothingToRestoreSaysSo`가 실패했다(앞 시험의 구매가 남은 것으로 보임, 맥 부하 높음). 단독 실행에서는 다시 나오지 않았다. 또 나오면 `makeStore`의 "구매가 비기를 기다림"을 환불·복원 시험에도 맞는지 본다.
 
-- [ ] (2026-11-28 외부 코드 리뷰에서 남김) 서버 `proven()`은 요청 본문을 직접 읽어, 본문 있는 라우트에 증명을 붙이면 두 번 읽게 된다(지금은 없음). (누끼 붓 빨간 덮개: 2026-12-01 아이폰 11 Pro에서 한 획 움직임당 2.1ms로 재어 그대로 둠. 48MP 메모리는 5.1에 적음.)
+- 누끼 붓 빨간 덮개: 2026-12-01 아이폰 11 Pro에서 한 획 움직임당 2.1ms로 재어 그대로 둠. 48MP 메모리는 5.1에 적음.
 
 - [ ] (2026-12-01 보정 세션) 지우개 모델: MI-GAN 512(MIT)를 Core ML로 직접 변환해 아이폰 11 Pro CPU에서 재고(512×512 1초 안이면) PatchMatch 대신 쓸지 대표 결정. 자세한 조건은 [release.md](release.md) "지우개 모델". 보정을 Done한 뒤 원본으로 되돌리는 버튼(Photos의 Revert 같은)도 대표 결정 후보.
 
@@ -200,6 +198,7 @@
 - [ ] **기타**: 마켓 사진이 다시 볼 때 바로 나오는지(캐시). Profile 아래 GeoNames 출처 문구가 보이는지.
 
 **구매·워터마크·PRO**
+- [ ] (2026-12-05, 다음 빌드) 체험 시작·구매 직후 화면이 곧바로 체험·잠금 해제로 바뀌는지(구매가 확인된 거래를 바로 셈). 환불 뒤에는 PRO가 다시 잠기는지.
 - [ ] 샌드박스 계정으로 체험 시작·구매·복원·환불 반영. 환불하면 다시 잠기고 "Your purchase was refunded…"가 뜨는지.
 - [ ] 체험이 끝난 계정
   - PRO 룩은 고르고 미리볼 수 있고, 저장하면 구매 화면이 뜨는지.
@@ -366,8 +365,11 @@
 - 사진을 닫은 뒤에도 아래쪽 컨트롤이 비활성 표시 없이 보인다. 사진이 없으면 동작하지 않는다.
 - MobileSAM은 CPU 전용이다. A13에서 GPU·ANE는 빈 마스크를 냈다. 더 느린 기기가 나오면 사진을 연 직후 백그라운드로 미리 인코딩한다(`samCache` 자리).
 
+- 기준 컷 차트는 반사광 등으로 맞춤이 나쁘면 거절만 한다(`ChartReference.Failure.notTrusted`). 이상치를 빼고 다시 맞추지 않는다.
+
 ## 8. 다시 시도하지 말 것 (재 봤고 이득 없음)
 
+- 커스텀 룩 마감을 엔진의 `CameraLUTFinish.setUserFinish`로 넘기기(2026-12-05 검토): 얼굴 빛(faceGlow)은 엔진의 사용자 표에 없고, 영상에서 사진 전용 스타일을 빼는 것과 두 표 룩을 합친 뒤 한 번 그리는 순서를 엔진 쪽에서 따로 맞춰야 해서, `UserFinish.apply` 두 곳을 그대로 둔다.
 - 항목당 에셋 로드 공유(약 2ms), 색 공간 조회 캐시.
 - 썸네일 줄을 한 장에 나란히 놓고 한 번에 그리기(2026-11-30): 49개 347ms → 250ms(1.4배)뿐이고, 위치에 따라 달라지는 룩(Otaru Snow 등)은 픽셀이 달라졌다.
 - 보관함 리소스 읽기를 모든 코어로 나누기(2026-11-30): 4,512장 25.8초 → 24.2초(1.1배).

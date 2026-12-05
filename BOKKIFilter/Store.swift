@@ -118,10 +118,35 @@ final class Store {
     private let fetchTrustedTime: () async -> Date?
 
     /// The verified, unrevoked purchases that matter here.
-    struct Entitlements: Sendable {
+    struct Entitlements: Equatable, Sendable {
         var trialStart: Date?
         var unlocked: Bool
+
+        /// A purchase this app has just seen verified, laid over what the App Store lists. Right after a purchase the list
+        /// can lag a moment behind it (a trial started read as not started), so the purchase counts at once and stays laid
+        /// over until the list shows it too. Returns what counts and what is still waiting for the list (nil: nothing).
+        static func merging(_ found: Entitlements, justBought: Entitlements?) -> (counts: Entitlements, waiting: Entitlements?) {
+            guard let justBought else { return (found, nil) }
+            let start = [found.trialStart, justBought.trialStart].compactMap { $0 }.min()
+            let counts = Entitlements(trialStart: start, unlocked: found.unlocked || justBought.unlocked)
+            let waiting = Entitlements(trialStart: found.trialStart == nil ? justBought.trialStart : nil,
+                                       unlocked: justBought.unlocked && !found.unlocked)
+            return (counts, waiting.trialStart == nil && !waiting.unlocked ? nil : waiting)
+        }
+
+        /// What a verified transaction of `productID` adds; nil for a revoked one or another product.
+        static func bought(_ productID: String, originalPurchaseDate: Date, revoked: Bool) -> Entitlements? {
+            guard !revoked else { return nil }
+            switch productID {
+            case Store.trialID: return Entitlements(trialStart: originalPurchaseDate, unlocked: false)
+            case Store.unlockID: return Entitlements(trialStart: nil, unlocked: true)
+            default: return nil
+            }
+        }
     }
+    /// A purchase seen verified here that the App Store's list does not show yet (`Entitlements.merging`). A refund or
+    /// revocation that comes in clears it.
+    private var justBought: Entitlements?
     @ObservationIgnored private let tasks = TaskHolder()
     #if DEBUG
     /// `-BokkiAccess notStarted|trial|expired|unlocked` fixes the state for screenshots and UI tests.
@@ -183,7 +208,10 @@ final class Store {
     func refreshEntitlements() async {
         refreshSerial += 1
         let serial = refreshSerial
-        let found = await readEntitlements()
+        let listed = await readEntitlements()
+        let merged = Entitlements.merging(listed, justBought: justBought)
+        justBought = merged.waiting
+        let found = merged.counts
         await askForTrustedTimeIfNeeded(trialStart: found.trialStart, unlocked: found.unlocked)
         // A read that began later and has already answered is the newer answer (a refund or a purchase may have come in
         // between): this one is stale. One that began later and is still reading does not hold this one back: whoever waits
@@ -288,11 +316,17 @@ final class Store {
         tasks.updates = Task { [weak self] in
             for await result in Transaction.updates {
                 guard !Task.isCancelled else { return }
-                if case .verified(let transaction) = result { await transaction.finish() }
+                if case .verified(let transaction) = result {
+                    // A refund or revocation: a purchase laid over a lagging list must not outlive it.
+                    if transaction.revocationDate != nil { self?.forgetJustBought() }
+                    await transaction.finish()
+                }
                 await self?.refreshEntitlements()
             }
         }
     }
+
+    private func forgetJustBought() { justBought = nil }
 
     // MARK: Buying
 
@@ -362,6 +396,12 @@ final class Store {
         do {
             switch try await purchaseResult(product) {
             case .success(.verified(let transaction)):
+                // Counts at once, even if the App Store's list is a moment behind (it once read a just-started trial as not
+                // started).
+                if let bought = Entitlements.bought(transaction.productID, originalPurchaseDate: transaction.originalPurchaseDate,
+                                                    revoked: transaction.revocationDate != nil) {
+                    justBought = Entitlements.merging(bought, justBought: justBought).counts
+                }
                 await transaction.finish()
                 await refreshEntitlements()
             case .success(.unverified):

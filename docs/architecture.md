@@ -71,6 +71,7 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 - 키체인 쓰기가 거부되면(서명 안 된 빌드 등) 그 실행 동안 메모리 값으로 계속합니다. 키체인 왕복 테스트는 서명된 빌드에서만 돌고 시뮬레이터 테스트에서는 건너뜁니다.
 - 저장·공유 경로는 모두 `save(to:)`의 권한 확인을 지납니다. 환불·취소는 `Transaction.updates`로 반영됩니다.
 - 권한 조회가 겹치면 나중에 시작한 것이 이깁니다(`refreshSerial`, `appliedSerial`): 더 늦게 시작한 조회가 이미 답을 낸 뒤에 끝난 조회 결과는 버립니다. 늦게 시작한 조회가 아직 읽는 중이면 먼저 끝난 답을 일단 적용합니다(구매 복원이 자기 답을 보고 판단하도록). 서명된 App Store 시각 요청은 시계가 의심스러울 때만, 15분에 한 번까지입니다.
+- 방금 산 것은 바로 셉니다(2026-12-05 대표): 구매가 확인된 거래(`.verified`, 환불 아님)를 받으면 그 체험 시작·해제를 `justBought`에 두고, App Store 권한 목록이 아직 그것을 보이지 않는 동안 목록 위에 겹쳐 셉니다(`Store.Entitlements.merging`). 목록이 보이게 되면 그 부분은 지웁니다. 그 사이 환불·취소 거래가 오면 바로 지웁니다. 시험에서 체험 직후 목록이 늦어 "시작 안 함"으로 남은 적이 있습니다.
 - 테스트가 구매 확인을 바꿔 끼우는 `EditorModel.exportGate`는 `#if DEBUG` 안에만 있습니다. 릴리스 빌드에는 `store.allowsExport()`를 건너뛰는 길이 없습니다.
 - 구매 화면: 가격은 `displayPrice`, 구매 복원, 코드 입력, 개인정보 처리방침·이용약관(Apple 표준 EULA)·지원 링크.
 - **코드(2026-11-26)**: 잠금을 푸는 코드는 `com.bokki.filter.unlock`의 **오퍼 코드**뿐이다. App Store Connect의 앱 프로모 코드는 무료 앱을 내려받게 할 뿐 인앱 상품을 풀지 않고, 인앱 상품 프로모 코드는 2026-03-26부터 새로 만들 수 없다. 두 구매 화면의 "Redeem Code"가 Apple의 코드 시트(`offerCodeRedemption`)를 열고, 닫히면 `Store.codeRedemptionEnded`가 권한을 다시 읽는다(앱 밖에서 등록한 것은 `Transaction.updates`와 다음 실행의 `currentEntitlements`가 반영한다). 복원은 이미 등록한 구매만 찾으므로, 못 찾으면 안내에 코드 입력을 덧붙인다(`Store.codeHint`). 앱 자체 코드나 우회 잠금 해제는 두지 않는다(지침 3.1.1).

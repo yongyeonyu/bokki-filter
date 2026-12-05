@@ -474,3 +474,56 @@ struct StoreKitTests {
         #expect(store.busy == false)
     }
 }
+
+/// A purchase seen verified counts at once, though the App Store's list of entitlements lags a moment behind it.
+struct JustBoughtTests {
+    let day = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test func aJustStartedTrialCountsBeforeTheListShowsIt() {
+        let bought = Store.Entitlements(trialStart: day, unlocked: false)
+        let lagging = Store.Entitlements(trialStart: nil, unlocked: false)
+        let merged = Store.Entitlements.merging(lagging, justBought: bought)
+        #expect(merged.counts == bought)
+        #expect(merged.waiting == bought)
+        #expect(Access.resolve(trialStartedAt: merged.counts.trialStart, unlocked: merged.counts.unlocked, now: day) != .notStarted)
+    }
+
+    @Test func onceTheListShowsThePurchaseNothingIsLaidOver() {
+        let bought = Store.Entitlements(trialStart: day, unlocked: true)
+        let listed = Store.Entitlements(trialStart: day, unlocked: true)
+        let merged = Store.Entitlements.merging(listed, justBought: bought)
+        #expect(merged.counts == listed)
+        #expect(merged.waiting == nil)
+    }
+
+    @Test func onlyThePartTheListLacksKeepsWaiting() {
+        let bought = Store.Entitlements(trialStart: day, unlocked: true)
+        let merged = Store.Entitlements.merging(Store.Entitlements(trialStart: day, unlocked: false), justBought: bought)
+        #expect(merged.counts == bought)
+        #expect(merged.waiting == Store.Entitlements(trialStart: nil, unlocked: true))
+    }
+
+    @Test func anEarlierTrialStartInTheListWins() {
+        let earlier = day.addingTimeInterval(-86_400)
+        let merged = Store.Entitlements.merging(Store.Entitlements(trialStart: earlier, unlocked: false),
+                                                justBought: Store.Entitlements(trialStart: day, unlocked: false))
+        #expect(merged.counts.trialStart == earlier)
+        #expect(merged.waiting == nil)
+    }
+
+    @Test func withNothingJustBoughtTheListIsTheAnswer() {
+        let listed = Store.Entitlements(trialStart: nil, unlocked: false)
+        let merged = Store.Entitlements.merging(listed, justBought: nil)
+        #expect(merged.counts == listed)
+        #expect(merged.waiting == nil)
+    }
+
+    @Test func aRevokedOrUnknownTransactionAddsNothing() {
+        #expect(Store.Entitlements.bought(Store.unlockID, originalPurchaseDate: day, revoked: true) == nil)
+        #expect(Store.Entitlements.bought("com.example.other", originalPurchaseDate: day, revoked: false) == nil)
+        #expect(Store.Entitlements.bought(Store.trialID, originalPurchaseDate: day, revoked: false)
+                == Store.Entitlements(trialStart: day, unlocked: false))
+        #expect(Store.Entitlements.bought(Store.unlockID, originalPurchaseDate: day, revoked: false)
+                == Store.Entitlements(trialStart: nil, unlocked: true))
+    }
+}
