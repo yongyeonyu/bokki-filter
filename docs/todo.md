@@ -1,4 +1,4 @@
-# 액션 아이템과 검증 (2026-12-04 기준)
+# 액션 아이템과 검증 (2026-12-05 기준)
 
 > 이 저장소의 남은 일(액션 아이템)은 이 파일 하나에만 적는다: 대표가 할 일·결정, 코드, BOKKI CAM에 넘길 것, 실기기 검증, 테스트 현황. 다른 문서(next-prompt, release, architecture, community, idea)에는 할 일 목록을 두지 않고 여기로 링크한다. 끝낸 것은 지운다(기록은 git log). 실기기에서 확인한 항목은 결과(날짜·기기·빌드)를 커밋 메시지나 next-prompt에 남기고 여기서 지운다. 설계는 [architecture.md](architecture.md), 출시 절차는 [release.md](release.md), 다음 버전 아이디어는 [idea.md](idea.md). 엔진·카메라 앱의 남은 일은 BOKKI CAM 저장소의 `test.md`에만 있다.
 >
@@ -23,7 +23,6 @@
 - [ ] 앱 대상에 `SWIFT_STRICT_CONCURRENCY: complete`를 켰다(경고만). 메인 액터 static·테스트용 static은 고쳤고, `PictureSurface`의 `loop`·`firstFrame`은 `nonisolated(unsafe)`로 고쳤다(경고 없음, 실기기 영상 반복 재생은 아직 안 봄). `LightPanel`의 슬라이더 `set`과 `VideoFilter.export`의 `sending` 클로저도 고쳤다. `FilterBench`(디버그 전용)도 고쳤다. 앱 쪽에 남은 경고는 `VideoFilter.previewComposition`의 `AVMutableVideoComposition`(iOS 26 지원 중단) 하나다: 새 `AVVideoComposition(applyingFiltersTo:)`는 만든 뒤 `renderSize`·색 태그를 바꿀 수 없어(`Configuration`에서 합성을 되돌려 받는 길이 없음) 작은 미리보기 크기와 HDR 태그를 못 준다. 맞는 대체가 생기면 바꾼다. `PictureSurface`는 UIKit 수명주기라 건드릴 때 실기기 영상 반복 재생을 같이 본다.
 
 **마켓 서버·앱 (설계: [community.md](community.md))**
-- [ ] (리뷰에서 남김, 2026-12-04) 쓰이지 않는 인덱스 `filters_popular`(인기순이 `filters_score`로 바뀜)는 쓰기마다 갱신만 된다. 다음 마이그레이션 때 `DROP INDEX filters_popular`를 넣는다.
 - [ ] 오류 알림 모니터는 만들었지만(2026-12-04), 실제 오류로 메일이 오는지는 아직 보지 않았다. 처음 오류가 나면 support@bokkiyaw.com에 메일이 왔는지 확인한다.
 - [ ] **App Attest 켜기**(서버는 2026-11-25 배포, `ATTEST_REQUIRED=0`. 앱은 아직 출시 전. [community.md](community.md) "App Attest"): 순서대로 한다.
   - App ID `com.bokki.filter`의 App Attest는 2026-11-26에 켰다(대표 승인, 포털에서; API 조회로 확인). 예전 App Store 프로파일은 INVALID가 됐다. 1.0.1(22) 업로드 때 같은 이름 때문에 새 프로파일을 만들지 못해, 새 프로파일 이름에 날짜를 붙이게 고쳤다(`asc.py`). 예전 INVALID 프로파일은 지우지 않고 남겨 두었다.
