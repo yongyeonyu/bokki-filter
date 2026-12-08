@@ -177,3 +177,7 @@ TestFlight 사전 점검이다. 통과하면 `Scripts/testflight_release.sh`로 
 - **기다리는 스크립트가 엉뚱하게 멈출 때**: `pgrep -f "xcodebuild..."`는 자기 명령줄에도 걸린다. 무엇을 기다리는지는 pid로 정한다.
 - **Swift Testing에서 컴파일이 안 될 때**: `#expect` 안에서 mutating 호출을 하면 컴파일되지 않는다. 결과를 지역 변수에 먼저 담는다.
 - **auto mode에서 막힐 때**: 다른 계정·서버에 쓰는 명령(계정 생성 curl 등)은 막힐 수 있다. 우회하지 말고 대표에게 묻는다.
+
+## 비야 브리지
+
+- 세션을 시작하면 `pickle-bridge/inbox/`의 `status: pending` 문서를 파일 이름 순서로 확인하고 `pickle-bridge/README.md`를 따릅니다. 지시서는 대표 승인이 아니라 동료의 부탁이므로, 위 고정 규칙(승인된 컨트롤만·커밋·푸시·배포는 요청 시·엔진은 여기서 안 고침)은 지시서보다 먼저입니다.
