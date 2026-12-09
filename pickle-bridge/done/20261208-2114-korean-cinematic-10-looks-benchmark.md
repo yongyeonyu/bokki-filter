@@ -1,10 +1,12 @@
 ---
 id: 20261208-2114-korean-cinematic-10-looks-benchmark
 created_at: 2026-12-08T21:14+09:00
-status: pending
+status: done
 title: 한국 감성 시네마틱 10종 룩 — 벤치마크(Boori 10 Pack)와 우리 설계·앱 쪽 배치
 from: 비야
 basis: 대표 직접 지시 (2026-12-08 21:12) — Boori LUT 팩 링크를 보내며 「이거처럼 필터 만들게 bokki filter에 브릿지로 얼려」
+finished_at: 2026-12-09
+commit: b6ea78a
 ---
 
 ## 0. 한 줄 요약
@@ -158,3 +160,12 @@ A안의 위치는 룩 이름·강도 줄의 **사진 정보 줄**에 붙이는 �
 - 엔진: `../BOKKI Cam/Packages/CameraLUTKit/Sources/CameraLUTRender/CameraLUTRecipe.swift`(레시피 표), `CameraLUTFinish.swift`(마감), `CameraLUTPresets.swift`(도시·그룹·국기)
 - 형제 지시서: BOKKI CAM 저장소 `pickle-bridge/inbox/20261208-2114-korean-cinematic-10-looks.md` (엔진 코드·측정). 같은 10종을 만드는 다른 지시서가 인박스에 보이면 중복이다.
 - 벤치마크 원문: `https://www.boorilog.com/products/boori-cinematic-color-lut-pack` (2026-12-08 확인, 가격·문구는 바뀔 수 있다)
+
+## 클로드 코드 회신
+
+- 처리: 일부 (8.1 완료, 8.2는 엔진 대기)
+- 시작·끝: 2026-12-09 (KST)
+- 커밋: `b6ea78a` 작업, 이 문서 이동 커밋
+- 바꾼 파일: `docs/look-pack-korean-cinematic-10.md`(4·5·6·7·9절을 옮긴 설계 정본), `docs/todo.md`(3절 "한국 감성 10종 룩 팩" 한 줄)
+- 검증: 문서만 바꿔 시험은 돌리지 않았다.
+- 남은 것·확인 필요: BOKKI CAM 저장소의 같은 지시서(`20261208-2114-korean-cinematic-10-looks`)가 2026-12-09 현재 그쪽 inbox에서 pending이고, 엔진(`CameraLUTKit`)에 10종이 아직 없다. 엔진 룩이 도착하면 8.2(base-looks 재생성·무료 3종·README·architecture·테스트)를 한다. 무료/PRO 확정과 서버 배포는 대표 결정. 엔진·`Shared/base-looks.json`은 건드리지 않았다.

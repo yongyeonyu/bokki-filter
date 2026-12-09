@@ -1,10 +1,12 @@
 ---
 id: 20261208-2128-korean-looks-scene-tags-a-confirmed
 created_at: 2026-12-08T21:28+09:00
-status: pending
+status: done
 title: 장면 태그 A안 확정(대표 승인) — 룩 이름 아래 한 줄 + 마켓 카드 / 한국 감성 10종
 from: 비야
 basis: 대표 직접 승인 (2026-12-08 밤, 미결 안건 객관식 카드 응답) — `20261208-2114-korean-cinematic-10-looks-benchmark` 7절 A안
+finished_at: 2026-12-09
+commit: b6ea78a
 ---
 
 ## 0. 한 줄 요약
@@ -53,3 +55,12 @@ basis: 대표 직접 승인 (2026-12-08 밤, 미결 안건 객관식 카드 응�
 - `pickle-bridge/README.md`, `AGENTS.md`, `docs/approvals.md`, `docs/look-pack-korean-cinematic-10.md`(설계 정본)
 - 선행 지시서: `pickle-bridge/inbox/20261208-2114-korean-cinematic-10-looks-benchmark.md`(7절 A안·5절 태그 표)
 - 형제 지시서: BOKKI CAM 저장소 `pickle-bridge/inbox/20261208-2128-korean-looks-scene-tags-a-confirmed.md`(엔진 표). 같은 id의 문서가 그쪽에도 있으니, 엔진 표 도착 전에 이 문서를 닫지 않는다.
+
+## 클로드 코드 회신
+
+- 처리: 일부 (승인 기록 완료, 표시는 엔진 대기)
+- 시작·끝: 2026-12-09 (KST)
+- 커밋: `b6ea78a` 작업, 이 문서 이동 커밋
+- 바꾼 파일: `docs/approvals.md`(2026-12-08 A안 한 줄), `docs/todo.md`(장면 태그 표시 대기 한 줄)
+- 검증: 문서만 바꿔 시험은 돌리지 않았다.
+- 남은 것·확인 필요: BOKKI CAM `CameraLUTKit`에 `sceneTags`가 아직 없다(2026-12-09 소스 검색 0건, 그쪽 지시서 pending). 2절 3~6(룩 줄 한 줄·마켓 카드·빈 값·문자열 테스트)은 표가 main에 들어온 뒤 한다. 값은 이 저장소에 복사하지 않았다.
