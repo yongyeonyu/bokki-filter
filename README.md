@@ -40,9 +40,11 @@ BOKKIFilter/            앱 코드 (SwiftUI, @Observable)
   VideoFilter*.swift    영상 내보내기 (reader/writer, 무인코딩 복사)
   ColorReference.swift  색 기준 읽기·쓰기    ChartReference.swift  기준 컷 차트 분석
   Store.swift, TimeFloor.swift  체험·구매
+  Analytics/            익명 사용 기록(PostHog, 키가 있을 때만; docs/architecture.md "분석")
   Samples/              앱에 넣는 샘플 사진·영상
 BOKKIFilterTests/       단위 테스트 (Swift Testing)
 BOKKIFilterUITests/     UI 테스트 (XCTest)
+Config/                 PostHog.xcconfig(키는 비움; 키는 git이 무시하는 PostHog.local.xcconfig에)
 Scripts/                dev.sh(빌드·테스트·정리), TestFlight 파이프라인(BOKKI CAM 것을 옮김), make_*.py(Shared/ 데이터 만들기)
 Shared/                 앱과 서버가 같이 읽는 규칙 데이터(이름 규칙, 도시, 레시피 범위, 번들 룩)
 server/                 Filter Market 서버 (Cloudflare Workers + D1 + R2, `npm test`)
@@ -59,6 +61,7 @@ tools/dlog_fit.py       D-Log 짝 영상 맞춤 스크립트
 - `../BOKKI Cam/Packages/CameraQualityKit` — 차트 분석(`CameraMediaProcessing`)
 - `../BOKKI Cam/ShotGuide/LUTs` — 큐브 파일
 - `../bokki-encoder-kit` — 인코더 설정 도우미(`BokkiEncoderCore`)
+- PostHog iOS SDK(SPM, `https://github.com/PostHog/posthog-ios.git`, 3.59.3 이상) — 앱 target만
 
 ## 빌드와 테스트
 
@@ -76,7 +79,7 @@ Scripts/dev.sh unit
 Scripts/dev.sh ui
 ```
 
-`Scripts/dev.sh`가 외장 볼륨 확인, 한 번에 하나 잠금, 시뮬레이터 고정(`BOKKI-Filter-Test`)을 처리하고 통과/실패/건너뜀을 요약합니다. 스위트 하나만: `Scripts/dev.sh unit -only-testing:BOKKIFilterTests/<스위트>`. 다 쓰면 `Scripts/dev.sh clean`. 테스트 현황과 실기기 검증은 [docs/todo.md](docs/todo.md) 5.
+`Scripts/dev.sh`가 외장 볼륨 확인, 한 번에 하나 잠금, 시뮬레이터 고정(`BOKKI-Filter-Test`)을 처리하고 통과/실패/건너뜀을 요약합니다. 스위트 하나만: `Scripts/dev.sh unit -only-testing:BOKKIFilterTests/<스위트>`. 다 쓰면 `Scripts/dev.sh clean`. 테스트 현황과 실기기 검증은 [docs/todo.md](docs/todo.md) 4.
 
 ## 남은 일과 시험
 

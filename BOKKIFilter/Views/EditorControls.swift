@@ -402,7 +402,14 @@ struct StrengthControl: View {
             case .selected: $model.insideStrength
             case .background: $model.outsideStrength
             }
-            Slider(value: value, in: 1...10, step: 1, onEditingChanged: { model.dragging = $0 })
+            Slider(value: value, in: 1...10, step: 1, onEditingChanged: { editing in
+                model.dragging = editing
+                if !editing {
+                    FilterAnalytics.feature("look", "strength_change",
+                                            ["look_kind": FilterAnalytics.lookKind(model.shownLook?.id).rawValue,
+                                             "value_bucket": FilterAnalytics.strengthBucket(value.wrappedValue)])
+                }
+            })
                 .tint(Style.rose)
                 .accessibilityLabel(model.shownLightLayer == .whole ? "Filter strength" : "\(model.shownLightLayer.title) filter strength")
             Text(verbatim: "\(Int(value.wrappedValue))")

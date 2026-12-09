@@ -168,29 +168,40 @@ extension EditorModel {
         run = current
         // How many files a batch has already put into Photos, known even when the batch is stopped part way.
         let deliveredSoFar = DeliveredCount()
+        var report = ExportReport(media: analyticsMedia, destination: destination, count: max(batch.count, 1),
+                                  isBatch: !batch.isEmpty || movieDesk.joining)
+        report.started()
         do {
             let made = try await produce(look: look, run: current, destination: destination, watermarked: watermarked,
                                          light: light, cutout: cutout, usesReference: usesReference, deliveredSoFar: deliveredSoFar)
             produced = made
+            // Measured before delivery, which may move or remove the files.
+            let madeURLs = made.urls
+            report.bytes = await Task.detached(priority: .utility) { ExportReport.totalBytes(madeURLs) }.value
             try Task.checkCancellation()
             try await deliver(made, to: destination)
             if watermarked, let text = status {
                 showStatus(text + (leavingOutPro ? Self.leftOutProNote : " · Unlock removes the watermark"))
             }
             succeeded = true
+            report.finished(made.failed > 0 ? .fail : .ok)
         } catch {
             discard(produced)
             let already = deliveredSoFar.value
             if let denied = error as? PhotoLibrarySaver.Failure {
                 // Access was taken away part way: what was already added stays, and the person is told where to change it.
                 photosAccessMessage = Self.stoppedText(denied.localizedDescription, alreadySaved: already)
+                report.failed(error)
             } else if let expiry = current.expiry {
                 message = Self.stoppedText(ExportRun.message(for: expiry), alreadySaved: already)
+                report.backgroundEnded(error)
             } else if error is CancellationError || Task.isCancelled {
                 // Stopped by the person: nothing to explain, unless part of the batch is already in Photos.
                 if already > 0 { showStatus(Self.stoppedText("Stopped.", alreadySaved: already), failed: true) }
+                report.cancelled()
             } else {
                 message = Self.stoppedText(ExportMessage.text(for: error), alreadySaved: already)
+                report.failed(error)
             }
         }
     }

@@ -18,6 +18,8 @@ extension EditorModel {
             favorites = next
         }
         Favorites.store(favorites, in: defaults)
+        FilterAnalytics.feature("look", "favorite", ["look_kind": FilterAnalytics.lookKind(selected).rawValue,
+                                                     "value_bucket": selectedFavorite != nil ? "on" : "off"])
     }
 
     func currentFavorite() -> Favorite {
@@ -38,6 +40,7 @@ extension EditorModel {
 
     /// A look chosen from the list. In the Favorites tab it comes back with the settings it was kept with.
     func choose(_ look: FilterLook) {
+        FilterAnalytics.feature("look", "select", ["look_kind": FilterAnalytics.lookKind(look.id).rawValue])
         // A separated layer is picked: the list changes that layer's look.
         if let part = shownLightLayer.part {
             setCutoutLook(part, to: look)

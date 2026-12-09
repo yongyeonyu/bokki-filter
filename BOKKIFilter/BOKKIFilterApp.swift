@@ -17,6 +17,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 struct BOKKIFilterApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
+    init() {
+        // Anonymous usage events (PHG1208A01); off without a key, under XCTest and in debug runs with a -Bokki argument.
+        FilterAnalytics.start()
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()

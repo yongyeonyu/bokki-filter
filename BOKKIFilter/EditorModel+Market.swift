@@ -134,6 +134,7 @@ extension EditorModel {
 
     func openMarket() {
         market.shows = true
+        FilterAnalytics.feature("market", "open")
         Task { await reloadMarket() }
     }
 
@@ -241,16 +242,21 @@ extension EditorModel {
     }
 
     /// Runs a market action with the account made first, showing what went wrong in the server's words.
-    private func marketAction(_ work: () async throws -> Void) async {
+    /// `action`: the `feature_used market` action it counts as (PHG1208A01); a failure is sent as an `error` either way.
+    private func marketAction(_ action: String? = nil, _ extra: [String: Any] = [:], _ work: () async throws -> Void) async {
         market.busy = true
         defer { market.busy = false }
         do {
             try await connectMarket()
             try await work()
+            if let action { FilterAnalytics.feature("market", action, extra) }
         } catch is CancellationError {
+            if let action { FilterAnalytics.feature("market", action, result: .cancel, extra) }
             return
         } catch {
             market.error = error.localizedDescription
+            FilterAnalytics.error(error, feature: "market")
+            if let action { FilterAnalytics.feature("market", action, result: .fail, extra) }
         }
     }
 
@@ -291,7 +297,7 @@ extension EditorModel {
     @discardableResult
     func toggleLike(_ filter: MarketClient.Filter) async -> MarketClient.Filter {
         let on = !(currentMarketFilter(filter).liked ?? false)
-        await marketAction {
+        await marketAction("like", ["value_bucket": on ? "on" : "off"]) {
             if market.me?.acceptedTerms != true { market.me = try await marketClient.update(acceptTerms: true) }
             let likes = try await marketClient.like(filter.id, on)
             updateMarketFilter(filter.id) { $0.liked = on; $0.likes = likes }
@@ -351,7 +357,7 @@ extension EditorModel {
         if let problem = marketBaseProblem(filter.baseId) { market.error = problem; return }
         guard hasGetRoom else { market.error = CustomAllowance.getFullMessage; return }
         let paid = getCost(of: filter) > 0
-        await marketAction {
+        await marketAction("download", ["value_bucket": paid ? "paid" : "free"]) {
             let download = try await marketClient.use(filter.id)
             if paid {
                 updateMarketFilter(filter.id) { $0.owned = true }
@@ -387,7 +393,7 @@ extension EditorModel {
     }
 
     func reportMarketFilter(_ filter: MarketClient.Filter, reason: String) async {
-        await marketAction {
+        await marketAction("report", ["value_bucket": "look", "length_bucket": FilterAnalytics.lengthBucket(reason)]) {
             if market.me?.acceptedTerms != true { market.me = try await marketClient.update(acceptTerms: true) }
             try await marketClient.report(filter.id, reason: reason)
             removeMarketFilters { $0.id == filter.id }
@@ -451,7 +457,7 @@ extension EditorModel {
     /// Reports a maker's profile photo; it goes from this person's screen at once, like a reported look.
     func reportAvatar(of creator: MarketClient.Creator, reason: String) async {
         guard let id = creator.id else { return }
-        await marketAction {
+        await marketAction("report", ["value_bucket": "avatar", "length_bucket": FilterAnalytics.lengthBucket(reason)]) {
             if market.me?.acceptedTerms != true { market.me = try await marketClient.update(acceptTerms: true) }
             try await marketClient.reportAvatar(creatorID: id, reason: reason)
             hideAvatar(of: id)
@@ -488,7 +494,7 @@ extension EditorModel {
         names[id] = [creator.nickname, creator.country]
         defaults.set(names, forKey: Self.blockedNamesKey)
         removeMarketFilters { $0.creator.id == id }
-        Task { await marketAction { try await marketClient.block(id, true) } }
+        Task { await marketAction("block", ["value_bucket": "on"]) { try await marketClient.block(id, true) } }
     }
 
     /// What "Blocked creators" (in the profile sheet) lists: blocks made on this phone and those the server keeps, once each.
@@ -526,7 +532,7 @@ extension EditorModel {
         if Self.demoMarket { return }
         #endif
         guard await marketClient.hasAccount else { return }
-        await marketAction { try await marketClient.block(id, false) }
+        await marketAction("block", ["value_bucket": "off"]) { try await marketClient.block(id, false) }
     }
 
     // MARK: Sharing a look
@@ -617,7 +623,7 @@ extension EditorModel {
         guard !recipe.isIdentity || finish != nil else { market.error = "Change the look a little before sharing it."; return false }
         guard sharePhotoSource != nil else { market.error = Self.sampleShareMessage; return false }
         var done = false
-        await marketAction {
+        await marketAction("share_look", ["look_kind": FilterAnalytics.lookKind(look.id).rawValue]) {
             guard let photos = await marketPhotos(for: look) else { throw MarketClient.Failure(code: "photo", message: "Open one of your own photos to share the look with it.") }
             if await SensitivePhotoCheck.check([photos.after, photos.before]) == .sensitive {
                 throw MarketClient.Failure(code: "sensitive", message: SensitivePhotoCheck.message)
@@ -645,7 +651,7 @@ extension EditorModel {
 
     func requestRegistration(of filter: MarketClient.Filter, name: String, country: String) async {
         if let problem = NameRules.registrationProblem(name) { market.error = problem == .characters ? "Use letters and spaces only, no emoji or symbols." : problem.message; return }
-        await marketAction {
+        await marketAction("register", ["length_bucket": FilterAnalytics.lengthBucket(name)]) {
             _ = try await marketClient.register(filterId: filter.id, name: NameRules.tidied(name), country: country)
             await refreshMarketAccount()
         }

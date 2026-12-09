@@ -534,6 +534,7 @@ final class EditorModel {
         setReference(own: ownReference)
         usesColorReference = allows(.chart)
         referenceChanged()
+        FilterAnalytics.feature("chart", "open")
     }
 
     var selectedLook: FilterLook? { looks.first { $0.id == selected } ?? (selected == plainLook.id ? plainLook : nil) }

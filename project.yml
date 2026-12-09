@@ -23,6 +23,10 @@ packages:
     path: ../BOKKI Cam/Packages/CameraQualityKit
   BokkiEncoderKit:
     path: ../bokki-encoder-kit
+  # Anonymous usage events (FilterAnalytics). The app target only: the tests never start the SDK.
+  PostHog:
+    url: https://github.com/PostHog/posthog-ios.git
+    from: 3.59.3
 targets:
   BOKKIFilter:
     type: application
@@ -64,6 +68,9 @@ targets:
               - bokkifilter
         # The Filter Market server (https only); empty until it is deployed, and the market then says it opens soon.
         BokkiMarketURL: "$(BOKKI_MARKET_URL)"
+        # Anonymous usage events (FilterAnalytics), from Config/PostHog.xcconfig. Empty: analytics stays off.
+        PostHogAPIKey: "$(POSTHOG_API_KEY)"
+        PostHogHost: "$(POSTHOG_HOST)"
         # Long exports go on in the background (BGContinuedProcessingTask), under these identifiers.
         BGTaskSchedulerPermittedIdentifiers:
           - com.bokki.filter.export.*
@@ -95,6 +102,13 @@ targets:
         product: BokkiEncoderCore
       - package: CameraQualityKit
         product: CameraMediaProcessing
+      - package: PostHog
+        product: PostHog
+    # POSTHOG_API_KEY and POSTHOG_HOST come only from this file (and the git-ignored local file it includes). They are never
+    # set in this project.yml: a value written here, even an empty one, would override the xcconfig and turn analytics off.
+    configFiles:
+      Debug: Config/PostHog.xcconfig
+      Release: Config/PostHog.xcconfig
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.bokki.filter

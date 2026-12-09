@@ -1,0 +1,12 @@
+// PostHog project key for the anonymous usage events (BOKKIFilter/Analytics/FilterAnalytics.swift).
+//
+// The key is never committed (the repository may be public). Put it in Config/PostHog.local.xcconfig, which git ignores:
+//
+//     POSTHOG_API_KEY = <the project key from PostHog>
+//
+// Left empty, the app never starts the PostHog SDK and every analytics call returns at once.
+// No scheme here: "//" starts a comment in an xcconfig file. The app adds https://.
+POSTHOG_HOST = us.i.posthog.com
+POSTHOG_API_KEY =
+
+#include? "PostHog.local.xcconfig"

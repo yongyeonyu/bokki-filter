@@ -352,12 +352,16 @@ final class Store {
         do {
             try await AppStore.sync()
         } catch StoreKitError.userCancelled {
+            FilterAnalytics.feature("paywall", "restore", result: .cancel)
             return
         } catch {
             errorMessage = "Could not restore purchases. Please try again."
+            FilterAnalytics.error(error, feature: "paywall")
+            FilterAnalytics.feature("paywall", "restore", result: .fail)
             return
         }
         await refreshEntitlements()
+        FilterAnalytics.feature("paywall", "restore", result: canExport || access == .unlocked ? .ok : .fail)
         if access == .expired {
             errorMessage = "Your free trial has ended. Unlock to keep saving. \(Self.codeHint)"
         } else if !canExport && access != .unlocked {
@@ -393,9 +397,15 @@ final class Store {
         }
         busy = true
         defer { busy = false }
+        // PHG1208A01: which product (trial or unlock), never its price.
+        let kind = ["value_bucket": product.id == Self.trialID ? "trial" : "unlock"]
+        FilterAnalytics.feature("paywall", "purchase_start", kind)
+        var outcome = FilterAnalytics.Result.fail
+        defer { FilterAnalytics.feature("paywall", "purchase_finish", result: outcome, kind) }
         do {
             switch try await purchaseResult(product) {
             case .success(.verified(let transaction)):
+                outcome = .ok
                 // Counts at once, even if the App Store's list is a moment behind (it once read a just-started trial as not
                 // started).
                 if let bought = Entitlements.bought(transaction.productID, originalPurchaseDate: transaction.originalPurchaseDate,
@@ -409,13 +419,15 @@ final class Store {
             case .pending:
                 errorMessage = "Waiting for approval. Access starts as soon as it comes through."
             case .userCancelled:
-                break
+                outcome = .cancel
             @unknown default:
                 errorMessage = "The purchase did not go through. Please try again."
             }
         } catch StoreKitError.userCancelled {
             // The person backed out; nothing to say.
+            outcome = .cancel
         } catch {
+            FilterAnalytics.error(error, feature: "paywall")
             errorMessage = "The purchase did not go through. Please try again."
             #if DEBUG
             // Device testing: the App Store's own reason, so a sandbox failure can be told apart from a bug.

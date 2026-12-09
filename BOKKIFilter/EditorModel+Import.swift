@@ -135,16 +135,33 @@ extension EditorModel {
         #endif
         importProgress = 0
         importTask = Task {
+            let began = ProcessInfo.processInfo.systemUptime
             let (all, skipped) = await items()
             guard !Task.isCancelled else { all.forEach(removeCopy); return }
             // RAWRECIPE: recipes learnt, and a developed copy of a RAW in the same import left out.
             let prepared = await prepareRawHandover(all)
             let list = prepared.items
             guard !Task.isCancelled else { list.forEach(removeCopy); return }
+            let openedBefore = opened
             await open(items: list, group: group, skipped: skipped)
+            if !Task.isCancelled { reportImport(count: list.count + skipped.count, album: group != nil, ok: opened != openedBefore,
+                                                seconds: ProcessInfo.processInfo.systemUptime - began) }
             let notes = [pendingRawNote, prepared.note].compactMap { $0 }
             pendingRawNote = nil
             if !notes.isEmpty, !Task.isCancelled { message = ([message].compactMap { $0 } + notes).joined(separator: " ") }
+        }
+    }
+
+    /// PHG1208A01: `feature_used import` with how many items (as a range), and how long the first picture took to show.
+    private func reportImport(count: Int, album: Bool, ok: Bool, seconds: TimeInterval) {
+        guard count > 0 else { return }
+        let action = album ? "album" : count > 1 ? "batch" : video != nil ? "video" : "photo"
+        FilterAnalytics.feature("import", action, result: ok ? .ok : .fail,
+                                ["value_bucket": FilterAnalytics.countBucket(count), "media": analyticsMedia])
+        if ok {
+            FilterAnalytics.perf("editor_first_frame", seconds: seconds, ["media": analyticsMedia])
+        } else {
+            FilterAnalytics.failure("unreadable", feature: "import")
         }
     }
 

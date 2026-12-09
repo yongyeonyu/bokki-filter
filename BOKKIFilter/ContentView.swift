@@ -47,7 +47,9 @@ struct ContentView: View {
         }
         .preferredColorScheme(.light)
         .modifier(EditorDrivers(model: model))
+        .modifier(FilterAnalyticsScreens(model: model))
         .task {
+            FilterAnalytics.appOpened()
             Task { await model.checkMarketNews() }
             await model.start()
         }

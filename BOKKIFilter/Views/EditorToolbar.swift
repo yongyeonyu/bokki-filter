@@ -40,7 +40,10 @@ struct EditorToolbar: View {
                 let detected = model.detectedLog != nil
                 let isOn = detected || model.convertsLog
                 Button {
-                    if !detected { model.convertsLog.toggle() }
+                    if !detected {
+                        model.convertsLog.toggle()
+                        FilterAnalytics.feature("dlog", "convert", ["value_bucket": model.convertsLog ? "on" : "off"])
+                    }
                 } label: {
                     Text("LOG")
                         .font(.system(size: 12, weight: .bold, design: .rounded))

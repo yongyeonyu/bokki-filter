@@ -20,3 +20,6 @@ store/shots-duo/
 
 # App Store Connect keys never live in the repo
 *.p8
+
+# PostHog project key, filled in on the owner's Mac only (Config/PostHog.xcconfig)
+/Config/PostHog.local.xcconfig
