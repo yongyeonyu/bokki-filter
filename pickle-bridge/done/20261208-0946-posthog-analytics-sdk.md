@@ -1,10 +1,12 @@
 ---
 id: 20261208-0946-posthog-analytics-sdk
 created_at: 2026-12-08T09:46+09:00
-status: pending
+status: done
 title: PostHog iOS SDK를 붙여 사용 이벤트·오류·성능을 익명으로 보내기 (필터·내보내기·마켓)
 from: 비야
 basis: 대표 직접 지시 (2026-12-08 오전) — 「우리 복희 엔코더를 비롯한 모든 개발 중인 앱에 포스트혹을 다 연결을 해서 사용자 패턴이나 로그나 오류나 이런 거 다 받았으면 좋겠는데」 / 같은 지시 「전부 브릿지에 추가해 줘」
+finished_at: 2026-12-10
+commit: 2d827e1
 ---
 
 ## 0. 한 줄 요약
@@ -177,3 +179,14 @@ config.setBeforeSend { /* 7절 화이트리스트를 통과한 이벤트만 */ }
 - `pickle-bridge/README.md`, `AGENTS.md`(고정 규칙·빌드 잠금·dev.sh)
 - `project.yml`, `BOKKIFilter/Info.plist`, `BOKKIFilter/PrivacyInfo.xcprivacy`, `docs/app-store-privacy-label.md`
 - 같은 조직의 선례: `taption-encoder`의 `ProductAnalytics.swift`, `BOKKI-CAM`의 `ProductDiagnostics.swift` (SDK 설정·리다크터·시험 sink)
+
+## 클로드 코드 회신
+
+- 처리: 완료(앱 코드). 키·App Store 라벨·웹 방침은 대표 확인 필요
+- 시작·끝: 2026-12-09 ~ 2026-12-10 (KST)
+- 커밋: `2d827e1` 작업, `6ff3a32` 문서 정리, 이 문서 이동 커밋
+- 바꾼 파일: `project.yml`(posthog-ios 3.59.3 이상, 앱 대상만), `Config/PostHog.xcconfig`(키 비움), `.gitignore`, `BOKKIFilter/Analytics/FilterAnalytics.swift`·`FilterAnalytics+Editor.swift`, `BOKKIFilter/PrivacyInfo.xcprivacy`, `Info.plist`, 훅(앱 시작·화면·가져오기·저장·마켓·즐겨찾기·구매·기준 컷·강도·LOG), `docs/architecture.md` "분석", `docs/release.md`, `docs/app-store-privacy-label.md`, `docs/approvals.md`(새 컨트롤 없음)
+- 검증: `FilterAnalyticsTests` 16 통과·0 실패, 전체 단위 1243개 중 1228 통과·0 실패·15 건너뜀(시뮬레이터). UI 시험은 화면 변경이 없어 돌리지 않았다. 실기기 미확인
+- 이벤트: `app_open`·`screen_view`·`feature_used`·`error`·`perf`(BOKKI CAM과 같은 이름, `app: bokki-filter`). 허용 목록 밖 속성은 버리고, 문자열은 짧은 토큰만. 개인 프로필·GeoIP·자동 수집·세션 리플레이·오류 자동 수집 끔
+- 요청과 다르게 한 것: 개인정보 항목을 셋으로 선언(Product Interaction·Performance Data·Other Diagnostic Data — `perf`·`error`가 Apple 정의상 성능·진단이라서). `look_kind`는 BOKKI CAM 값 + `community`
+- 남은 것·확인 필요(대표): ① `Config/PostHog.local.xcconfig`에 키 ② 키 넣은 빌드를 올리기 전에 App Store 라벨 세 항목 게시 ③ 웹 방침 `/privacy/filter/`의 "분석 도구 없음" 수정·배포(사이트 저장소) ④ 키 넣은 디버그 빌드로 실기기에서 이벤트 도착·금지 필드 없음 확인(todo.md 3.2)

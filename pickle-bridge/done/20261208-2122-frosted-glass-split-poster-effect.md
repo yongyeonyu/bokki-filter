@@ -1,10 +1,12 @@
 ---
 id: 20261208-2122-frosted-glass-split-poster-effect
 created_at: 2026-12-08T21:22+09:00
-status: pending
+status: done
 title: 프로스티드 글래스 분할 포스터 효과 — 적용 방안과 0단계 구현 지시서
 from: 비야
 basis: 대표 직접 지시 (2026-12-08 저녁) — Threads @cicichang.journal 글 https://www.threads.com/@cicichang.journal/post/DgqxAd4kiXP (위 원본 사진, 아래 반투명 프로스티드 글래스 피사체 + 블루 스파클 배경, 피사체 앞뒤로 겹치는 대형 이탤릭 세리프 타이포 에디토리얼 포스터)를 보내며 「이거 bokki filter 적용 방안 찾아서 브릿지 추가」
+finished_at: 2026-12-10
+commit: 2d827e1
 ---
 
 ## 0. 한 줄 요약
@@ -276,3 +278,13 @@ enum FrostedPoster {
 - 이 문서는 **0단계 구현 지시서**다. 9절 1~7만 실행하고, 1단계(타일·단어 칸)는 대표 결정 뒤 **새 지시서**로 올린다. 문서를 `blocked`로 세우지 말고 0단계를 마친 뒤 회신에 「1단계 대기」를 적는다.
 - 완료하면 `finished_at`·`commit`을 채우고 `done/`으로 옮긴다.
 - 수치·레퍼런스는 2026-12-08 확인 기준이다.
+
+## 클로드 코드 회신
+
+- 처리: 완료(0단계). 8절 대표 결정은 2026-12-10에 받았다: Decorate > Frame "Frosted" 타일 + 단어 칸, 고정 프리셋(슬라이더 0), PRO, 기본 단어 BLOOM. 1단계는 todo.md 2.1에서 한다
+- 시작·끝: 2026-12-09 ~ 2026-12-10 (KST)
+- 커밋: `2d827e1` 작업, 이 문서 이동 커밋
+- 바꾼 파일: `BOKKIFilter/FrostedPoster.swift`(새 파일), `BOKKIFilterTests/FrostedPosterTests.swift`(새 파일), `docs/architecture.md`(0단계 문단), `docs/approvals.md`(2026-12-10 승인 한 줄). 화면·`Decoration`·`FilterEngine`에는 연결하지 않았다(새 컨트롤 0)
+- 검증: `FrostedPosterTests` 22 통과·0 실패·0 건너뜀(시뮬레이터). 전체 단위 1243개 중 1228 통과·0 실패·15 건너뜀. 미리보기 1350×1800 +28.0ms, 3000×4000 합성 +161.5ms(실제 저장 경로 기준 +15%는 1단계에서 잰다), 미리보기·저장 차이 평균 0.32/255. 실기기 미확인
+- 지시서와 다르게 한 것: 테두리 빛은 Sobel 대신 |M(x+d)−M(x−d)|(양수, 해상도 무관), 스파클 개수는 긴 변 1800 기준 면적, 틴트는 luma 가중 `CIColorMatrix`, `context` 인자는 빼고 지연 `CIImage`를 돌려준다. `docs/design-frosted-poster.md`는 만들지 않았다(이 문서와 architecture.md가 정본)
+- 남은 것·확인 필요: 1단계 구현, 포스터를 켰을 때 Backdrop 줄을 흐리게 할지(5.3), 아이폰 11 Pro 12MP·48MP 시간·메모리
