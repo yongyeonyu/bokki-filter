@@ -111,7 +111,9 @@ final class LayoutUITests: XCTestCase {
             let growth = label == "portrait" ? 1.1 : 0.99
             XCTAssertGreaterThan(picture.frame.width * picture.frame.height, before.width * before.height * growth, label)
             XCTAssertTrue(app.sliders["Filter strength"].isHittable, "strength stays, \(label)")
-            XCTAssertTrue(app.buttons["bokki.filter.favorite"].isHittable, "the tools stay, \(label)")
+            // The tools stay; a narrow column slides them sideways (대표 2026-12-09), so the last ones may be out of sight.
+            XCTAssertTrue(fold.isHittable, "the tools stay, \(label)")
+            XCTAssertTrue(app.buttons["bokki.filter.favorite"].exists, "the tools stay, \(label)")
             attach(app, "folded-\(label)")
             fold.tap()
             XCTAssertTrue(graph.waitForExistence(timeout: 10), label)

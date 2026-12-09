@@ -112,7 +112,7 @@ struct SplitCompareTests {
         let bounds = CGSize(width: 800, height: 600)
         // A picture that fills the width and reaches the top (a Duo spread): the badges move in beside the buttons.
         let wide = SplitCompare.captionCenters(rect: CGRect(x: 0, y: 0, width: 800, height: 450), bounds: bounds)
-        #expect(wide.before.x - 30 >= SplitCompare.cornerButton)
+        #expect(wide.before.x - 30 >= SplitCompare.leadingButtons)
         #expect(wide.after.x + 28 <= bounds.width - SplitCompare.cornerButton)
         // A picture with room above it keeps its badges in its own corners.
         let inset = SplitCompare.captionCenters(rect: CGRect(x: 40, y: 100, width: 700, height: 400), bounds: bounds)
@@ -121,6 +121,9 @@ struct SplitCompareTests {
         // A picture inset from the sides but at the top is clear of the buttons too.
         let narrow = SplitCompare.captionCenters(rect: CGRect(x: 150, y: 0, width: 500, height: 450), bounds: bounds)
         #expect(narrow.before.x == 186 && narrow.after.x == 618)
+        // A narrow area at the top has no room beside the buttons: the badges keep their corners and step below the buttons.
+        let tight = SplitCompare.captionCenters(rect: CGRect(x: 0, y: 0, width: 240, height: 320), bounds: CGSize(width: 240, height: 400))
+        #expect(tight.before == CGPoint(x: 36, y: 66) && tight.after == CGPoint(x: 208, y: 66))
     }
 
     @Test func theHandleStopsHalfATouchFromTheSidesButTheLineGoesToTheEdge() {

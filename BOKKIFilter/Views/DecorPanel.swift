@@ -48,7 +48,6 @@ struct DecorPanel: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .padding(.top, 4)
-        .onChange(of: desk.editsText) { if desk.selectedItem?.isText == true { typing = true } }
         .onChange(of: desk.tab) { if desk.tab != .text { typing = false } }
         .onChange(of: typing) { if !typing { desk.dropEmptyText() } }
         .onDisappear { desk.liveStroke = nil }
@@ -75,6 +74,13 @@ struct DecorPanel: View {
                     .textFieldStyle(.roundedBorder)
                     .focused($typing)
                     .submitLabel(.done)
+                    // The field takes the keyboard itself once it is on screen: it appears in the same update as new words, and
+                    // focus asked for before it exists falls back to false at once, which would drop the still-empty words.
+                    .task(id: desk.wantsTyping) {
+                        guard desk.wantsTyping else { return }
+                        typing = true
+                        desk.wantsTyping = false
+                    }
                     .accessibilityIdentifier("bokki.filter.decor.text")
             } else {
                 Text("Tap words on the photo to change them.")

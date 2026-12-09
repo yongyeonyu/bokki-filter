@@ -17,8 +17,9 @@ final class DecorDesk {
     var tab = DecorTab.text
     /// The word box or sticker that the finger moves and the panel changes.
     var selected: UUID?
-    /// Asks the panel to put the keyboard on the picked words (a new text, or a tap on words already picked).
-    var editsText = 0
+    /// Asks the panel to put the keyboard on the picked words (a new text, or a tap on words already picked). The text field
+    /// clears it once it is on screen and has taken the focus, so the request never runs ahead of the field.
+    var wantsTyping = false
 
     var brush = Brush.pen
     var brushColour = DecorColor.swatches[9]
@@ -53,11 +54,13 @@ final class DecorDesk {
 
     /// A new word box in the middle, picked, with the keyboard up (Instagram's habit: type first, place after).
     func addText() {
+        // Words left empty from the last Add Text go first: the keyboard stays up between the two, so nothing else drops them.
+        dropEmptyText()
         let item = DecorItem(content: .text("", font: textFont, style: textStyle), center: freeSpot(), size: DecorItem.textStartSize,
                              colour: textColour)
         decoration.items.append(item)
         selected = item.id
-        editsText += 1
+        wantsTyping = true
     }
 
     func addSticker(_ shape: StickerShape) {

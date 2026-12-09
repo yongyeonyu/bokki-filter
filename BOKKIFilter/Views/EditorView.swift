@@ -30,7 +30,10 @@ struct EditorView: View {
                 .padding(.horizontal, Self.toolbarMargin).padding(.top, 6)
                 .frame(maxWidth: metrics.contentWidth)
             picture.padding(.vertical, 10)
-            Group {
+            // A real container, not a Group: a Group hands the modifiers below to each branch, so the panel over the controls
+            // would be made anew when the branch changes (the keyboard shortens the editor), and the Decorate text field lost
+            // its focus and its new, still-empty words with it.
+            VStack(spacing: 0) {
                 if metrics.scrollsControls {
                     ScrollView {
                         stackedControls(metrics)
@@ -68,7 +71,8 @@ struct EditorView: View {
             Divider().opacity(0.4)
             VStack(spacing: 0) {
                 EditorToolbar(model: model).padding(.horizontal, Self.toolbarMargin).padding(.top, 6)
-                Group {
+                // A real container for the same reason as in `stacked`.
+                VStack(spacing: 0) {
                     if metrics.pinsControls {
                         VStack(spacing: 0) {
                             sideControls(metrics)

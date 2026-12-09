@@ -84,11 +84,11 @@ struct PropertyGeometryTests {
     }
 
     /// The "Before" and "After" badges (about 60 and 56 pt wide) stay on the area, in their order, and out from under the 44 pt
-    /// corner buttons when the picture reaches the top (the iPhone Duo spread fix), for any picture at least 160 pt wide on a
-    /// screen at least 320 pt wide.
+    /// corner buttons when the picture reaches the top (the iPhone Duo spread fix): beside them where there is room, below
+    /// them where there is not, for any picture at least 160 pt wide on an area at least 160 pt wide.
     @Test func theBadgesStayClearOfTheButtonsAndInOrder() {
         let found = counterexample { g in
-            let bounds = CGSize(width: g.int(320...3_000), height: g.int(200...3_000))
+            let bounds = CGSize(width: g.int(160...3_000), height: g.int(200...3_000))
             let content = CGSize(width: g.int(1...12_000), height: g.int(1...12_000))
             let rect = SplitCompare.fittedRect(content: content, in: bounds)
             guard rect.width >= 160 else { return nil }
@@ -96,8 +96,10 @@ struct PropertyGeometryTests {
             let describe = "bounds \(bounds) rect \(rect) -> before \(c.before) after \(c.after)"
             guard c.before.x - 30 >= 0, c.after.x + 28 <= bounds.width, c.before.x + 30 <= c.after.x - 28 else { return describe }
             guard c.before.x - 30 >= rect.minX, c.after.x + 28 <= rect.maxX else { return "off the picture: " + describe }
-            if rect.minY < SplitCompare.cornerButton + 4,
-               c.before.x - 30 < SplitCompare.cornerButton || c.after.x + 28 > bounds.width - SplitCompare.cornerButton {
+            guard c.before.y == c.after.y else { return "not level: " + describe }
+            let belowButtons = c.before.y - 18 >= SplitCompare.cornerButton + 4
+            if rect.minY < SplitCompare.cornerButton + 4, !belowButtons,
+               c.before.x - 30 < SplitCompare.leadingButtons || c.after.x + 28 > bounds.width - SplitCompare.cornerButton {
                 return "under a button: " + describe
             }
             return nil

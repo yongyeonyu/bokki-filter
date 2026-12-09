@@ -353,7 +353,7 @@ struct DecorationTests {
         desk.addText()
         #expect(desk.decoration.items.count == 1)
         #expect(desk.selected != nil)
-        #expect(desk.editsText == 1)
+        #expect(desk.wantsTyping)
         desk.dropEmptyText()
         #expect(desk.decoration.items.isEmpty && desk.selected == nil)
         desk.addText()
@@ -365,6 +365,19 @@ struct DecorationTests {
         let item = desk.decoration.items[0]
         #expect(item.content == .text("Busan", font: .marker, style: .label))
         #expect(item.colour == DecorColor.swatches[4])
+    }
+
+    @MainActor @Test func aSecondAddTextDropsTheEmptyFirst() {
+        let desk = DecorDesk()
+        desk.addText()
+        let first = desk.selected
+        desk.addText()
+        #expect(desk.decoration.items.count == 1, "the first, still empty, went")
+        #expect(desk.selected != first)
+        desk.setText("Seoul")
+        desk.addText()
+        #expect(desk.decoration.items.count == 2, "words with letters stay")
+        #expect(desk.decoration.items[0].text == "Seoul")
     }
 
     @MainActor @Test func pickingBringsToTheFrontAndDeleteForgets() {

@@ -110,25 +110,42 @@ struct LookSign: View {
         model.batch.isEmpty ? model.facts : EditorModel.batchFactsLine(groupTitle: model.batchGroupTitle)
     }
 
+    /// Every tool takes a full 44 pt, side by side, so no two touch areas overlap.
+    static let toolWidth: CGFloat = 44
+
     /// The button that folds the graphs and the name away, the tools, and at the right end where the open item stands in a
-    /// batch (대표 2026-11-26). The sign keeps one height whatever the look offers, so the tools draw closer together before
-    /// the counter goes on a line of its own.
+    /// batch (대표 2026-11-26). The sign keeps one height whatever the look offers: the counter goes on a line of its own first,
+    /// and when the tools still do not fit (a narrow iPhone, the side panel of an unfolded iPhone Duo) they slide sideways
+    /// (대표 2026-12-09) rather than draw closer than 44 pt.
     private var toolsAndCounter: some View {
         ViewThatFits(in: .horizontal) {
-            toolsLine(toolWidth: 44, showsCounter: true)
-            toolsLine(toolWidth: 36, showsCounter: true)
+            toolsLine(showsCounter: true)
             VStack(alignment: .trailing, spacing: 2) {
-                toolsLine(toolWidth: 36, showsCounter: false)
+                toolsLine(showsCounter: false)
+                if !model.batch.isEmpty { counter }
+            }
+            VStack(alignment: .trailing, spacing: 2) {
+                HStack(spacing: 0) {
+                    foldButton(width: Self.toolWidth)
+                    // The row is drawn 28 pt high like the others; the padding gives the scroll view the full 44 pt touch height
+                    // without making the sign taller.
+                    ScrollView(.horizontal) {
+                        toolRow(model.selectedLook, width: Self.toolWidth)
+                            .padding(.vertical, 8)
+                    }
+                    .scrollIndicators(.hidden)
+                    .padding(.vertical, -8)
+                }
                 if !model.batch.isEmpty { counter }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func toolsLine(toolWidth: CGFloat, showsCounter: Bool) -> some View {
+    private func toolsLine(showsCounter: Bool) -> some View {
         HStack(spacing: 0) {
-            foldButton(width: toolWidth)
-            toolRow(model.selectedLook, width: toolWidth)
+            foldButton(width: Self.toolWidth)
+            toolRow(model.selectedLook, width: Self.toolWidth)
             Spacer(minLength: 0)
             if showsCounter, !model.batch.isEmpty { counter.padding(.leading, 8) }
         }

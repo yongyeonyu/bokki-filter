@@ -24,7 +24,6 @@ final class DecorateUITests: XCTestCase {
         openDecorate(app)
         let picture = app.images["bokki.filter.picture"]
         XCTAssertTrue(picture.waitForExistence(timeout: 10))
-        let pictureFrame = picture.frame
         // Text: a new box, typed into at once.
         app.buttons["bokki.filter.decor.addText"].tap()
         let field = app.textFields["bokki.filter.decor.text"].exists ? app.textFields["bokki.filter.decor.text"] : app.textViews["bokki.filter.decor.text"]
@@ -36,10 +35,12 @@ final class DecorateUITests: XCTestCase {
         XCTAssertTrue(words.waitForExistence(timeout: 5))
         XCTAssertEqual(words.label, "Text: Hello Busan")
         attach(app, "decor-text")
-        // Move the words up by dragging them.
+        // Move the words up by dragging them. The keyboard is up and the picture smaller than before, so the target is taken
+        // from where the picture is now.
         let before = words.frame.midY
-        words.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: words.frame.midX, dy: pictureFrame.minY + pictureFrame.height * 0.2)))
+        let shown = picture.frame
+        words.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.3, thenDragTo: app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: words.frame.midX, dy: shown.minY + shown.height * 0.15)), withVelocity: .slow, thenHoldForDuration: 0.1)
         XCTAssertLessThan(words.frame.midY, before - 20, "the words moved up")
         // Stickers.
         app.segmentedControls["bokki.filter.decor.tab"].buttons["Stickers"].tap()

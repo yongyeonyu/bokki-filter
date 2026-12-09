@@ -122,7 +122,7 @@ private struct DecorTouches: View {
             .rotationEffect(.radians(item.rotation))
             .position(c)
             .onTapGesture {
-                if picked, item.isText { desk.editsText += 1 } else { desk.pick(item.id) }
+                if picked, item.isText { desk.wantsTyping = true } else { desk.pick(item.id) }
             }
             .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named(Self.space))
                 .onChanged { value in

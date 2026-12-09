@@ -26,20 +26,26 @@ final class SplitPosition: @unchecked Sendable {
 
 /// The before/after split: pure geometry and the per-frame composite.
 enum SplitCompare {
-    /// The round buttons in the picture area's top corners (save project at the left, close at the right) take 44 pt each.
+    /// A round button in a top corner of the picture area takes 44 pt.
     static let cornerButton: CGFloat = 44
+    /// The picture's top left holds two of them side by side: Save project and Close (`PictureSurface`).
+    static let leadingButtons: CGFloat = cornerButton * 2
 
     /// Where the "Before" and "After" badges are centred over a picture at `rect` in an area of `bounds`: in the picture's top
     /// corners, but when the picture reaches the area's top (a wide, short area such as an iPhone Duo spread) a badge that
-    /// would sit under a corner button moves in beside it.
+    /// would sit under a corner button moves in beside it. Where there is no room beside them (a narrow area), both badges
+    /// stay in the picture's corners and step down below the buttons instead.
     static func captionCenters(rect: CGRect, bounds: CGSize) -> (before: CGPoint, after: CGPoint) {
-        var before = CGPoint(x: rect.minX + 36, y: rect.minY + 18)
-        var after = CGPoint(x: rect.maxX - 32, y: rect.minY + 18)
-        if rect.minY < cornerButton + 4 {
-            before.x = max(before.x, cornerButton + 4 + 30)
-            after.x = min(after.x, bounds.width - cornerButton - 4 - 28)
+        let before = CGPoint(x: rect.minX + 36, y: rect.minY + 18)
+        let after = CGPoint(x: rect.maxX - 32, y: rect.minY + 18)
+        guard rect.minY < cornerButton + 4 else { return (before, after) }
+        let beside = (before: CGPoint(x: max(before.x, leadingButtons + 4 + 30), y: before.y),
+                      after: CGPoint(x: min(after.x, bounds.width - cornerButton - 4 - 28), y: after.y))
+        if beside.before.x + 30 <= beside.after.x - 28, beside.before.x - 30 >= rect.minX, beside.after.x + 28 <= rect.maxX {
+            return beside
         }
-        return (before, after)
+        let below = cornerButton + 4 + 18
+        return (CGPoint(x: before.x, y: below), CGPoint(x: after.x, y: below))
     }
 
     /// Where the line starts (and returns to when the picture is closed): across the middle.
