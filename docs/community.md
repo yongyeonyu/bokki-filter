@@ -1,6 +1,6 @@
 # 커뮤니티 필터 설계
 
-2026-11-20 (갱신 2026-12-05, 옛 인기순 인덱스 삭제). 사용자가 만든 필터를 올리고, 순위를 보고, 내려받고, 포인트를 모아 보상을 받는 기능의 설계. 앱 쪽 구조는 [architecture.md](architecture.md), 운영·배포는 [release.md](release.md).
+2026-11-20 (갱신 2026-12-10: 필터 링크·App Attest 상태, 계정을 지운 사람의 룩 결정 반영). 사용자가 만든 필터를 올리고, 순위를 보고, 내려받고, 포인트를 모아 보상을 받는 기능의 설계. 앱 쪽 구조는 [architecture.md](architecture.md), 운영·배포는 [release.md](release.md).
 
 ## 한눈에
 
@@ -127,7 +127,7 @@ PRO 사용자: 내 필터 + 원하는 이름(아무 언어, 1~20 글자) + 나�
   - 나머지 언어는 관리자가 보고, 이상하면 재등록을 요청합니다.
 - PRO 확인: 앱이 StoreKit `Transaction`의 서명된 JWS를 보내면, 서버는 App Store Server API로 거래를 확인합니다. 키는 `wrangler secret`에 두고 코드·저장소에는 두지 않습니다. 확인할 수 없으면 요청을 받지 않습니다(fail closed).
 - 반영(2026-12-01 구현):
-  1. `python3 Scripts/community_pull.py`가 `GET /v1/admin/approved`를 받아 새 항목을 `BOKKIFilter/Resources/UserFilters.json`에 더합니다: 등록 id, 등록 이름, 나라, 기준 룩, 레시피(마감 포함, 빛 효과는 뺌), `since`(처음 실리는 앱 버전, 기본 `project.yml`의 MARKETING_VERSION). 만든 사람 닉네임은 앱에 넣지 않습니다(보이지 않고, 계정을 지운 사람의 처리가 대표 결정 대기라서). 이미 있는 항목은 그대로 두어 파일은 늘기만 합니다. 앱과 같은 규칙(대략)을 먼저 보고 어긋난 항목은 빼고 알립니다. `--check`는 파일만 검사, `--dry-run`은 쓰지 않음, `--from FILE`은 저장해 둔 승인 목록 JSON으로.
+  1. `python3 Scripts/community_pull.py`가 `GET /v1/admin/approved`를 받아 새 항목을 `BOKKIFilter/Resources/UserFilters.json`에 더합니다: 등록 id, 등록 이름, 나라, 기준 룩, 레시피(마감 포함, 빛 효과는 뺌), `since`(처음 실리는 앱 버전, 기본 `project.yml`의 MARKETING_VERSION). 만든 사람 닉네임은 앱에 넣지 않습니다(보이지 않고, 계정을 지운 사람의 룩도 같은 모양으로 다루려고. 그 룩의 이름은 아래 3의 `--rename`). 이미 있는 항목은 그대로 두어 파일은 늘기만 합니다. 앱과 같은 규칙(대략)을 먼저 보고 어긋난 항목은 빼고 알립니다. `--check`는 파일만 검사, `--dry-run`은 쓰지 않음, `--from FILE`은 저장해 둔 승인 목록 JSON으로.
   2. 관리 API 앞에는 Cloudflare Access가 있어 스크립트는 서비스 토큰이 필요합니다(`CF_ACCESS_CLIENT_ID`·`CF_ACCESS_CLIENT_SECRET` 또는 `~/.bokki-filter-market-access` 두 줄). 관리 토큰은 `~/.bokki-filter-market-admin-token`에서 읽고 출력하지 않습니다. JSON이 아닌 답(Access 로그인 화면)이면 그렇게 알리고 멈춥니다.
   3. 앱은 이것을 "User filters" 그룹으로 모두에게 무료로 보여 줍니다(`CommunityLooks`, [architecture.md](architecture.md)). 레시피는 마켓에서 받은 룩과 같은 `sanitized` 검사를 지나고, 룩은 고칠 수 없으며 편집은 복사본으로 열립니다.
   - 계정을 지운 사람의 승인된 룩(승인 목록에 `creator`가 없음)은 대표가 이름을 새로 지어 다음 업데이트에 넣는다(대표 2026-12-02). 이름을 주기 전에는 스크립트가 빼고 알린다. `python3 Scripts/community_pull.py --rename <등록 id>="새 이름"`으로 그 이름으로 넣고 국기는 없앤다(`country: null`, 앱은 국기 없이 보인다). 다른 룩도 `--rename`으로 이름을 바꿀 수 있고(국기는 그대로), `--no-flag <등록 id>`는 국기만 뺀다. 둘 다 이미 파일에 있는 룩에도 쓰인다. 만든 사람 닉네임은 원래 앱에 넣지 않는다.
@@ -212,7 +212,7 @@ PRO 사용자: 내 필터 + 원하는 이름(아무 언어, 1~20 글자) + 나�
 - 로그와 오류 알림(2026-12-04 대표): `wrangler.toml` `[observability]`로 Workers Logs를 켰습니다. 요청마다 남는 호출 기록(`invocation_logs`)은 껐습니다. 이 기록에는 요청 헤더(계정 토큰, IP)가 들어가기 때문입니다. 그래서 Worker가 직접 쓰는 줄만 남습니다: 500의 `server error: 메서드 경로:`, cron 실패의 `cron failed:`, 외래 키 경쟁, 증명 거절. 경로만 쓰고 쿼리·본문은 쓰지 않습니다. Cloudflare 대시보드 관찰 가능성 → 모니터(베타)의 "Filter Market server error" 모니터가 1분마다 Workers Logs에서 `level = error`이고 `scriptName = bokki-filter-market`인 줄을 세어, 1개 이상이면 support@bokkiyaw.com으로 메일을 보냅니다(같은 알림은 1시간에 한 번).
 - 앱의 목록은 세대 번호(`MarketState.generation`)를 가집니다. 정렬을 바꾸거나 당겨서 새로 고치면 페이지를 받는 중이어도 새 목록을 시작하고, 늦게 온 옛 목록의 페이지는 버립니다.
 
-## App Attest (2026-11-25 대표 결정: 기록 후 전환, 증명·서명까지. 구현함. 서버는 2026-11-25 배포, 앱은 출시 전)
+## App Attest (2026-11-25 대표 결정: 기록 후 전환, 증명·서명까지. 서버 2026-11-25 배포, 앱은 1.0.1(2026-12-01 판매)부터. 지금 기록만 `ATTEST_REQUIRED=0`)
 
 ### 막는 것과 못 막는 것
 - 막는 것: 진짜 앱이 아닌 스크립트가 계정을 만들고 좋아요·받기로 포인트를 만드는 것. 계정 토큰을 빼내 스크립트에 넣어도 포인트가 생기지 않습니다.
@@ -247,8 +247,8 @@ PRO 사용자: 내 필터 + 원하는 이름(아무 언어, 1~20 글자) + 나�
 ### 켜는 순서
 1. App Store Connect(개발자 사이트)에서 App ID `com.bokki.filter`에 App Attest를 켠다(대표). 켜기 전에는 권한이 든 기기·배포 서명이 실패할 수 있습니다.
 2. 비밀값 `ATTEST_KEY`를 넣고 마이그레이션 0006, 서버 배포(2026-11-25 함): `ATTEST_REQUIRED=0`: 검증하고 기록만 합니다. 포인트는 지금처럼.
-3. 새 버전 출시. 증명 비율을 관리 페이지에서 봅니다.
-4. `ATTEST_REQUIRED=1`: 증명 없는 행동은 포인트 없음. 증명한 계정 만들기는 IP당 하루 30개, 증명 없는 것은 5개 그대로.
+3. 새 버전 출시(1.0.1, 2026-12-01 판매로 끝). 증명 비율을 관리 페이지에서 봅니다.
+4. `ATTEST_REQUIRED=1`: 증명 없는 행동은 포인트 없음. 증명한 계정 만들기는 IP당 하루 30개, 증명 없는 것은 5개 그대로. 언제 켤지는 비율을 보고 대표가 정한다(2026-12-02, [todo.md](todo.md) 1).
 
 시험: `server/test/attest.test.js`에 시험용 루트로 만든 증명·서명(정상, 다른 nonce, 다른 앱 ID, 카운터 재사용, 시각 벗어남, 증명 없음)을 넣습니다. 실제 증명은 실기기에서만 확인할 수 있습니다. 개인정보: 키 식별자와 공개키를 계정에 저장하므로 release.md·개인정보 라벨·웹사이트 방침을 구현 때 같이 확인합니다.
 
@@ -266,24 +266,18 @@ PRO 사용자: 내 필터 + 원하는 이름(아무 언어, 1~20 글자) + 나�
 - 토큰은 iCloud 키체인에 동기화되어 새 기기가 같은 계정을 이어받는다.
 - 제작자 페이지, 새 포인트 점은 대표 승인(2026-11-20).
 
-## 필터 링크 (2026-12-01, 일부 구현)
+## 필터 링크 (2026-12-01, 보내기·앱 열기 2026-12-02~04)
 
 - 주소: `https://bokkiyaw.com/f/<필터 id>`. 앱은 이 링크를 열면 마켓을 열고 그 룩의 카드(`MarketDetailView`)를 띄웁니다(`FilterLink`, `openFilterLink`).
 - 웹사이트(`bokkiyaw-site`, 브랜치 `filter/links`): `site/f/index.html` 한 장이 주소에서 id를 읽어 `GET /v1/filters/:id`와 사진 두 장으로 전후 카드를 그립니다(이름, 만든 사람 국기·닉네임, 좋아요 수, App Store 링크, Smart App Banner). `_redirects`의 `/f/* /f/index.html 200`, 검색 제외(`noindex`). `/.well-known/apple-app-site-association`은 `4FWG8XXYM7.com.bokki.filter`의 `/f/*`이고 `_headers`가 JSON으로 내줍니다.
 - 서버: 브라우저가 읽을 수 있게 `GET /v1/filters/:id` 하나에만, 사이트(`bokkiyaw.com`, `www`, `*.bokkiyaw.pages.dev` 미리보기)에만 `Access-Control-Allow-Origin`을 붙입니다(`forSite`; 404도 붙여 카드가 "no longer on the Filter Market"을 말할 수 있게). 다른 API·사진·관리 API는 그대로입니다.
-- 남은 것([todo.md](todo.md) 3): App ID의 Associated Domains(대표, 포털) → 앱 권한 `applinks:bokkiyaw.com`, 앱에서 링크를 보내는 버튼(승인 필요), 서버·사이트 배포.
+- 보내기: 마켓 카드 … 메뉴의 "Share Link"(대표 승인 2026-12-02, 1.0.3(34)부터). 앱 열기: App ID Associated Domains(포털, 2026-12-02) + 권한 `applinks:bokkiyaw.com`(1.0.3(34)부터). 사이트 카드·AASA와 서버 CORS는 2026-12-02 배포.
+- 카카오톡: 카카오톡 안의 브라우저는 유니버설 링크로 앱을 열지 않고 사이트 카드를 연다. 그래서 앱 전용 주소 `bokkifilter://f/<id>`(1.0.3(35)부터, 같은 카드를 엶)를 만들었고, 사이트 카드의 OPEN IN APP 버튼은 사이트 브랜치 `filter/kakao-open`(시험 주소 kakao-test.bokkiyaw.pages.dev)에만 있다. 실제 사이트에는 1.0.3 출시 뒤 대표 승인으로 올린다(옛 앱은 이 주소를 모른다). 확인·결정은 [todo.md](todo.md) 1·3.1.
+- 올리기 전 기기 내 민감 사진 검사(`SensitivePhotoCheck`, 1.0.3(34)부터)는 [architecture.md](architecture.md) 마켓 절에 있다. 서버 신고·숨김은 그대로 최종 방어선이다.
 
 ## 개인정보 변화
 
 새로 다루는 데이터: 닉네임, 올린 사진 두 장, 익명 계정 id, 좋아요·내려받기·신고 기록, 포인트. 추적이나 광고는 하지 않습니다. 반영할 곳: `PrivacyInfo.xcprivacy`(User ID, Photos or Videos, Other User Content — 앱 기능용, 추적 아님), App Store 개인정보 라벨, release.md, 웹사이트 방침.
-
-## 만드는 순서
-
-1. `Shared/` 규칙 데이터와 앱 `NameRules`·`CityNames`·`CustomAllowance`, 그리고 단위 테스트.
-2. 서버: D1 스키마, Worker API, 관리 페이지. `node --test`와 `wrangler dev`로 로컬에서 시험합니다. 배포는 대표 확인 후.
-3. 앱: 커스텀 무료 받은 것 1개(만들기는 PRO)와 PRO 무제한, 포인트로 연 룩.
-4. 앱: Community 화면(목록·상세·올리기·닉네임·내 포인트·등록 요청).
-5. `community_pull.py`와 User filters 그룹.
 
 ## 대표 결정 (2026-11-20)
 
@@ -298,7 +292,7 @@ PRO 사용자: 내 필터 + 원하는 이름(아무 언어, 1~20 글자) + 나�
 
 ## 구현 메모 (2026-11-20)
 
-- 1~4단계는 구현했습니다(서버 로컬 테스트 15개, 앱 단위·UI 테스트). 5단계(`community_pull.py`, User filters)는 2026-12-01에 구현했습니다.
+- 처음 정한 순서(규칙 데이터 → 서버 → 무료·PRO 한도 → Community 화면 → `community_pull.py`·User filters)는 모두 구현했습니다(서버 첫 배포 2026-11-20, User filters 2026-12-01). 시험 숫자는 [todo.md](todo.md) 4.
 - 등록 요청은 구매(`unlock`) 확인이 된 계정만 됩니다. 7일 체험은 해당하지 않습니다. 서버가 App Store Server API로 거래를 확인하고, 확인이 안 되면 막습니다.
 - 마켓 올리기는 레시피와 마감(비네팅·블룸·할레이션·종이·로컬 톤·얼굴 빛·스타일, 레시피 JSON의 `finish`)을 담습니다. 라이트·렌즈·필름 효과는 커스텀 룩에서 빠집니다(2026-11-20 대표 결정, 올리기·받기 모두).
 - 미리보기 사진은 사용자가 연 자기 사진입니다. 앱 샘플 사진으로는 공유할 수 없습니다(2026-11-20 대표). 공유 시트의 "Choose Photo"로 다른 사진을 고를 수 있고(대표 2026-12-02), 기본은 열린 사진입니다(`EditorModel.sharePhotoSource`: 고른 사진 → 열린 사진(샘플이 아닐 때) → 없음). 고른 사진은 그 공유에만 쓰고 시트가 닫히면 잊습니다.
