@@ -86,3 +86,4 @@
 | 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) Cutout 탭 Background 줄 맨 끝 "Photo" 타일(`…cutout.backdrop.photo`): 사진 보관함에서 고른 사진을 배경으로. 고르면 아래에 Fill·Fit(`…backdrop.fit`)과 "Match colours" 스위치(`…backdrop.match`) |
 | 2026-12-01 | (대표 승인: Meitu 무료 기능 전부, 벤치마킹 기반) 저장 옵션 Photo size에 "Upscale ×2"(`bokki.filter.options.photo.upscale2x`, PRO: 무료면 "· PRO"를 붙여 흐리게). 기본은 그대로 "Same as source" |
 | 2026-12-02 | (대표 선택, 객관식) RAW 줄 오른쪽 "Stack N" 버튼(`bokki.filter.raw.stack`): 같은 버스트의 DNG(같은 크기, 2초 안, 최대 4장)를 함께 열었을 때만 보임. 누르면 합친 한 장을 묶음 맨 앞에 새 항목으로 넣어 열고 원본은 그대로. 같은 날 대표 선택: BOKKI CAM의 DNG와 그 현상 결과를 함께 열면 결과는 빼고 DNG만 결과의 현상값으로 연다(새 컨트롤 없음) |
+| 2026-12-08 | (대표 승인, 객관식) 한국 감성 10종 장면 태그 A안: 룩 이름·강도 아래 사진 정보 줄에 태그 한 줄(" · "로 3개, 좁으면 2개, 없으면 줄 없음)과 Filter Market 카드의 같은 줄. 새 컨트롤 아님(표시 한 줄). 엔진 `sceneTags` 표가 BOKKI CAM main에 들어온 뒤 붙인다 |

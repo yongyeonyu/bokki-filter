@@ -15,6 +15,10 @@
 
 ## 3. 코드
 
+**한국 감성 10종 룩 팩 (2026-12-08, 엔진 BOKKI CAM 대기)**
+- [ ] 엔진 룩 도착 뒤 base-looks·무료 3종·문서·실기기 확인. 설계와 순서는 [look-pack-korean-cinematic-10.md](look-pack-korean-cinematic-10.md), 할 일은 브리지 `done/20261208-2114-korean-cinematic-10-looks-benchmark.md` 8.2절. 서버 `pro` 반영 배포는 대표 요청 시.
+- [ ] 장면 태그 표시(A안, 대표 승인 2026-12-08): BOKKI CAM의 `sceneTags` 표가 main에 들어온 뒤 룩 줄 사진 정보 줄 한 줄과 마켓 카드 같은 줄. 값은 이 저장소에 복사하지 않는다. 할 일·시험은 브리지 `done/20261208-2128-korean-looks-scene-tags-a-confirmed.md` 2절.
+
 **지금 할 것 (2026-11-30)**
 
 **속성 테스트 (2026-11-30)**
