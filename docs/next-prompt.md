@@ -14,7 +14,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘.
 4. docs/next-prompt.md "지금 상태"와 docs/todo.md를 읽는다.
 
 할 일(순서대로, 세부는 todo.md 해당 절):
-1. todo.md 2.1 — 프로스티드 포스터 1단계는 구현·시험 끝(2026-12-10, 미커밋). 남은 것은 실기기 확인(3.2: 피사체 분리·블루 배경·저장 결과·성능 숫자)과 커밋(대표 요청 시).
+1. todo.md 2.1 — 프로스티드 포스터 1단계는 구현·시험 끝(2026-12-10, ec14aa1). 남은 것은 실기기 확인(3.2: 피사체 분리·블루 배경·저장 결과·성능 숫자).
 2. todo.md 2.2 — PostHog 분석 마무리: 키 없는 빌드에서 SDK가 꺼져 있는지 다시 보고, 키·라벨·웹 방침은 대표 할 일로 남긴다.
 3. todo.md 1 — 대표 결정 대기 항목을 질문 도구로 묻는다(카카오톡 버튼은 1.0.3 출시가 확인됐으니 3.1 카카오톡 확인 결과부터 묻는다).
 4. BOKKI CAM 엔진에 한국 감성 10종 룩·sceneTags가 들어왔는지 본다(git -C "../BOKKI Cam" log, CameraLUTKit에서 sceneTags 검색). 들어왔으면 todo.md 2.3·2.4를 한다. 엔진은 여기서 고치지 않는다.
@@ -32,7 +32,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘.
   - f5acdef: 도구 줄 44pt와 옆으로 밀기, Before 배지 자리, Add Text 포커스.
   - Duo·아이패드·맥 레이아웃.
   - PostHog 분석: 키가 없으면 꺼짐.
-  - 프로스티드 포스터 1단계: Decorate > Frame "Frosted" 타일과 단어 칸, 미리보기·저장 연결(미커밋).
+  - 프로스티드 포스터 1단계: Decorate > Frame "Frosted" 타일과 단어 칸, 미리보기·저장 연결(ec14aa1).
 
 **main과 시험**
 - 마지막 전체 시험(f5acdef):

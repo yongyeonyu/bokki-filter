@@ -34,7 +34,7 @@
 
 ## 2. 구현할 것 (순서대로)
 
-### 2.1 프로스티드 글래스 분할 포스터 — 1단계 구현 끝(2026-12-10, 미커밋), 남은 확인
+### 2.1 프로스티드 글래스 분할 포스터 — 1단계 구현 끝(2026-12-10, ec14aa1), 남은 확인
 
 - **한 것**: `Decoration.poster`, Decorate > Frame "Frosted" 타일(`bokki.filter.decor.frame.frosted`) + 단어 칸(`…frostedWord`, 기본 BLOOM, 24자), 다른 프레임과 하나만 선택, 엔진 `FilterEngine.finishing`(자르기 → 포스터 → 마무리, 포스터 없으면 바이트 동일)을 미리보기·저장 둘 다에, 마스크는 `cutout.mask` 또는 `splitMask`, `renderKey`에는 `DecorDesk.poster`만. 설계는 architecture.md "프로스티드" 문단.
 - **시험**: `FrostedPosterStageOneTests` 12개 신규, 해당 3스위트 65/65 통과, 전체 단위 1255개 중 1240 통과·0 실패·15 건너뜀, `DecorateUITests` 5/5 통과(새 `testFrostedPosterTileAndWord`, 스크린샷 육안 확인 2026-12-10).
