@@ -11,9 +11,19 @@ enum DecorTab: String, CaseIterable, Sendable {
 /// from `EditorModel`'s own properties (like `CutoutDesk`), so a finger moving a sticker redraws only what reads it.
 @MainActor @Observable
 final class DecorDesk {
-    var decoration = Decoration() { didSet { revision &+= 1 } }
+    var decoration = Decoration() {
+        didSet {
+            revision &+= 1
+            if decoration.poster != poster { poster = decoration.poster }
+        }
+    }
     /// Changes with every change of `decoration` (the automatic project's key).
     private(set) var revision = 0
+    /// `decoration.poster`, kept apart so the picture (which the engine draws with it) is drawn again only when the poster
+    /// changes, not when a sticker moves.
+    private(set) var poster: FrostedPoster?
+    /// The word the "Frosted" tile starts with, kept while other frames are tried.
+    var posterWord = FrostedPoster().word
     var tab = DecorTab.text
     /// The word box or sticker that the finger moves and the panel changes.
     var selected: UUID?
@@ -151,6 +161,31 @@ final class DecorDesk {
 
     func undoStroke() { if !decoration.strokes.isEmpty { decoration.strokes.removeLast() } }
 
+    // MARK: Frame
+
+    /// One choice on the Frame tab: a border, the frosted poster, or neither.
+    func chooseFrame(_ style: FrameStyle?) {
+        decoration.frame = style
+        decoration.poster = nil
+    }
+
+    /// The "Frosted" tile: the poster with its fixed values and the word in the field.
+    func chooseFrosted() {
+        decoration.frame = nil
+        decoration.poster = FrostedPoster(word: posterWord)
+    }
+
+    /// The word field under the tile: one line, at most 24 characters.
+    func setPosterWord(_ text: String) {
+        let word = Self.posterWord(text)
+        posterWord = word
+        if decoration.poster != nil, decoration.poster?.word != word { decoration.poster?.word = word }
+    }
+
+    nonisolated static func posterWord(_ text: String) -> String {
+        String(text.components(separatedBy: .newlines).joined(separator: " ").prefix(FrostedPoster.wordLimit))
+    }
+
     // MARK: Reset
 
     /// Reset on a tab clears what that tab made.
@@ -159,7 +194,7 @@ final class DecorDesk {
         case .text: decoration.items.removeAll(where: \.isText)
         case .stickers: decoration.items.removeAll { !$0.isText }
         case .draw: decoration.strokes = []
-        case .frame: decoration.frame = nil
+        case .frame: chooseFrame(nil)
         }
         if let selected, !decoration.items.contains(where: { $0.id == selected }) { self.selected = nil }
     }
@@ -169,7 +204,7 @@ final class DecorDesk {
         case .text: !decoration.items.contains(where: \.isText)
         case .stickers: !decoration.items.contains { !$0.isText }
         case .draw: decoration.strokes.isEmpty
-        case .frame: decoration.frame == nil
+        case .frame: decoration.frame == nil && decoration.poster == nil
         }
     }
 }
@@ -199,6 +234,9 @@ extension EditorModel {
         deco.items.removeAll { $0.text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true }
         return deco.isEmpty ? nil : deco
     }
+
+    /// The poster the picture on screen is drawn with: Decorate's, for one photo.
+    var shownPoster: FrostedPoster? { canDecorate ? decorDesk.poster : nil }
 
     /// What the shot-info frame writes for the open photo.
     var shotInfo: ShotInfo {

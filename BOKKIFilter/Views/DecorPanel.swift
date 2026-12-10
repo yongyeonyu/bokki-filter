@@ -7,6 +7,7 @@ struct DecorPanel: View {
     @Bindable var model: EditorModel
     @Environment(\.dynamicTypeSize) private var typeSize
     @FocusState private var typing: Bool
+    @FocusState private var typingWord: Bool
 
     private var desk: DecorDesk { model.decorDesk }
 
@@ -24,7 +25,7 @@ struct DecorPanel: View {
                 .pickerStyle(.segmented)
                 .dynamicTypeSize(...DynamicTypeSize.large)
                 .accessibilityIdentifier("bokki.filter.decor.tab")
-                Button("Done") { typing = false; model.closeDecor() }
+                Button("Done") { typing = false; typingWord = false; model.closeDecor() }
                     .frame(minHeight: 44).contentShape(Rectangle())
                     .fontWeight(.semibold)
                     .accessibilityIdentifier("bokki.filter.decor.done")
@@ -48,7 +49,10 @@ struct DecorPanel: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .padding(.top, 4)
-        .onChange(of: desk.tab) { if desk.tab != .text { typing = false } }
+        .onChange(of: desk.tab) {
+            if desk.tab != .text { typing = false }
+            if desk.tab != .frame { typingWord = false }
+        }
         .onChange(of: typing) { if !typing { desk.dropEmptyText() } }
         .onDisappear { desk.liveStroke = nil }
     }
@@ -159,10 +163,10 @@ struct DecorPanel: View {
 
     @ViewBuilder private var frameTab: some View {
         let options: [FrameStyle?] = [nil] + FrameStyle.allCases.map { Optional($0) }
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 8) {
             ForEach(options, id: \.self) { style in
-                let on = desk.decoration.frame == style
-                Button { desk.decoration.frame = style } label: {
+                let on = desk.decoration.frame == style && (style != nil || desk.decoration.poster == nil)
+                Button { desk.chooseFrame(style) } label: {
                     VStack(spacing: 4) {
                         FrameIcon(style: style)
                             .frame(width: 34, height: 40)
@@ -179,6 +183,20 @@ struct DecorPanel: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
                 .accessibilityIdentifier("bokki.filter.decor.frame.\(style?.rawValue ?? "none")")
             }
+            frostedTile
+        }
+        if desk.decoration.poster != nil {
+            TextField("Word", text: Binding(get: { desk.posterWord }, set: { desk.setPosterWord($0) }))
+                .font(PanelType.font(16, typeSize))
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .focused($typingWord)
+                .submitLabel(.done)
+                .accessibilityLabel("Poster word")
+                .accessibilityIdentifier("bokki.filter.decor.frame.frostedWord")
+            Text("Photo on top, frosted poster below. Leave the word empty for none.")
+                .font(PanelType.font(13, typeSize)).foregroundStyle(Style.faded)
         }
         if desk.decoration.frame == .shotInfo {
             let info = model.shotInfo
@@ -187,6 +205,27 @@ struct DecorPanel: View {
                 .font(PanelType.font(13, typeSize)).foregroundStyle(Style.faded)
                 .accessibilityIdentifier("bokki.filter.decor.shotInfo")
         }
+    }
+
+    /// The frosted-glass split poster: one more choice in the same row as the borders.
+    private var frostedTile: some View {
+        let on = desk.decoration.poster != nil
+        return Button { desk.chooseFrosted() } label: {
+            VStack(spacing: 4) {
+                FrostedIcon()
+                    .frame(width: 34, height: 40)
+                Text("Frosted")
+                    .font(PanelType.font(11, weight: on ? .semibold : .regular, typeSize))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(Style.ink)
+            .frame(maxWidth: .infinity, minHeight: 64)
+            .background(RoundedRectangle(cornerRadius: Style.Radius.small).fill(on ? Style.yellow : Style.track.opacity(0.4)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Frosted poster")
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("bokki.filter.decor.frame.frosted")
     }
 
     // MARK: Parts
@@ -281,6 +320,22 @@ struct FrameIcon: View {
             .frame(width: layout.canvas.width * k, height: layout.canvas.height * k)
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A small picture of the frosted poster for its button: the photo above, the blue frosted panel below.
+struct FrostedIcon: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [Style.sky, Style.rose], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [Color(red: 0.66, green: 0.74, blue: 0.93), Color(red: 0.87, green: 0.91, blue: 0.98)],
+                           startPoint: .top, endPoint: .bottom)
+                .overlay(Ellipse().fill(.white.opacity(0.7)).frame(width: 12, height: 14).offset(y: 2))
+        }
+        .frame(width: 30, height: 40)
+        .overlay(Rectangle().stroke(Style.hairline))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityHidden(true)
     }
 }

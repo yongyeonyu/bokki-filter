@@ -34,24 +34,14 @@
 
 ## 2. 구현할 것 (순서대로)
 
-### 2.1 프로스티드 글래스 분할 포스터 — 1단계(화면에 연결)
+### 2.1 프로스티드 글래스 분할 포스터 — 1단계 구현 끝(2026-12-10, 미커밋), 남은 확인
 
-- **목적**: 위는 사진, 아래는 프로스티드 유리 포스터(블루 배경·스파클·한 단어·유리 피사체)로 나눈 한 장을 만든다(비야 브리지 `inbox/20261208-2122-frosted-glass-split-poster-effect.md`, 대표 결정 2026-12-10).
-- **대표 결정(2026-12-10)**: 자리는 Decorate > Frame 탭의 **"Frosted" 타일** + 타일 아래 **단어 입력칸 하나**(새 컨트롤 2개). 값은 **고정 프리셋**(슬라이더 없음). **PRO**(Decorate 안이라 새 판정 없음, 무료는 흐림 + "part of PRO" 한 줄). 기본 단어 **"BLOOM"**. → [approvals.md](approvals.md)에 한 줄 추가(구현 커밋과 같이).
-- **0단계(끝남, 2d827e1)**: `BOKKIFilter/FrostedPoster.swift`(값 타입 `FrostedPoster`·`PosterFace`·`PosterDepth`, 그리기 `FrostedPoster.apply(_:to:mask:)`, Core Image 기본 필터만), `BOKKIFilterTests/FrostedPosterTests.swift` 22/22 통과(2026-12-10). 화면·`Decoration`에는 연결하지 않았다. 0단계 측정(시뮬레이터, 합성 이미지): 미리보기 1350×1800에서 포스터가 +28.0ms(목표 +40ms 안), 3000×4000에서 +161.5ms(실제 저장 경로가 아닌 합성 기준이라 "+15%" 목표는 1단계에서 실제 저장으로 다시 잰다), 미리보기 300×400과 저장 600×800의 차이 평균 0.32/255. 지시서와 다르게 한 곳: 테두리 빛은 Sobel 대신 |M(x+d)−M(x−d)|, 스파클 개수는 긴 변 1800 기준 면적, 틴트는 luma 가중 `CIColorMatrix`. 설계 정본은 처리 뒤 `pickle-bridge/done/20261208-2122-frosted-glass-split-poster-effect.md`와 architecture.md의 해당 문단이다(따로 design 문서를 만들지 않는다).
-- **바꿀 파일**:
-  - `BOKKIFilter/Decoration.swift`: `Decoration.poster: FrostedPoster?`(옵션, 옛 프로젝트는 `decodeIfPresent`로 그대로 열림), `isEmpty`·`sanitized`에 `poster` 포함.
-  - `BOKKIFilter/Views/DecorPanel.swift`: Frame 탭 타일 줄에 "Frosted"(`bokki.filter.decor.frame.frosted`), 고르면 타일 줄 아래 단어 입력칸(Text 탭 입력칸과 같은 모양, `bokki.filter.decor.frame.frostedWord`, 24자 자르기). 글꼴 칩·슬라이더 없음. 다른 프레임(White·Polaroid·Film·Shot info)과 동시에 켤지 정한다(추천: Frosted를 고르면 다른 프레임은 꺼짐, 같은 타일 줄이므로 하나만).
-  - `BOKKIFilter/EditorModel+Decor.swift`: 포스터 켜기·끄기·단어 바꾸기, PRO 판정은 기존 `ProTool.decorate`.
-  - `BOKKIFilter/FilterEngine.swift`: `exportWithFacts`(647행 근처 `light.activePicture.map { $0.finish(whole) }`)와 미리보기 경로(584행 근처)를 **자르기(`picture.geometry.apply`) → `FrostedPoster.apply` → `picture.adjust.finish`** 셋으로 나눈다. 포스터가 없으면 지금과 같은 순서·같은 결과. `PictureEdit.finish` 자체는 바꾸지 않는다(영상 등 다른 호출자).
-  - 마스크: 누끼가 있으면 `cutout.mask`(사용자가 고친 것), 없으면 `SplitLook.mask(for:context:)`의 사다리(`VisionCutout.subject` → `SplitLook.autoMask`, `workSide` 960). 마스크도 같은 `picture.geometry.apply(to:)`를 지난다. `ImageCache`에 (사진, geometry key, 마스크 revision)으로 사진마다 한 번.
-  - `BOKKIFilter/EditorModel+Preview.swift`: 미리보기 키에 `poster.key`(단어만 바꿔도 다시 그림). 끄는 동안(`dragging`, 긴 변 1024)에도 같은 함수.
-  - 프로젝트 저장(`ProjectFile.decor`)은 `Decoration`에 실리므로 따로 고칠 것 없음(시험으로 확인).
-- **범위**: 사진만. 영상에는 걸지 않는다(영상 Decorate 경로에서 Frosted 타일을 숨기거나 흐리게, 프레임 탭이 영상에 없으면 할 것 없음 — 코드로 확인). 일괄 저장은 지금 Decorate와 같은 규칙을 따른다.
-- **단계**: ① `Decoration.poster` + Codable 시험 ② 엔진 세 줄 나누기 + "포스터 없음 = 지금과 바이트 동일" 시험 ③ 마스크 사다리·캐시 ④ 패널 타일·입력칸 ⑤ 미리보기 키 ⑥ approvals·architecture("꾸미기" 절과 내보내기 순서) 갱신 ⑦ 단위 시험·UI 시험 ⑧ 실기기(3.2).
-- **단위 시험**(`FrostedPosterTests`에 더하기 또는 `DecorationTests`): 옛 프로젝트 JSON(포스터 없음)이 그대로 열림, 포스터 왕복 Codable, `sanitized`(24자·범위), 포스터 없음일 때 내보내기 결과가 바뀌지 않음, 자르기 뒤 분할 위치가 저장 캔버스의 50%, 마스크 없음(피사체 못 찾음)에서도 아래 패널 전체가 프로스트, 같은 값으로 두 번 그리면 바이트 동일, 위쪽 절반이 원본과 바이트 동일, 미리보기와 저장을 같은 크기로 줄여 평균 픽셀 차이 ≤ 2/255.
-- **UI 시험**(`DecorateUITests`): `-BokkiAccess trial -BokkiDemoPhoto`로 열고 Decorate → Frame → Frosted → 단어칸에 "BLOOM"이 들어 있는지 → 단어를 바꾸고 → 스크린샷 첨부(`XCTAttachment`) → Save가 성공하는지. 무료(`notStarted` 끝난 체험)에서 타일이 흐리고 "part of PRO" 한 줄. 스크린샷은 xcresult에서 꺼내 직접 본다(AGENTS.md 함정).
-- **끝난 기준**: 단위 해당 스위트 통과·0 실패, 전체 단위 0 실패, `DecorateUITests` 통과와 스크린샷 육안 확인, 미리보기 1800px 추가 시간 ≤ +40ms(시뮬레이터 숫자 기록), 12MP 저장 시간 증가 ≤ 15%, 메모리 증가 ≤ 60MB(못 재면 못 쟀다고 적는다), approvals·architecture 갱신, 3.2에 실기기 항목.
+- **한 것**: `Decoration.poster`, Decorate > Frame "Frosted" 타일(`bokki.filter.decor.frame.frosted`) + 단어 칸(`…frostedWord`, 기본 BLOOM, 24자), 다른 프레임과 하나만 선택, 엔진 `FilterEngine.finishing`(자르기 → 포스터 → 마무리, 포스터 없으면 바이트 동일)을 미리보기·저장 둘 다에, 마스크는 `cutout.mask` 또는 `splitMask`, `renderKey`에는 `DecorDesk.poster`만. 설계는 architecture.md "프로스티드" 문단.
+- **시험**: `FrostedPosterStageOneTests` 12개 신규, 해당 3스위트 65/65 통과, 전체 단위 1255개 중 1240 통과·0 실패·15 건너뜀, `DecorateUITests` 5/5 통과(새 `testFrostedPosterTileAndWord`, 스크린샷 육안 확인 2026-12-10).
+- **남은 것**:
+  - [ ] 시뮬레이터에서는 피사체가 분리되지 않아(Vision 실패 → 밝기 자동 마스크가 거의 전체) 아래 패널 전체가 프로스트로 나오고 블루 배경이 거의 안 보였다. 실기기에서 인물이 유리로, 배경이 블루로 나오는지 본다(3.2). 실기기에서도 같으면 자동 마스크 대신 "피사체 못 찾음 = 패널 전체 블루 배경 + 글자"로 바꿀지 대표에게 묻는다.
+  - [ ] 성능 숫자: 미리보기 1800px 추가 시간(목표 +40ms), 12MP 저장 시간 증가(≤15%), 메모리 증가(≤60MB)는 아직 재지 않았다(3.2 4번과 같이).
+  - [ ] 저장 결과를 UI 시험에서 보지 않았다(사진 앱 권한 창 때문). 실기기 3.2 4번에서 본다.
 
 ### 2.2 PostHog 분석 마무리 (구현 끝, 2026-12-10, 2d827e1)
 
@@ -100,6 +90,12 @@
 
 ### 3.2 다음 빌드 후보 (main, TestFlight 전 — 디버그 빌드 설치로 본다)
 
+- [ ] **프로스티드 포스터 1단계**(2026-12-10): 아이폰 11 Pro, 디버그 빌드. 단계와 기대:
+  1. 인물 사진 → Decorate → Frame → "Frosted" → 위 절반은 사진 그대로, 아래 절반은 파란 프로스트 포스터, 피사체는 우윳빛 유리, "BLOOM"이 피사체 뒤로 지나간다. 다른 프레임 타일은 꺼진다.
+  2. 단어 칸에 다른 단어(예: SEOUL)를 넣는다 → 1초 안에 사진의 글자가 바뀐다. 스티커를 끌 때 사진이 깜박이거나 다시 그려지지 않는다.
+  3. 자르기(4:5 등)를 한 뒤 Frosted → 경계가 잘린 사진의 절반, 유리가 피사체 위에 있다(어긋나지 않음).
+  4. 저장 → 사진 앱의 결과가 화면과 같다(경계 위치·글자·유리). 12MP 저장 시간이 포스터 없을 때보다 15% 넘게 늘지 않는지 잰다.
+  5. 사람이 없는 풍경 사진 → 아래 패널 전체가 프로스트로 나온다(오류 없음).
 - [ ] **편집기 도구 줄과 꾸미기 글자**(f5acdef, 2026-12-09): 아이폰 11 Pro에서 2026-12-09 기기 UI 시험이 시작되지 못했다("Timed out while enabling automation mode", 15:12 UI 자동화를 켠 뒤에도; 폰 화면이 꺼졌거나 암호·신뢰 창 가능성). 대표가 나중에 손으로 보기로 함. 단계와 기대:
   1. 사진을 열고 이름 아래 도구 줄을 본다 → 버튼마다 44pt, 한 줄에 다 안 들어가면 옆으로 밀어 넘어가고 끝 도구(Faces·즐겨찾기·Decorate 등)까지 닿는다. 맨 왼쪽 접기(화살표) 버튼은 밀어도 제자리.
   2. 원본 비교를 켜 "Before" 배지가 뜨게 한다 → 왼쪽 위 프로젝트 저장·닫기(X) 두 버튼과 겹치지 않는다(옆에 자리가 없으면 버튼 아래로).

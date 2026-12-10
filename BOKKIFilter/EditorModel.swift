@@ -560,7 +560,7 @@ final class EditorModel {
 
     /// Changes whenever the picture or its graphs have to be drawn again.
     var renderKey: String {
-        "\(opened)|\(looks.count)|\(selected)|\(strength)|\(usesFaces)|\(logKey)|\(recipeRevision)|\(referenceKey)|\(matchKey)|\(light.key)|\(activeCutout?.key ?? "-")|\(dragging)|\(rawRevision)|\(pictureViewKey)"
+        "\(opened)|\(looks.count)|\(selected)|\(strength)|\(usesFaces)|\(logKey)|\(recipeRevision)|\(referenceKey)|\(matchKey)|\(light.key)|\(activeCutout?.key ?? "-")|\(dragging)|\(rawRevision)|\(pictureViewKey)|\(shownPoster?.key ?? "-")"
     }
 
     var showsEditor: Bool { photo != nil || player != nil }
@@ -904,10 +904,12 @@ final class EditorModel {
         guard let photo else { return }
         // "Original" has nothing to draw, unless the colour correction changes the picture.
         // A cut-out can give its parts looks of their own, so it has something to draw even when the whole picture is the original.
-        guard look.cube != nil || correction != nil || matchAdjustment != nil || !light.isEmpty || activeCutout != nil else { graded = nil; framedOriginal = nil; return }
+        // So can the frosted poster.
+        let poster = shownPoster
+        guard look.cube != nil || correction != nil || matchAdjustment != nil || !light.isEmpty || activeCutout != nil || poster != nil else { graded = nil; framedOriginal = nil; return }
         let shown = previewLight
         let image = await engine.preview(photo, look: look, intensity: intensity, usesFaces: usesFaces, preCorrection: previewCorrection, light: shown,
-                                         cutout: activeCutout, side: dragging ? Self.draftSide : nil)
+                                         cutout: activeCutout, side: dragging ? Self.draftSide : nil, poster: poster)
         guard !Task.isCancelled else { return }
         await frameOriginal(photo, geometry: shown.picture?.geometry)
         if !Task.isCancelled { graded = image }

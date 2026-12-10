@@ -8,7 +8,8 @@ import Foundation
 /// word that passes behind the subject, and the subject itself as milky frosted glass with light on its rim
 /// (대표 지시 2026-12-08, design: pickle-bridge 20261208-2122, stage 0).
 ///
-/// Stage 0: the value and the drawing only. Nothing on screen uses it yet and `Decoration` does not carry it.
+/// Stage 1 (대표 2026-12-10): the "Frosted" tile in Decorate > Frame turns it on (`Decoration.poster`) with fixed values and one
+/// word; the engine draws it after the framing and before the sharpening, vignette and grain (`FilterEngine.finishing`).
 /// Drawing uses built-in Core Image filters and Core Text only: no new shaders, no model. Every size is a share of the
 /// canvas, and the sparkles are seeded from `key` alone (never from pixels), so a preview and a saved file draw the same
 /// picture at different sizes.
@@ -133,10 +134,16 @@ extension FrostedPoster {
     /// canvas; nil (no subject found) frosts the whole bottom panel. The result has `image`'s extent, and everything above the
     /// seam band is `image` untouched. The one function both the preview and the saved file use.
     static func apply(_ poster: FrostedPoster, to image: CIImage, mask: CGImage?) -> CIImage {
+        apply(poster, to: image, placedMask: mask.map { CIImage(cgImage: $0, options: [.colorSpace: NSNull()]) })
+    }
+
+    /// The same, with the subject already as an image: its extent is stretched over the canvas. The editor passes the mask
+    /// through the same framing as the photo (`FilterEngine.finishing`), so a crop or a turn keeps it on the subject.
+    static func apply(_ poster: FrostedPoster, to image: CIImage, placedMask: CIImage?) -> CIImage {
         let canvas = image.extent
         guard !canvas.isInfinite, !canvas.isNull, canvas.width > 1, canvas.height > 1 else { return image }
         let clean = poster.sanitized
-        let matte = matte(mask, canvas: canvas)
+        let matte = matte(placed: placedMask, canvas: canvas)
         let built = panel(clean, image: image, matte: matte)
         return joined(image, panel: built, poster: clean)
     }
@@ -216,10 +223,18 @@ extension FrostedPoster {
 
     /// The subject over the canvas, softened as `SplitLook` softens it; white everywhere when there is none.
     static func matte(_ mask: CGImage?, canvas: CGRect) -> CIImage {
-        guard let mask, mask.width > 0, mask.height > 0 else { return CIImage(color: .white).cropped(to: canvas) }
-        var matte = CIImage(cgImage: mask, options: [.colorSpace: NSNull()])
+        matte(placed: mask.map { CIImage(cgImage: $0, options: [.colorSpace: NSNull()]) }, canvas: canvas)
+    }
+
+    static func matte(placed mask: CIImage?, canvas: CGRect) -> CIImage {
+        guard let mask, !mask.extent.isInfinite, !mask.extent.isNull, mask.extent.width > 0, mask.extent.height > 0 else {
+            return CIImage(color: .white).cropped(to: canvas)
+        }
+        let e = mask.extent
+        var matte = mask
             .clampedToExtent()
-            .transformed(by: CGAffineTransform(scaleX: canvas.width / CGFloat(mask.width), y: canvas.height / CGFloat(mask.height)))
+            .transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
+            .transformed(by: CGAffineTransform(scaleX: canvas.width / e.width, y: canvas.height / e.height))
             .transformed(by: CGAffineTransform(translationX: canvas.minX, y: canvas.minY))
         let sigma = Look.maskFeather * Double(min(canvas.width, canvas.height))
         if sigma > 0.5 { matte = matte.applyingGaussianBlur(sigma: sigma) }

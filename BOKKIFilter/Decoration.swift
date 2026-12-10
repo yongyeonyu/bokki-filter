@@ -13,14 +13,20 @@ struct Decoration: Codable, Equatable, Sendable {
     var strokes: [DoodleStroke] = []
     /// The border round the photo; nil for none.
     var frame: FrameStyle?
+    /// The frosted-glass split poster (the "Frosted" tile on the Frame tab, 대표 2026-12-10); nil for none. It shares the
+    /// Frame tab's one choice, so it is never on with a `frame`. Files from before it have no value and open without one.
+    var poster: FrostedPoster?
 
-    var isEmpty: Bool { items.isEmpty && strokes.isEmpty && frame == nil }
+    var isEmpty: Bool { items.isEmpty && strokes.isEmpty && frame == nil && poster == nil }
 
     /// Every number inside the ranges the panel allows (a project file is not trusted).
     var sanitized: Decoration {
         var copy = self
         copy.items = Array(items.prefix(Self.itemLimit)).map(\.sanitized)
         copy.strokes = Array(strokes.prefix(Self.strokeLimit)).map(\.sanitized).filter { !$0.points.isEmpty }
+        copy.poster = poster?.sanitized
+        // One choice on the Frame tab: a file that holds both keeps the poster.
+        if copy.poster != nil { copy.frame = nil }
         return copy
     }
 

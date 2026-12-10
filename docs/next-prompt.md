@@ -14,7 +14,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘.
 4. docs/next-prompt.md "지금 상태"와 docs/todo.md를 읽는다.
 
 할 일(순서대로, 세부는 todo.md 해당 절):
-1. todo.md 2.1 — 프로스티드 글래스 포스터 1단계: Decorate > Frame에 "Frosted" 타일 + 단어 칸(기본 BLOOM), 고정 프리셋, PRO, 사진 전용(대표 승인 2026-12-10, approvals.md). 0단계 FrostedPoster.apply를 미리보기·저장 경로(자르기 뒤, PictureEdit.adjust.finish 앞)에 연결하고 단위·UI 시험(스크린샷 직접 보기)·architecture·todo 3.2 실기기 항목까지.
+1. todo.md 2.1 — 프로스티드 포스터 1단계는 구현·시험 끝(2026-12-10, 미커밋). 남은 것은 실기기 확인(3.2: 피사체 분리·블루 배경·저장 결과·성능 숫자)과 커밋(대표 요청 시).
 2. todo.md 2.2 — PostHog 분석 마무리: 키 없는 빌드에서 SDK가 꺼져 있는지 다시 보고, 키·라벨·웹 방침은 대표 할 일로 남긴다.
 3. todo.md 1 — 대표 결정 대기 항목을 질문 도구로 묻는다(카카오톡 버튼은 1.0.3 출시가 확인됐으니 3.1 카카오톡 확인 결과부터 묻는다).
 4. BOKKI CAM 엔진에 한국 감성 10종 룩·sceneTags가 들어왔는지 본다(git -C "../BOKKI Cam" log, CameraLUTKit에서 sceneTags 검색). 들어왔으면 todo.md 2.3·2.4를 한다. 엔진은 여기서 고치지 않는다.
@@ -32,7 +32,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘.
   - f5acdef: 도구 줄 44pt와 옆으로 밀기, Before 배지 자리, Add Text 포커스.
   - Duo·아이패드·맥 레이아웃.
   - PostHog 분석: 키가 없으면 꺼짐.
-  - 프로스티드 포스터 0단계: 화면 연결 없음.
+  - 프로스티드 포스터 1단계: Decorate > Frame "Frosted" 타일과 단어 칸, 미리보기·저장 연결(미커밋).
 
 **main과 시험**
 - 마지막 전체 시험(f5acdef):
@@ -52,7 +52,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘.
   - 맥에서 오프라인 비교를 했다. 사람은 Vision과 IoU 0.93~0.99이고, 탁상 사진은 BEN3만 물건을 모두 잡았다. 모델은 464MB다.
   - **대표 결정 2026-12-10: 보류**([idea.md](idea.md)).
   - 비교 산출물은 `/Volumes/BOKKIFilterWork/tmp/ben3-compare/`에 있다(저장소 밖).
-- 프로스티드 포스터: 0단계를 끝냈다. 1단계는 대표 결정(2026-12-10)대로 todo.md 2.1에서 한다.
+- 프로스티드 포스터: 1단계까지 구현했다(2026-12-10). 시뮬레이터에서는 피사체 분리가 안 돼 패널 전체가 프로스트였다. 실기기 확인은 todo.md 3.2.
 - PostHog(PHG1208A01): 구현했다. 키·App Store 라벨·웹 방침은 대표 할 일이다(todo.md 1·2.2).
 
 **서버** (`https://market.bokkiyaw.com`)

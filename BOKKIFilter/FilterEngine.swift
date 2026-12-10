@@ -528,11 +528,11 @@ actor FilterEngine {
     /// this a fast drag piles up pictures nobody will see and the screen falls behind the finger.
     func preview(_ photo: Photo, look: FilterLook, intensity: Double = 1, usesFaces: Bool = true,
                  preCorrection: PreCorrection? = nil, match: ToneMatch.Adjustment? = nil, light: LightEffects = .off,
-                 cutout: Cutout? = nil, side: CGFloat? = nil) -> UIImage? {
+                 cutout: Cutout? = nil, side: CGFloat? = nil, poster: FrostedPoster? = nil) -> UIImage? {
         guard !Task.isCancelled else { return nil }
         let photo = side.map { photo.reduced(to: $0) } ?? photo
         return render(photo.preview, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces, preCorrection: preCorrection,
-               match: match, light: light, cutout: cutout)
+               match: match, light: light, cutout: cutout, poster: poster)
     }
 
     /// How the open picture is like before any look, for the colour editor's automatic first guess.
@@ -576,12 +576,12 @@ actor FilterEngine {
 
     private func render(_ image: CIImage, look: FilterLook, photo: Photo, intensity: Double, usesFaces: Bool = true,
                         preCorrection: PreCorrection? = nil, match: ToneMatch.Adjustment? = nil, light: LightEffects = .off,
-                        cutout: Cutout? = nil, quickSplit: Bool = false) -> UIImage? {
+                        cutout: Cutout? = nil, quickSplit: Bool = false, poster: FrostedPoster? = nil) -> UIImage? {
         guard let output = try? graded(image, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
                                        preCorrection: preCorrection, match: match, light: light, cutout: cutout, quickSplit: quickSplit) else { return nil }
-        // The framing, sharpening, vignette and grain come last, on the finished picture.
+        // The framing, (the frosted poster,) sharpening, vignette and grain come last, on the finished picture.
         let cropped = output.cropped(to: image.extent)
-        let framed = light.activePicture.map { $0.finish(cropped) } ?? cropped
+        let framed = Self.finishing(cropped, picture: light.activePicture, poster: poster, mask: poster == nil ? nil : posterMask(photo, cutout: cutout))
         guard let cgImage = try? renderer.createCGImage(cutout?.style.isTransparent == true ? Self.overCheckerboard(framed) : framed) else { return nil }
         return UIImage(cgImage: cgImage)
     }
@@ -608,6 +608,31 @@ actor FilterEngine {
     struct PhotoExport: Sendable {
         let url: URL
         let facts: ExportFacts
+    }
+
+    /// The framing, then the frosted poster (when there is one), then the sharpening, vignette and grain. Without a poster
+    /// this is `PictureEdit.finish` itself, so nothing else changes. The subject `mask` covers the whole uncropped picture
+    /// and goes through the same framing, so the glass stays on the subject after a crop or a turn.
+    nonisolated static func finishing(_ image: CIImage, picture: PictureEdit?, poster: FrostedPoster?, mask: CGImage?) -> CIImage {
+        guard let poster else { return picture.map { $0.finish(image) } ?? image }
+        let geometry = picture?.geometry ?? PictureGeometry()
+        let framed = geometry.isIdentity ? image : geometry.apply(to: image)
+        let placed = mask.flatMap { mask -> CIImage? in
+            guard mask.width > 0, mask.height > 0 else { return nil }
+            let e = image.extent
+            let over = CIImage(cgImage: mask, options: [.colorSpace: NSNull()])
+                .transformed(by: CGAffineTransform(scaleX: e.width / CGFloat(mask.width), y: e.height / CGFloat(mask.height)))
+                .transformed(by: CGAffineTransform(translationX: e.minX, y: e.minY))
+            return geometry.isIdentity ? over : geometry.apply(to: over)
+        }
+        let postered = FrostedPoster.apply(poster, to: framed, placedMask: placed)
+        return picture.map { $0.adjust.finish(postered) } ?? postered
+    }
+
+    /// The subject for the frosted poster: the cut-out's mask (as the person corrected it) when there is one, otherwise the
+    /// photo's own division (`SplitLook.mask`, made once per photo). nil when no subject is found: the whole panel is frosted.
+    private func posterMask(_ photo: Photo, cutout: Cutout?) -> CGImage? {
+        cutout?.mask ?? splitMask(for: photo)
     }
 
     /// `export`, with the facts of what was made. Same work, same file.
@@ -643,8 +668,9 @@ actor FilterEngine {
             let graded = try graded(base, look: look, photo: photo, intensity: intensity, usesFaces: usesFaces,
                                     preCorrection: preCorrection, match: match, light: light, cutout: cutout, mustDivide: true)
             var whole = graded.cropped(to: developed.extent)
-            // Framed (and sharpened, vignetted, grained) at full size, before any resize.
-            whole = light.activePicture.map { $0.finish(whole) } ?? whole
+            // Framed (and given the frosted poster, sharpened, vignetted, grained) at full size, before any resize.
+            let poster = decor?.poster
+            whole = Self.finishing(whole, picture: light.activePicture, poster: poster, mask: poster == nil ? nil : posterMask(photo, cutout: cutout))
             // Words, stickers, a drawing and a frame, drawn at the photo's own size (`DecorRenderer`), before any resize.
             if let decor { whole = DecorRenderer.applied(decor, to: whole, info: ShotInfo.read(info.properties, date: info.stampDate)) }
             // "Upscale ×2" enlarges what is made; otherwise the long-edge limit.

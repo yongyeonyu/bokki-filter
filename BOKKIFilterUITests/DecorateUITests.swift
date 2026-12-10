@@ -100,6 +100,45 @@ final class DecorateUITests: XCTestCase {
         attach(app, "decor-sample-reset-frame")
     }
 
+    /// The frosted poster (stage 1): one tile on the Frame tab, one word under it, the photo on top and the poster below.
+    func testFrostedPosterTileAndWord() {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto"]
+        app.launch()
+        openDecorate(app)
+        app.segmentedControls["bokki.filter.decor.tab"].buttons["Frame"].tap()
+        let frosted = app.buttons["bokki.filter.decor.frame.frosted"]
+        XCTAssertTrue(frosted.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.textFields["bokki.filter.decor.frame.frostedWord"].exists, "no word field until the tile is chosen")
+        app.buttons["bokki.filter.decor.frame.polaroid"].tap()
+        frosted.tap()
+        XCTAssertTrue(frosted.isSelected)
+        XCTAssertFalse(app.buttons["bokki.filter.decor.frame.polaroid"].isSelected, "one choice on the Frame tab")
+        let word = app.textFields["bokki.filter.decor.frame.frostedWord"]
+        XCTAssertTrue(word.waitForExistence(timeout: 5))
+        XCTAssertEqual(word.value as? String, "BLOOM")
+        sleep(4)
+        attach(app, "decor-frosted-bloom")
+        // A new word.
+        word.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        sleep(1)
+        word.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "SEOUL")
+        XCTAssertEqual(word.value as? String, "SEOUL")
+        app.keyboards.buttons["done"].firstMatch.tapIfThere()
+        sleep(4)
+        attach(app, "decor-frosted-seoul")
+        // None takes it away.
+        app.buttons["bokki.filter.decor.frame.none"].tap()
+        XCTAssertTrue(app.buttons["bokki.filter.decor.frame.none"].isSelected)
+        XCTAssertFalse(word.exists)
+        frosted.tap()
+        XCTAssertEqual(app.textFields["bokki.filter.decor.frame.frostedWord"].value as? String, "SEOUL", "the word is kept")
+        app.buttons["bokki.filter.decor.done"].tap()
+        XCTAssertTrue(app.buttons["bokki.filter.decorate"].waitForExistence(timeout: 5))
+        sleep(3)
+        attach(app, "decor-frosted-done")
+    }
+
     func testWithoutProDecorateSaysSo() {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "notStarted", "-BokkiDemoPhoto"]
@@ -155,4 +194,8 @@ final class DecorateUITests: XCTestCase {
         app.buttons["bokki.filter.collage.cancel"].tap()
         XCTAssertFalse(picture.waitForExistence(timeout: 2))
     }
+}
+
+private extension XCUIElement {
+    func tapIfThere() { if exists && isHittable { tap() } }
 }
