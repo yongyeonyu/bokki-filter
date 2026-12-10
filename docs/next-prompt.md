@@ -1,6 +1,6 @@
 # 다음 세션 프롬프트
 
-> 이 파일은 하나만 두고 덮어쓴다. 마지막 갱신: 2026-12-10(문서 전체 정리). 할 일·실기기 검증·시험 현황은 [todo.md](todo.md)에만, 빌드·배포 기록은 [release.md](release.md)에만, 설계는 [architecture.md](architecture.md)에만 있다. 아래 "붙여 넣을 프롬프트"를 새 대화에 그대로 붙이면 이어서 할 수 있다.
+> 이 파일은 하나만 두고 덮어쓴다. 마지막 갱신: 2026-12-10(프로스티드 포스터 1단계 뒤, 7cbc7d8). 할 일·실기기 검증·시험 현황은 [todo.md](todo.md)에만, 빌드·배포 기록은 [release.md](release.md)에만, 설계는 [architecture.md](architecture.md)에만 있다. 아래 "붙여 넣을 프롬프트"를 새 대화에 그대로 붙이면 이어서 할 수 있다.
 
 ## 붙여 넣을 프롬프트
 
@@ -41,7 +41,9 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘.
 - 그 뒤 추가:
   - `FrostedPosterTests` 22/22.
   - `FilterAnalyticsTests` 16/16.
-  - 전체 단위(PostHog·포스터 포함, 2026-12-10): 1243개 중 1228 통과·0 실패·15 건너뜀.
+  - 전체 단위(PostHog·포스터 1단계 포함, ec14aa1): 1255개 중 1240 통과·0 실패·15 건너뜀.
+  - `FrostedPosterStageOneTests`·`FrostedPosterTests`·`DecorationTests` 65/65, `DecorateUITests` 5/5.
+  - 포스터 1단계 뒤 전체 UI 시험은 아직 안 돌렸다(1.0.4 TestFlight 전 마무리 검증에서 돌린다).
 - 아이폰 11 Pro 기기 UI 시험은 2026-12-09에 UI 자동화를 켠 뒤에도 "Timed out while enabling automation mode"로 시작하지 못했다. 대표가 손으로 보기로 했다(todo.md 3.2).
 - Duo 시뮬레이터 펼침에서 도구 줄과 Add Text는 눈으로 봤다(통과).
 
