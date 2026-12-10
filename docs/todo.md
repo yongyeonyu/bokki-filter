@@ -182,8 +182,9 @@
 
 | 묶음 | 날짜·커밋 | 결과 | 비고 |
 |---|---|---|---|
-| 단위 전체(Swift Testing, 시뮬레이터 BOKKI-Filter-Test) | 2026-12-10, f5acdef + PostHog + 포스터 0단계(커밋 전 작업본) | 1243개 중 1228 통과·0 실패·15 건너뜀 | 건너뜀은 RAW·실기기 전용 등. 맥 부하로 약 69분. 그 앞 2026-12-09 f5acdef 1205·0·6 |
-| `FrostedPosterTests` | 2026-12-10, 2d827e1 | 22 통과·0 실패 | 프로스티드 포스터 0단계 |
+| 단위 전체(Swift Testing, 시뮬레이터 BOKKI-Filter-Test) | 2026-12-10, ec14aa1(포스터 1단계) | 1255개 중 1240 통과·0 실패·15 건너뜀 | 건너뜀은 RAW·실기기 전용 등. 약 16분. 그 앞 2026-12-10 2d827e1 1243·1228·0·15 |
+| `FrostedPosterTests`·`FrostedPosterStageOneTests`·`DecorationTests` | 2026-12-10, ec14aa1 | 65 통과·0 실패 | 포스터 0·1단계(1단계 신규 12개) |
+| `DecorateUITests` | 2026-12-10, ec14aa1 | 5 통과·0 실패 | 새 `testFrostedPosterTileAndWord`, 스크린샷 육안 확인. UI 전체는 포스터 1단계 뒤 돌리지 않음 |
 | `FilterAnalyticsTests` | 2026-12-10 | 16 통과·0 실패·0 건너뜀 | PostHog, 전체 실행에서도 통과 |
 | UI 전체(XCTest) | 2026-12-09, f5acdef 뒤 다시 | 61개 중 51 통과·0 실패·10 건너뜀 | 첫 실행은 부하로 시험 실행기가 실패해 다시 돌림. 건너뜀 10개는 스토어 캡처 등. 약 24분 |
 | 서버(`cd server && npm test`) | 2026-12-04(리뷰 수정 뒤), 2026-12-05 재확인 | 83 통과·0 실패·0 건너뜀 | 속성 테스트 `test/property.test.js` 포함(실패하면 `PROPERTY_SEED`·`PROPERTY_CASE`를 낸다) |
