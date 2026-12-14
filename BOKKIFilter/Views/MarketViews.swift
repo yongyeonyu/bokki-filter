@@ -504,6 +504,11 @@ private struct MarketCard: View {
                             .foregroundStyle(Style.faded)
                             .lineLimit(1)
                     }
+                    let sceneTags = LookSceneTags.tags(forIdentifier: filter.baseId)
+                    if !sceneTags.isEmpty {
+                        SceneTagsLine(tags: sceneTags, size: 11)
+                            .accessibilityIdentifier("bokki.filter.market.sceneTags.\(filter.id)")
+                    }
                 }
                 Spacer(minLength: 0)
                 Menu {

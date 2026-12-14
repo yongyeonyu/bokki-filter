@@ -98,10 +98,15 @@ struct LookSign: View {
 
     private var nameAndFacts: some View {
         let selectedLook = model.selectedLook
+        let sceneTags = LookSceneTags.tags(forIdentifier: selectedLook?.id)
         // The facts always sit on their own line under the name (대표 2026-11-20), so the row does not jump between layouts.
         return VStack(alignment: .leading, spacing: 2) {
             nameRow(selectedLook)
             if !factsText.isEmpty { facts }
+            if !sceneTags.isEmpty {
+                SceneTagsLine(tags: sceneTags, size: factsSize)
+                    .accessibilityIdentifier("bokki.filter.sceneTags")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -517,5 +522,54 @@ struct FloppyIcon: View {
                                 cornerRadius: w * 0.04), with: .foreground, lineWidth: line)
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// Scene tags for a look, read straight from the engine's canonical table without copying or translating (SCENETAGS1214).
+enum LookSceneTags {
+    /// Returns the engine's scene tags for a look identifier (empty for Original, imported cubes, or unknown IDs).
+    static func tags(forIdentifier id: String?) -> [String] {
+        guard let id, !id.isEmpty else { return [] }
+        let base = CameraLUTRecipe.baseIdentifier(id)
+        return CameraLUTPresets.sceneTags(for: base)
+    }
+
+    /// Joins up to `maxTags` non-empty tags with " · ", or returns nil when there are none.
+    static func line(for tags: [String], maxTags: Int = 3) -> String? {
+        guard maxTags > 0 else { return nil }
+        let clean = tags.prefix(maxTags)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return clean.isEmpty ? nil : clean.joined(separator: " · ")
+    }
+
+    static func line(forIdentifier id: String?, maxTags: Int = 3) -> String? {
+        line(for: tags(forIdentifier: id), maxTags: maxTags)
+    }
+}
+
+/// One quiet line of scene tags ("Night · Night walk · City lights"). Drops to two tags when horizontal room runs out,
+/// then truncates with an ellipsis rather than wrapping to a second line (Option A, 대표 2026-12-08).
+struct SceneTagsLine: View {
+    let tags: [String]
+    let size: CGFloat
+
+    var body: some View {
+        if let full = LookSceneTags.line(for: tags, maxTags: 3) {
+            let compact = LookSceneTags.line(for: tags, maxTags: 2) ?? full
+            ViewThatFits(in: .horizontal) {
+                Text(verbatim: full)
+                    .font(.system(size: size, weight: .regular, design: .rounded))
+                    .foregroundStyle(Style.faded)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Text(verbatim: compact)
+                    .font(.system(size: size, weight: .regular, design: .rounded))
+                    .foregroundStyle(Style.faded)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .accessibilityLabel("Best for \(full)")
+        }
     }
 }

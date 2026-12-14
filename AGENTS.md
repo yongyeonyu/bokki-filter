@@ -64,7 +64,7 @@ hdiutil attach "/Volumes/외장형HDD/BOKKIFilterWork3.sparsebundle"
 - **잠금**: 빌드 잠금은 `/tmp/bokki-filter-build.lock`이고, 한 번에 하나만 빌드한다. `dev.sh`가 이 잠금을 처리한다.
   - 다른 세션이 "빌드 중지"나 "외장 드라이브 사용 중지"를 알리면 새 빌드를 시작하지 않는다.
   - 내 빌드가 끝난 뒤 `hdiutil detach`로 정상 분리한다. 강제 분리는 하지 않는다.
-- **시뮬레이터**: `BOKKI-Filter-Test`(DCAAAB62-0561-446E-AF6D-1BD0F5D8DC22, iPhone 18 Pro, iOS 27.0)만 쓴다.
+- **시뮬레이터**: `BOKKI-Filter-Test`(E5284FAB-C400-4484-9D02-BCE1794633F4, iPhone 18 Pro, iOS 27.0)만 쓴다.
   - `verify-local`은 다른 프로젝트 것이라 쓰지 않는다.
   - 시뮬레이터를 새로 만들거나 지우는 것은 대표 승인 후에만 한다.
 - **공용 아이폰 11 Pro**(00008030-001628201AD2802E): `mkdir /tmp/bokki-device-00008030-001628201AD2802E.lock`으로 잡고, 끝나면 `rmdir`로 푼다.

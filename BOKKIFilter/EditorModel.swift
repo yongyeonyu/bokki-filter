@@ -539,10 +539,18 @@ final class EditorModel {
 
     var selectedLook: FilterLook? { looks.first { $0.id == selected } ?? (selected == plainLook.id ? plainLook : nil) }
 
-    /// The groups after All and Favorites: the city groups, User filters once the app ships some, the person's own.
+    /// Virtual group chip right after Favorites collecting every bundled Korean city look (대표 2026-12-14).
+    static let koreaGroupName = "Korea"
+
+    /// Bundled Korean city looks in the order they appear in `looks` (original groups keep them too).
+    nonisolated static func koreaLooks(from looks: [FilterLook]) -> [FilterLook] {
+        looks.filter { $0.id.hasPrefix("shotguide-") && CameraLUTPresets.flag(forIdentifier: $0.id) == "🇰🇷" }
+    }
+
+    /// The groups after All and Favorites: Korea, the city groups, User filters once the app ships some, the person's own.
     var groupNames: [String] {
         let community = looks.contains { $0.group == CommunityLooks.groupName } ? [CommunityLooks.groupName] : []
-        return CameraLUTPresets.groupNames + community + [UserLooks.groupName]
+        return [Self.koreaGroupName] + CameraLUTPresets.groupNames + community + [UserLooks.groupName]
     }
 
     /// The looks of the chosen group. A movie is not offered the looks that are for photos only.
@@ -550,6 +558,7 @@ final class EditorModel {
         let usable = video == nil ? looks : looks.filter { !$0.isPhotoOnly }
         guard let group else { return usable }
         if group == Favorites.groupName { return Favorites.looks(usable, favorites: favorites) }
+        if group == Self.koreaGroupName { return Self.koreaLooks(from: usable) }
         return usable.filter { $0.group == group }
     }
 

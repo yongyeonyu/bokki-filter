@@ -50,6 +50,18 @@
    "pro": false
   },
   {
+   "id": "shotguide-jeonju_table",
+   "name": "Jeonju",
+   "country": "KR",
+   "pro": false
+  },
+  {
+   "id": "shotguide-gangneung_airy",
+   "name": "Gangneung",
+   "country": "KR",
+   "pro": false
+  },
+  {
    "id": "shotguide-golden_years_film",
    "name": "Rome",
    "country": "IT",
@@ -72,6 +84,18 @@
    "name": "Marrakech",
    "country": "MA",
    "pro": true
+  },
+  {
+   "id": "shotguide-geoje_warmth",
+   "name": "Geoje",
+   "country": "KR",
+   "pro": false
+  },
+  {
+   "id": "shotguide-suncheon_sunset",
+   "name": "Suncheon",
+   "country": "KR",
+   "pro": false
   },
   {
    "id": "shotguide-hero_cinema",
@@ -140,6 +164,30 @@
    "pro": true
   },
   {
+   "id": "shotguide-mokpo_moonlit",
+   "name": "Mokpo",
+   "country": "KR",
+   "pro": false
+  },
+  {
+   "id": "shotguide-gyeongju_film",
+   "name": "Gyeongju",
+   "country": "KR",
+   "pro": true
+  },
+  {
+   "id": "shotguide-yeosu_youth",
+   "name": "Yeosu",
+   "country": "KR",
+   "pro": true
+  },
+  {
+   "id": "shotguide-gunsan_vintage",
+   "name": "Gunsan",
+   "country": "KR",
+   "pro": true
+  },
+  {
    "id": "shotguide-maldives_vivid",
    "name": "Maldives",
    "country": "MV",
@@ -174,6 +222,18 @@
    "name": "Tromso",
    "country": "NO",
    "pro": true
+  },
+  {
+   "id": "shotguide-chuncheon_calm",
+   "name": "Chuncheon",
+   "country": "KR",
+   "pro": false
+  },
+  {
+   "id": "shotguide-pohang_dawn",
+   "name": "Pohang",
+   "country": "KR",
+   "pro": false
   },
   {
    "id": "shotguide-berlin_gray",

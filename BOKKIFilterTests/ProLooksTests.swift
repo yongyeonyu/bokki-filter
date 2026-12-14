@@ -284,3 +284,70 @@ struct FreeShareTests {
         #expect(ProLooks.freeShare(of: 11) == 3)
     }
 }
+
+@MainActor
+struct KoreanPackAndGroupTests {
+    @Test func koreanTenLooksFreeAndProSplit() {
+        let looks = FilterEngine.loadLooks()
+        let freeIDs = [
+            "shotguide-jeonju_table", "shotguide-gangneung_airy",
+            "shotguide-geoje_warmth", "shotguide-suncheon_sunset",
+            "shotguide-mokpo_moonlit",
+            "shotguide-chuncheon_calm", "shotguide-pohang_dawn",
+        ]
+        let proIDs = [
+            "shotguide-gyeongju_film", "shotguide-yeosu_youth", "shotguide-gunsan_vintage",
+        ]
+        for id in freeIDs {
+            #expect(looks.contains { $0.id == id }, "\(id) is loaded")
+            #expect(!ProLooks.isPro(identifier: id), "\(id) is free")
+        }
+        for id in proIDs {
+            #expect(looks.contains { $0.id == id }, "\(id) is loaded")
+            #expect(ProLooks.isPro(identifier: id), "\(id) is PRO")
+        }
+    }
+
+    @Test func koreaGroupChipCollectsAllKoreanLooksAndKeepsOriginalGroups() {
+        let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        model.looks = FilterEngine.loadLooks()
+        #expect(model.groupNames.first == EditorModel.koreaGroupName)
+
+        model.group = EditorModel.koreaGroupName
+        let koreaNames = Set(model.visibleLooks.map(\.name))
+        let expected: Set<String> = [
+            "Seoul", "Jeju", "Sokcho",
+            "Jeonju", "Gangneung", "Geoje", "Suncheon",
+            "Mokpo", "Gyeongju", "Yeosu", "Gunsan",
+            "Chuncheon", "Pohang",
+        ]
+        #expect(koreaNames == expected)
+        #expect(model.visibleLooks.allSatisfy { CameraLUTPresets.flag(forIdentifier: $0.id) == "🇰🇷" })
+
+        // Original mood groups still hold the Korean looks too.
+        model.group = "Clean"
+        #expect(model.visibleLooks.contains { $0.name == "Jeonju" })
+        model.group = "Cinematic"
+        #expect(model.visibleLooks.contains { $0.name == "Mokpo" })
+        #expect(model.visibleLooks.contains { $0.name == "Gyeongju" })
+    }
+
+    @Test func sceneTagsFormatThreeTwoAndEmptyWithoutHardcoding() {
+        #expect(LookSceneTags.line(for: ["Night", "Night walk", "City lights"], maxTags: 3) == "Night · Night walk · City lights")
+        #expect(LookSceneTags.line(for: ["Night", "Night walk", "City lights"], maxTags: 2) == "Night · Night walk")
+        #expect(LookSceneTags.line(for: [], maxTags: 3) == nil)
+        #expect(LookSceneTags.line(for: ["  ", ""], maxTags: 3) == nil)
+        #expect(LookSceneTags.line(forIdentifier: plainLook.id) == nil)
+        #expect(LookSceneTags.line(forIdentifier: "user-imported-cube") == nil)
+        #expect(LookSceneTags.line(forIdentifier: nil) == nil)
+
+        // Every bundled look loaded by the app has 3 canonical scene tags from the engine.
+        let bundled = FilterEngine.loadLooks().filter { $0.id.hasPrefix("shotguide-") }
+        #expect(!bundled.isEmpty)
+        for look in bundled {
+            let tags = LookSceneTags.tags(forIdentifier: look.id)
+            #expect(tags.count == 3, "\(look.id) should have 3 scene tags")
+            #expect(LookSceneTags.line(forIdentifier: look.id)?.contains(" · ") == true)
+        }
+    }
+}

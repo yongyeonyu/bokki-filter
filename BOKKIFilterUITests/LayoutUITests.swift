@@ -165,4 +165,22 @@ final class LayoutUITests: XCTestCase {
         XCTAssertTrue(share.waitForExistence(timeout: 10))
         XCTAssertLessThan(share.frame.midY, app.images["bokki.filter.picture"].frame.midY, "one column in portrait")
     }
+
+    /// Korea chip sits right after Favorites, shows the Korean looks, and picking one shows its scene tags line.
+    func testKoreaChipAndSceneTags() {
+        let app = launchEditor()
+        let korea = app.buttons["Korea"]
+        XCTAssertTrue(korea.waitForExistence(timeout: 30), "Korea chip is shown")
+        korea.tap()
+        let seoul = app.buttons["bokki.filter.look.shotguide-summer_platform"]
+        XCTAssertTrue(seoul.waitForExistence(timeout: 30), "Seoul is in Korea group")
+        seoul.tap()
+        let tags = app.staticTexts["bokki.filter.sceneTags"]
+        XCTAssertTrue(tags.waitForExistence(timeout: 10), "scene tags line appears under the look name")
+        XCTAssertTrue(tags.label.contains("·"), "tags are joined with middle dots: \(tags.label)")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "korea-chip-scene-tags"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
 }

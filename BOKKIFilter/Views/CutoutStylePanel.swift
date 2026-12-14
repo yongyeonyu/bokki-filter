@@ -34,28 +34,44 @@ struct CutoutStylePanel: View {
 
     // MARK: Backdrop
 
+    /// Shown when the Frosted poster covers the cutout backdrop (대표 2026-12-14).
+    nonisolated static func backdropCoveredNote(posterOn: Bool) -> String? {
+        posterOn ? "Covered by the Frosted poster while it is on." : nil
+    }
+
     private var backdrop: some View {
         let chosen = model.cutoutStyle.backdrop.kind
+        let coveredNote = Self.backdropCoveredNote(posterOn: model.shownPoster != nil)
         return VStack(alignment: .leading, spacing: 6) {
             heading("Background")
-            row {
-                ForEach(Backdrop.Kind.allCases.filter { $0 != .colour && $0 != .photo }, id: \.self) { kind in
-                    tile(Self.name(kind), on: chosen == kind, id: "backdrop.\(kind.rawValue)") {
-                        model.cutoutStyle.backdrop.kind = kind
-                    } picture: {
-                        backdropPicture(kind)
-                    }
-                }
-                colourTile("Colour", on: chosen == .colour, id: "backdrop.colour",
-                           colour: Binding(get: { model.cutoutStyle.backdrop.colour.color }, set: {
-                               model.cutoutStyle.backdrop.colour = PaintColour($0)
-                               model.cutoutStyle.backdrop.kind = .colour
-                           })) {
-                    model.cutoutStyle.backdrop.kind = .colour
-                }
-                photoTile(on: chosen == .photo)
+            if let coveredNote {
+                Text(coveredNote)
+                    .font(PanelType.font(12, weight: .regular, typeSize))
+                    .foregroundStyle(Style.faded)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("bokki.filter.light.cutout.backdrop.posterNote")
             }
-            if chosen == .photo, let picture = model.cutoutStyle.backdrop.picture { photoChoices(picture) }
+            Group {
+                row {
+                    ForEach(Backdrop.Kind.allCases.filter { $0 != .colour && $0 != .photo }, id: \.self) { kind in
+                        tile(Self.name(kind), on: chosen == kind, id: "backdrop.\(kind.rawValue)") {
+                            model.cutoutStyle.backdrop.kind = kind
+                        } picture: {
+                            backdropPicture(kind)
+                        }
+                    }
+                    colourTile("Colour", on: chosen == .colour, id: "backdrop.colour",
+                               colour: Binding(get: { model.cutoutStyle.backdrop.colour.color }, set: {
+                                   model.cutoutStyle.backdrop.colour = PaintColour($0)
+                                   model.cutoutStyle.backdrop.kind = .colour
+                               })) {
+                        model.cutoutStyle.backdrop.kind = .colour
+                    }
+                    photoTile(on: chosen == .photo)
+                }
+                if chosen == .photo, let picture = model.cutoutStyle.backdrop.picture { photoChoices(picture) }
+            }
+            .opacity(coveredNote == nil ? 1 : 0.4)
         }
         .onChange(of: backdropItem) { _, item in
             guard let item else { return }

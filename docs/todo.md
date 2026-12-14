@@ -1,4 +1,4 @@
-# 액션 아이템과 검증 (2026-12-10 기준)
+# 액션 아이템과 검증 (2026-12-14 기준)
 
 > 이 저장소의 남은 일은 이 파일 하나에만 적는다: 대표 할 일·결정, 구현할 것, 실기기 검증, 시험 현황, BOKKI CAM에 넘길 것, 운영 확인. 다른 문서(next-prompt, release, architecture, community, idea)에는 할 일 목록을 두지 않고 여기로 링크한다.
 > - 끝낸 것은 지운다(기록은 git log, 빌드별 변경은 [release.md](release.md) "TestFlight 기록").
@@ -12,15 +12,13 @@
 
 **대표가 직접 할 일**
 - [ ] **실기기 확인**(아래 3): 먼저 3.1(TestFlight 1.0.3(35))의 민감 사진 검사·카카오톡 버튼, 그다음 3.2(다음 빌드 후보, main)의 꾸미기 글자·도구 줄. 결과를 날짜·기기·빌드와 함께 알려 주면 이 파일에서 지운다.
-- [ ] **PostHog 분석 켜기**(구현 끝 2026-12-10, 2.2): ① 맥에서 `Config/PostHog.local.xcconfig`를 만들고 `POSTHOG_API_KEY = <프로젝트 키>` 한 줄(저장소·문서·대화에 키를 쓰지 않는다) ② App Store Connect 앱 개인정보 라벨에 세 항목(Product Interaction·Performance Data·Other Diagnostic Data, 계정에 연결 안 됨, 추적 아님)을 더해 게시([app-store-privacy-label.md](app-store-privacy-label.md)) ③ 웹 방침 `bokkiyaw.com/privacy/filter/`의 "분석 도구 없음"을 고쳐 배포(사이트 저장소 `~/Documents/bokkiyaw-site`). ②③은 키를 넣은 첫 빌드를 TestFlight·심사에 올리기 **전에** 끝낸다. (구현 커밋 후 세부 갱신)
+- [ ] **PostHog 분석 켜기**(구현 끝 2026-12-10, 1.0.4에 켜기로 확정 2026-12-14, 라벨 3항목 유지): ① 맥에서 `Config/PostHog.local.xcconfig`를 만들고 `POSTHOG_API_KEY = <프로젝트 키>` 한 줄(저장소·문서·대화에 키를 쓰지 않는다) ② App Store Connect 앱 개인정보 라벨에 세 항목(Product Interaction·Performance Data·Other Diagnostic Data, 계정에 연결 안 됨, 추적 아님)을 더해 게시([app-store-privacy-label.md](app-store-privacy-label.md)) ③ 웹 방침 `bokkiyaw.com/privacy/filter/`의 "분석 도구 없음"을 고쳐 배포(사이트 저장소 `~/Documents/bokkiyaw-site`). ②③은 키를 넣은 첫 빌드를 TestFlight·심사에 올리기 **전에** 끝낸다.
 - [ ] **D-Log 짝 영상 촬영**(Osmo Action 6): 삼각대로 같은 위치·화각에서 D-Log와 일반 모드 짝을 찍어 카드 원본으로 준다. 촬영 조건은 [dlog-action6.md](dlog-action6.md) 끝. 받으면 3.7의 `dlog_fit.py`를 돌린다.
 - [ ] **1.0.3 출시 뒤 할 일**(1.0.3은 2026-12-10 App Store Connect 조회로 READY_FOR_SALE, 1.0.4 버전은 PREPARE_FOR_SUBMISSION으로 만들어져 있다): 6의 User filters 운영(`community_pull.py --shipped`는 승인 룩이 있을 때만), 아래 카카오 결정, App Attest 증명 비율 보기.
 
 **대표 결정 대기**
-- [ ] **카카오톡 OPEN IN APP 버튼을 실제 사이트에 올릴까**(조건: 1.0.3 출시(2026-12-10 확인, 충족) + 3.1의 카카오톡 확인 통과): ① (추천) 3.1 카카오톡 확인이 통과하면 바로 올린다 ② 1.0.4가 나간 뒤 올린다(옛 앱 비율이 더 줄 때까지) ③ 올리지 않는다. 버튼은 사이트 브랜치 `filter/kakao-open` 8bb5fef(푸시 안 함, 미리보기 kakao-test.bokkiyaw.pages.dev)에만 있다. 1.0.2 이하 앱은 `bokkifilter://`를 모른다.
+- [ ] **카카오톡 OPEN IN APP 버튼을 실제 사이트에 올리기**(대표 확정 2026-12-14: 3.1 카카오톡 실기기 확인 통과 후 올림): 버튼은 사이트 브랜치 `filter/kakao-open` 8bb5fef(푸시 안 함, 미리보기 kakao-test.bokkiyaw.pages.dev)에만 있다. 1.0.2 이하 앱은 `bokkifilter://`를 모른다.
 - [ ] **App Attest를 강제로 켤 때(`ATTEST_REQUIRED=1`)**: 관리 페이지 Points 탭(또는 `GET /v1/admin/attest`)의 날짜별 증명 비율을 보고 정한다(대표 2026-12-02). 선택지: ① (추천) 최근 7일 좋아요·받기의 증명 비율이 95% 이상이면 켠다 ② 계속 기록만 ③ 지금 켠다. 켜면 증명 없는 행동은 포인트가 없고, 증명한 계정 만들기는 IP당 하루 30개([community.md](community.md) "켜는 순서"). 앱은 1.0.1(2026-12-01 판매)부터 증명을 보낸다.
-- [ ] **한국 감성 10종(엔진 도착 뒤, 2.3)**: ① 이름 10개(Mokpo·Chuncheon·Gyeongju·Jeonju·Gangneung·Geoje·Yeosu·Suncheon·Pohang·Gunsan)를 그대로 쓸지 ② 무료 3종: (추천) Mokpo·Jeonju·Geoje / 다른 조합 / 모두 PRO ③ 새 그룹 "Korea" 칩: (추천) 만들지 않음 / 만든다(새 컨트롤) ④ Jeonju가 Seoul과 OKLab 거리 3.0 미만이면: (추천) Seoul과 합친다 / 색을 더 벌린다. 설계는 [look-pack-korean-cinematic-10.md](look-pack-korean-cinematic-10.md).
-- [ ] **프로스티드 포스터 1단계의 Backdrop 줄**(2.1 구현 중 정함): 포스터가 켜지면 누끼 Cutout 탭의 Backdrop(투명·색·사진) 줄은 포스터 배경에 덮여 효과가 없다. ① (추천) 포스터가 켜지면 Backdrop 줄을 흐리게 하고 한 줄 안내 ② 그대로 둔다 ③ 포스터가 켜지면 Backdrop을 숨긴다. 시뮬레이터 화면을 보여 주고 묻는다.
 - [ ] **지우개 모델**: MI-GAN 512(MIT)를 직접 Core ML로 바꿔 아이폰 11 Pro CPU에서 512×512 한 번이 1초 안이면 PatchMatch 대신 쓸까. ① (추천) 재 보고 정한다 ② PatchMatch 그대로 ③ LaMa(약 40MB 6비트)도 같이 잰다. 조건은 [release.md](release.md) "지우개 모델".
 - [ ] **보정 Done 뒤 원본으로 되돌리기 버튼**(Photos의 Revert 같은 것, 새 컨트롤): ① (추천) 지금은 만들지 않음(Undo·프로젝트로 충분) ② Retouch 화면에 Revert 추가.
 - [ ] **워터마크를 HDR 게인맵에도 찍을까**: 지금은 SDR 표시 기준이라 게인맵에는 안 찍힌다. 3.5 "사진 일반"의 HDR 워터마크 확인 뒤 ① (추천) 그대로(SDR에만) ② 게인맵에도 찍는다.
@@ -47,33 +45,12 @@
 
 - **목적**: 익명 사용 기록(`app_open`·`screen_view`·`feature_used`·`error`·`perf`)으로 사용 패턴·오류·성능을 본다(비야 브리지 `inbox/20261208-0946-posthog-analytics-sdk.md`, 대표 2026-12-08). 새 컨트롤 없음. 키가 없으면 SDK를 켜지 않는다.
 - **구현(2026-12-10)**: `BOKKIFilter/Analytics/FilterAnalytics.swift`(닫힌 이벤트·속성 허용 목록·구간화·키 처리·PostHog 연결)·`FilterAnalytics+Editor.swift`(화면·패널 판별, 저장 결과), `Config/PostHog.xcconfig`(키 비움, git이 무시하는 `PostHog.local.xcconfig`를 읽음), `project.yml`(posthog-ios 3.59.3 이상, 앱 대상만), `Info.plist`(`PostHogAPIKey`·`PostHogHost`), `PrivacyInfo.xcprivacy`(Product Interaction·Performance Data·Other Diagnostic Data, 연결 안 됨·추적 아님). 자동 수집·세션 리플레이·설문·오류 자동 수집은 모두 끔, `personProfiles = .never`, GeoIP 끔, `distinct_id`는 설치마다 무작위 UUID(마켓 계정과 무관). 키가 비었거나 XCTest 아래이거나 `-Bokki…` 인자로 띄운 디버그 실행이면 SDK를 켜지 않는다. 설계는 architecture.md "분석".
-- **요청과 다르게 한 것(대표 확인)**: ① 라벨 항목을 셋으로(요청은 Product Interaction 하나): `perf`는 Apple 정의상 성능 데이터, `error`는 진단 데이터라서. 하나로 줄이려면 그 두 이벤트와 plist 두 항목을 같이 뺀다. ② `look_kind` 값은 BOKKI CAM과 같은 `city_lut`·`recipe`·`custom`·`none`에 `community`를 더했다.
+- **요청과 다르게 한 것(대표 확정 2026-12-14)**: ① 라벨 항목 3개(`Product Interaction`·`Performance Data`·`Other Diagnostic Data`) 유지 확정. ② `look_kind` 값은 BOKKI CAM과 같은 `city_lut`·`recipe`·`custom`·`none`에 `community`를 더했다.
 - **연결 안 한 이벤트**: look reset, points earn, chart target_send(이 앱에 해당 동작 없음).
-- **남은 것**: 대표 할 일 1(키·라벨 3항목·웹 방침), 키를 넣은 디버그 빌드로 실기기 확인 3.2 "분석", 키 없는 빌드에서 네트워크 요청 0 확인.
+- **남은 것**: 대표 할 일 1(키·라벨 3항목·웹 방침), 키를 넣은 디버그 빌드로 실기기 확인 3.2 "분석", 키 없는 빌드에서 네트워크 요청 0 실기기 확인(코드상 키 없음 시 SDK 미시작 재확인 2026-12-14).
 - **끝난 기준**: 키 없는 빌드에서 네트워크 요청 0, 키 넣은 디버그 빌드에서 PostHog Live events에 `app: "bokki-filter"` 이벤트가 오고 금지 필드(사진·파일 이름·룩 이름·닉네임·토큰·UUID 꼴 문자열)가 없다.
 
-### 2.3 한국 감성 10종 룩 — 앱 쪽 배치 (엔진 BOKKI CAM 대기)
-
-- **목적**: BOKKI CAM 엔진에 들어올 10종(Mokpo·Chuncheon·Gyeongju·Jeonju·Gangneung·Geoje·Yeosu·Suncheon·Pohang·Gunsan)을 이 앱의 룩 줄·무료 판정·서버에 맞춘다. 설계 정본 [look-pack-korean-cinematic-10.md](look-pack-korean-cinematic-10.md), 할 일 원문은 `pickle-bridge/done/20261208-2114-korean-cinematic-10-looks-benchmark.md` 8.2절.
-- **시작 조건**: BOKKI CAM이 `CameraLUTKit`에 10종을 넣고 `ENGSHARE1102`대로 알려 온 뒤(2026-12-09 확인: 엔진에 10종 0건, 그쪽 지시서 pending). 엔진·큐브·`Shared/base-looks.json`을 손으로 고치지 않는다.
-- **바꿀 파일과 단계**:
-  1. `Scripts/make_base_looks.py --pro <file>`로 `Shared/base-looks.json` 재생성(`BaseLooksFileTests`가 "missing from the file"로 실패하면 이것).
-  2. `BOKKIFilter/ProLooks.swift` `alsoFree`에 대표가 정한 무료 3종(기본 제안 Mokpo·Jeonju·Geoje)과 `base-looks.json`의 `pro: false`를 같이 고친다. `freeShare`(그룹별 5분의 1 이상) 확인.
-  3. 서버 `pro` 반영 배포는 **대표 요청 시에만**(`cd server && npx wrangler deploy`, 공개 목록 200 확인, 버전 ID를 next-prompt에). 앱만 먼저 나가면 서버가 옛 판정으로 포인트 열기를 판단한다.
-  4. 문서: README "도시 필터 53개" → 63개, architecture 룩 목록 문단에 10종 한 줄, next-prompt 상태.
-- **단위 시험**: `LooksTests`·`ProLooksTests`·`BaseLooksFileTests`·`RecipeRangesTests`, 필요하면 `VideoExportTests`에 새 룩 1종(영상 경로).
-- **끝난 기준**: 설계 문서 9절 숫자(구별 거리 ≥ 3.0, 피부 hue 이동 ≤ 8°, 12MP 저장 증가 ≤ 10%, 4K 30초 10종 저장 성공, 아이폰 11 Pro 메모리 증가 ≤ 50MB)를 보고, 3에 실기기 항목(룩 줄 순서·무료 표시·각 룩 미리보기=저장)을 넣는다.
-
-### 2.4 장면 태그 표시 (A안, 대표 승인 2026-12-08 — 엔진 BOKKI CAM 대기)
-
-- **목적**: 룩 이름·강도 아래 **사진 정보 줄**에 장면 태그 한 줄("Night · Night walk · City lights"), Filter Market 카드에 같은 줄. 새 칩·버튼 없음. 원문은 `pickle-bridge/done/20261208-2128-korean-looks-scene-tags-a-confirmed.md` 2절.
-- **시작 조건**: BOKKI CAM `CameraLUTKit`의 `sceneTags` 표(룩 id → 태그 3개, 기존 53종 포함)가 main에 들어온 뒤(2026-12-09 소스 검색 0건). 태그 값은 이 저장소에 복사·하드코딩하지 않고, 문구를 번역·요약하지 않는다.
-- **단계**: ① 엔진 표에서 3개를 받아 ` · `로 이어 한 줄(그 줄의 기존 작은 글씨, 1줄, 넘치면 태그 2개까지, 말줄임) ② 마켓 카드에 같은 줄(카드 크기·그리드 열 수는 바꾸지 않고 카드 안 여백으로 흡수) ③ 태그 없는 룩(가져온 `.cube` 등)은 줄을 그리지 않는다(빈 줄·구분점 없음). 표시 문자열은 순수 함수로 뺀다.
-- **단위 시험**: 표시 문자열 3개·2개 잘림·빈 값. `LooksTests`·`ProLooksTests`·`BaseLooksFileTests` 그대로 통과.
-- **UI 시험·화면**: 룩 줄 1줄, Dynamic Type 최대에서 잘림 없음, 다크 모드 대비, 마켓 카드 같은 줄 — 시뮬레이터 스크린샷 경로를 적는다. 실기기는 못 하면 "돌리지 않았다".
-- **끝난 기준**: 위 시험 통과, architecture 갱신, 3에 실기기 항목.
-
-### 2.5 그 밖의 코드
+### 2.3 그 밖의 코드
 
 - [ ] **strict concurrency 남은 경고 하나**(2026-11-24부터 앱 대상 `SWIFT_STRICT_CONCURRENCY: complete`, 경고만): `VideoFilter.previewComposition`의 `AVMutableVideoComposition`(iOS 26 지원 중단). 새 `AVVideoComposition(applyingFiltersTo:)`는 만든 뒤 `renderSize`·색 태그를 바꿀 수 없어 작은 미리보기 크기와 HDR 태그를 못 준다. 맞는 대체 API가 생기면 바꾸고 HDR 영상 미리보기(3.5)를 다시 본다. `PictureSurface`의 `loop`·`firstFrame`은 `nonisolated(unsafe)`로 고쳤다: 실기기 영상 반복 재생은 3.5에서 본다.
 - [ ] **맥 Vision 마스크 Float32** (확인 필요): BEN3 비교 때 맥에서 Vision 마스크가 Float32라 앱의 `.L8` 변환이 nil을 냈다(브리지 20261208-2118 회신). 맥의 아이패드 앱에서 누끼 Subject는 2026-12-06에 동작했으므로 비교 도구(맥 네이티브)에서만일 수 있다. 3.2 맥 확인 때 Subject·Sokcho(두 표 룩 자동 마스크)가 빈 마스크로 떨어지지 않는지 본다. 떨어지면 `.L8` 변환에 Float32 경로를 더하고 시험을 붙인다.
@@ -90,12 +67,14 @@
 
 ### 3.2 다음 빌드 후보 (main, TestFlight 전 — 디버그 빌드 설치로 본다)
 
-- [ ] **프로스티드 포스터 1단계**(2026-12-10): 아이폰 11 Pro, 디버그 빌드. 단계와 기대:
+- [ ] **한국 감성 10종·Korea 칩·장면 태그(A안)**(2026-12-14): 아이폰 11 Pro, 디버그 빌드. ① 칩 줄에서 `Favorites` 바로 뒤 `Korea` 칩을 누르면 한국 도시 룩 13종(영상에선 Sokcho 제외 12종)이 보이고, 기존 느낌별 그룹(Clean·Warm·Cinematic·Cool)에도 그대로 있는지 ② 무료 7종(`Jeonju·Gangneung·Geoje·Suncheon·Mokpo·Chuncheon·Pohang`)은 PRO 배지 없이 워터마크 저장, PRO 3종(`Gyeongju·Yeosu·Gunsan`)은 PRO 표시 ③ 각 룩 선택 시 사진 정보 줄 아래에 장면 태그 1줄(`City · Street · Everyday` 등), Dynamic Type 최대·좁은 화면에서 2개 축약·말줄임, Original·가져온 `.cube`에는 줄 없음 ④ Filter Market 카드에도 베이스 룩 장면 태그 1줄 표시 ⑤ 각 룩 미리보기=저장(사진 12MP, 4K 30초 영상), 12MP 저장 시간·아이폰 11 Pro 메모리 증가 기록.
+- [ ] **프로스티드 포스터 1단계**(2026-12-10, Backdrop 안내 2026-12-14): 아이폰 11 Pro, 디버그 빌드. 단계와 기대:
   1. 인물 사진 → Decorate → Frame → "Frosted" → 위 절반은 사진 그대로, 아래 절반은 파란 프로스트 포스터, 피사체는 우윳빛 유리, "BLOOM"이 피사체 뒤로 지나간다. 다른 프레임 타일은 꺼진다.
-  2. 단어 칸에 다른 단어(예: SEOUL)를 넣는다 → 1초 안에 사진의 글자가 바뀐다. 스티커를 끌 때 사진이 깜박이거나 다시 그려지지 않는다.
-  3. 자르기(4:5 등)를 한 뒤 Frosted → 경계가 잘린 사진의 절반, 유리가 피사체 위에 있다(어긋나지 않음).
-  4. 저장 → 사진 앱의 결과가 화면과 같다(경계 위치·글자·유리). 12MP 저장 시간이 포스터 없을 때보다 15% 넘게 늘지 않는지 잰다.
-  5. 사람이 없는 풍경 사진 → 아래 패널 전체가 프로스트로 나온다(오류 없음).
+  2. 누끼가 있는 상태에서 포스터를 켜고 Cutout 탭을 열면 `Background` 타일 줄이 흐리게 보이고 "Covered by the Frosted poster while it is on." 안내 한 줄이 뜬다.
+  3. 단어 칸에 다른 단어(예: SEOUL)를 넣는다 → 1초 안에 사진의 글자가 바뀐다. 스티커를 끌 때 사진이 깜박이거나 다시 그려지지 않는다.
+  4. 자르기(4:5 등)를 한 뒤 Frosted → 경계가 잘린 사진의 절반, 유리가 피사체 위에 있다(어긋나지 않음).
+  5. 저장 → 사진 앱의 결과가 화면과 같다(경계 위치·글자·유리). 12MP 저장 시간이 포스터 없을 때보다 15% 넘게 늘지 않는지 잰다.
+  6. 사람이 없는 풍경 사진 → 아래 패널 전체가 프로스트로 나온다(오류 없음).
 - [ ] **편집기 도구 줄과 꾸미기 글자**(f5acdef, 2026-12-09): 아이폰 11 Pro에서 2026-12-09 기기 UI 시험이 시작되지 못했다("Timed out while enabling automation mode", 15:12 UI 자동화를 켠 뒤에도; 폰 화면이 꺼졌거나 암호·신뢰 창 가능성). 대표가 나중에 손으로 보기로 함. 단계와 기대:
   1. 사진을 열고 이름 아래 도구 줄을 본다 → 버튼마다 44pt, 한 줄에 다 안 들어가면 옆으로 밀어 넘어가고 끝 도구(Faces·즐겨찾기·Decorate 등)까지 닿는다. 맨 왼쪽 접기(화살표) 버튼은 밀어도 제자리.
   2. 원본 비교를 켜 "Before" 배지가 뜨게 한다 → 왼쪽 위 프로젝트 저장·닫기(X) 두 버튼과 겹치지 않는다(옆에 자리가 없으면 버튼 아래로).
@@ -182,12 +161,14 @@
 
 | 묶음 | 날짜·커밋 | 결과 | 비고 |
 |---|---|---|---|
-| 단위 전체(Swift Testing, 시뮬레이터 BOKKI-Filter-Test) | 2026-12-10, ec14aa1(포스터 1단계) | 1255개 중 1240 통과·0 실패·15 건너뜀 | 건너뜀은 RAW·실기기 전용 등. 약 16분. 그 앞 2026-12-10 2d827e1 1243·1228·0·15 |
+| 단위 전체(Swift Testing, 시뮬레이터 BOKKI-Filter-Test) | 2026-12-14(한국 10종·Korea 칩·장면 태그·Backdrop 반영, 미커밋) | 1259개 중 1254 통과·0 실패·5 건너뜀 | 최초 실행 시 `StoreKitTests.startingTheTrialThenRunningOut()` 1건 부하 SIGTERM → `StoreKitTests` 단독 재실행 13/13 통과 |
+| UI 전체(XCTest, 시뮬레이터 BOKKI-Filter-Test) | 2026-12-14(같은 변경, 미커밋) | 63개 중 53 통과·0 실패·10 건너뜀 | 건너뜀 10개는 스토어 캡처·레이아웃 투어·iPad 전용. 최초 실행 시 `MarketUITests.testTheMarketOpensFromTheGroupsAndSaysWhenItIsNotThereYet` 1건 부하 타임아웃 → 단독 재실행 통과. `korea-chip-scene-tags` 스크린샷 육안 확인 완료 |
+| 한국 10종·Korea 칩·장면 태그·Backdrop·PostHog 단위 7스위트 | 2026-12-14(미커밋) | 60 통과·0 실패·0 건너뜀 | `ProLooksTests`·`KoreanPackAndGroupTests`·`LoadLooksTests`·`BaseLooksFileTests`·`RecipeRangesTests`·`CutoutStyleTests`·`FilterAnalyticsTests` |
 | `FrostedPosterTests`·`FrostedPosterStageOneTests`·`DecorationTests` | 2026-12-10, ec14aa1 | 65 통과·0 실패 | 포스터 0·1단계(1단계 신규 12개) |
 | `DecorateUITests` | 2026-12-10, ec14aa1 | 5 통과·0 실패 | 새 `testFrostedPosterTileAndWord`, 스크린샷 육안 확인. UI 전체는 포스터 1단계 뒤 돌리지 않음 |
 | `FilterAnalyticsTests` | 2026-12-10 | 16 통과·0 실패·0 건너뜀 | PostHog, 전체 실행에서도 통과 |
 | UI 전체(XCTest) | 2026-12-09, f5acdef 뒤 다시 | 61개 중 51 통과·0 실패·10 건너뜀 | 첫 실행은 부하로 시험 실행기가 실패해 다시 돌림. 건너뜀 10개는 스토어 캡처 등. 약 24분 |
-| 서버(`cd server && npm test`) | 2026-12-04(리뷰 수정 뒤), 2026-12-05 재확인 | 83 통과·0 실패·0 건너뜀 | 속성 테스트 `test/property.test.js` 포함(실패하면 `PROPERTY_SEED`·`PROPERTY_CASE`를 낸다) |
+| 서버(`cd server && npm test`) | 2026-12-14(한국 10종 `base-looks.json` 갱신 뒤) | 83 통과·0 실패·0 건너뜀 | 속성 테스트 `test/property.test.js` 포함(실패하면 `PROPERTY_SEED`·`PROPERTY_CASE`를 낸다) |
 | 마켓 E2E(`Scripts/market_e2e.sh`) | 2026-11-25 | 1 통과 | |
 | 실기기 단위(아이폰 11 Pro iOS 27.2.1, 디버그 80052c0) | 2026-12-06 | `StoreKitTests` 13·`JustBoughtTests` 6 통과, 2026-11-28에 실패한 `aMovieGetsOneFixedGainForAllItsFrames`·`anAccountIsMadeOnceAndItsTokenGoesOnlyInTheHeader`·`theProfileChecksTheNicknameAndWaitsForTheAccount` 통과 | 전체는 돌리지 않음 |
 | 실기기 단위 전체(같은 폰, c19190f) | 2026-11-28 | `StoreKitTests`를 뺀 880개 중 859 통과·10 실패·11 건너뜀 | 그 뒤 영상 트랙·HDR·`aSizePresetSetsTheRate`는 고쳐 통과. (확인 필요: 남은 실패 4개의 이름이 기록에 없다. 다음에 전체를 돌려 다시 센다.) |
@@ -208,8 +189,6 @@
 
 ## 5. BOKKI CAM에 넘길 것 (그 저장소에서, 그 규칙대로)
 
-- [ ] **한국 감성 10종 룩**: BOKKI CAM inbox `20261208-2114-korean-cinematic-10-looks`(2026-12-09 pending, 엔진에 0건). 들어오면 2.3.
-- [ ] **장면 태그 표 `sceneTags`**: BOKKI CAM inbox `20261208-2128-korean-looks-scene-tags-a-confirmed`(2026-12-09 pending, 엔진에 0건, 기존 53종 태그 포함). 들어오면 2.4.
 - [ ] **불빛 그리기 비용**: 보케(배경 흐림 포함)와 렌즈 플레어가 슬라이더 한 칸에 각각 약 30ms(시뮬레이터, 프리즘은 약 3ms). 같은 사진이면 밝은 점 분석을 다시 쓰거나 작은 그림에서 찾으면 가벼워진다.
 - [ ] **영상 Metal 경로**(`LiveLightTrailRenderer`)가 Trails의 Colour·Hue를 그리지 않는다. 이 앱은 불빛을 사진에만 쓰므로 지금은 영향 없음. 영상에 불빛을 넣을 때([idea.md](idea.md)) 요청한다.
 - [ ] **RAW 레시피**(2026-12-02 연결): 이 앱이 결과에 쓰는 레시피(`author: filter`, 룩 id·강도 포함)를 BOKKI CAM은 아직 읽지 않는다. CAM이 쌓기(`uniform3`·`hdrBracket3`) 때 나머지 프레임을 DNG로 보관함에 남기는지 확인(남기지 않으면 이 앱의 Stack은 사람이 따로 찍은 연속 DNG에만 쓰인다). 레시피에 Apple 경로의 Boost 값 자리가 없어 이 앱은 Apple 경로 레시피에서 자기 Boost를 쓴다.

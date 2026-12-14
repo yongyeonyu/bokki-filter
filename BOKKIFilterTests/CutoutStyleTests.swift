@@ -291,4 +291,10 @@ struct CutoutStyleTests {
             #expect(pixel(keep, x, y)[0] >= 254, "\(x), \(y): \(pixel(keep, x, y))")
         }
     }
+
+    @Test func backdropCoveredNoteAppearsOnlyWhenPosterIsOn() {
+        #expect(CutoutStylePanel.backdropCoveredNote(posterOn: false) == nil)
+        let note = CutoutStylePanel.backdropCoveredNote(posterOn: true)
+        #expect(note != nil && note?.contains("Frosted") == true)
+    }
 }
