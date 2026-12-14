@@ -12,7 +12,7 @@
 
 **대표가 직접 할 일**
 - [ ] **실기기 확인**(아래 3): 먼저 3.1(TestFlight 1.0.3(35))의 민감 사진 검사·카카오톡 버튼, 그다음 3.2(다음 빌드 후보, main)의 꾸미기 글자·도구 줄. 결과를 날짜·기기·빌드와 함께 알려 주면 이 파일에서 지운다.
-- [ ] **PostHog 분석 켜기**(구현 끝 2026-12-10, 1.0.4에 켜기로 확정 2026-12-14, 라벨 3항목 유지): ① 맥에서 `Config/PostHog.local.xcconfig`를 만들고 `POSTHOG_API_KEY = <프로젝트 키>` 한 줄(저장소·문서·대화에 키를 쓰지 않는다) ② App Store Connect 앱 개인정보 라벨에 세 항목(Product Interaction·Performance Data·Other Diagnostic Data, 계정에 연결 안 됨, 추적 아님)을 더해 게시([app-store-privacy-label.md](app-store-privacy-label.md)) ③ 웹 방침 `bokkiyaw.com/privacy/filter/`의 "분석 도구 없음"을 고쳐 배포(사이트 저장소 `~/Documents/bokkiyaw-site`). ②③은 키를 넣은 첫 빌드를 TestFlight·심사에 올리기 **전에** 끝낸다.
+- [ ] **PostHog 분석 켜기 마무리**(구현 끝 2026-12-10, 1.0.4(37)에 키 포함 2026-12-14, 라벨 3항목 유지): ① (끝 2026-12-14) 맥 `Config/PostHog.local.xcconfig` 키 설정 ② **남음(대표 직접)** App Store Connect 앱 개인정보 라벨에 세 항목(Product Interaction·Performance Data·Other Diagnostic Data, 계정에 연결 안 됨, 추적 아님, 목적: 분석·앱 기능)을 더해 **게시**([app-store-privacy-label.md](app-store-privacy-label.md), Apple API 미지원) ③ (끝 2026-12-14) 웹 방침 `bokkiyaw.com/privacy/filter/` 수정·프로덕션 배포(`469ccc6`). ②는 **1.0.4 심사 제출 전에** 끝낸다.
 - [ ] **D-Log 짝 영상 촬영**(Osmo Action 6): 삼각대로 같은 위치·화각에서 D-Log와 일반 모드 짝을 찍어 카드 원본으로 준다. 촬영 조건은 [dlog-action6.md](dlog-action6.md) 끝. 받으면 3.7의 `dlog_fit.py`를 돌린다.
 - [ ] **1.0.3 출시 뒤 할 일**(1.0.3은 2026-12-10 App Store Connect 조회로 READY_FOR_SALE, 1.0.4 버전은 PREPARE_FOR_SUBMISSION으로 만들어져 있다): 6의 User filters 운영(`community_pull.py --shipped`는 승인 룩이 있을 때만), 아래 카카오 결정, App Attest 증명 비율 보기.
 
