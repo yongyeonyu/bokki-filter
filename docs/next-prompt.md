@@ -1,6 +1,6 @@
 # 다음 세션 프롬프트
 
-> 이 파일은 하나만 두고 덮어쓴다. 마지막 갱신: 2026-12-15(1.0.4(37) PostHog 키 포함 TestFlight VALID·서버 `11b29729`·웹 방침 `469ccc6` 배포 완료). 할 일·실기기 검증·시험 현황은 [todo.md](todo.md)에만, 빌드·배포 기록은 [release.md](release.md)에만, 설계는 [architecture.md](architecture.md)에만 있다. 아래 "붙여 넣을 프롬프트"를 새 대화에 그대로 붙이면 이어서 할 수 있다.
+> 이 파일은 하나만 두고 덮어쓴다. 마지막 갱신: 2026-12-15(1.0.4(38) Creator·CAM·Chart 포함 TestFlight VALID·서버 `11b29729`·웹 방침 `469ccc6` 배포 완료). 할 일·실기기 검증·시험 현황은 [todo.md](todo.md)에만, 빌드·배포 기록은 [release.md](release.md)에만, 설계는 [architecture.md](architecture.md)에만 있다. 아래 "붙여 넣을 프롬프트"를 새 대화에 그대로 붙이면 이어서 할 수 있다.
 
 ## 붙여 넣을 프롬프트
 
@@ -14,7 +14,7 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘.
 4. docs/next-prompt.md "지금 상태"와 docs/todo.md를 읽는다.
 
 할 일(순서대로, 세부는 todo.md 해당 절):
-1. 1.0.4(37) TestFlight 실기기 검증(todo.md 3.1·3.2): 한국 10종·Korea 칩·장면 태그(A안)·프로스티드 포스터 1단계(Cutout Backdrop 안내 포함)·PostHog Live events 확인·도구 줄/Add Text·카카오톡 링크 등. 공용 아이폰 11 Pro 사용 전 대표 알림·잠금.
+1. 1.0.4(38) TestFlight 실기기 검증(todo.md 3.1·3.2): 한국 10종·Korea 칩·장면 태그(A안)·프로스티드 포스터 1단계(Cutout Backdrop 안내 포함)·PostHog Live events 확인·도구 줄/Add Text·카카오톡 링크 등. 공용 아이폰 11 Pro 사용 전 대표 알림·잠금.
 2. 1.0.4 심사 제출 전 대표 확인: App Store Connect 앱 개인정보 라벨 3항목(`Product Interaction`·`Performance Data`·`Other Diagnostic Data`, 비연결·비추적) 게시 확인(웹 포털 직접 게시, Apple API 미지원). (`Config/PostHog.local.xcconfig` 설정과 웹 방침 `469ccc6` 배포는 완료.)
 3. 카카오톡 OPEN IN APP 버튼: 3.1 실기기 카카오톡 확인이 통과하면 `bokkiyaw-site` `filter/kakao-open` 배포를 대표와 진행한다.
 
@@ -23,13 +23,13 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘.
 
 ## 지금 상태 (2026-12-15)
 
-**로컬 개발판 · 미배포** — CAMLOOK1215 촬영 룩 연동, Chart의 BOKKI LOOK QR과 기종별 입력 변환, `bokkifilter://chart` 선택기 연결을 구현했다. 합성 JPEG·HEIC·MOV로 저장본 재열기를 확인했고, Natural DNG와 현상본의 짝이 모호하면 모두 남긴다. 단일 영상 프로젝트는 QR 입력 설정과 Trim을 복원한다. 단일 MOV 재인코딩은 공용 BokkiEncoderCore의 CameraMetadata.swift가 필요하다. Encoder·CAM·Filter·Editor·Color는 [공통 기준](../BOKKI%20Cam/docs/bokki-apps.md)을 확인한다. 판매판과 TestFlight 37에는 포함되지 않았다. 현재 변경에는 다른 세션 작업도 섞여 있다. 실기기 확인 항목은 [todo.md](todo.md) 3절에 있다.
+**TestFlight 1.0.4(38)** — CAMLOOK1215 촬영 룩 연동, Chart의 BOKKI LOOK QR과 기종별 입력 변환, `bokkifilter://chart` 선택기 연결을 구현했다. 합성 JPEG·HEIC·MOV로 저장본 재열기를 확인했고, Natural DNG와 현상본의 짝이 모호하면 모두 남긴다. 단일 영상 프로젝트는 QR 입력 설정과 Trim을 복원한다. 단일 MOV 재인코딩은 공용 BokkiEncoderCore의 CameraMetadata.swift가 필요하다. Encoder·CAM·Filter·Editor·Color는 [공통 기준](../BOKKI%20Cam/docs/bokki-apps.md)을 확인한다. 판매판과 TestFlight 37에는 포함되지 않았다. 실기기 확인 항목은 [todo.md](todo.md) 3절에 있다.
 
-**Creator 개발판** — Files에서 기기 내부 BOKKI CAM → BOKKI Creator 폴더 또는 단일 .bokkicreator를 연다. Filter는 CAM 프로젝트를 읽기만 한다. 현재 판매판·TestFlight와 구분한다.
+**Creator 내부 테스트** — Files에서 기기 내부 BOKKI CAM → BOKKI Creator 폴더 또는 단일 .bokkicreator를 연다. Filter는 CAM 프로젝트를 읽기만 한다. TestFlight 38부터 포함한다.
 
 **출시**
 - App Store: **1.0.3(35) 판매 중**(2026-12-10 READY_FOR_SALE).
-- TestFlight: **1.0.4(37) VALID · 내부 그룹 "BOKKI Filter Team" 노출 완료**(2026-12-14, 커밋 `df50512` + 로컬 `Config/PostHog.local.xcconfig` 키 포함, ASC build id `5b3e9531-d4b8-4495-9902-b830832cf4fa`, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261214T095234Z/verification.json`). (직전 1.0.4(36)은 키 없는 빌드 `87d0e6b0-190d-41ff-aa9b-ee36c92bd3be`.)
+- TestFlight: **1.0.4(38) VALID · 내부 그룹 "BOKKI Filter Team" 노출 확인**(2026-12-15, 커밋 `4215dee`, ASC build id `f42b885a-cfa0-460a-b52c-183f53723197`, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261215T064749Z/verification.json`).
   - 포함 내용: 한국 감성 10종(무료 7·PRO 3), 새 `"Korea"` 그룹 칩, 장면 태그(A안), 프로스티드 포스터 1단계(Cutout Backdrop 흐림·안내 포함), PostHog 분석 SDK(**활성**), 도구 줄 44pt/스크롤·Add Text 포커스·Duo/iPad/Mac 레이아웃.
 - 1.0.4 심사 제출 전 남은 것: 실기기 검증(todo.md 3.1·3.2) 및 App Store Connect 앱 개인정보 라벨 3항목 대표 직접 게시.
 
