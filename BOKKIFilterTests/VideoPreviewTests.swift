@@ -7,6 +7,17 @@ import UIKit
 
 /// The playing preview: frames drawn through `VideoFilter.previewComposition`, read back with an image generator.
 struct VideoPreviewTests {
+    @Test func matrixFollowsTheSourceBeforePreviewScaling() {
+        let sd = CGSize(width: 640, height: 360)
+        let hd = CGSize(width: 1080, height: 1920)
+        let m601 = AVVideoYCbCrMatrix_ITU_R_601_4
+        let m709 = AVVideoYCbCrMatrix_ITU_R_709_2
+        #expect(VideoFilter.previewMatrix(file: .init(), size: sd, fallback: m709) == m601)
+        #expect(VideoFilter.previewMatrix(file: .init(), size: hd, fallback: m709) == m709)
+        #expect(VideoFilter.previewMatrix(file: .init(matrix: m709), size: sd, fallback: m601) == m709)
+        #expect(VideoFilter.previewMatrix(file: .init(matrix: m601), size: hd, fallback: m709) == m601)
+    }
+
     /// A look that visibly changes colour and can be used on a movie.
     private static let look = FilterEngine.loadLooks().first { $0.id == "shotguide-tokyo_street" }
         ?? FilterEngine.loadLooks().first { $0.cube != nil && !CameraLUTPresets.isPhotoOnly($0.id) }!
@@ -83,13 +94,14 @@ struct VideoPreviewTests {
 
     /// A Log conversion on an HLG movie (2026-11-28 review): the preview and the saved file must start the conversion from the
     /// same values, so one frame of each looks the same across the grey ramp. The SDR clip is the control.
-    @Test(arguments: ["sdr", "hlg", "wide"])
+    @Test(arguments: ["sdr", "601", "hlg", "wide"])
     func theLogConversionStartsFromTheSameValuesInThePreviewAndTheFile(kind: String) async throws {
-        let hdr = kind != "sdr"
+        let hdr = kind == "hlg"
         var spec = TestClip.Spec()
         spec.seconds = 1
         spec.audio = false
         spec.flat = nil
+        spec.matrix601 = kind == "601"
         spec.noise = 0
         if kind == "hlg" { spec.hdr = true; spec.tenBit = true; spec.codec = .hevc }
         if kind == "wide" { spec.wideSDR = true; spec.tenBit = true; spec.codec = .hevc }

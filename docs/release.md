@@ -54,6 +54,8 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 - 단축어 "Apply Look"(App Intents): 받은 파일을 기기 안에서 필터해 돌려준다. 새로 저장하거나 보내는 데이터 없음.
 - 음악 보관함(2026-12-01, 영상 Join): 사용자가 "From Music Library"를 누를 때만 `MPMediaPickerController`가 권한을 묻는다(`NSAppleMusicUsageDescription`). 고른 곡(기기에 받은 것만)은 이어 붙인 영상의 소리로만 쓰고 밖으로 보내지 않는다. 파일 앱에서 고른 음악은 임시 폴더에 복사해 쓴다. 수집 데이터가 아니라 개인정보 라벨은 그대로; 웹사이트 방침에 한 줄 넣을지는 대표 확인.
 - `Info.plist`: `ITSAppUsesNonExemptEncryption = NO`, `NSPhotoLibraryAddUsageDescription`, `NSPhotoLibraryUsageDescription`, `NSAppleMusicUsageDescription`, `BGTaskSchedulerPermittedIdentifiers`(`com.bokki.filter.export.*`), `UIBackgroundModes: processing`, 다중 창 끔.
+- 2026-12-15 개발판의 Creator 폴더 접근 북마크는 앱 기본 설정에 저장하고 새 폴더 선택 시 교체한다. 단일 파일은 연결할 필요가 없다. CAM이 쓴 프로젝트는 읽기만 한다. Filter 프로젝트를 따로 저장할 때는 해당 Photos 항목의 로컬 식별자를 앱 안에 보관한다. 프로젝트명·경로·식별자·미디어를 네트워크나 분석 이벤트로 내보내지 않는다. 신규 권한이나 수집 항목은 없다.
+- 2026-12-15 개발판의 기존 프로젝트 편집 설정에 Trim 구간, LOG 상태, 인식한 BOKKI LOOK v1 설정을 포함한다. 입력 LUT를 프로젝트에 복제하지 않는다. 앱 내부 프로젝트의 보관·삭제 범위와 네트워크 전송 항목은 그대로다.
 - 기기에만 남는 사본(2026-11-28 정리): 프로젝트와 자동 저장("Autosave")은 사진·Files 영상의 사본을 `Documents/Projects`에 둔다(사진 앱 영상은 식별자만). 마켓에서 받은 미리보기 사진은 기기에 최대 80MB까지 남긴다(`PhotoShelf`). 어느 것도 밖으로 보내지 않는다.
 - App Attest: 서버는 계정마다 키 식별자·공개키·카운터를 두고(계정 삭제 때 함께 삭제), 앱은 키 이름을 이 기기에만 두는 키체인에 둔다. 라벨에서는 "Device ID"로 신고한다(2026-11-28 대표 결정).
 - Filter Market 서버(`server/`, Cloudflare): 위 데이터만 저장한다. IP 주소는 저장하지 않고, 계정 만들기 횟수 제한에 날마다 바뀌는 소금을 친 해시만 하루 쓴다. 계정 삭제(앱의 마켓 계정 화면)는 계정·필터·사진·기록을 지운다. 토큰은 해시만 저장한다.

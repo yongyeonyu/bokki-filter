@@ -1,3 +1,5 @@
+@preconcurrency import AVFoundation
+import BokkiEncoderCore
 import CameraContracts
 import CameraLUTRender
 import CameraMediaProcessing
@@ -38,7 +40,11 @@ enum RawRecipes {
             return .failure(.unreadable)
         }
         if let rejection = check(fields) { return .failure(rejection) }
-        guard let recipe = RawDevelopHandover.decoded(data) else { return .failure(.unreadable) }
+        guard var recipe = RawDevelopHandover.decoded(data) else { return .failure(.unreadable) }
+        // Decoder defaults are safe for development, but must not invent a full-strength camera look.
+        if fields["by"] == nil || fields["v"] == nil || fields["lutAmount"] == nil {
+            recipe.lutIdentifier = nil
+        }
         if let rejection = check(recipe) { return .failure(rejection) }
         return .success(recipe)
     }
@@ -212,16 +218,28 @@ enum RawRecipes {
     /// Which results to leave out of an import and which recipes to keep. A result whose recipe pairs with a RAW original in
     /// the same import is the same exposure developed already (대표 2026-12-02: only the RAW opens, with that recipe), so it is
     /// left out; a result with no original in the import stays, and its recipe is kept for when its RAW is opened later.
-    static func plan(_ entries: [ImportEntry]) -> (leftOut: Set<String>, recipes: [RawDevelopRecipe]) {
+    static func plan(_ entries: [ImportEntry]) -> (leftOut: Set<String>, recipes: [RawDevelopRecipe], ambiguous: Set<String>) {
         let originals = entries.filter { $0.kind == .original && !$0.captureKey.isEmpty }.map { (id: $0.id, captureKey: $0.captureKey) }
+        let counts = Dictionary(grouping: originals, by: { $0.captureKey }).mapValues(\.count)
+        let grouped = Dictionary(grouping: entries.compactMap(\.recipe), by: \.captureKey)
+        let conflicts = grouped.filter { _, group in
+            guard let first = group.first else { return false }
+            return group.contains { $0 != first }
+        }
         var leftOut: Set<String> = []
+        var ambiguous: Set<String> = []
         var recipes: [RawDevelopRecipe] = []
         for entry in entries {
             guard let recipe = entry.recipe else { continue }
+            let matches = counts[recipe.captureKey, default: 0]
+            guard matches <= 1, conflicts[recipe.captureKey] == nil else {
+                if !recipe.captureKey.isEmpty { ambiguous.insert(recipe.captureKey) }
+                continue
+            }
             recipes.append(recipe)
-            if entry.kind == .result, RawDevelopHandover.original(for: recipe, among: originals) != nil { leftOut.insert(entry.id) }
+            if entry.kind == .result, matches == 1 { leftOut.insert(entry.id) }
         }
-        return (leftOut, recipes)
+        return (leftOut, recipes, ambiguous)
     }
 
     static func leftOutText(_ count: Int) -> String {
@@ -236,6 +254,7 @@ enum RawRecipes {
 final class RawRecipeBook: @unchecked Sendable {
     private let lock = NSLock()
     private var byKey: [String: RawDevelopRecipe] = [:]
+    private var ambiguousLooks = Set<String>()
     /// The most recipes kept; the oldest goes first.
     static let limit = 500
     private var order: [String] = []
@@ -244,8 +263,28 @@ final class RawRecipeBook: @unchecked Sendable {
         guard !recipe.captureKey.isEmpty, RawRecipes.check(recipe) == nil else { return }
         lock.lock()
         defer { lock.unlock() }
-        if byKey.updateValue(recipe, forKey: recipe.captureKey) == nil { order.append(recipe.captureKey) }
-        while order.count > Self.limit { byKey.removeValue(forKey: order.removeFirst()) }
+        let key = recipe.captureKey
+        if let previous = byKey[key] {
+            if previous.author != recipe.author || previous.lutIdentifier != recipe.lutIdentifier ||
+                previous.lutIntensity != recipe.lutIntensity { ambiguousLooks.insert(key) }
+        } else { order.append(key) }
+        var stored = recipe
+        if ambiguousLooks.contains(key) { stored.lutIdentifier = nil }
+        byKey[key] = stored
+        while order.count > Self.limit {
+            let evicted = order.removeFirst()
+            byKey.removeValue(forKey: evicted)
+            ambiguousLooks.remove(evicted)
+        }
+    }
+
+    func invalidate(_ keys: Set<String>) {
+        guard !keys.isEmpty else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        for key in keys { byKey.removeValue(forKey: key) }
+        order.removeAll { keys.contains($0) }
+        ambiguousLooks.subtract(keys)
     }
 
     func recipe(forKey key: String) -> RawDevelopRecipe? {
@@ -259,6 +298,101 @@ final class RawRecipeBook: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return order.compactMap { byKey[$0] }
+    }
+}
+
+/// A capture setting is not proof that its look is already in the pixels.
+struct CaptureLook: Sendable, Equatable {
+    enum State: Sendable { case selection, original, rendered, regions, background }
+    let id: String
+    let amount: Double
+    let state: State
+    static let key = VideoEncoding.captureIdentifier
+
+    init?(fields: [String: String]) {
+        guard let raw = fields["lutIdentifier"], raw.utf8.count <= 200,
+              let text = fields["lutIntensity"], text.utf8.count <= 32,
+              let value = Double(text), value.isFinite, (0...1).contains(value) else { return nil }
+        id = CameraLUTPresets.currentIdentifier(raw)
+        guard CameraLUTPresets.group(forIdentifier: id) != nil else { return nil }
+        amount = value
+        if let version = fields["lutRecipeVersion"] {
+            guard version == "1", fields["lutScope"] == "full_frame" else { return nil }
+            switch fields["lutApplied"] {
+            case "0" where fields["outputRole"] == nil || fields["outputRole"] == "original": state = .original
+            case "1" where fields["outputRole"] != "original": state = .rendered
+            default: return nil
+            }
+        } else {
+            guard fields["lutApplied"] == nil else { return nil }
+            switch fields["lutScope"] {
+            case nil, "full_frame": state = .selection
+            case "regions": state = .regions
+            case "depth_background": state = .background
+            default: return nil
+            }
+        }
+    }
+
+    static func fields(_ comment: String) -> [String: String]? {
+        guard comment.hasPrefix("BOKKI CAM;"), comment.utf8.count <= RawRecipes.maximumBytes else { return nil }
+        var result = [String: String]()
+        // The original may have no OS field when CAM adds a recipe to a previously empty comment.
+        for field in comment.split(separator: ";").dropFirst() {
+            let pair = field.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard pair.count == 2 else { continue }
+            guard result.updateValue(String(pair[1]), forKey: String(pair[0])) == nil else { return nil }
+        }
+        return result
+    }
+
+    static func photo(_ properties: [String: Any]) -> CaptureLook? {
+        guard let exif = properties[kCGImagePropertyExifDictionary as String] as? [String: Any],
+              let comment = exif[kCGImagePropertyExifUserComment as String] as? String,
+              let fields = fields(comment) else { return nil }
+        return CaptureLook(fields: fields)
+    }
+
+    static func raw(_ recipe: RawDevelopRecipe, rendered: Bool = false) -> CaptureLook? {
+        guard recipe.author == .cam, !recipe.captureKey.isEmpty, RawRecipes.check(recipe) == nil,
+              let id = recipe.lutIdentifier else { return nil }
+        return CaptureLook(fields: ["lutIdentifier": id, "lutIntensity": String(recipe.lutIntensity),
+                                    "lutRecipeVersion": "1", "lutScope": "full_frame", "lutApplied": rendered ? "1" : "0"])
+    }
+
+    static func movieFields(_ item: AVMetadataItem) async -> [String: String]? {
+        guard let text = try? await item.load(.stringValue), text.utf8.count <= RawRecipes.maximumBytes else { return nil }
+        return decodedFields(text)
+    }
+
+    static func decodedFields(_ text: String) -> [String: String]? {
+        VideoEncoding.captureFields(text, maximumBytes: RawRecipes.maximumBytes)
+    }
+
+    static func movie(_ url: URL) async -> CaptureLook? {
+        guard let items = try? await AVURLAsset(url: url).load(.metadata) else { return nil }
+        let records = items.filter { $0.identifier == key }
+        guard records.count == 1, let fields = await movieFields(records[0]) else { return nil }
+        if fields["lutApplied"] == "0", items.contains(where: { $0.identifier == VideoEncoding.lookIdentifier }) {
+            return nil
+        }
+        return CaptureLook(fields: fields)
+    }
+
+    /// A new render may use a different look. Keep capture history without claiming the camera look was baked.
+    static func outputComment(_ comment: String) -> String {
+        guard let capture = fields(comment) else { return comment }
+        return comment.components(separatedBy: ";").filter { field in
+            if field == "outputRole=original" || field.hasPrefix("nativeOriginalPreserved=") { return false }
+            if capture["outputRole"] == "original" || capture["lutApplied"] == "0" {
+                return !field.hasPrefix("lutRecipeVersion=") && !field.hasPrefix("lutApplied=")
+            }
+            return true
+        }.joined(separator: ";")
+    }
+
+    static func outputItems(_ items: [AVMetadataItem]) async -> [AVMetadataItem] {
+        await VideoEncoding.renderedCameraMetadata(items, maximumBytes: RawRecipes.maximumBytes)
     }
 }
 

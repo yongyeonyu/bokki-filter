@@ -41,6 +41,10 @@ struct EditorToolbar: View {
                 let isOn = detected || model.convertsLog
                 Button {
                     if !detected {
+                        if let camera = model.slateCamera, model.slateInput == nil {
+                            model.message = model.missingInputText(camera)
+                            return
+                        }
                         model.convertsLog.toggle()
                         FilterAnalytics.feature("dlog", "convert", ["value_bucket": model.convertsLog ? "on" : "off"])
                     }
@@ -53,10 +57,10 @@ struct EditorToolbar: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .disabled(detected)
+                .disabled(detected || model.lookSlate?.isLog == false || model.isOpeningItem || model.exporting || model.installingInput)
                 .hoverEffect(.highlight)
                 .accessibilityLabel(detected ? "Log footage detected" : "Convert D-Log footage")
-                .accessibilityValue(isOn ? "On" : "Off")
+                .accessibilityValue(model.slateStatus ?? (isOn ? "On" : "Off"))
                 .accessibilityIdentifier("bokki.filter.log")
             }
             Menu {

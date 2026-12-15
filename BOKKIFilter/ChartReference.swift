@@ -1,10 +1,12 @@
 import AVFoundation
+import BokkiEncoderCore
 import CameraLUTRender
 import CameraMediaProcessing
 import CoreImage
 import Foundation
 import ImageIO
 import simd
+import Vision
 
 /// A "reference shot": a photo (or a movie's poster frame) of the BOKKI Chart screen showing the corner markers and the
 /// 24 ColorChecker patches. The chart is found with BOKKI CAM's own analysis (`CameraCalibrationAnalysis`), and a colour
@@ -313,5 +315,118 @@ enum ChartReference {
             vb += (y - mb) * (y - mb)
         }
         return va > 0 && vb > 0 ? cov / sqrt(va * vb) : 0
+    }
+}
+
+
+/// A creative look slate is separate from the neutral chart used to solve a colour matrix.
+/// Only an allowlisted camera and a bundled city identifier are ever read from the QR.
+struct OsmoSlate: Sendable {
+    enum Camera: String, CaseIterable, Sendable {
+        case pocket = "P3", action = "A6"
+        var name: String { self == .pocket ? "Pocket 3" : "Action 6" }
+        func accepts(_ filename: String) -> Bool {
+            let lower = filename.lowercased()
+            return lower == file.lowercased() || lower == downloadName.lowercased()
+        }
+        var downloadName: String {
+            switch self {
+            case .pocket: "DJI OSMO Pocket 3 D-Log M to Rec.709 V1.cube"
+            case .action: "DJI OSMO Action 6 D-LogM to Rec.709 LUT-11.17.cube"
+            }
+        }
+        var file: String { self == .pocket ? "Pocket3-DLogM-709.cube" : "Action6-DLogM-709.cube" }
+    }
+    let camera: Camera
+    let isLog: Bool
+    let strength: Int
+    let city: String
+
+    init?(_ payload: String) {
+        guard payload.utf8.count <= 100 else { return nil }
+        let fields = payload.split(separator: ":", omittingEmptySubsequences: false)
+        guard fields.count == 6, fields[0] == "BOKKI", fields[1] == "1",
+              let source = Camera(rawValue: String(fields[2])), fields[3] == "M" || fields[3] == "N",
+              let level = Int(fields[4]), (0...10).contains(level), String(level) == fields[4],
+              fields[5].hasPrefix("shotguide-"), fields[5].count > 10,
+              fields[5].dropFirst(10).utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 95 }) else { return nil }
+        camera = source
+        isLog = fields[3] == "M"
+        strength = level
+        city = CameraLUTPresets.currentIdentifier(String(fields[5]))
+    }
+
+    var payload: String {
+        "BOKKI:1:\(camera.rawValue):\(isLog ? "M" : "N"):\(strength):\(city)"
+    }
+
+    // The QR remains visible in an untrimmed export. Record only that it has already been handled.
+    private static let marker = VideoEncoding.lookIdentifier
+    static func markConsumed(_ items: [AVMetadataItem]) -> [AVMetadataItem] {
+        let item = AVMutableMetadataItem()
+        item.identifier = marker
+        item.dataType = kCMMetadataBaseDataType_UTF8 as String
+        item.value = "1" as NSString
+        return items.filter { $0.identifier != marker } + [item]
+    }
+
+    // The only defined marker is consumed. Unknown, unreadable or conflicting markers are unsafe too.
+    static func permitsScan(_ items: [AVMetadataItem]) -> Bool {
+        !items.contains { $0.identifier == marker || $0.identifier == CaptureLook.key }
+    }
+
+    /// Only for a single movie requested from Chart. This never starts a second QR scan.
+    static func unappliedNote(_ url: URL, detectedLog: Bool) async -> String {
+        let items = try? await AVURLAsset(url: url).load(.metadata)
+        return await unappliedNote(items, detectedLog: detectedLog)
+    }
+
+    static func unappliedNote(_ items: [AVMetadataItem]?, detectedLog: Bool) async -> String {
+        let uncertain = "Couldn’t verify this video’s look history. No QR look was added. Try the original recording."
+        guard let items else { return uncertain }
+        let markers = items.filter { $0.identifier == marker }
+        if !markers.isEmpty {
+            guard markers.count == 1, !items.contains(where: { $0.identifier == CaptureLook.key }),
+                  (try? await markers[0].load(.stringValue)) == "1" else { return uncertain }
+            return "This QR was already processed. To change the look, open the original recording."
+        }
+        guard permitsScan(items) else { return uncertain }
+        if detectedLog { return "Apple Log detected. The Chart QR was skipped to avoid a second conversion." }
+        return "No single BOKKI QR was readable. Check that the full code and white border appear in the first 2 seconds, then reopen the original video."
+    }
+
+    static func read(_ url: URL, start: CMTime) async -> OsmoSlate? {
+        let asset = AVURLAsset(url: url)
+        guard let items = try? await asset.load(.metadata), permitsScan(items), !Task.isCancelled else { return nil }
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 1200, height: 1200)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.12, preferredTimescale: 600)
+        var fallback: CIDetector?
+        for offset in [0.45, 1.35, 0.0] {
+            guard !Task.isCancelled else { return nil }
+            let time = CMTimeAdd(start, CMTime(seconds: offset, preferredTimescale: 600))
+            guard let frame = try? await generator.image(at: time).image else { continue }
+            let request = VNDetectBarcodesRequest()
+            request.symbologies = [.qr]
+            do {
+                try VNImageRequestHandler(cgImage: frame, options: [:]).perform([request])
+            } catch {
+                if Task.isCancelled { return nil }
+            }
+            var slates = request.results?.compactMap { $0.payloadStringValue.flatMap(OsmoSlate.init) } ?? []
+            // Vision may not return a payload on a compressed frame. Reuse one decoder for this clip.
+            if slates.isEmpty, !Task.isCancelled {
+                if fallback == nil {
+                    fallback = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+                }
+                let codes = fallback?.features(in: CIImage(cgImage: frame)) as? [CIQRCodeFeature] ?? []
+                slates = codes.compactMap { $0.messageString.flatMap(OsmoSlate.init) }
+            }
+            if slates.count > 1 { return nil }
+            if let first = slates.first { return first }
+        }
+        return nil
     }
 }

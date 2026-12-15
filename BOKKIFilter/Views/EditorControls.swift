@@ -112,7 +112,12 @@ struct LookSign: View {
     }
 
     private var factsText: String {
-        model.batch.isEmpty ? model.facts : EditorModel.batchFactsLine(groupTitle: model.batchGroupTitle)
+        if !model.batch.isEmpty { return EditorModel.batchFactsLine(groupTitle: model.batchGroupTitle) }
+        if let status = model.slateStatus, let hint = model.slateTrimHint {
+            return "\(status) · \(model.facts)\n\(hint)"
+        }
+        if let status = model.captureStatus { return status + " · " + model.facts }
+        return model.facts
     }
 
     /// Every tool takes a full 44 pt, side by side, so no two touch areas overlap.
@@ -188,7 +193,8 @@ struct LookSign: View {
         Text(verbatim: factsText)
             .font(Style.mono(factsSize))
             .foregroundStyle(Style.faded)
-            .lineLimit(1)
+            .lineLimit(model.captureStatus != nil || model.slateStatus != nil ? 3 : 1)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     /// The name of the picked layer's look (the layers are picked with the previews on the picture).
@@ -396,7 +402,7 @@ struct LookSign: View {
     }
 }
 
-/// Strength from 1 to 10; the untouched picture has none.
+/// QR videos also accept 0 for input conversion without a creative look.
 struct StrengthControl: View {
     @Bindable var model: EditorModel
 
@@ -407,7 +413,9 @@ struct StrengthControl: View {
             case .selected: $model.insideStrength
             case .background: $model.outsideStrength
             }
-            Slider(value: value, in: 1...10, step: 1, onEditingChanged: { editing in
+            // A saved favourite or project can also carry a zero-strength QR edit.
+            let minimum = model.lookSlate != nil || model.captureLook?.state == .original || value.wrappedValue < 1 ? 0.0 : 1.0
+            Slider(value: value, in: minimum...10, step: 1, onEditingChanged: { editing in
                 model.dragging = editing
                 if !editing {
                     FilterAnalytics.feature("look", "strength_change",
@@ -417,7 +425,7 @@ struct StrengthControl: View {
             })
                 .tint(Style.rose)
                 .accessibilityLabel(model.shownLightLayer == .whole ? "Filter strength" : "\(model.shownLightLayer.title) filter strength")
-            Text(verbatim: "\(Int(value.wrappedValue))")
+            Text(verbatim: value.wrappedValue.formatted(.number.precision(.fractionLength(0...1)).locale(Locale(identifier: "en_US"))))
                 .font(Style.mono(14))
                 .foregroundStyle(Style.ink)
                 .frame(width: 24, alignment: .trailing)

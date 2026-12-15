@@ -16,6 +16,7 @@ struct ProjectFile: Codable, Equatable, Sendable {
         var isMovie: Bool
         /// A batch photo with its own look, effects and layers; nil when it shares the project's.
         var edit: ProjectEdit?
+        var creatorReference: Bool?
     }
 
     static let currentVersion = 1
@@ -46,6 +47,14 @@ struct ProjectFile: Codable, Equatable, Sendable {
     /// The RAW develop recipes known when it was written (BOKKI CAM's, and the RAW slider's own), so its RAWs open developed the
     /// same way in a later run. nil in older projects.
     var rawRecipes: [RawDevelopRecipe]?
+    /// Single movie only. Never store the LUT itself or rescan the project's source.
+    struct Movie: Codable, Equatable, Sendable {
+        var slate: String?
+        var convertsLog: Bool
+        var trim: MovieTrim?
+        var card: OsmoSlate? { slate.flatMap(OsmoSlate.init) }
+    }
+    var movie: Movie?
     /// The most recipes a project keeps.
     static let recipeLimit = 200
 }
@@ -61,7 +70,7 @@ struct ProjectEdit: Codable, Equatable, Sendable {
 
     var sanitized: ProjectEdit {
         ProjectEdit(lookID: lookID.count > 80 ? plainLook.id : lookID,
-                    strength: strength.isFinite ? min(max(strength, 1), 10) : 10, usesFaces: usesFaces, light: light.sanitized,
+                    strength: strength.isFinite ? min(max(strength, 0), 10) : 10, usesFaces: usesFaces, light: light.sanitized,
                     cutout: cutout?.sanitized, mask: mask.flatMap { Projects.isMaskFile($0) ? $0 : nil })
     }
 }
@@ -150,7 +159,7 @@ enum Projects {
             guard index < ProjectFile.itemLimit else { return false }
             switch item.kind {
             case .file: return item.file.map(isItemFile) ?? false
-            case .library: return !(item.libraryID ?? "").isEmpty && (item.libraryID?.count ?? 0) <= 256
+            case .library: return !(item.libraryID ?? "").isEmpty && (item.libraryID?.utf8.count ?? 0) <= (item.creatorReference == true ? 512 : 256)
             }
         }
         clean.items = zip(file.items, kept).filter(\.1).map(\.0).map {
@@ -160,7 +169,10 @@ enum Projects {
         }
         guard !clean.items.isEmpty, let position = mappedPosition(file.position, kept: kept) else { return nil }
         clean.position = position
-        clean.strength = file.strength.isFinite ? min(max(file.strength, 1), 10) : 10
+        if file.items.count != 1 || !clean.items[0].isMovie { clean.movie = nil }
+        if let movie = clean.movie, movie.slate != nil && movie.card == nil { return nil }
+        // CAM can supply fractional strengths under 1; a saved edit can also explicitly turn a look off.
+        clean.strength = file.strength.isFinite ? min(max(file.strength, 0), 10) : 10
         clean.light = file.light.sanitized
         clean.recipe = file.recipe.map(CustomRecipe.sanitized)
         clean.cutout = file.cutout?.sanitized

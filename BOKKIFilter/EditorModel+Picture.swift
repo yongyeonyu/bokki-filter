@@ -182,6 +182,7 @@ extension EditorModel {
 
     /// One tap: exposure, white balance and contrast from the picture as it comes to the look (`ToneMeasure`), into the sliders.
     func autoAdjust() async {
+        let token = opened
         let correction = correction
         var stats: ToneMatch.Stats?
         if let video {
@@ -192,13 +193,21 @@ extension EditorModel {
                 ToneMatch.stats(of: correction?(small) ?? small, context: EditorModel.autoContext)
             }.value
         }
+        guard !Task.isCancelled, opened == token else { return }
         guard let stats, stats.reliable else {
             showStatus("Auto could not read this picture.")
             return
         }
-        let next = PictureAdjust.automatic(from: stats, keeping: picture.adjust)
-        if next == picture.adjust { showStatus("Auto found nothing to change.") }
+        let before = picture.adjust
+        let next = PictureAdjust.automatic(from: stats, keeping: before)
+        if next == before {
+            showStatus("Auto found nothing to change.")
+            return
+        }
         picture.adjust = next
+        if let focus = PictureAdjust.mostChangedSlider(from: before, to: next) {
+            adjustSlider = focus
+        }
     }
 
     nonisolated static let autoContext = CIContext(options: [.cacheIntermediates: false])

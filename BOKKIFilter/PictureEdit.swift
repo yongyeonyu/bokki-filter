@@ -558,4 +558,15 @@ struct PictureAdjust: Codable, Equatable, Sendable {
         }
         return out
     }
+
+    /// The slider that moved the most from `before` to `after`, or nil when nothing changed.
+    static func mostChangedSlider(from before: PictureAdjust, to after: PictureAdjust) -> Slider? {
+        var best: (slider: Slider, delta: Double)?
+        for s in Slider.allCases {
+            let delta = abs(after[s] - before[s])
+            guard delta > 0.0005 else { continue }
+            if best == nil || delta > best!.delta { best = (s, delta) }
+        }
+        return best?.slider
+    }
 }

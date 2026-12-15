@@ -1,9 +1,11 @@
+@preconcurrency import AVFoundation
 import CameraContracts
 import CameraLUTRender
 import CoreImage
 import Foundation
 import ImageIO
 import Testing
+import UniformTypeIdentifiers
 @testable import BOKKIFilter
 
 /// A real iPhone DNG kept outside the repository (see `RawDevelopTests`); the develop and stack tests are skipped without it.
@@ -16,6 +18,307 @@ private func camRecipe(key: String = "20261122101530.123", ev: Double = 0.8, rol
                        engine: RawDevelopEngine = .bokkiMetalZero) -> RawDevelopRecipe {
     RawDevelopRecipe(author: .cam, captureKey: key, engine: engine.rawValue, exposureEV: ev, highlightRolloff: rolloff,
                      stackMode: "uniform3", stackedFrameCount: 3)
+}
+
+struct CameraCaptureLookTests {
+    let base = "BOKKI CAM;lutApplied=0;lutIdentifier=shotguide-golden_years_film;lutIntensity=0.8;lutRecipeVersion=1;lutScope=full_frame"
+
+    @MainActor @Test(arguments: [UTType.jpeg, UTType.heic])
+    func photoRoundTrip(_ type: UTType) async throws {
+        let model = EditorModel()
+        model.looks = FilterEngine.loadLooks().filter { $0.id == "original" || $0.id == "shotguide-golden_years_film" }
+        var options = PhotoFixture.Options()
+        options.type = type
+        options.captureComment = base
+        let data = try PhotoFixture.make(options)
+        model.handover = Handover(readsLookSlate: true)
+        _ = await model.open(data)
+        #expect(model.selected == "shotguide-golden_years_film")
+        #expect(model.strength == 8)
+        let photo = try #require(model.photo)
+        let city = try #require(model.selectedLook)
+        let output = try await model.engine.export(photo, look: city, intensity: model.intensity)
+        defer { ExportFiles.discard(output) }
+        let saved = try Data(contentsOf: output)
+        let encoded = try #require(EncodedPhoto(saved))
+        #expect(CaptureLook.photo(encoded.properties)?.state == .selection)
+        model.handover = Handover(readsLookSlate: true)
+        _ = await model.open(saved)
+        #expect(model.selected == "original")
+        // The processed PhotoKit export (PAIR1215) has one extra field compared with its original.
+        options.captureComment = base.replacingOccurrences(of: "lutApplied=0", with: "lutApplied=1") + ";outputRole=processed"
+        model.handover = Handover(readsLookSlate: true)
+        _ = await model.open(try PhotoFixture.make(options))
+        #expect(model.selected == "original")
+        #expect(model.captureLook?.state == .rendered)
+        model.selected = city.id
+        #expect(model.captureStatus?.contains("Same look twice") == true)
+        // Resize the already developed file to force a new encode without adding another look.
+        model.selected = "original"
+        let developed = try #require(model.photo)
+        let resized = try await model.engine.export(developed, look: plainLook, maxLongEdge: 48)
+        defer { ExportFiles.discard(resized) }
+        let reopened = try Data(contentsOf: resized)
+        model.handover = Handover(readsLookSlate: true)
+        _ = await model.open(reopened)
+        #expect(model.captureLook?.state == .rendered)
+        #expect(model.selected == "original")
+    }
+
+    @MainActor @Test func projectDoesNotAdoptSourceChoice() async throws {
+        let model = EditorModel()
+        model.looks = FilterEngine.loadLooks().filter { $0.id == "original" || $0.id == "shotguide-golden_years_film" }
+        var options = PhotoFixture.Options()
+        options.captureComment = base
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).jpg")
+        try PhotoFixture.make(options).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        await model.open(items: [.file(url)], restoringProject: true)
+        #expect(model.photo != nil)
+        #expect(model.captureLook == nil)
+        #expect(model.selected == "original")
+    }
+
+    @MainActor @Test func movieRoundTrip() async throws {
+        var spec = TestClip.Spec()
+        spec.seconds = 0.5
+        spec.captureJSON = String(decoding: try JSONEncoder().encode(try #require(CaptureLook.fields(base))), as: UTF8.self)
+        let input = try await TestClip.make(spec)
+        defer { ExportFiles.discard(input) }
+        let model = EditorModel()
+        model.looks = FilterEngine.loadLooks().filter { $0.id == "original" || $0.id == "shotguide-golden_years_film" }
+        model.handover = Handover(readsLookSlate: true)
+        _ = await model.open(video: input)
+        defer { model.closeVideo() }
+        #expect(model.selected == "shotguide-golden_years_film")
+        #expect(model.intensity == 0.8)
+        let output = try await VideoFilter.export(input, look: model.selectedLook, intensity: model.intensity)
+        defer { if !output.isOriginal { ExportFiles.discard(output.url) } }
+        #expect(!output.isOriginal)
+        let capture = await CaptureLook.movie(output.url)
+        #expect(capture?.state == .selection)
+        #expect(capture?.id == model.selected)
+    }
+
+    @Test func originalAndOutputAreDistinct() throws {
+        let fields = try #require(CaptureLook.fields(base))
+        let source = try #require(CaptureLook(fields: fields))
+        #expect(source.state == .original)
+        #expect(source.amount == 0.8)
+        let copy = CaptureLook.outputComment(base)
+        let original = base + ";outputRole=original;nativeOriginalPreserved=1;ISO=100"
+        #expect(CaptureLook.outputComment(original) == copy + ";ISO=100")
+        let kept = try #require(CaptureLook.fields(copy))
+        #expect(CaptureLook(fields: kept)?.state == .selection)
+        #expect(CaptureLook.outputComment(copy) == copy)
+        let baked = base.replacingOccurrences(of: "lutApplied=0", with: "lutApplied=1")
+        #expect(CaptureLook.outputComment(baked) == baked)
+        #expect(CaptureLook.fields(baked).flatMap(CaptureLook.init(fields:))?.state == .rendered)
+    }
+
+    @Test func refusesAmbiguityAndUnsupportedVersions() throws {
+        let fields = try #require(CaptureLook.fields(base))
+        #expect(CaptureLook.fields(base + ";lutApplied=1") == nil)
+        for (key, value) in [("lutIntensity", "-1"), ("lutIntensity", "nan"), ("lutIntensity", "1.1"),
+                             ("lutIdentifier", "user-abc"), ("lutScope", "regions"), ("lutRecipeVersion", "2"),
+                             ("lutApplied", "no"), ("outputRole", "processed")] {
+            var invalid = fields
+            invalid[key] = value
+            #expect(CaptureLook(fields: invalid) == nil)
+        }
+    }
+
+    @Test func movieRejectsDuplicateKeysEvenWhenEscaped() {
+        #expect(CaptureLook.decodedFields(#"{"lutApplied":"0","lut\u0041pplied":"1"}"#) == nil)
+        let valid = CaptureLook.decodedFields(#"{"time":"12:34","lutApplied":"0"}"#)
+        #expect(valid?["time"] == "12:34")
+    }
+
+    @Test func conflictingCaptureKeysDoNotChooseALook() {
+        var a = camRecipe()
+        a.lutIdentifier = "shotguide-golden_years_film"
+        var b = a
+        b.lutIntensity = 0.25
+        let key = a.captureKey
+        let raw = RawRecipes.ImportEntry(id: "original", kind: .original, captureKey: key)
+        let second = RawRecipes.ImportEntry(id: "second", kind: .original, captureKey: key)
+        let first = RawRecipes.ImportEntry(id: "a", kind: .result, captureKey: key, recipe: a)
+        let other = RawRecipes.ImportEntry(id: "b", kind: .result, captureKey: key, recipe: b)
+        for input in [[raw, first, other], [raw, second, first]] {
+            let plan = RawRecipes.plan(input)
+            #expect(plan.leftOut.isEmpty)
+            #expect(plan.recipes.isEmpty)
+            #expect(plan.ambiguous == [key])
+        }
+        let book = RawRecipeBook()
+        book.remember(a)
+        book.remember(a)
+        #expect(book.recipe(forKey: key)?.lutIdentifier == a.lutIdentifier)
+        book.remember(b)
+        #expect(book.recipe(forKey: key)?.lutIdentifier == nil)
+    }
+
+    @MainActor @Test func naturalResultNeverReappliesItsLook() async throws {
+        var recipe = camRecipe()
+        recipe.lutIdentifier = "shotguide-golden_years_film"
+        recipe.lutIntensity = 0.7
+        let payload = try #require(RawDevelopHandover.encoded(recipe))
+        var fields = try #require(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+        fields["camFields"] = "sensor=example"
+        var options = PhotoFixture.Options()
+        options.captureComment = RawDevelopHandover.commentPrefix + String(decoding: json(fields), as: UTF8.self)
+        let model = EditorModel()
+        model.looks = FilterEngine.loadLooks().filter { $0.id == "original" || $0.id == recipe.lutIdentifier }
+        model.handover = Handover(readsLookSlate: true)
+        _ = await model.open(try PhotoFixture.make(options))
+        #expect(model.selected == "original")
+        #expect(model.captureLook?.state == .rendered)
+        #expect(model.captureLook?.amount == 0.7)
+        for key in ["v", "by", "lutAmount"] {
+            var incomplete = fields
+            incomplete.removeValue(forKey: key)
+            let decoded = try RawRecipes.validated(json(incomplete)).get()
+            #expect(CaptureLook.raw(decoded) == nil)
+        }
+    }
+
+    @Test func onlyCameraRawRecipesOfferRestoration() {
+        var recipe = camRecipe()
+        #expect(CaptureLook.raw(recipe) == nil)
+        recipe.lutIdentifier = "shotguide-quebec_autumn"
+        recipe.lutIntensity = 0.65
+        #expect(CaptureLook.raw(recipe)?.id == "shotguide-kyoto_film")
+        #expect(CaptureLook.raw(recipe)?.amount == 0.65)
+        recipe.author = .filter
+        #expect(CaptureLook.raw(recipe) == nil)
+    }
+
+    @MainActor @Test func qrMovieRequiresInputAndReopensWithoutApplyingTwice() async throws {
+        var spec = TestClip.Spec()
+        spec.metadata = false // DJI footage, without a competing CAM capture record
+        spec.slateQR = "BOKKI:1:A6:M:8:shotguide-golden_years_film"
+        spec.seconds = 0.8
+        spec.fps = 10
+        spec.audio = false
+        let input = try await TestClip.make(spec)
+        defer { ExportFiles.discard(input) }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let oldRoot = UserLooks.baseDirectory
+        UserLooks.baseDirectory = folder
+        defer {
+            UserLooks.baseDirectory = oldRoot
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let model = EditorModel()
+        model.looks = FilterEngine.loadLooks().filter { $0.id == "original" || $0.id == "shotguide-golden_years_film" }
+        model.handover = Handover(readsLookSlate: true)
+        _ = await model.open(video: input)
+        defer { model.closeVideo() }
+        let slate = try #require(model.lookSlate)
+        #expect(slate.camera == .action && slate.isLog)
+        #expect(model.selected == "shotguide-golden_years_film")
+        #expect(model.intensity == 0.8)
+        #expect(model.logConversion == nil)
+        #expect(model.movieTrim == nil)
+        #expect(model.slateTrimHint?.contains("Use Trim") == true)
+        model.movieTrim = MovieTrim(start: 0.15, end: 0.75)
+        #expect(model.slateTrimHint == "Check the first frame.")
+        model.movieTrim = nil
+        for destination in [SaveDestination.files, .photos, .share] {
+            model.message = nil
+            model.exportGate = { Issue.record("Missing LUT should stop export before purchase checks"); return false }
+            await model.save(to: destination)
+            #expect(model.message?.contains(slate.camera.file) == true)
+            #expect(!model.exporting)
+        }
+        let cube = "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n"
+        for camera in [OsmoSlate.Camera.pocket, .action] {
+            let url = folder.appendingPathComponent(camera.downloadName)
+            try cube.write(to: url, atomically: true, encoding: .utf8)
+            if camera == .pocket {
+                #expect(throws: UserLooks.ImportError.self) { try UserLooks.installInput(url, for: .action) }
+                #expect(UserLooks.input(for: .action) == nil)
+            }
+            await model.importCube(url)
+            #expect(UserLooks.input(for: camera) != nil)
+            try (cube + "#BOKKI_BACK 1 0 0\n").write(to: url, atomically: true, encoding: .utf8)
+            #expect(throws: UserLooks.ImportError.self) { try UserLooks.installInput(url, for: camera) }
+            #expect(UserLooks.input(for: camera) != nil)
+            #expect((model.logConversion != nil) == (camera == .action))
+            #expect(model.selected == slate.city)
+        }
+        let conversion = try #require(model.manualLogConversion)
+        let city = try #require(model.selectedLook)
+        var options = BatchExport.ItemOptions(look: city, intensity: model.intensity, usesFaces: true,
+                                               settings: ExportSettings(), usesReference: false, conversion: conversion)
+        options.hasLookSlate = true
+        let output = try await BatchExport.makeMovie(input, active: nil, options: options) { _ in }
+        defer { if !output.isSource { ExportFiles.discard(output.url) } }
+        #expect(!output.isSource)
+        Attachment.record(Array(try Data(contentsOf: output.url)), named: "filter-consumed-qr.mov")
+        let savedSlate = await OsmoSlate.read(output.url, start: .zero)
+        #expect(savedSlate == nil)
+        let note = await OsmoSlate.unappliedNote(output.url, detectedLog: false)
+        #expect(note.contains("already processed"))
+    }
+
+    @Test func renderedMetadataKeepsIndependentMarkersOnly() async throws {
+        let capture = AVMutableMetadataItem()
+        capture.identifier = CaptureLook.key
+        let fields = try #require(CaptureLook.fields(base + ";outputRole=original;nativeOriginalPreserved=1;ISO=100"))
+        capture.value = String(decoding: try JSONEncoder().encode(fields), as: UTF8.self) as NSString
+        let reference = AVMutableMetadataItem()
+        reference.identifier = AVMetadataIdentifier(rawValue: "mdta/com.bokki.colorreference")
+        reference.value = "lens" as NSString
+        let marked = OsmoSlate.markConsumed([capture, reference])
+        let result = await CaptureLook.outputItems(marked)
+        let item = try #require(result.first { $0.identifier == CaptureLook.key })
+        let clean = await CaptureLook.movieFields(item)
+        #expect(clean?["ISO"] == "100" && clean?["lutIdentifier"] == fields["lutIdentifier"])
+        #expect(clean?["outputRole"] == nil && clean?["nativeOriginalPreserved"] == nil)
+        #expect(clean?["lutRecipeVersion"] == nil && clean?["lutApplied"] == nil)
+        let unique = await CaptureLook.outputItems(marked + [capture])
+        #expect(unique.count == 2 && unique.contains { $0.identifier == reference.identifier })
+        #expect(!OsmoSlate.permitsScan(unique))
+        #expect(!unique.contains { $0.identifier == CaptureLook.key })
+    }
+
+    @Test func conflictingMarkersNeverTriggerAScan() async throws {
+        let one = try #require(OsmoSlate.markConsumed([]).first)
+        let zero = AVMutableMetadataItem()
+        zero.identifier = one.identifier
+        zero.value = "0" as NSString
+        #expect(OsmoSlate.permitsScan([]))
+        #expect(!OsmoSlate.permitsScan([zero, one]))
+        #expect(!OsmoSlate.permitsScan([one, zero]))
+        #expect(!OsmoSlate.permitsScan([zero]))
+        let bad = AVMutableMetadataItem()
+        bad.identifier = CaptureLook.key
+        #expect(!OsmoSlate.permitsScan([bad]))
+        for items in [nil, [one, zero], [zero], [bad], [one, bad]] as [[AVMetadataItem]?] {
+            let note = await OsmoSlate.unappliedNote(items, detectedLog: false)
+            #expect(note.contains("verify") && !note.contains("already processed"))
+        }
+        let missing = await OsmoSlate.unappliedNote([], detectedLog: false)
+        let log = await OsmoSlate.unappliedNote([], detectedLog: true)
+        #expect(missing.contains("white border") && log.contains("Apple Log"))
+    }
+
+    @Test func slateAndCameraFilenames() {
+        #expect(OsmoSlate("BOKKI:1:P3:M:8:shotguide-lisbon_polaroid")?.city == "shotguide-porto_film")
+        let name = "DJI OSMO Action 6 D-LogM to Rec.709 LUT-11.17.cube"
+        #expect(OsmoSlate.Camera.action.accepts(name))
+        #expect(!OsmoSlate.Camera.pocket.accepts(name))
+        #expect(!OsmoSlate.Camera.action.accepts(name + ".cube"))
+        for level in [0, 8, 10] {
+            let slate = OsmoSlate("BOKKI:1:P3:M:\(level):shotguide-golden_years_film")
+            #expect(slate?.strength == level)
+        }
+        #expect(OsmoSlate("BOKKI:1:A6:N:11:shotguide-golden_years_film") == nil)
+        #expect(OsmoSlate.Camera.pocket.accepts("DJI OSMO Pocket 3 D-Log M to Rec.709 V1.cube"))
+        #expect(!OsmoSlate.Camera.action.accepts("Pocket3-DLogM-709.cube"))
+    }
 }
 
 struct RawRecipeParsingTests {

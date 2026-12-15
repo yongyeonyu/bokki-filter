@@ -125,11 +125,11 @@ struct ContentView: View {
             }
         }
         .background {
-            Color.clear.fileImporter(isPresented: $model.importingFiles, allowedContentTypes: [.image, .movie], allowsMultipleSelection: true) { result in
+            Color.clear.fileImporter(isPresented: $model.importingFiles, allowedContentTypes: [.image, .movie, CreatorProject.type, .folder], allowsMultipleSelection: true) { result in
                 model.importFiles(result)
             }
         }
-        .alert("Photos access is off", isPresented: Binding(get: { model.photosAccessMessage != nil }, set: { if !$0 { model.photosAccessMessage = nil } })) {
+        .alert("Photos access", isPresented: Binding(get: { model.photosAccessMessage != nil }, set: { if !$0 { model.photosAccessMessage = nil } })) {
             Button("Open Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
             }

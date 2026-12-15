@@ -2,6 +2,42 @@ import XCTest
 
 /// The movie panel (Trim · Enhance · Blur · Join) and the app's own looks on a photo (2026-12-01, Meitu free features).
 final class MovieToolsUITests: XCTestCase {
+    func testCreatorLinkWithoutFolderExplainsFiles() throws {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "trial"]
+        app.launch()
+        let url = try XCTUnwrap(URL(string: "bokkifilter://creator/" + UUID().uuidString))
+        app.open(url)
+        let note = app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", ".bokkicreator")).firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 90))
+        XCTAssertTrue(note.label.contains("2 minutes"))
+        attach(app, "creator-files-hint")
+    }
+
+    func testChartMissAndCreatorAccessExplainRecovery() {
+        let app = XCUIApplication.bokki()
+        for (argument, text) in [("-BokkiDemoMissingQR", "white border"), ("-BokkiDemoCreatorDenied", "reopen the project")] {
+            app.launchArguments = ["-BokkiAccess", "trial", argument]
+            app.launch()
+            let note = app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+            XCTAssertTrue(note.waitForExistence(timeout: 60))
+            attach(app, argument)
+            app.terminate()
+        }
+    }
+
+    func testSlateOffersTrimWithoutCutting() {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoSlate"]
+        app.launch()
+        let note = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Use Trim to remove the QR.")).firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 90))
+        XCTAssertTrue(note.label.contains("Pocket 3"))
+        XCTAssertTrue(note.label.contains("Normal"))
+        XCTAssertFalse(app.buttons["bokki.filter.log"].isEnabled)
+        attach(app, "qr-trim-hint")
+    }
+
     /// The sample batch is two photos and a movie: the movie's sparkle opens the four movie tabs.
     func testTheMoviePanelTrimsEnhancesAndExplainsJoin() throws {
         let app = XCUIApplication.bokki()

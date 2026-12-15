@@ -327,6 +327,15 @@ struct PictureAdjustTests {
         let down = PictureAdjust.automatic(from: bright)
         #expect(down.exposure < 0 && down.exposure >= -0.5)
     }
+
+    @Test func mostChangedSliderPicksLargestDeltaOrNilWhenUnchanged() {
+        let base = PictureAdjust()
+        #expect(PictureAdjust.mostChangedSlider(from: base, to: base) == nil)
+        let exp = PictureAdjust(exposure: 0.35, contrast: 0.1)
+        #expect(PictureAdjust.mostChangedSlider(from: base, to: exp) == .exposure)
+        let warm = PictureAdjust(exposure: 0.05, temperature: 0.42)
+        #expect(PictureAdjust.mostChangedSlider(from: base, to: warm) == .temperature)
+    }
 }
 
 struct PictureEditFlowTests {

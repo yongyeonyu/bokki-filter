@@ -43,12 +43,11 @@ extension VideoFilter {
             return nil
         }
         func settings(hints: Bool, hdr: Bool, profile: Bool, cap: Bool = false) -> [String: Any] {
-            var compression: [String: Any] = [AVVideoAverageBitRateKey: plan.bitRate]
+            var compression = VideoEncoding.compression(
+                codec: plan.color.profileCodec, tenBit: plan.color.isTenBit, bitrate: plan.bitRate,
+                allowReordering: profile ? false : nil, includeProfile: profile
+            )
             if plan.frameRate > 0 { compression[AVVideoExpectedSourceFrameRateKey] = plan.frameRate }
-            if profile {
-                compression[AVVideoAllowFrameReorderingKey] = false
-                compression[AVVideoProfileLevelKey] = EncoderProfile.profileLevel(codec: plan.color.profileCodec, tenBit: plan.color.isTenBit)
-            }
             if hints { EncoderPerformanceHints.apply(to: &compression, sourceFrameCount: plan.frameCount) }
             if cap { compression[kVTCompressionPropertyKey_DataRateLimits as String] = rateLimits(bitRate: plan.bitRate) }
             if hdr {

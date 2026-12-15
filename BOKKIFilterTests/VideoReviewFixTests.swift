@@ -87,6 +87,54 @@ struct VideoReviewFixTests {
         #expect(!VideoFilter.Plan.frameDuration(minimum: .invalid, frameRate: .nan, timescale: 600).isValid)
     }
 
+    @Test func ntscClockRotationAndAudioSurviveRender() async throws {
+        var spec = TestClip.Spec()
+        spec.seconds = 1
+        spec.ntsc = true
+        spec.reference = PhotoFixture.sample
+        spec.captureJSON = #"{"lutIdentifier":"shotguide-golden_years_film","lutIntensity":"0.8","lutRecipeVersion":"1","lutApplied":"0","lutScope":"full_frame","outputRole":"original","nativeOriginalPreserved":"1"}"#
+        spec.transform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: CGFloat(spec.height), ty: 0)
+        let source = try await TestClip.make(spec)
+        defer { ExportFiles.discard(source) }
+        let copy = try await VideoFilter.export(source, look: nil)
+        #expect(copy.isOriginal && copy.url == source)
+        let batch = try await BatchExport.run([source], look: plainLook, intensity: 1, usesFaces: false,
+                                              engine: FilterEngine(), usesReference: false) { _ in }
+        let copied = try #require(batch.saved.first)
+        defer { if copied != source { ExportFiles.discard(copied) } }
+        #expect(copied != source && batch.failed == 0)
+        let copyBytes = try Data(contentsOf: copied)
+        let sourceBytes = try Data(contentsOf: source)
+        #expect(copyBytes == sourceBytes)
+        Attachment.record(Array(copyBytes), named: "filter-ntsc-copy.mov")
+        let active = ActiveColorReference(PhotoFixture.sample)
+        let look = try #require(FilterEngine.loadLooks().first { $0.id == "shotguide-golden_years_film" })
+        let result = try await VideoFilter.export(source, look: look, intensity: 0.8,
+            preCorrection: active.correction(enabled: true),
+            outputMetadata: ColorReferences.videoMetadataWriter(active: active, correctionApplied: true, lookBaked: true))
+        defer { if !result.isOriginal { ExportFiles.discard(result.url) } }
+        #expect(!result.isOriginal)
+        let before = try await ClipFacts.read(source)
+        let after = try await ClipFacts.read(result.url)
+        #expect(before.frames == 30 && after.frames == 30)
+        #expect(before.times == after.times)
+        let times = before.frameTimes.sorted()
+        #expect(times.count == 30)
+        for (index, time) in times.enumerated() {
+            #expect(time == CMTime(value: Int64(index) * 1001, timescale: 30000))
+        }
+        #expect(times == after.frameTimes.sorted())
+        #expect(before.transform == spec.transform && after.transform == before.transform)
+        #expect(!before.audioBytes.isEmpty && after.audioBytes == before.audioBytes)
+        let written = await ColorReferences.read(videoAsset: AVURLAsset(url: result.url))
+        #expect(written?.appliedToPixels == true)
+        let capture = await CaptureLook.movie(result.url)
+        #expect(capture?.state == .selection)
+        // Synthetic clips only. Replay the same files in Editor and Encoder without library access.
+        Attachment.record(Array(try Data(contentsOf: source)), named: "cam-ntsc-input.mov")
+        Attachment.record(Array(try Data(contentsOf: result.url)), named: "filter-ntsc-output.mov")
+    }
+
     @Test func anExportedMovieLastsAsLongAsItsSource() async throws {
         var spec = TestClip.Spec()
         spec.seconds = 1

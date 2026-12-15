@@ -138,7 +138,7 @@ private struct AdjustControls: View {
                             autoRunning = true
                             Task { await model.autoAdjust(); autoRunning = false }
                         } label: {
-                            icon("wand.and.stars", title: "Auto", fill: 0, chosen: false)
+                            icon("wand.and.stars", title: "Auto", fill: 0, chosen: false, busy: autoRunning)
                         }
                         .disabled(autoRunning)
                         .accessibilityLabel("Auto")
@@ -158,6 +158,9 @@ private struct AdjustControls: View {
                     .buttonStyle(.plain)
                 }
                 .onAppear { proxy.scrollTo(slider, anchor: .center) }
+                .onChange(of: model.adjustSlider) { _, next in
+                    withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(next, anchor: .center) }
+                }
             }
             HStack {
                 Text(slider.title).font(PanelType.font(15, weight: .semibold, typeSize)).foregroundStyle(Style.ink)
@@ -176,13 +179,17 @@ private struct AdjustControls: View {
     }
 
     /// One adjustment: its symbol in a circle whose ring fills as far as it is moved, and its name under it.
-    private func icon(_ symbol: String, title: String, fill: Double, chosen: Bool) -> some View {
+    private func icon(_ symbol: String, title: String, fill: Double, chosen: Bool, busy: Bool = false) -> some View {
         VStack(spacing: 3) {
             ZStack {
                 Circle().stroke(Style.track, lineWidth: 2)
                 Circle().trim(from: 0, to: fill).stroke(Style.rose, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                Image(systemName: symbol).font(.system(size: 16)).foregroundStyle(chosen ? Style.rose : Style.ink)
+                if busy {
+                    ProgressView().controlSize(.small).tint(Style.rose)
+                } else {
+                    Image(systemName: symbol).font(.system(size: 16)).foregroundStyle(chosen ? Style.rose : Style.ink)
+                }
             }
             .frame(width: 40, height: 40)
             .background(Circle().fill(chosen ? Style.rose.opacity(0.14) : .clear))

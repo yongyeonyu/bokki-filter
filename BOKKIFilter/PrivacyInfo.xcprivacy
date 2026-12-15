@@ -6,6 +6,7 @@
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
+	<!-- Creator folder bookmarks and Photos references stay local, outside analytics and Filter Market. -->
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array>
 		<!-- Filter Market only (docs/community.md), sent when the person uses it. -->

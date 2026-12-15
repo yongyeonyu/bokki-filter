@@ -22,7 +22,7 @@ extension EditorModel {
     /// Changes whenever there may be something new to keep.
     var autosaveKey: String {
         let busy = importProgress != nil || previewTask != nil
-        return "\(opened)|\(batchPosition)|\(selected)|\(strength)|\(usesFaces)|\(light.key)|\(activeCutout?.key ?? "-")|\(decorDesk.revision)|\(busy)|\(store.hasPro)"
+        return "\(opened)|\(batchPosition)|\(selected)|\(strength)|\(usesFaces)|\(light.key)|\(activeCutout?.key ?? "-")|\(decorDesk.revision)|\(busy)|\(store.hasPro)|\(logKey)|\(movieTrim?.start ?? -1)|\(movieTrim?.end ?? -1)"
     }
 
     /// There are layers or light effects to lose.
@@ -38,7 +38,7 @@ extension EditorModel {
     /// and items picked from the library without a file are written in the background. Writes run one after another: a newer
     /// write of the same work replaces one still waiting, and another work's write (the one closing) is let finish first.
     func autosaveNow() {
-        guard store.hasPro, !applyingProject, showsEditor, importProgress == nil, previewTask == nil, importsInFlight == 0, handover?.left != true else { return }
+        guard creatorSource == nil, store.hasPro, !applyingProject, showsEditor, importProgress == nil, previewTask == nil, importsInFlight == 0, handover?.left != true else { return }
         let edits = batchEdits()
         let keys = autosaveSources
         let running = autosave.flatMap { $0.sources == keys ? $0 : nil }
@@ -194,7 +194,7 @@ extension EditorModel {
                            strength: state.strength, usesFaces: state.usesFaces, light: state.light,
                            recipe: state.recipe, cutout: cutout, rawBoost: state.rawBoost, auto: true,
                            leftOut: snapshot.leftOut > 0 ? snapshot.leftOut : nil, decor: state.decor,
-                           rawRecipes: state.rawRecipes)
+                           rawRecipes: state.rawRecipes, movie: state.movie)
     }
 
     /// Said once, until a later write works.

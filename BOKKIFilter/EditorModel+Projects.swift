@@ -78,7 +78,7 @@ extension EditorModel {
                                                lookID: state.lookID, strength: state.strength, usesFaces: state.usesFaces,
                                                light: state.light, recipe: state.recipe, cutout: cutout,
                                                rawBoost: state.rawBoost, leftOut: left > 0 ? left : nil, decor: state.decor,
-                                               rawRecipes: state.rawRecipes), id: id)
+                                               rawRecipes: state.rawRecipes, movie: state.movie), id: id)
                 self.projects = Projects.list()
                 self.showStatus("Project saved")
                 let notes = [skipped > 0 ? Self.skippedText(count: skipped, reason: firstError.map(Self.keepFailureText)) : nil,
@@ -131,7 +131,17 @@ extension EditorModel {
         all.isEmpty ? nil : Array(all.suffix(ProjectFile.recipeLimit))
     }
 
-    struct ProjectState: Sendable { var lookID: String; var strength: Double; var usesFaces: Bool; var light: LightEffects; var recipe: CameraLUTRecipe?; var rawBoost: Float?; var decor: Decoration?; var rawRecipes: [RawDevelopRecipe]? = nil }
+    struct ProjectState: Sendable {
+        var lookID: String
+        var strength: Double
+        var usesFaces: Bool
+        var light: LightEffects
+        var recipe: CameraLUTRecipe?
+        var rawBoost: Float?
+        var decor: Decoration?
+        var rawRecipes: [RawDevelopRecipe]? = nil
+        var movie: ProjectFile.Movie? = nil
+    }
 
     func currentProjectState() -> ProjectState {
         // A batch keeps what its items share; a photo with its own choice carries that on its item.
@@ -141,7 +151,10 @@ extension EditorModel {
                      recipe: look.flatMap { isColorEditable($0) ? CameraLUTRecipe.recipe(forIdentifier: $0.id) : nil },
                      rawBoost: photo?.rawDevelop?.boostAmount,
                      decor: canDecorate && !decorDesk.decoration.isEmpty ? decorDesk.decoration : nil,
-                     rawRecipes: Self.projectRecipes(engine.recipes.all))
+                     rawRecipes: Self.projectRecipes(engine.recipes.all),
+                     movie: video != nil && batch.count <= 1
+                        ? .init(slate: lookSlate?.payload, convertsLog: convertsLog || (slateCamera != nil && slateInput == nil),
+                                trim: movieTrim) : nil)
     }
 
     /// What is open, as things to keep: the batch's items, or the one open item.
@@ -153,6 +166,7 @@ extension EditorModel {
 
     func projectSources() -> [ProjectSource] {
         if !batch.isEmpty { return batch.map(ProjectSource.imported) }
+        if let creatorSource { return [.imported(.asset(creatorSource))] }
         if let video { return [.openMovie(video)] }
         if let data = photo?.info.data { return [.openPhoto(data)] }
         return []
@@ -183,7 +197,10 @@ extension EditorModel {
                 try FileManager.default.copyItem(at: url, to: target.url)
                 return ProjectFile.Item(kind: .file, file: target.name, libraryID: nil, isMovie: item.isMovie)
             case .asset(let library):
-                if library.isMovie { return ProjectFile.Item(kind: .library, file: nil, libraryID: library.id, isMovie: true) }
+                if library.isMovie || library.creatorReference {
+                    return ProjectFile.Item(kind: .library, file: nil, libraryID: library.id, isMovie: library.isMovie,
+                                            creatorReference: library.creatorReference ? true : nil)
+                }
                 let target = destination("img")
                 if let kept = keptAsset, kept.id == library.id, FileManager.default.fileExists(atPath: kept.url.path) {
                     try FileManager.default.copyItem(at: kept.url, to: target.url)
@@ -266,9 +283,19 @@ extension EditorModel {
         // Read before the import begins: an automatic project still being written may delete this one's folder.
         let partMask = file.cutout == nil ? nil : Projects.maskImage(in: id)
         let generation = importGeneration, openedBefore = opened, messageBefore = message
-        beginImport { items }
+        // A project's choices take precedence over any capture recipe or QR in its source.
+        let camera = file.movie?.card.flatMap { $0.isLog ? $0.camera : nil }
+        let loading = Task.detached(priority: .userInitiated) {
+            camera.flatMap { UserLooks.input(for: $0) }
+        }
+        // Keep import busy until the conversion is ready. A late LUT must not overwrite a newer edit.
+        beginImport(restoringProject: true, reporting: {
+            _ = await loading.value
+            return (items, Skipped.none)
+        })
         guard let task = importTask else { return }
         Task { [weak self] in
+            let input = await loading.value
             await task.value
             guard let self, !Task.isCancelled else { return }
             // Only this project's import, and only when it opened something: a newer pick, a close or a failed import
@@ -279,7 +306,7 @@ extension EditorModel {
             let importSaid = self.message != messageBefore ? self.message : nil
             var notes: [String] = []
             if mine {
-                await self.applyProjectState(file, id: id, openID: openID, edits: edits, partMask: partMask, removedLook: removed)
+                await self.applyProjectState(file, id: id, openID: openID, edits: edits, partMask: partMask, removedLook: removed, input: input)
                 // A temporary project opened again goes on in its own folder, under its own name, rather than a new one each time.
                 if file.auto == true, missing == 0, self.batch.count == file.items.count {
                     var session = AutosaveSession(id: id, sources: self.batch.prefix(ProjectFile.itemLimit).map(\.id))
@@ -318,7 +345,7 @@ extension EditorModel {
                 }
             case .library:
                 if let identifier = item.libraryID {
-                    found = .asset(LibraryItem(id: identifier, isMovie: item.isMovie, duration: 0, pixelWidth: 0, pixelHeight: 0, originalFilename: ""))
+                    found = .asset(LibraryItem(id: identifier, isMovie: item.isMovie, duration: 0, pixelWidth: 0, pixelHeight: 0, originalFilename: "", creatorReference: item.creatorReference == true))
                 }
             }
             if let found { items.append(found) }
@@ -331,10 +358,27 @@ extension EditorModel {
     /// that opened. Without it, `file.position` is used as it is.
     /// `removedLook`: a photo's own look, or one of its layers', was deleted since the project was saved (found by the caller).
     func applyProjectState(_ file: ProjectFile, id: String? = nil, openID: String? = nil, edits: [String: PhotoEdit] = [:],
-                           partMask: CGImage? = nil, removedLook: Bool = false) async {
+                           partMask: CGImage? = nil, removedLook: Bool = false, input: DLogConversion? = nil) async {
         applyingProject = true
         defer { applyingProject = false }
         var notes: [String] = []
+        if let movie = file.movie, file.items.count == 1, video != nil, batch.count <= 1 {
+            movieTrim = movie.trim.flatMap { MovieTrim.clamped(start: $0.start, end: $0.end, duration: movieDesk.duration) }
+            if detectedLog == nil {
+                if let card = movie.card {
+                    strengthBeforeCapture = strength
+                    lookSlate = card
+                    slateInput = card.isLog ? input : nil
+                    convertsLog = movie.convertsLog && slateInput != nil
+                    if card.isLog && slateInput == nil {
+                        group = nil
+                        notes.append(missingInputText(card.camera))
+                    }
+                } else {
+                    convertsLog = movie.convertsLog
+                }
+            }
+        }
         var removed = removedLook
         if let recipe = file.recipe, CameraLUTRecipe.isUserEditable(file.lookID) {
             UserLooks.saveRecipe(recipe, forIdentifier: file.lookID)

@@ -8,9 +8,14 @@
 
 ## 기능
 
+BOKKI CAM 연동(개발판): CAM에서 촬영한 한 장이나 한 편을 열면 촬영 룩과 강도, 색 기준 적용 상태를 확인할 수 있다. 새 형식으로 미적용이 명시된 원본은 촬영 룩을 편집할 수 있다. 처리본은 같은 룩을 다시 선택하면 중복 안내가 나온다. 기록이 없는 파일은 기존 방식으로 열린다.
+
+BOKKI LOOK (2026-12-15): BOKKI Chart에서 Osmo Pocket 3 또는 Action 6, 색 모드와 도시 룩을 고르고 같은 영상 맨 앞에 QR을 2초 촬영한 뒤 한 편씩 연다. D-Log M은 해당 기기의 Rec.709 변환 파일을 Pocket3-DLogM-709.cube 또는 Action6-DLogM-709.cube로 이름을 바꿔 All 그룹의 룩 줄 끝 Import로 먼저 등록한다. `DJI OSMO Pocket 3 D-Log M to Rec.709 V1.cube`와 `DJI OSMO Action 6 D-LogM to Rec.709 LUT-11.17.cube`는 이름 변경 없이 인식한다. 등록 전에는 D-Log M QR 영상의 저장·공유가 차단된다. 정보 줄에서 QR과 변환 상태를 확인한 뒤 직접 저장한다. 앞부분은 자동으로 잘리지 않는다. 다른 편집기에서 처리 표시가 사라진 뒤 다시 인식되는 것을 막으려면 Trim에서 QR이 사라진 프레임부터 남긴다.
+
+
 | 영역 | 내용 |
 |---|---|
-| 필터 | 도시 필터 63개(BOKKI CAM과 같은 목록, 그룹: Korea·Clean·Warm·Cinematic·Cool 등, 장면 태그 표시), 강도 0~10, 얼굴 피부 보호, 직접 만든 룩(무료는 받은 것 1개만, 만들기·편집은 PRO, PRO 무제한; 이름은 도시; 받은 룩은 고치면 복사본으로 저장), `.cube` 3D LUT 가져오기(최대 65³, 32MB) |
+| 필터 | 도시 필터 64개(BOKKI CAM과 같은 목록, 그룹: Korea·Clean·Warm·Cinematic·Cool 등, 장면 태그 표시), 강도 0~10, 얼굴 피부 보호, 직접 만든 룩(무료는 받은 것 1개만, 만들기·편집은 PRO, PRO 무제한; 이름은 도시; 받은 룩은 고치면 복사본으로 저장), `.cube` 3D LUT 가져오기(최대 65³, 32MB) |
 | 영상 | 영상 트랙만 하드웨어 재인코딩(원본 설정 유지), 오디오·타임코드·메타데이터·자막 트랙은 무인코딩 복사, 픽셀이 안 바뀌면 원본 파일 그대로 |
 | 사진 | HEIC→HEIC, JPEG→JPEG(품질 1.0), 그 외→HEIC, 10비트·HDR 게인맵·EXIF/GPS/XMP 유지 |
 | 색 보정 | BOKKI CAM이 기록한 색 기준(XMP / QuickTime 메타데이터) 자동 사용, BOKKI Chart 화면을 찍은 "기준 컷" 지정 |
@@ -20,7 +25,8 @@
 | 누끼·레이어 (PRO) | 올가미·Pick(MobileSAM, Vision)으로 나눠 레이어마다 룩·빛 효과, 배경(투명·흰색·검정·색)과 테두리 |
 | 빛 효과 (PRO) | Light·Lens·Film 패널(햇살·플레어·보케·Blur 등). 영상에는 Blur |
 | RAW | DNG 현상과 "RAW" 슬라이더 |
-| 프로젝트 (PRO) | 편집 상태 저장·다시 열기, 자동 저장("Autosave") |
+| BOKKI Creator (개발판) | Files에서 기기 내부 BOKKI CAM → BOKKI Creator 폴더 연결 또는 .bokkicreator 파일 열기. 같은 기기의 사진·영상만 참조 |
+| 프로젝트 (PRO) | 편집 상태 저장·다시 열기, 자동 저장("Autosave"), 단일 영상의 Trim·QR 입력 설정 복원 |
 | 비교 | 전후 비교 세로선(사진, 재생 중 영상), 길게 눌러 원본 보기 |
 | 크기 | 영상 해상도(원본·4K·1440p·1080p·720p·480p), 영상 용량(원본·Low·Medium·High·목표 MB), 맞춤(fit·fill·stretch), 사진 긴 변(원본·4096·2048·1080). 기본값은 항상 원본 |
 | 저장 | 사진 보관함(추가 전용 권한), 파일 앱, 공유. 긴 영상은 `BGContinuedProcessingTask`로 백그라운드 계속 |

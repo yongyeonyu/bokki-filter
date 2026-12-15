@@ -31,6 +31,7 @@ struct LibraryItem: Identifiable, Equatable, Sendable {
     var pixelWidth: Int
     var pixelHeight: Int
     var originalFilename: String
+    var creatorReference = false
 }
 
 enum LibraryAccess: Equatable, Sendable {
@@ -40,6 +41,7 @@ enum LibraryAccess: Equatable, Sendable {
 }
 
 protocol PhotoLibraryReading: Sendable {
+    func creatorItems(_ project: CreatorProject) throws -> CreatorProject.Selection
     /// Asks for read-write access if it was never asked. Limited access is usable.
     func requestReadAccess() async -> LibraryAccess
     /// Albums: Recents, Favorites, Videos and the user's albums, non-empty only. Days: newest first, the most recent 365 days that have items.
@@ -55,6 +57,7 @@ protocol PhotoLibraryReading: Sendable {
 }
 
 extension PhotoLibraryReading {
+    func creatorItems(_ project: CreatorProject) throws -> CreatorProject.Selection { throw CreatorProject.Failure.missing }
     /// A reader that cannot tell says none: such an item is still refused when it is fetched.
     func ownResults(among items: [LibraryItem]) async -> Set<String> { [] }
 }
@@ -170,13 +173,17 @@ final class ChangeKeyedCache<Key: NSObject, Value>: @unchecked Sendable {
 }
 
 struct PhotoLibraryReader: PhotoLibraryReading {
+    func creatorItems(_ project: CreatorProject) throws -> CreatorProject.Selection { try project.resolve() }
+
+    static let restrictedReadNote = "Photos access is restricted on this device (for example by Screen Time or a profile)."
+
     func requestReadAccess() async -> LibraryAccess {
         var status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         if status == .notDetermined { status = await PHPhotoLibrary.requestAuthorization(for: .readWrite) }
         switch status {
         case .authorized: return .full
         case .limited: return .limited
-        case .restricted: return .denied("Photos access is restricted on this device (for example by Screen Time or a profile).")
+        case .restricted: return .denied(Self.restrictedReadNote)
         default: return .denied("BOKKI Filter cannot read your Photos library. Allow access in Settings to filter an album or a day.")
         }
     }
@@ -242,7 +249,7 @@ struct PhotoLibraryReader: PhotoLibraryReading {
         }
         let request = DataRequest()
         let options = PHAssetResourceRequestOptions()
-        options.isNetworkAccessAllowed = true
+        options.isNetworkAccessAllowed = !item.creatorReference
         options.progressHandler = { value in progress(min(1, max(0, value))) }
         do {
             try await withTaskCancellationHandler {
@@ -266,6 +273,9 @@ struct PhotoLibraryReader: PhotoLibraryReading {
             if Task.isCancelled || error is CancellationError { throw CancellationError() }
             if (error as? PHPhotosError)?.code == .userCancelled { throw CancellationError() }
             if let lost = Self.accessFailure(for: PHPhotoLibrary.authorizationStatus(for: .readWrite)) { throw lost }
+            if item.creatorReference, (error as? PHPhotosError)?.code == .networkAccessRequired {
+                throw LibraryFetchError(errorDescription: "Download the original in Photos on this device, then reopen the Creator project.")
+            }
             throw LibraryFetchError.download(error.localizedDescription)
         }
         if Task.isCancelled {
@@ -600,6 +610,11 @@ final class FakePhotoLibraryReader: PhotoLibraryReading, @unchecked Sendable {
             return LibraryItem(id: url.path, isMovie: isMovie, duration: isMovie ? (durations[name] ?? 10) : 0,
                                pixelWidth: size.0, pixelHeight: size.1, originalFilename: name)
         }
+    }
+
+    func creatorItems(_ project: CreatorProject) throws -> CreatorProject.Selection {
+        let items = synthetic.map { syntheticItems($0.items) } ?? visible
+        return project.selection(available: Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) }))
     }
 
     func requestReadAccess() async -> LibraryAccess { access }

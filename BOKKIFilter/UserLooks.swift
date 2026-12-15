@@ -162,6 +162,35 @@ enum UserLooks {
         return count == 1 ? "1 of your looks could not be read." : "\(count) of your looks could not be read."
     }
 
+    // Reserved filenames identify user-supplied input transforms. Never treat a cube's TITLE as a camera.
+    static func installInput(_ url: URL, for camera: OsmoSlate.Camera) throws -> DLogConversion {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let (data, conversion) = try readInput(url, for: camera)
+        guard let folder else { throw ImportError.couldNotKeep }
+        try data.write(to: folder.appendingPathComponent(camera.file), options: .atomic)
+        return conversion
+    }
+
+    private static func readInput(_ url: URL, for camera: OsmoSlate.Camera) throws -> (Data, DLogConversion) {
+        guard camera.accepts(url.lastPathComponent) else { throw ImportError.notACube }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var data = Data()
+        while let chunk = try file.read(upToCount: min(1_048_576, largestFile + 1 - data.count)), !chunk.isEmpty {
+            data.append(chunk)
+            guard data.count <= largestFile else { throw ImportError.tooLarge }
+        }
+        let cube = try parse(data, id: camera.rawValue, name: camera.name)
+        guard !SplitLook.claimsBack(String(decoding: data, as: UTF8.self)) else { throw ImportError.backgroundTable }
+        return (data, DLogConversion(inputCube: cube))
+    }
+
+    static func input(for camera: OsmoSlate.Camera) -> DLogConversion? {
+        guard let folder else { return nil }
+        return try? readInput(folder.appendingPathComponent(camera.file), for: camera).1
+    }
+
     /// Reads a picked file, keeps a copy and returns the new look. Slow on a large cube: call it off the main thread.
     static func importCube(from url: URL) throws -> FilterLook {
         let scoped = url.startAccessingSecurityScopedResource()

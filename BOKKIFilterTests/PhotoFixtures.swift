@@ -26,6 +26,7 @@ enum PhotoFixture {
         var metadata = true
         var gainMap = false
         var reference: CameraColorReference?
+        var captureComment: String?
     }
 
     static func make(_ options: Options = Options()) throws -> Data {
@@ -37,8 +38,9 @@ enum PhotoFixture {
                                             kCGImageDestinationLossyCompressionQuality: 0.95]
         var xmp = CGImageMetadataCreateMutable()
         if options.metadata {
-            properties[kCGImagePropertyExifDictionary] = [kCGImagePropertyExifDateTimeOriginal: dateTime,
-                                                           kCGImagePropertyExifLensModel: "Test Lens"]
+            var exif = [kCGImagePropertyExifDateTimeOriginal: dateTime, kCGImagePropertyExifLensModel: "Test Lens"]
+            exif[kCGImagePropertyExifUserComment] = options.captureComment
+            properties[kCGImagePropertyExifDictionary] = exif
             properties[kCGImagePropertyGPSDictionary] = [kCGImagePropertyGPSLatitude: 37.5, kCGImagePropertyGPSLatitudeRef: "N",
                                                           kCGImagePropertyGPSLongitude: 127.25, kCGImagePropertyGPSLongitudeRef: "E"]
             properties[kCGImagePropertyTIFFDictionary] = [kCGImagePropertyTIFFMake: "BOKKI Test", kCGImagePropertyTIFFOrientation: options.orientation]

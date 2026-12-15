@@ -354,6 +354,8 @@ struct WiringTests {
         #expect(model.manualLogConversion?.curves == DLogConversion.action6?.curves)
         model.closeVideo()
         #expect(model.detectedLog == nil)
+        #expect(model.logKey == "manual")
+        #expect(model.logConversion?.curves == DLogConversion.action6?.curves)
     }
 
     @Test func aComposedPreviewKeyChangesWithTheLog() {

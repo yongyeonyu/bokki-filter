@@ -47,6 +47,11 @@ final class EditorModel {
     /// At launch the editor stays covered until it is known whether the purchase screen comes first, so the free version
     /// sees that screen before the home screen (대표 2026-11-21).
     var launchCover = true
+    @ObservationIgnored var chartPickerPending = false
+    @ObservationIgnored var creatorPending: CreatorRequest?
+    @ObservationIgnored var creatorRetry: (id: UUID, until: ContinuousClock.Instant)?
+    @ObservationIgnored var creatorSource: LibraryItem?
+    @ObservationIgnored var launchOfferDecided = false
     /// The profile button (top right): nickname, points and their history.
     var showsPoints = false
     /// The bundled sample, for the purchase screen's picture while nothing is open.
@@ -64,7 +69,11 @@ final class EditorModel {
     var pickerItems: [PhotosPickerItem] = []
     /// The Files importer is up.
     var importingFiles = false
-    var showsPhotoPicker = false
+    // A cancelled Chart picker must never turn a later ordinary import into a QR request.
+    @ObservationIgnored var chartPickerActive = false
+    var showsPhotoPicker = false {
+        didSet { if showsPhotoPicker && !oldValue { chartPickerActive = false } }
+    }
     /// The album-or-day sheet is up.
     var showsAlbumPicker = false
     /// Reads the Photos library for the album-or-day sheet and for the items of such a batch; tests and debug runs swap it.
@@ -252,6 +261,9 @@ final class EditorModel {
     var market = MarketState()
     @ObservationIgnored let marketClient: MarketClient
     var facts = ""
+    var captureLook: CaptureLook?
+    var camDevelopedRaw = false
+    @ObservationIgnored var strengthBeforeCapture: Double?
     // The open movie: the state lives in `VideoSession`, forwarded here.
     @ObservationIgnored let videoSession = VideoSession()
     var video: URL? {
@@ -415,6 +427,11 @@ final class EditorModel {
         didSet { if oldValue != usesFaces { syncFavorite() } }
     }
     /// The LOG button: D-Log footage converted by hand. Apple Log is found by itself (`detectedLog`).
+    var lookSlate: OsmoSlate?
+    var slateCamera: OsmoSlate.Camera? { lookSlate?.isLog == true ? lookSlate?.camera : nil }
+    var slateRevision = 0
+    var installingInput = false
+    var slateInput: DLogConversion?
     var convertsLog = false {
         didSet { if oldValue != convertsLog { logChanged() } }
     }
@@ -460,7 +477,11 @@ final class EditorModel {
     var canCorrect: Bool { activeReference.map { !$0.reference.appliedToPixels } ?? false }
 
     /// What is done to a movie's picture before the look, as part of a key: the detected Log flavour, the manual conversion, or none.
-    var logKey: String { detectedLog?.rawValue ?? (convertsLog ? "manual" : "off") }
+    var logKey: String {
+        if let detectedLog { return detectedLog.rawValue }
+        guard convertsLog else { return "off" }
+        return slateCamera.map { "\($0.rawValue)-\(slateRevision)" } ?? "manual"
+    }
 
     /// What the thumbnails and graphs of the open item are given before the look: the colour correction and, for a movie, its
     /// Log conversion, the same as the preview and the saved file get.
@@ -589,6 +610,13 @@ final class EditorModel {
     }
 
     func offerAtLaunch() {
+        #if DEBUG
+        CreatorProbe.ready.record()
+        #endif
+        defer {
+            launchOfferDecided = true
+            presentChartPickerIfReady()
+        }
         var offer = Self.offersAtLaunch(store.access) && !showsPaywall
         #if DEBUG
         // UI tests choose the access themselves; the screen comes up only when one asks for it.
@@ -608,6 +636,7 @@ final class EditorModel {
     /// The purchase screen that came up at launch has closed (or never will): the editor shows.
     func launchOfferClosed() {
         launchCover = false
+        presentChartPickerIfReady()
     }
 
     func start() async {
@@ -646,6 +675,7 @@ final class EditorModel {
             return (cities + community.looks + [UserLooks.customLook], community.skipped)
         }.value
         looks = read.0
+        presentChartPickerIfReady()
         // A shipped file the app can't read whole is a mistake of the release, not the person's: logged, not shown.
         if read.1 > 0 { print("UserFilters.json: \(read.1) entries left out") }
         // After the cities, so a large imported cube does not hold up the list.
@@ -748,13 +778,14 @@ final class EditorModel {
         openingSerial += 1
         let token = openingSerial
         // A developed result carries its recipe: kept, so its RAW opens the same way when it comes.
-        learnRawRecipe(from: data)
+        let developedLook = learnRawRecipe(from: data)
         let loaded = await engine.load(data, fileDate: fileDate)
         guard token == openingSerial, !Task.isCancelled else { return .superseded }
         guard let loaded else {
             if reportsFailure { message = "This photo could not be read." }
             return .failed
         }
+        let newSingle = handover?.readsLookSlate == true
         leaveForHandover()
         closeVideo()
         selected = plainLook.id
@@ -766,6 +797,17 @@ final class EditorModel {
         setReference(own: loaded.colorReference)
         // The chart correction is PRO: without it the picture opens as it came.
         usesColorReference = allows(.chart)
+        if newSingle, loaded.rawStack == nil {
+            if loaded.rawDevelop != nil {
+                let key = RawRecipes.facts(type: loaded.info.uti, filename: "", properties: loaded.info.properties).captureKey
+                if let recipe = engine.recipes.recipe(forKey: key), recipe.author == .cam {
+                    camDevelopedRaw = true
+                    acceptCapture(CaptureLook.raw(recipe))
+                }
+            } else {
+                acceptCapture(developedLook ?? CaptureLook.photo(loaded.info.properties))
+            }
+        }
         await show(loaded, token: token, waitsForRow: waitsForRow)
         return token == openingSerial ? .opened : .superseded
     }
@@ -968,7 +1010,28 @@ final class EditorModel {
     // MARK: Looks
 
     func importCube(_ url: URL) async {
+        guard !exporting, !installingInput else { return }
         do {
+            if let camera = OsmoSlate.Camera.allCases.first(where: { $0.accepts(url.lastPathComponent) }) {
+                guard !isOpeningItem else { message = "Finish opening the video, then import the LUT."; return }
+                installingInput = true
+                defer { installingInput = false }
+                let token = openingSerial
+                let source = video
+                let conversion = try await Task.detached(priority: .userInitiated) {
+                    try UserLooks.installInput(url, for: camera)
+                }.value
+                guard !Task.isCancelled, token == openingSerial, source == video, !exporting else { return }
+                if video != nil, slateCamera == camera {
+                    slateInput = conversion
+                    slateRevision += 1
+                    if convertsLog { logChanged() } else { convertsLog = true }
+                    message = "\(camera.name) D-Log M to Rec.709 applied. Check the preview before saving."
+                } else {
+                    message = "\(camera.name) D-Log M input LUT saved for BOKKI Look videos."
+                }
+                return
+            }
             let look = try await Task.detached(priority: .userInitiated) { try UserLooks.importCube(from: url) }.value
             looks.append(look)
             selected = look.id

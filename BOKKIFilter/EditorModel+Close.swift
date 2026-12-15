@@ -13,6 +13,9 @@ extension EditorModel {
             importProgress = nil
         }
         autosaveNow()
+        creatorSource = nil
+        creatorPending = nil
+        creatorRetry = nil
         // The next work gets a project of its own, even from the same library photos.
         autosave = nil
         importTask?.cancel()

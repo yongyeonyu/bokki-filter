@@ -1,8 +1,8 @@
 # 한국 감성 시네마틱 10종 룩 팩 (설계 정본)
 
-> 마지막 갱신: 2026-12-10. 출처: 비야 브리지 `20261208-2114-korean-cinematic-10-looks-benchmark`(4·5·6·7·9절을 옮김). 엔진(레시피·룩 목록·장면 태그 표)은 BOKKI CAM 저장소가 원본이고, 이 저장소는 엔진 룩이 도착한 뒤 앱 쪽 배치만 한다. 장면 태그는 A안이 대표 승인됐다(2026-12-08, [approvals.md](approvals.md)). 무료/PRO 배치는 아래 제안이 기본값이며 대표 결정이다.
+> 마지막 갱신: 2026-12-14. 출처: 비야 브리지 `20261208-2114-korean-cinematic-10-looks-benchmark`(4·5·6·7·9절을 옮김). 엔진(레시피·룩 목록·장면 태그 표)은 BOKKI CAM 저장소가 원본이고, 이 저장소는 앱 쪽 배치·UI만 담당한다. 장면 태그는 A안(대표 승인 2026-12-08), 새 `"Korea"` 그룹 칩과 무료 7종/PRO 3종 배치는 2026-12-14 대표 확정([approvals.md](approvals.md)).
 >
-> **지금 상태(2026-12-10)**: 엔진 대기. 2026-12-09 BOKKI CAM `CameraLUTKit`에 10종·`sceneTags` 모두 0건(그쪽 지시서 `20261208-2114-korean-cinematic-10-looks`·`20261208-2128-korean-looks-scene-tags-a-confirmed` pending). 이 저장소의 할 일·단계·시험은 [todo.md](todo.md) 2.3(룩 배치)·2.4(장면 태그 표시), 대표 결정(이름·무료 3종·그룹 칩·Jeonju 병합)은 [todo.md](todo.md) 1.
+> **지금 상태(2026-12-14)**: **구현·테스트·배포 완료.** BOKKI CAM `CameraLUTKit`에 10종·64종 `sceneTags(for:)`가 반영되었고(`99ea3aa`), 이 저장소에서 `Shared/base-looks.json`(64종)·`ProLooks.alsoFree`(무료 7종 `Jeonju·Gangneung·Geoje·Suncheon·Mokpo·Chuncheon·Pohang`, PRO 3종 `Gyeongju·Yeosu·Gunsan`)·새 `"Korea"` 그룹 칩(한국 도시 13종 수집, `Favorites` 바로 뒤)·장면 태그 A안 UI(편집기 사진 정보 줄 + Filter Market 카드)를 구현해 전체 단위/UI/서버 테스트 통과 후 Filter Market 서버(`11b29729`)와 TestFlight `1.0.4(36)`·`1.0.4(37)`에 반영했다. 남은 실기기 확인은 [todo.md](todo.md) 3.2.
 
 ## 4. 기존 53종과 겹침 점검 — 겹칠수록 차별점을 못 박는다
 
@@ -50,9 +50,8 @@
 | Cool | 6 (Maldives·Nice) | 8 (+Chuncheon·Pohang) | 2 | 25% |
 | Mono·Art·Styles | 그대로 | 그대로 | 그대로 | ≥25% |
 
-- **제안: 10종 중 3종 무료**(Mokpo·Jeonju·Geoje), 7종 PRO. 30%가 맛보기로 열리고, 다섯 그룹 모두 5분의 1 이상을 지킨다.
-- 무료/PRO는 **대표 결정**이다(`ProLooks.alsoFree` + `base-looks.json` + 서버 `pro`). 지금은 이 제안을 기본값으로 두고, 대표가 다르게 정하면 숫자만 바꾼다.
-- **새 그룹 "Korea"는 만들지 않는 것을 추천**한다. 그룹은 느낌별(`LUTGROUP1101`)이고 그룹 줄에 칩이 하나 늘면 새 컨트롤(대표 승인 필요)이다. 팩이라는 성격은 **장면 태그 + 스토어 문구**로 낸다. 새 칩을 원하시면 8절 A안과 함께 대표 결정으로 올린다.
+- **확정(2026-12-14 대표 결정)**: **10종 중 7종 무료**(`Jeonju·Gangneung·Geoje·Suncheon·Mokpo·Chuncheon·Pohang`), **3종 PRO**(`Gyeongju·Yeosu·Gunsan`). `ProLooks.alsoFree` + `Shared/base-looks.json` + Filter Market 서버(`11b29729`) 반영 완료.
+- **새 그룹 `"Korea"` 칩 추가(2026-12-14 대표 승인, [approvals.md](approvals.md))**: `Favorites` 바로 뒤에 배치해 한국 도시 룩 전체 13종(기존 `Seoul·Jeju·Sokcho` + 새 10종; 영상에서는 `Sokcho` 제외)을 모아 보여 주며, 기존 느낌별 그룹에도 그대로 둔다.
 
 ## 7. 장면 태그 — A안 확정 (대표 승인 2026-12-08)
 

@@ -136,6 +136,10 @@ extension VideoFilter {
                 var made: CVPixelBuffer?
                 CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
                 guard let target = made else { throw VideoFilter.failure(writer.error) }
+                // A pooled YUV destination can default to a different matrix at SD sizes.
+                // Match the writer before CI converts RGB, including 709 primaries with a 601 matrix.
+                CVBufferSetAttachment(target, kCVImageBufferYCbCrMatrixKey,
+                                      plan.color.matrix as CFString, .shouldPropagate)
                 let destination = CIRenderDestination(pixelBuffer: target)
                 let space = plan.color.space
                 destination.colorSpace = space

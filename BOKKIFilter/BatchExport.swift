@@ -429,6 +429,7 @@ enum BatchExport {
         var decor: Decoration?
         /// The part of a movie that is kept (`BatchItem.trim` in a batch); nil keeps all of it.
         var trim: MovieTrim?
+        var hasLookSlate = false
 
         mutating func take(_ own: BatchOwn) {
             look = own.look; intensity = own.intensity; usesFaces = own.usesFaces; light = own.light; cutout = own.cutout
@@ -554,7 +555,7 @@ enum BatchExport {
                     enhance: options.light.movie, trim: options.trim,
                     picture: options.light.activePicture,
                     outputMetadata: ColorReferences.videoMetadataWriter(active: active, correctionApplied: correction != nil,
-                                                                        lookBaked: baked),
+                                                                        lookBaked: baked, consumedSlate: options.hasLookSlate),
                     progress: progress)
                 return Made(url: exported.url, isSource: exported.isOriginal, warnings: exported.warnings.count,
                             facts: exported.facts)

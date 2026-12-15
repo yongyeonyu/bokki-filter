@@ -8,6 +8,7 @@ struct Handover {
     var leaving: (() -> Void)?
     /// Runs once, as soon as the new picture is the open one.
     var arrived: (() -> Void)?
+    var readsLookSlate = false
     private(set) var left = false
 
     mutating func takeLeaving() -> (() -> Void)? {
@@ -31,6 +32,7 @@ extension EditorModel {
 
     /// A new import's picture is on screen: the edits, and the automatic project, of the one before are let go.
     func startNewWork() {
+        creatorSource = nil
         forgetPhotoEdits()
         autosave = nil
         decorDesk.reset()

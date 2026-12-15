@@ -240,7 +240,7 @@ struct VideoReferenceTests {
         #expect(written.appliedToPixels)
         #expect(written.matrix == PhotoFixture.sample.matrix)
         let facts = try await ClipFacts.read(result.url)
-        #expect(facts.metadataValues["mdta/com.taption.shotguide.capture"] == "capture-0042", "other metadata is carried")
+        #expect(facts.metadataValues["mdta/com.taption.shotguide.capture"] == #"{"captureID":"capture-0042"}"#, "other metadata is carried")
         #expect(!facts.audioBytes.isEmpty)
         // Without the writer the source's items stay as they were.
         let carried = try await VideoFilter.export(source, look: plainLook, preCorrection: { $0 })

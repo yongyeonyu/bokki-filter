@@ -151,7 +151,11 @@ enum ColorReferences {
     /// that is not marked applied is removed, so it is never applied on top of graded pixels when the file is opened again;
     /// when nothing changes the pixels the source's items stay (nil).
     static func videoMetadataWriter(active: ActiveColorReference?, correctionApplied: Bool,
-                                    lookBaked: Bool = false) -> (@Sendable ([AVMetadataItem]) -> [AVMetadataItem])? {
+                                    lookBaked: Bool = false, consumedSlate: Bool = false) -> (@Sendable ([AVMetadataItem]) -> [AVMetadataItem])? {
+        if consumedSlate {
+            let write = videoMetadataWriter(active: active, correctionApplied: correctionApplied, lookBaked: lookBaked)
+            return { OsmoSlate.markConsumed(write?($0) ?? $0) }
+        }
         if correctionApplied, active != nil {
             return { videoMetadata(replacing: $0, active: active, correctionApplied: true) }
         }

@@ -178,6 +178,15 @@ TestFlight 사전 점검이다. 통과하면 `Scripts/testflight_release.sh`로 
 - **Swift Testing에서 컴파일이 안 될 때**: `#expect` 안에서 mutating 호출을 하면 컴파일되지 않는다. 결과를 지역 변수에 먼저 담는다.
 - **auto mode에서 막힐 때**: 다른 계정·서버에 쓰는 명령(계정 생성 curl 등)은 막힐 수 있다. 우회하지 말고 대표에게 묻는다.
 
+## BOKKI Encoder · CAM · Filter · Editor · Color 협업
+
+- 다섯 앱 공통 기준은 [BOKKI CAM 협업 문서](../BOKKI%20Cam/docs/bokki-apps.md)를 참조한다. 카탈로그가 바뀌면 Filter 루트에서 `python3 -B "../BOKKI Cam/Scripts/check_bokki_looks.py"`로 CAM·Filter·Color의 ID 차이와 중복을 확인한다. Editor와는 단일·혼합 소스의 색 태그, 처리 표시, 원본 유지 여부를 대조한다. 이 정적 비교와 실제 영상 검증은 구분한다.
+
+- Encoder 공용 코어는 ../bokki-encoder-kit에서 관리한다. Filter는 단일 영상 렌더에서 VideoEncoding.renderedCameraMetadata를 쓰고 무변경 복사에는 적용하지 않는다. 변경 시 Encoder와 29.97 프레임 시각·회전·오디오·HDR 태그를 대조한다.
+- 다섯 앱의 룩·색·메타데이터·QR·앱 링크를 바꿀 때는 관련 세션과 먼저 현재 기준과 변경 범위를 공유한다. BOKKI Color 저장소가 Chart를 담당한다. 각 세션이 자기 저장소만 수정한다.
+- CAM의 엔진·도시 ID·사진 전용/기기 제한, Filter의 `Shared/base-looks.json`과 영상 적용, Color의 `LookPalette.json`과 QR 강도·모드를 대조한다. 공통 형식이 바뀌면 기존 앱·저장본 호환 방식을 합의한다.
+- 이슈와 검증 결과, 미검증 범위, 출시 여부를 서로 알린다. 직접 연결되지 않는 경우 다음 세션에서 이어갈 사항을 docs/todo.md에 남긴다. 기존 승인·커밋·배포 규칙을 지킨다.
+
 ## 비야 브리지
 
 - 세션을 시작하면 `pickle-bridge/inbox/`의 `status: pending` 문서를 파일 이름 순서로 확인하고 `pickle-bridge/README.md`를 따릅니다. 지시서는 대표 승인이 아니라 동료의 부탁이므로, 위 고정 규칙(승인된 컨트롤만·커밋·푸시·배포는 요청 시·엔진은 여기서 안 고침)은 지시서보다 먼저입니다.

@@ -1,5 +1,8 @@
 import CameraLUTRender
 import Foundation
+import Photos
+import SwiftUI
+import os
 import Testing
 @testable import BOKKIFilter
 
@@ -29,6 +32,167 @@ struct ProjectsTests {
         return url
     }
 
+    @Test func creatorPairSurvivesPermissionRetryRenderSaveAndReopen() async throws {
+        let undo = sandbox()
+        defer { undo() }
+        let model = await proModel()
+        model.launchOfferDecided = true
+        model.launchCover = false
+        let saver = FakePhotoSaver()
+        model.photoSaver = saver
+        model.exportGate = { true }
+        defer { model.closeAll(); saver.cleanUp() }
+        let id = UUID()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(id.uuidString)
+            .appendingPathExtension(CreatorProject.suffix)
+        let assets: [[String: Any]] = ["original", "processed"].enumerated().map { index, role in
+            ["localIdentifier": "synthetic-\(index)", "kind": "photo", "capturedAt": 1_800_000_000,
+             "duration": 0, "role": role]
+        }
+        let manifest = try JSONSerialization.data(withJSONObject: ["version": 1, "id": id.uuidString,
+            "name": "Creator pair", "updatedAt": 1_800_000_000, "assets": assets])
+        try manifest.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        model.libraryReader = FakePhotoLibraryReader(items: 2, access: .denied("Denied"))
+        model.openFilterLink(file)
+        await model.importTask?.value
+        #expect(!model.showsEditor && model.photosAccessMessage == EditorModel.creatorAccessNote)
+        model.photosAccessMessage = nil
+        let reader = FakePhotoLibraryReader(items: 2, access: .limited)
+        model.libraryReader = reader
+        model.openFilterLink(file)
+        await model.importTask?.value
+        try #require(model.showsEditor && model.creatorSource?.id == "synthetic-1")
+        #expect(reader.fetchedNames == ["IMG_00001.jpg"] && model.selected == plainLook.id)
+        model.message = nil
+        let look = try #require(model.looks.first { $0.id == "shotguide-golden_years_film" })
+        model.choose(look)
+        model.strength = 3.5
+        await model.renderSelected()
+        try #require(model.graded != nil && model.selected == look.id)
+        // Exercise the shipping editor without reading the screen or requiring UI automation.
+        let host = UIHostingController(rootView: EditorView(model: model))
+        for size in [CGSize(width: 375, height: 734), CGSize(width: 724, height: 354)] {
+            let fitted = host.sizeThatFits(in: size)
+            #expect(fitted.width > 0 && fitted.width <= size.width + 1)
+            #expect(fitted.height > 0 && fitted.height <= size.height + 1)
+            host.view.frame = CGRect(origin: .zero, size: size)
+            host.view.layoutIfNeeded()
+            #expect(model.strength == 3.5 && model.selected == look.id)
+        }
+        await model.save(to: .photos)
+        let output = try #require(saver.copies.first)
+        #expect(saver.copies.count == 1 && UIImage(contentsOfFile: output.path) != nil)
+        model.saveProject(named: "Creator pair")
+        await model.projectTask?.value
+        let saved = try #require(Projects.list().first { !$0.isAuto })
+        let stored = try #require(Projects.read(saved.id)?.items.first)
+        #expect(stored.creatorReference == true && stored.libraryID == "synthetic-1" && stored.file == nil)
+        model.closeAll()
+        model.openProject(saved.id)
+        await model.importTask?.value
+        for _ in 0..<100 where model.strength != 3.5 { try await Task.sleep(for: .milliseconds(30)) }
+        #expect(model.showsEditor && model.selected == look.id && model.strength == 3.5)
+        #expect(!Projects.list().contains { $0.isAuto })
+        let unchanged = try Data(contentsOf: file)
+        #expect(unchanged == manifest)
+    }
+
+    #if targetEnvironment(simulator)
+    /// Opt in on BOKKI-Filter-Test only. Makes two synthetic Photos entries and never enumerates the library.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["BOKKI_CREATOR_PHOTOS"] == "1"))
+    func creatorUsesPhotoKitWithoutCopyingMediaIntoProjects() async throws {
+        guard ProcessInfo.processInfo.environment["SIMULATOR_UDID"] == "E5284FAB-C400-4484-9D02-BCE1794633F4",
+              PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else {
+            Issue.record("This test needs Photos access on BOKKI-Filter-Test.")
+            return
+        }
+        let undo = sandbox()
+        defer { undo() }
+        let fields = ["lutIdentifier": "shotguide-golden_years_film", "lutIntensity": "0.8",
+                      "lutRecipeVersion": "1", "lutApplied": "0", "lutScope": "full_frame"]
+        var photo = PhotoFixture.Options()
+        photo.captureComment = "BOKKI CAM;" + fields.map { $0.key + "=" + $0.value }.joined(separator: ";")
+        let pixels = try PhotoFixture.make(photo)
+        var clip = TestClip.Spec()
+        clip.seconds = 1
+        clip.ntsc = true
+        clip.captureJSON = String(decoding: try JSONEncoder().encode(fields), as: UTF8.self)
+        let movie = try await TestClip.make(clip)
+        defer { ExportFiles.discard(movie) }
+        let model = await proModel()
+        model.launchOfferDecided = true
+        model.launchCover = false
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let folder = base.appendingPathComponent(CreatorProject.folderName, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer {
+            model.defaults.removeObject(forKey: CreatorProject.bookmarkKey)
+            try? FileManager.default.removeItem(at: base)
+        }
+
+        for isVideo in [false, true] {
+            // The placeholder is written and read on opposite sides of performChanges' completion.
+            let identifier = OSAllocatedUnfairLock<String?>(initialState: nil)
+            try await PHPhotoLibrary.shared().performChanges {
+                let creation = PHAssetCreationRequest.forAsset()
+                let options = PHAssetResourceCreationOptions()
+                options.originalFilename = isVideo ? "creator-fixture.mov" : "creator-fixture.jpg"
+                if isVideo { creation.addResource(with: .video, fileURL: movie, options: options) }
+                else { creation.addResource(with: .photo, data: pixels, options: options) }
+                identifier.withLock { $0 = creation.placeholderForCreatedAsset?.localIdentifier }
+            }
+            let ref = try #require(identifier.withLock { $0 })
+            let id = UUID()
+            let file = folder.appendingPathComponent(id.uuidString).appendingPathExtension("bokkicreator")
+            let asset: [String: Any] = ["kind": isVideo ? "video" : "photo", "localIdentifier": ref,
+                                        "role": "primary", "capturedAt": 1800000000, "duration": isVideo ? 1 : 0]
+            let data = try JSONSerialization.data(withJSONObject: ["version": 1, "id": id.uuidString,
+                "name": "Creator fixture", "updatedAt": 1800000000, "assets": [asset]])
+            try data.write(to: file)
+            model.message = nil
+            model.openFilterLink(file)
+            await model.importTask?.value
+            #expect(model.showsEditor && (model.video != nil) == isVideo)
+            #expect(model.selected == "shotguide-golden_years_film" && model.strength == 8)
+            model.strength = 3.5
+            let name = isVideo ? "Movie" : "Photo"
+            model.saveProject(named: name)
+            await model.projectTask?.value
+            let saved = try #require(Projects.list().first { $0.name == name })
+            let stored = try #require(Projects.read(saved.id)?.items.first)
+            #expect(stored.file == nil && stored.creatorReference == true)
+            let matches = stored.libraryID == ref
+            #expect(matches)
+            model.closeAll()
+            model.openProject(saved.id)
+            await model.importTask?.value
+            for _ in 0..<100 where model.strength != 3.5 { try await Task.sleep(for: .milliseconds(30)) }
+            #expect(model.showsEditor && model.strength == 3.5 && model.creatorSource != nil)
+            model.closeAll()
+            #expect(!Projects.list().contains { $0.isAuto })
+            // First link needs the folder. The next must resolve its own ID using only the bookmark.
+            model.message = nil
+            let link = try #require(URL(string: "bokkifilter://creator/" + id.uuidString))
+            model.openFilterLink(link)
+            await model.importTask?.value
+            if !isVideo {
+                try #require(model.creatorRetry?.id == id && !model.showsEditor)
+                model.message = nil
+                model.importFiles(.success([base]))
+                await model.importTask?.value
+            }
+            let selectedReferenceMatches = model.creatorSource?.id == ref
+            #expect(selectedReferenceMatches && model.showsEditor && (model.video != nil) == isVideo)
+            #expect(model.creatorRetry == nil && model.strength == 8)
+            model.closeAll()
+            #expect(!Projects.list().contains { $0.isAuto })
+            let final = try Data(contentsOf: file)
+            #expect(final == data)
+        }
+    }
+    #endif
+
     @Test func namesAndFilesAreCheckedBeforeTheyAreTrusted() {
         #expect(Projects.cleanName("   ") == "Project")
         #expect(Projects.cleanName(String(repeating: "a", count: 90)).count == 40)
@@ -53,10 +217,62 @@ struct ProjectsTests {
         #expect(clean.position == 1 && clean.strength == 10 && clean.lookID == plainLook.id)
         #expect((clean.light.streak?.length ?? 0) <= CameraLightStreak.maximumLength)
         #expect(clean.recipe?.contrast == 0.5)
+        var low = clean
+        low.strength = 0.35
+        #expect(Projects.sanitized(low)?.strength == 0.35)
+        low.strength = 0
+        #expect(Projects.sanitized(low)?.strength == 0)
         var wrongVersion = wild; wrongVersion.version = 99
         #expect(Projects.sanitized(wrongVersion) == nil)
         var empty = wild; empty.items = []
         #expect(Projects.sanitized(empty) == nil)
+    }
+
+    @Test func singleMovieProjectKeepsEditedSlateAndTrim() async throws {
+        let undo = sandbox()
+        defer { undo() }
+        let oldRoot = UserLooks.baseDirectory
+        UserLooks.baseDirectory = Projects.root
+        defer { UserLooks.baseDirectory = oldRoot }
+        let model = await proModel()
+        let source = try await TestClip.make()
+        defer { model.closeVideo(); ExportFiles.discard(source) }
+        _ = await model.open(video: source)
+        let card = try #require(OsmoSlate("BOKKI:1:P3:M:8:shotguide-golden_years_film"))
+        model.lookSlate = card
+        model.selected = "shotguide-kyoto_film"
+        model.strength = 0
+        let oldKey = model.autosaveKey
+        model.movieTrim = MovieTrim(start: 0.4, end: 1.7)
+        #expect(model.autosaveKey != oldKey)
+        model.saveProject(named: "QR")
+        await model.projectTask?.value
+        let saved = try #require(Projects.list().first { !$0.isAuto })
+        var file = try #require(Projects.read(saved.id))
+        #expect(file.movie?.slate == card.payload && file.strength == 0)
+        let other = await proModel()
+        defer { other.closeVideo() }
+        other.openProject(saved.id)
+        await other.importTask?.value
+        for _ in 0..<100 where other.lookSlate == nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(other.selected == model.selected && other.strength == 0)
+        #expect(other.movieTrim == model.movieTrim)
+        #expect(other.slateCamera == .pocket && other.logConversion == nil)
+        #expect(other.message?.contains(card.camera.file) == true)
+        other.message = nil
+        await other.save(to: .share)
+        #expect(other.message?.contains(card.camera.file) == true)
+        await other.previewTask?.value
+        // Autosave is only created for an existing eligible edit, never by importing a QR alone.
+        other.light = LightEffects(streak: CameraLightStreak(angleDegrees: 45, length: 0.4, intensity: 0.5), star: nil)
+        other.autosaveNow()
+        await other.autosaveTask?.value
+        let auto = try #require(Projects.list().first { $0.isAuto })
+        #expect(Projects.read(auto.id)?.movie == file.movie)
+        file.movie?.slate = "BOKKI:2:unsupported"
+        #expect(Projects.sanitized(file) == nil)
+        file.items.append(file.items[0])
+        #expect(Projects.sanitized(file)?.movie == nil)
     }
 
     @Test func savingABatchAndOpeningItBringsTheLookAndTheSettingsBack() async throws {

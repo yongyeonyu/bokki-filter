@@ -107,6 +107,14 @@ extension EditorModel {
             exportTask = nil
         }
         guard photo != nil, let look = selectedLook else { return }
+        if installingInput {
+            message = "Wait for the input LUT to finish importing, then save again."
+            return
+        }
+        if let camera = slateCamera, slateInput == nil {
+            message = missingInputText(camera)
+            return
+        }
         // What the watermark decision depends on is read once, here: the same light and cut-out are then made into the file,
         // even if they change on screen during the awaits below.
         var light = light, cutout = activeCutout
@@ -361,6 +369,7 @@ extension EditorModel {
         options.cutout = cutout
         options.decor = decorForSave
         options.trim = movieTrim
+        options.hasLookSlate = lookSlate != nil
         if let video {
             // The look on a movie takes real time; the phone stays awake for it.
             run.beginLong(title: "Filtering video", subtitle: look.name)

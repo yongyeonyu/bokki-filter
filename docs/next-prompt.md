@@ -1,6 +1,6 @@
 # 다음 세션 프롬프트
 
-> 이 파일은 하나만 두고 덮어쓴다. 마지막 갱신: 2026-12-14(1.0.4(37) PostHog 키 포함 TestFlight VALID·서버 `11b29729`·웹 방침 `469ccc6` 배포 완료). 할 일·실기기 검증·시험 현황은 [todo.md](todo.md)에만, 빌드·배포 기록은 [release.md](release.md)에만, 설계는 [architecture.md](architecture.md)에만 있다. 아래 "붙여 넣을 프롬프트"를 새 대화에 그대로 붙이면 이어서 할 수 있다.
+> 이 파일은 하나만 두고 덮어쓴다. 마지막 갱신: 2026-12-15(1.0.4(37) PostHog 키 포함 TestFlight VALID·서버 `11b29729`·웹 방침 `469ccc6` 배포 완료). 할 일·실기기 검증·시험 현황은 [todo.md](todo.md)에만, 빌드·배포 기록은 [release.md](release.md)에만, 설계는 [architecture.md](architecture.md)에만 있다. 아래 "붙여 넣을 프롬프트"를 새 대화에 그대로 붙이면 이어서 할 수 있다.
 
 ## 붙여 넣을 프롬프트
 
@@ -21,7 +21,11 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘.
 끝나면: 시험 결과를 통과·실패·건너뜀 숫자로 보고(돌리지 않은 것은 돌리지 않았다고), todo.md에서 끝낸 것을 지우고 새 실기기 항목을 넣고, architecture·approvals를 고치고, 이 파일의 "지금 상태"를 덮어쓴다.
 ```
 
-## 지금 상태 (2026-12-14)
+## 지금 상태 (2026-12-15)
+
+**로컬 개발판 · 미배포** — CAMLOOK1215 촬영 룩 연동, Chart의 BOKKI LOOK QR과 기종별 입력 변환, `bokkifilter://chart` 선택기 연결을 구현했다. 합성 JPEG·HEIC·MOV로 저장본 재열기를 확인했고, Natural DNG와 현상본의 짝이 모호하면 모두 남긴다. 단일 영상 프로젝트는 QR 입력 설정과 Trim을 복원한다. 단일 MOV 재인코딩은 공용 BokkiEncoderCore의 CameraMetadata.swift가 필요하다. Encoder·CAM·Filter·Editor·Color는 [공통 기준](../BOKKI%20Cam/docs/bokki-apps.md)을 확인한다. 판매판과 TestFlight 37에는 포함되지 않았다. 현재 변경에는 다른 세션 작업도 섞여 있다. 실기기 확인 항목은 [todo.md](todo.md) 3절에 있다.
+
+**Creator 개발판** — Files에서 기기 내부 BOKKI CAM → BOKKI Creator 폴더 또는 단일 .bokkicreator를 연다. Filter는 CAM 프로젝트를 읽기만 한다. 현재 판매판·TestFlight와 구분한다.
 
 **출시**
 - App Store: **1.0.3(35) 판매 중**(2026-12-10 READY_FOR_SALE).

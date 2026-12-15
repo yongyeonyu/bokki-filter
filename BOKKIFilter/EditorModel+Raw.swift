@@ -26,12 +26,54 @@ extension EditorModel {
         }
     }
 
+    /// Restore only a known, unrendered single capture. Leave saved favourites alone.
+    func acceptCapture(_ source: CaptureLook?) {
+        guard let source else { return }
+        captureLook = source
+        guard source.state == .original, source.amount > 0, selected == plainLook.id else { return }
+        guard let city = looks.first(where: { $0.id == source.id && $0.cube != nil }),
+              video == nil || !city.isPhotoOnly else {
+            message = "This BOKKI CAM look is unavailable here. The original is open."
+            return
+        }
+        arriveFromHandover()
+        strengthBeforeCapture = strength
+        usesFaces = true
+        strength = source.amount * 10
+        group = city.group
+        selected = city.id
+    }
+
+    var captureStatus: String? {
+        var parts = [String]()
+        if camDevelopedRaw { parts.append("CAM RAW") }
+        if let source = captureLook {
+            if parts.isEmpty { parts.append("CAM") }
+            let name = looks.first { $0.id == source.id }?.name ?? "Unavailable look"
+            let level = Int((source.amount * 100).rounded())
+            switch source.state {
+            case .regions: parts.append("Regional looks")
+            case .background: parts.append("Background · \(name) \(level)%")
+            case .selection: parts.append("Shot setting · \(name) \(level)%")
+            case .rendered:
+                parts.append("\(name) \(level)% baked in")
+                if selected == source.id && source.amount > 0 && strength > 0 { parts.insert("Same look twice", at: 0) }
+            case .original: parts.append("Source · \(name) \(level)%")
+            }
+        }
+        if let reference = activeReference, reference.source == .metadata {
+            parts.append(reference.reference.appliedToPixels ? "Chart baked in" : (usesColorReference ? "Chart on" : "Chart off"))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     // MARK: Recipes (RAWRECIPE)
 
     /// A developed result's recipe goes into the engine's book; a refused one is said only when it matters (an import with RAW).
-    func learnRawRecipe(from data: Data) {
-        guard case .success(let recipe) = RawRecipes.facts(of: data).recipe else { return }
+    func learnRawRecipe(from data: Data) -> CaptureLook? {
+        guard case .success(let recipe) = RawRecipes.facts(of: data).recipe else { return nil }
         engine.recipes.remember(recipe)
+        return CaptureLook.raw(recipe, rendered: true)
     }
 
     /// Whether an item may be a RAW original, from what is known without reading it.
@@ -74,9 +116,11 @@ extension EditorModel {
             entries.append(.init(id: item.id, kind: facts.kind, captureKey: facts.captureKey, recipe: try? facts.recipe?.get()))
         }
         let plan = RawRecipes.plan(entries)
+        engine.recipes.invalidate(plan.ambiguous)
         plan.recipes.forEach(engine.recipes.remember)
         items.filter { plan.leftOut.contains($0.id) }.forEach(removeCopy)
-        let notes = [plan.leftOut.isEmpty ? nil : RawRecipes.leftOutText(plan.leftOut.count), refused?.text].compactMap { $0 }
+        let conflict = plan.ambiguous.isEmpty ? nil : "Ambiguous RAW matches: \(plan.ambiguous.count). All copies for those shots were kept."
+        let notes = [plan.leftOut.isEmpty ? nil : RawRecipes.leftOutText(plan.leftOut.count), conflict, refused?.text].compactMap { $0 }
         return (items.filter { !plan.leftOut.contains($0.id) }, notes.isEmpty ? nil : notes.joined(separator: " "))
     }
 

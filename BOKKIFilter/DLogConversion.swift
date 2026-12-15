@@ -1,9 +1,25 @@
 import CoreImage
 import CoreVideo
+import CameraLUTCore
 import Foundation
 
 /// A camera's log footage turned into normal colour, ahead of the look. No camera maker's file or data goes in here.
 struct DLogConversion: Sendable {
+    private var inputTable: (dimension: Int, rgba: Data)?
+
+    init(inputCube: CubeLUT) {
+        self.init(curves: [], matrix: [])
+        var rgba = [Float]()
+        rgba.reserveCapacity(inputCube.values.count * 4)
+        for rgb in inputCube.values {
+            rgba.append(rgb.red)
+            rgba.append(rgb.green)
+            rgba.append(rgb.blue)
+            rgba.append(1)
+        }
+        inputTable = (inputCube.descriptor.size, rgba.withUnsafeBytes { Data($0) })
+    }
+
     /// Each channel's value through the curve, sampled evenly from 0 to 1 in the frame's own stored values.
     let curves: [[Float]]
     /// Then a 3 x 3 matrix on linear light, row by row.
@@ -81,7 +97,16 @@ struct DLogConversion: Sendable {
 
     /// The same step in a preview and in a saved file, so the two match.
     func apply(to image: CIImage) -> CIImage {
-        guard let space = Self.videoRec709, curves.count == 3, matrix.count == 9 else { return image }
+        guard let space = Self.videoRec709 else { return image }
+        if let inputTable {
+            // Match the encoded samples used by the preview and the export. The table outputs Rec.709 codes.
+            guard let encoded = image.matchedFromWorkingSpace(to: space) else { return image }
+            let output = encoded.applyingFilter("CIColorCube", parameters: [
+                "inputCubeDimension": inputTable.dimension, "inputCubeData": inputTable.rgba
+            ])
+            return output.matchedToWorkingSpace(from: space) ?? image
+        }
+        guard curves.count == 3, matrix.count == 9 else { return image }
         let straight = Self.curve(curves, in: image, space: space)
         let mixed = straight.applyingFilter("CIColorMatrix", parameters: [
             "inputRVector": CIVector(x: CGFloat(matrix[0]), y: CGFloat(matrix[1]), z: CGFloat(matrix[2]), w: 0),

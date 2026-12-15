@@ -79,13 +79,9 @@ extension VideoFilter {
         let passthrough = grade == nil && plan.size == plan.outputSize && plan.drawsNothing
         let settings = videoSettingsLadder(plan, retag: !passthrough)
         let accepted = settings.first { writer.canApply(outputSettings: $0, forMediaType: .video) } ?? settings[settings.count - 1]
-        let videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: accepted)
-        videoIn.expectsMediaDataInRealTime = false
-        // Through as it is, the source's own turn exactly; at a new size its move is set for that size.
-        // A framed movie's frames are written upright: no turn at all.
-        videoIn.transform = plan.framing != nil ? .identity
+        let transform: CGAffineTransform = plan.framing != nil ? .identity
             : plan.size == plan.outputSize ? plan.transform : resizedTransform(plan.transform, outputSize: plan.outputSize)
-        if plan.mediaTimeScale > 0 { videoIn.mediaTimeScale = plan.mediaTimeScale }
+        let videoIn = VideoEncoding.offlineInput(settings: accepted, transform: transform, timescale: plan.mediaTimeScale)
         videoIn.languageCode = plan.video.language
         videoIn.extendedLanguageTag = plan.video.languageTag
         if !plan.video.metadata.isEmpty { videoIn.metadata = plan.video.metadata }

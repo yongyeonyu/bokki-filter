@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The movie tools of the movie panel (대표 2026-12-01, Meitu free features): trim, join, and what the join is made with.
 struct MovieDesk {
-    /// Each movie's kept part, by the batch item's id (or the file's path when it is open on its own). Not kept in projects.
+    /// Each movie's kept part, by the batch item's id (or the file's path when it is open on its own). Projects keep the trim for a single movie.
     var trims: [String: MovieTrim] = [:]
     var join = MovieJoin.Settings()
     /// The chosen music's name, as the panel shows it.

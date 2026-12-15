@@ -14,6 +14,28 @@ extension EditorModel {
             arguments.firstIndex(of: name).flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
         }
         guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        if arguments.contains("-BokkiDemoCreatorDenied") {
+            photosAccessMessage = Self.creatorAccessNote
+            return
+        }
+        if arguments.contains("-BokkiDemoMissingQR"), let sample = Bundle.main.url(forResource: "sample-video", withExtension: "mp4") {
+            let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+            do {
+                try FileManager.default.copyItem(at: sample, to: copy)
+                beginImport(fromChart: true, reporting: { ([.file(copy)], .none) })
+                await importTask?.value
+            } catch { message = "The sample video could not be opened." }
+            return
+        }
+        if arguments.contains("-BokkiDemoSlate"), let sample = Bundle.main.url(forResource: "sample-video", withExtension: "mp4") {
+            let copy = FileManager.default.temporaryDirectory.appendingPathComponent("demo-slate.mp4")
+            try? FileManager.default.removeItem(at: copy)
+            do {
+                try FileManager.default.copyItem(at: sample, to: copy)
+                await open(items: [.file(copy)])
+            } catch { message = "The sample video could not be opened." }
+            return
+        }
         if arguments.contains("-BokkiDemoVideo") {
             let copy = FileManager.default.temporaryDirectory.appendingPathComponent("demo-video.mov")
             try? FileManager.default.removeItem(at: copy)

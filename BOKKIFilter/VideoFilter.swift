@@ -183,8 +183,18 @@ enum VideoFilter {
                                source: sourceColor.map { ($0.primaries, $0.transfer, $0.matrix) })
         composition.colorPrimaries = tags.primaries
         composition.colorTransferFunction = tags.transfer
-        composition.colorYCbCrMatrix = tags.matrix
+        composition.colorYCbCrMatrix = previewMatrix(file: sourceColor?.fileTags, size: info.size, fallback: tags.matrix)
         return composition
+    }
+
+    /// The reader uses SD coefficients for untagged SD video. A 709 composition would
+    /// otherwise decode the same chroma differently before applying the look.
+    static func previewMatrix(file: ColorTags?, size: CGSize, fallback: String) -> String {
+        guard let file, !file.isHDR else { return fallback }
+        if let matrix = file.matrix { return matrix }
+        guard file.primaries == nil, file.transfer == nil, min(size.width, size.height) > 0,
+              min(size.width, size.height) <= 576, max(size.width, size.height) <= 1024 else { return fallback }
+        return AVVideoYCbCrMatrix_ITU_R_601_4
     }
 
     /// The colour tags the preview composition declares: the source's for HDR and under a Log conversion (`keepsSource`),
@@ -304,7 +314,8 @@ enum VideoFilter {
         return try await withTaskCancellationHandler {
             try await Task.detached(priority: .userInitiated) {
                 do {
-                    let warnings = try await transcode(finalPlan, output: output, grade: finalGrade, metadata: outputMetadata?(plan.metadata), inFlight: inFlight,
+                    let metadata = await CaptureLook.outputItems(outputMetadata?(finalPlan.metadata) ?? finalPlan.metadata)
+                    let warnings = try await transcode(finalPlan, output: output, grade: finalGrade, metadata: metadata, inFlight: inFlight,
                                                         flag: flag, failures: failures, progress: progress)
                     let all = finalPlan.warnings + warnings + [PersonMatte.warning(failedFrames: matte.failedFrames)].compactMap { $0 }
                     return Exported(url: output, isOriginal: false, warnings: all,

@@ -10,7 +10,9 @@ extension EditorModel {
         // Cleared below so the same thing can be picked again; that change is not a new pick.
         guard !items.isEmpty else { return }
         pickerItems = []
-        beginImport { items.map(ImportedItem.picker) }
+        let chart = chartPickerActive && items.count == 1
+        chartPickerActive = false
+        beginImport(fromChart: chart, reporting: { (items.map(ImportedItem.picker), .none) })
     }
 
     /// Files from the Files app: each is copied into the app's temporary folder (holding the security-scoped access only for
@@ -18,6 +20,14 @@ extension EditorModel {
     func importFiles(_ result: Result<[URL], Error>) {
         guard case .success(let urls) = result, !urls.isEmpty else {
             if case .failure(let error) = result { message = error.localizedDescription }
+            return
+        }
+        if let special = urls.first(where: { $0.hasDirectoryPath || $0.pathExtension.lowercased() == CreatorProject.suffix }) {
+            guard urls.count == 1 else {
+                message = "Choose one Creator project or folder separately from photos and videos."
+                return
+            }
+            queueCreator(special.hasDirectoryPath ? .folder(special) : .document(special))
             return
         }
         let book = engine.recipes
@@ -117,9 +127,11 @@ extension EditorModel {
     }
 
     /// The same, for a source that already left some items out (`Skipped`), so they are counted with the ones that fail to open.
-    func beginImport(group: LibraryGroup? = nil, reporting items: @escaping () async -> ([ImportedItem], Skipped)) {
+    func beginImport(group: LibraryGroup? = nil, restoringProject: Bool = false, fromChart: Bool = false,
+                     reporting items: @escaping () async -> ([ImportedItem], Skipped)) {
         // Opening something else deletes the copies and the movie that a running export reads.
         guard !exporting else { return }
+        creatorRetry = nil
         autosaveNow()
         // A project save still copying is stopped, as closing does: the new import deletes the copies it reads from.
         projectTask?.cancel()
@@ -143,7 +155,14 @@ extension EditorModel {
             let list = prepared.items
             guard !Task.isCancelled else { list.forEach(removeCopy); return }
             let openedBefore = opened
-            await open(items: list, group: group, skipped: skipped)
+            await open(items: list, group: group, skipped: skipped, restoringProject: restoringProject)
+            if fromChart, opened != openedBefore, !Task.isCancelled, list.count == 1, let url = video,
+               lookSlate == nil, captureLook == nil, selected == plainLook.id, message == nil {
+                let serial = openingSerial
+                let note = await OsmoSlate.unappliedNote(url, detectedLog: detectedLog != nil)
+                if !Task.isCancelled, openingSerial == serial, video == url, selected == plainLook.id,
+                   !convertsLog, !exporting, message == nil { message = note }
+            }
             if !Task.isCancelled { reportImport(count: list.count + skipped.count, album: group != nil, ok: opened != openedBefore,
                                                 seconds: ProcessInfo.processInfo.systemUptime - began) }
             let notes = [pendingRawNote, prepared.note].compactMap { $0 }
@@ -172,7 +191,7 @@ extension EditorModel {
     /// Imports can overlap (the person picks again while one is still fetching). The newest one owns the batch state; an older
     /// one that wakes up later only removes its own files and never writes the state back.
     /// `skipped`: items the source already left out; they are counted, with their reason, in the same message.
-    func open(items: [ImportedItem], group: LibraryGroup? = nil, skipped: Skipped = .none) async {
+    func open(items: [ImportedItem], group: LibraryGroup? = nil, skipped: Skipped = .none, restoringProject: Bool = false) async {
         guard !exporting else { items.forEach(removeCopy); return }
         guard !items.isEmpty else {
             if !Task.isCancelled { importProgress = nil; message = Self.nothingReadText(reason: skipped.reason) }
@@ -236,7 +255,8 @@ extension EditorModel {
                                   // Anything but an album or a day clears the album; a group of one keeps it for its single save.
                                   albumTitle: group?.resultAlbumTitle, groupTitle: batched ? group?.title : nil, kept: nil)
             apply(mine)
-            handover = Handover(arrived: { [weak self] in self?.startNewWork() })
+            handover = Handover(arrived: { [weak self] in self?.startNewWork() },
+                                readsLookSlate: !restoringProject && items.count == 1 && group == nil && skipped.count == 0)
             let outcome = await load(shown, keepsCopy: batched, reportsFailure: items.count == 1 && fetched == nil)
             let kept = batched ? fetched.map { (id: rest[0].id, url: $0) } : nil
             switch outcome {
@@ -250,6 +270,7 @@ extension EditorModel {
                 committedBatch = committed
                 // A movie arrives here; a photo already has, before its thumbnails.
                 arriveFromHandover()
+                if case .asset(let source) = rest[0], source.creatorReference { creatorSource = source }
                 if isCurrent() {
                     // A movie or a pick can take long: another import may have swapped the batch in the meantime.
                     batch = mine.batch

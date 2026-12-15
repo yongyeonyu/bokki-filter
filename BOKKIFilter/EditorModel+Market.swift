@@ -144,11 +144,55 @@ extension EditorModel {
     /// look's card comes up over it. False for a link that is not one, which is left alone.
     @discardableResult
     func openFilterLink(_ url: URL) -> Bool {
+        let creatorID = CreatorProject.linkedID(url)
+        let isDocument = url.isFileURL && url.pathExtension.lowercased() == CreatorProject.suffix
+        let isChart = url.absoluteString == "bokkifilter://chart"
+        // The Files picker owns the next selection, including any pending folder retry.
+        if importingFiles {
+            return creatorID != nil || isDocument || isChart || FilterLink.filterID(from: url) != nil
+        }
+        if let id = creatorID {
+            queueCreator(.linked(id))
+            return true
+        }
+        if isDocument {
+            queueCreator(.document(url))
+            return true
+        }
+        if isChart {
+            creatorRetry = nil
+            creatorPending = nil
+            chartPickerPending = true
+            presentChartPickerIfReady()
+            return true
+        }
         guard let id = FilterLink.filterID(from: url) else { return false }
+        creatorRetry = nil
+        creatorPending = nil
+        chartPickerPending = false
         market.linked = nil
         openMarket()
         Task { await showLinkedFilter(id) }
         return true
+    }
+
+    /// Chart only requests the existing picker. Never queue a replacement for an active edit.
+    func presentChartPickerIfReady() {
+        presentCreatorIfReady()
+        guard chartPickerPending else { return }
+        guard !showsEditor, video == nil, !isOpeningItem, !exporting, !applyingProject,
+              !market.shows, !showsOptions, !showsPaywall, !showsPoints, !showsCollage,
+              !showsPhotoPicker, !showsAlbumPicker, !importingFiles, !importingCube, !installingInput,
+              tuning == nil, savingAs == nil, message == nil, batchPrompt == nil, !namingProject else {
+            chartPickerPending = false
+            return
+        }
+        guard launchOfferDecided, !launchCover, !looks.isEmpty else { return }
+        chartPickerPending = false
+        if !showsPurchases {
+            showsPhotoPicker = true
+            chartPickerActive = true
+        }
     }
 
     /// Brings the linked filter's card. A look deleted or hidden since the link was made says so in the market's error line.

@@ -1,4 +1,4 @@
-# 액션 아이템과 검증 (2026-12-14 기준)
+# 액션 아이템과 검증 (2026-12-15 기준)
 
 > 이 저장소의 남은 일은 이 파일 하나에만 적는다: 대표 할 일·결정, 구현할 것, 실기기 검증, 시험 현황, BOKKI CAM에 넘길 것, 운영 확인. 다른 문서(next-prompt, release, architecture, community, idea)에는 할 일 목록을 두지 않고 여기로 링크한다.
 > - 끝낸 것은 지운다(기록은 git log, 빌드별 변경은 [release.md](release.md) "TestFlight 기록").
@@ -57,7 +57,15 @@
 
 ## 3. 실기기 검증
 
-**공통**: 공용 아이폰 11 Pro(00008030-001628201AD2802E)는 `mkdir /tmp/bokki-device-00008030-001628201AD2802E.lock`으로 잡고 끝나면 `rmdir`. 확인하면 날짜·기기(iOS 버전)·빌드·숫자(시간·메모리)를 적고 항목을 지운다. 실패하면 증상·재현 단계·스크린샷 경로를 항목 아래에 적고 남긴다. 판매 중 1.0.2(33)(심사 중 1.0.3(35)). 빌드에 무엇이 들었는지는 [release.md](release.md) "TestFlight 기록".
+- [ ] 2026-12-15 Creator 실기기 검증. 11 Pro의 이전 개발판은 첫 안내에서 테스트 전용 파일 선택 대기 중이다. 새 개발판에서 CAM 링크 수신 후 2분 안에 + → Files로 BOKKI Creator 또는 부모를 선택해 자동으로 이어 열기, 시간 초과 후 연결만 하기, 재실행 후 UUID 링크와 단일 파일 열기 확인. Photos 제한·거부·삭제·클라우드 전용·폴더 이동·교체, 처리본 누락과 연사, 기존 편집/저장 보호, 자동 저장 없음, 수동 프로젝트에 원본 사본 없음 확인. 출시 전에 홈페이지 담당과 로컬 폴더 북마크·Photos 참조 보관 설명을 대조한다.
+- [ ] 2026-12-15 다섯 앱 실기기 검증. 단일 QR 영상 프로젝트를 수동·자동 저장하고 재실행 후 룩 변경·강도 0·Trim·기종별 LUT 누락 차단을 확인한다. Chart로 연 미인식·기처리 영상 안내, Creator의 Photos 거부·제한 후 재열기와 클라우드 원본 안내를 확인한다.
+- [ ] 18 Pro Max 연결 후 전용 기기 잠금과 공용 빌드 잠금으로 순차 검사. 먼저 합성 SDR 709/601·HLG·10비트·세로 29.97·오디오와 고성능 5개 룩 표시 조건을 확인한다. 실촬영은 해당 기기 사용 승인 후 CAM의 단일 테스트 프로젝트에서 새 원본·처리본의 색상 태그를 읽고 HLG 기록 여부를 우선 확인한다. Filter에서 처리본 중복 적용 방지, 원본 수동 저장 및 재열기, Editor → Encoder에서 복사·렌더·혼합별 시간·색·QR·렌즈 표식을 비교한다. 실물은 기기에만 두며 접근 권한이 없으면 해당 단계만 보류한다.
+- [ ] 2026-12-15 CAM → Filter → Editor: CAM 원본과 처리본 한 장씩, 구형 파일·부분 룩·RAW 짝·강도 0과 소수값·고성능 미지원 기기 확인. 원본만 룩 복원, 처리본 중복 안내, Chart 보정 한 번, 즐겨찾기 보존, 저장 후 HEIC/JPEG/MOV 재가져오기, Editor 단일 MOV와 혼합 영상의 표시·HDR·회전·소리 확인. Pocket 3 긴 파일명, QR 영상의 Trim 안내, Natural 원본·현상본 짝과 촬영 시각 중복도 확인.
+
+- [ ] 2026-12-15 BOKKI LOOK: Pocket 3·Action 6 각각 Normal/D-Log M 첫 2초 QR, 0·8·10 강도, 잘못된 QR, 파일 누락 시 저장·공유 차단, 등록·교체·재실행, 미리보기와 저장 일치, 저장본 재가져오기 시 QR 중복 적용 방지, 기존 프로젝트·일괄·즐겨찾기 유지 확인. Chart 링크로 처음 실행·구매 화면 종료·빈 편집기에서 선택기 열림, 편집·저장 중 기존 작업 유지 확인.
+
+
+**공통**: 공용 아이폰 11 Pro(00008030-001628201AD2802E)는 `mkdir /tmp/bokki-device-00008030-001628201AD2802E.lock`으로 잡고 끝나면 `rmdir`. 확인하면 날짜·기기(iOS 버전)·빌드·숫자(시간·메모리)를 적고 항목을 지운다. 실패하면 증상·재현 단계·스크린샷 경로를 항목 아래에 적고 남긴다. 판매 중 1.0.3(35), TestFlight 1.0.4(37). 빌드에 무엇이 들었는지는 [release.md](release.md) "TestFlight 기록".
 
 ### 3.1 1.0.3(35)에서 먼저 볼 것 (App Store 1.0.3이나 TestFlight 35)
 
@@ -65,8 +73,9 @@
 - [ ] **카카오톡에서 필터 링크**(앱 전용 주소 `bokkifilter://f/<id>`, 1.0.3(35)): ① TestFlight 35를 깐 아이폰(지난번 아이폰 18 Pro Max)에서 카카오톡 채팅에 `https://bokkiyaw.com/f/<마켓에 있는 id>`를 보내고 누른다 → 홈페이지 카드가 열린다(카카오톡이 자기 안 브라우저로 엶, 예상된 동작) ② 시험 사이트 kakao-test.bokkiyaw.pages.dev의 같은 카드에서 OPEN IN APP 버튼 → 앱이 열리고 마켓 위에 그 룩 카드가 뜬다(앱이 꺼져 있을 때·켜져 있을 때) ③ 메모 앱에서 같은 https 링크 → 앱이 바로 열린다(Associated Domains). 지난 기록(2026-12-04, 아이폰 18 Pro Max, 맥에서 설치한 커밋 전 1.0.3(34)): 메모 앱 → 앱 열림, 카카오톡 → 홈페이지 카드, `kakaotalk://web/openExternal` 버튼 → 앱 못 엶(실제로 눌렀는지 미확인), `bokkifilter://` 버튼 → 앱 열림. 통과하면 1의 카카오 결정으로.
 - [ ] **Share Link·필터 링크**(1.0.3(34)부터): 마켓 카드 … 메뉴 → "Share Link" → 공유 시트에 `https://bokkiyaw.com/f/<id>`. 메시지로 보낸 링크를 앱이 깔린 다른 폰에서 누르면 그 룩 카드가 열리는지, 지운 룩의 링크는 "This look is no longer on the Filter Market."인지, 앱 없는 기기·PC 브라우저에서는 전후 사진 카드인지.
 
-### 3.2 다음 빌드 후보 (main, TestFlight 전 — 디버그 빌드 설치로 본다)
+### 3.2 TestFlight 1.0.4(37)에서 볼 것 (또는 디버그 빌드)
 
+- [ ] **Adjust Auto 보정 UX·안전성**(2026-12-14, 미커밋): `Adjust` 탭 `Auto` 실행 중 로딩 표시(`ProgressView`)가 보이고, 적용 직후 가장 크게 바뀐 슬라이더로 포커스·스크롤이 이동하는지. 측정 중 다른 사진으로 넘기면 이전 사진의 Auto 값이 덮어씌워지지 않는지.
 - [ ] **한국 감성 10종·Korea 칩·장면 태그(A안)**(2026-12-14): 아이폰 11 Pro, 디버그 빌드. ① 칩 줄에서 `Favorites` 바로 뒤 `Korea` 칩을 누르면 한국 도시 룩 13종(영상에선 Sokcho 제외 12종)이 보이고, 기존 느낌별 그룹(Clean·Warm·Cinematic·Cool)에도 그대로 있는지 ② 무료 7종(`Jeonju·Gangneung·Geoje·Suncheon·Mokpo·Chuncheon·Pohang`)은 PRO 배지 없이 워터마크 저장, PRO 3종(`Gyeongju·Yeosu·Gunsan`)은 PRO 표시 ③ 각 룩 선택 시 사진 정보 줄 아래에 장면 태그 1줄(`City · Street · Everyday` 등), Dynamic Type 최대·좁은 화면에서 2개 축약·말줄임, Original·가져온 `.cube`에는 줄 없음 ④ Filter Market 카드에도 베이스 룩 장면 태그 1줄 표시 ⑤ 각 룩 미리보기=저장(사진 12MP, 4K 30초 영상), 12MP 저장 시간·아이폰 11 Pro 메모리 증가 기록.
 - [ ] **프로스티드 포스터 1단계**(2026-12-10, Backdrop 안내 2026-12-14): 아이폰 11 Pro, 디버그 빌드. 단계와 기대:
   1. 인물 사진 → Decorate → Frame → "Frosted" → 위 절반은 사진 그대로, 아래 절반은 파란 프로스트 포스터, 피사체는 우윳빛 유리, "BLOOM"이 피사체 뒤로 지나간다. 다른 프레임 타일은 꺼진다.
@@ -159,8 +168,27 @@
 
 ### 4.1 최근 숫자
 
+Creator의 실제 PhotoKit 경로는 전용 BOKKI-Filter-Test에 Photos 읽기·쓰기 권한을 준 다음 `TEST_RUNNER_BOKKI_CREATOR_PHOTOS=1 lockf /tmp/bokki-build.lock Scripts/dev.sh unit -jobs 1 -parallel-testing-enabled NO -only-testing:BOKKIFilterTests`로 검사한다. 이 옵션은 실행마다 합성 JPEG와 MOV 한 쌍을 전용 시뮬레이터에 남긴다. 새로 생성된 두 항목만 식별자로 조회한다.
+
 | 묶음 | 날짜·커밋 | 결과 | 비고 |
 |---|---|---|---|
+| 1.0.4(38) 전체 회귀 | 2026-12-15 BOKKI-Filter-Test | 단위 1,278 통과·0 실패·5 건너뜀, UI 재검사 반영 56 통과·0 실패·10 건너뜀 | 합성 PhotoKit 포함. UI 초기화 시간 초과 후 전체 재실행에서 55 통과·1 실패·10 건너뜀. 저장 메뉴 한 건은 동일 빌드 단독 재실행 통과. 서버 변경 없어 미실행. |
+| R1 1.0.4(37) 격리 호스트 | 2026-12-15 11 Pro | 단위 73 통과·0 실패·0 건너뜀 | 합성 Creator 한 쌍의 권한 거부 → 제한 허용 → 처리본 선택 → Rome 강도 3.5 → 가로·세로 EditorView 크기 계산 → 모의 Photos 저장 파일 디코딩 → 프로젝트 참조 재열기. 원본 문서 유지. QR Trim·저장 취소·재시도 포함. 27건과 겹치는 항목이 있어 합산하지 않는다. 원래 앱의 비식별 마지막 상태 folderRequired 유지 |
+| R1 11 Pro UI | 2026-12-15 11 Pro | 5건 실행 전 중단 | 격리 앱의 UI 자동화 활성화 시간 초과가 두 번 발생. 실제 터치·작은 화면 버튼 접근·첫 Files 직접 선택은 후속 실기기 검증. 원래 앱을 교체하거나 기기 설정을 변경하지 않았다. 별도 Filter Test 11 및 검사 실행기는 삭제하지 않았다 |
+| R1 영상 | 2026-12-15 BOKKI-Filter-Test | 17 통과·0 실패·0 건너뜀 | 미리보기 행렬 보완 후 VideoPreviewTests와 VideoReviewFixTests 재검사 |
+| MAX11 1.0.4(37) 격리 호스트 | 2026-12-15 11 Pro | 수정 후 단위 27 통과·0 실패·0 건너뜀 | 기존 설치본을 유지한 Filter Test 11에서 합성 파일·모의 보관함 사용. 첫 실행 137건 통과 후 발견한 색차 1건과 실행 중단 2건 포함 재검사. 4개 위치 최대 RGB 거리(허용 12 미만)는 무태그 SDR 20.703 → 3.212, 601 3.212, HLG 0.551, 광색역 SDR 2.974. 10비트·고잡음·29.97 시각과 회전·소리·Creator·QR도 통과. 실제 HDR 촬영과 구분 |
+| R1 Creator·Chart | 2026-12-15 BOKKI-Filter-Test | 단위 67 통과·0 실패·0 건너뜀, UI 3 통과·0 실패·0 건너뜀 | 선택 권한·제한·기기 정책 및 재열기, QR 처리·충돌·미인식, 합성 PhotoKit. 권한·미인식·폴더 선택·Trim 안내 캡처 4장 확인. SDR 미리보기 행렬 보완 전 단위 결과 |
+| ALIGN1215 Files 선택 보호 | 2026-12-15 BOKKI-Filter-Test | 단위 38 통과·0 실패·0 건너뜀 | 선택기 표시 상태에서 다른 CAM 링크, 프로젝트 문서, Chart, 마켓 링크가 기존 요청을 가로채지 않는지 모델에서 검사했다. 합성 JPEG·MOV PhotoKit 재열기 포함. 앞선 38건과 중복. 실제 선택기에서 앱 전환은 실기기 확인 대기 |
+| Creator 첫 연결 재시도 | 2026-12-15 BOKKI-Filter-Test | 단위 38 통과·0 실패·0 건너뜀, UI 1 통과·0 실패·0 건너뜀 | 실제 PhotoKit 합성 JPEG를 폴더 선택 직후 열고 29.97 MOV를 저장한 연결로 열었다. 단일 파일 경로도 검증. 다른 UUID, 시간 초과, Chart 전환 확인. creator-files-hint 화면 확인. 11 Pro의 첫 링크 검사 이후 변경 |
+| CAM 1.0.3(161) → Filter 1.0.4(37) 개발판 | 2026-12-15 iPhone 11 Pro | 실기기 링크 수신 확인 | 새 HEIC 원본·처리본 한 쌍을 가리키는 격리 Creator 프로젝트. 첫 전환은 발신 성공만 확인. Filter를 `-BokkiAccess trial -BokkiBenchCreator`로 다시 실행한 뒤 같은 프로젝트 재전환에서 `Documents/creator-probe.txt`가 ready → folderRequired로 바뀜. 폴더 권한 요청 안내 단계까지 확인. 상태 파일에는 고정 문자열 하나만 기록 |
+| Filter Debug 1.0.4(37) 로컬 | 2026-12-15 iPhone 11 Pro | 28 통과·0 실패·0 건너뜀 | CreatorProjectTests·FilterLinkTests·WiringTests. 비식별 상태값 검사 포함. 앱 실행 시 ready 확인 |
+| Filter 전체 UI | 2026-12-15 BOKKI-Filter-Test | 55 통과·0 실패·10 건너뜀 | Creator 최초 폴더 안내, QR Trim 안내 포함. 별도 화면 촬영과 iPad 전용 검사 제외 |
+| Filter 전체 단위 147스위트 | 2026-12-15 BOKKI-Filter-Test | 1,274 통과·0 실패·5 건너뜀 | Apple Log 미리보기 시 일괄 수동 변환 누락을 수정하고 전체 재실행. 합성 JPEG·29.97 MOV 각각 PhotoKit 등록 → Creator 파일 열기 → Rome 8 → 3.5 수동 프로젝트 저장 → 재열기 확인. 참조만 저장, CAM 문서 유지. 실촬영·실제 앱 전환은 별도 |
+| CREATOR1215 Filter Debug 1.0.4(37) 로컬 | 2026-12-15 iPhone 11 Pro | 단위 24 + 52 통과·0 실패·0 건너뜀 | 첫 실행에서 메서드 이름만으로 선택되지 않은 두 건은 두 번째 실행에서 ProjectsTests와 VideoReviewFixTests 전체를 선택해 로그로 확인했다. 모의 보관함·임시 폴더·합성 영상, 29.97 프레임별 시각·방향·오디오·렌즈 보정, QR 저장 후 재열기, 10비트 및 HDR 태그 확인. 실촬영 Photos 연결은 별도 |
+| CREATOR1215 Filter 로컬 | 2026-12-15 BOKKI-Filter-Test | 단위 134 통과·0 실패·0 건너뜀, UI 1 통과·0 실패·0 건너뜀 | 폴더·직접 열기·권한 거부·누락·모호한 짝·기존 편집 보호, 기존 앨범·프로젝트·영상 회귀. creator-files-hint 캡처 확인. 앞선 FIVE1215와 중복된 검사는 합산하지 않는다 |
+| 앱 간 합성 연동 | 2026-12-15 macOS | 4개 대조 통과 | CAM CreatorLibrary로 작성한 동일 v1 JSON을 Filter·Encoder 판독 코드와 Editor 코어에서 읽어 처리본·촬영 순서 및 사진 1초 배치와 재열기 확인. Filter의 실제 합성 출력 두 개를 Editor → Encoder로 복사해 30·8프레임 전체 시각, 독립 표식 및 마지막 복사 바이트 일치 확인. 실제 앱 전환은 미검증 |
+| FIVE1215 단위 20스위트와 Trim UI (BOKKI-Filter-Test) | 2026-12-15 개발판 | 단위 180 통과·0 실패·0 건너뜀, UI 1 통과·0 실패·0 건너뜀 | QR 프로젝트, 강도·Trim, 파일명 교차 거부, 잘못된 LUT 교체 방지, Chart 링크, HDR 태그, 사진, 혼합·영상 회귀. 합성 30000/1001 MOV의 복사본 SHA-256 동일·CAM 검사기 30패킷 일치. 렌더는 30프레임 시각·방향·오디오 동일, 렌즈 적용과 원본 표시 제거 확인. 원본에 색 태그가 없어 이 쌍의 색 태그는 미검증 |
+| CAM·Chart 연동 단위 8스위트와 Trim UI (BOKKI-Filter-Test) | 2026-12-15 미커밋 | 단위 71 통과·0 실패·0 건너뜀, UI 1 통과·0 실패·0 건너뜀 | CAM 제공 5·6필드를 넣은 합성 JPEG·HEIC, MOV 재열기, Natural 짝 충돌, QR을 넣은 MOV와 합성 LUT 검증. UI는 데모 영상으로 qr-trim-hint 캡처에서 Rome 8과 두 줄 안내 확인. 실촬영 왕복은 3절 참조 |
 | 단위 전체(Swift Testing, 시뮬레이터 BOKKI-Filter-Test) | 2026-12-14(한국 10종·Korea 칩·장면 태그·Backdrop 반영, 미커밋) | 1259개 중 1254 통과·0 실패·5 건너뜀 | 최초 실행 시 `StoreKitTests.startingTheTrialThenRunningOut()` 1건 부하 SIGTERM → `StoreKitTests` 단독 재실행 13/13 통과 |
 | UI 전체(XCTest, 시뮬레이터 BOKKI-Filter-Test) | 2026-12-14(같은 변경, 미커밋) | 63개 중 53 통과·0 실패·10 건너뜀 | 건너뜀 10개는 스토어 캡처·레이아웃 투어·iPad 전용. 최초 실행 시 `MarketUITests.testTheMarketOpensFromTheGroupsAndSaysWhenItIsNotThereYet` 1건 부하 타임아웃 → 단독 재실행 통과. `korea-chip-scene-tags` 스크린샷 육안 확인 완료 |
 | 한국 10종·Korea 칩·장면 태그·Backdrop·PostHog 단위 7스위트 | 2026-12-14(미커밋) | 60 통과·0 실패·0 건너뜀 | `ProLooksTests`·`KoreanPackAndGroupTests`·`LoadLooksTests`·`BaseLooksFileTests`·`RecipeRangesTests`·`CutoutStyleTests`·`FilterAnalyticsTests` |
@@ -202,8 +230,7 @@
 - [ ] **사진 백업 cron**: 15분 cron `syncPhotoBackup`이 원본 버킷의 `backup-sync/` 표시를 비우는지 가끔 본다(`npx wrangler r2 object list bokki-market-photos --prefix backup-sync/` 같은 조회, 표시가 계속 쌓이면 오류 줄 확인).
 - [ ] **접속 제한**: Cloudflare Rate limiting(IP당 10초 120회, 2026-12-03 설정)이 실제로 429를 내는지는 확인하지 않았다. (확인 필요: 한 번 짧게 시험할지, 대시보드 이벤트로만 볼지.)
 - [ ] **인기순 cron**: 15분 `rescore`가 지난 하루 한도 행을 지우고 점수를 낮추는지(2026-12-04 첫 실행에서 10→0 확인). 순위가 이상하면 `score != likes + uses` 룩 수를 본다.
-- [ ] **한국 10종 서버 `pro` 반영**: 2.3 뒤 대표 요청 시 배포(배포 없이 앱만 나가면 포인트 열기 판정이 옛 것).
-- [ ] **PostHog 사용량**(2.2 뒤): 무료 범위 안에서만 쓴다. `screen_view`가 월 20만 건을 넘으면 50%로 낮춘다([release.md](release.md) "분석").
+- [ ] **PostHog 사용량**(1.0.4(37)부터 활성): 무료 범위 안에서만 쓴다. `screen_view`가 월 20만 건을 넘으면 50%로 낮춘다([release.md](release.md) "분석").
 
 ## 7. 참고: 의도된 제한과 다시 시도하지 말 것
 

@@ -786,7 +786,7 @@ actor FilterEngine {
                         reference: ActiveColorReference?, framing: PictureGeometry? = nil, uprightSize: CGSize = .zero) throws -> Data {
         let size = image.extent.size
         let properties = Self.outputProperties(from: info.properties, width: Int(size.width), height: Int(size.height))
-        let metadata = Self.outputMetadata(info.metadata, width: Int(size.width), height: Int(size.height))
+        let metadata = Self.outputMetadata(info.metadata, width: Int(size.width), height: Int(size.height), properties: properties)
         let carried = Self.carriedMetadata(metadata, preCorrected: preCorrected, lookBaked: lookBaked, reference: reference)
         // A framed picture takes its gain map framed the same way (left out if it cannot be read).
         let auxiliary = info.gainMap.flatMap { Self.upright($0, orientation: info.orientation) }
@@ -821,7 +821,7 @@ actor FilterEngine {
                            reference: ActiveColorReference?) throws -> Data {
         let size = image.extent.size
         let properties = Self.outputProperties(from: info.properties, width: Int(size.width), height: Int(size.height))
-        let metadata = Self.carriedMetadata(Self.outputMetadata(info.metadata, width: Int(size.width), height: Int(size.height)),
+        let metadata = Self.carriedMetadata(Self.outputMetadata(info.metadata, width: Int(size.width), height: Int(size.height), properties: properties),
                                             preCorrected: preCorrected, lookBaked: lookBaked, reference: reference)
         let name = info.isWideGamut || info.isHDR ? CGColorSpace.displayP3 : CGColorSpace.sRGB
         let data = NSMutableData()
@@ -854,6 +854,9 @@ actor FilterEngine {
             result[kCGImagePropertyTIFFDictionary] = tiff
         }
         if var exif = result[kCGImagePropertyExifDictionary] as? [String: Any] {
+            if let comment = exif[kCGImagePropertyExifUserComment as String] as? String {
+                exif[kCGImagePropertyExifUserComment as String] = CaptureLook.outputComment(comment)
+            }
             exif[kCGImagePropertyExifPixelXDimension as String] = width
             exif[kCGImagePropertyExifPixelYDimension as String] = height
             exif.removeValue(forKey: kCGImagePropertyExifColorSpace as String)
@@ -863,8 +866,18 @@ actor FilterEngine {
     }
 
     /// The source's XMP with orientation and pixel size brought in line with the rewritten picture.
-    static func outputMetadata(_ source: CGImageMetadata?, width: Int, height: Int) -> CGImageMetadata? {
+    static func outputMetadata(_ source: CGImageMetadata?, width: Int, height: Int,
+                               properties: [CFString: Any] = [:]) -> CGImageMetadata? {
         guard let source, let mutable = CGImageMetadataCreateMutableCopy(source) else { return source }
+        // ImageIO can prefer the source metadata tag over a changed EXIF properties dictionary.
+        // The two representations must agree or re-importing a rendered copy applies the look again.
+        if let exif = properties[kCGImagePropertyExifDictionary] as? [String: Any],
+           let comment = exif[kCGImagePropertyExifUserComment as String] as? String,
+           comment.hasPrefix("BOKKI CAM;") || comment.hasPrefix("bokki-recipe:") {
+            CGImageMetadataRemoveTagWithPath(mutable, nil, "exif:UserComment" as CFString)
+            CGImageMetadataSetValueMatchingImageProperty(mutable, kCGImagePropertyExifDictionary,
+                                                        kCGImagePropertyExifUserComment, comment as CFString)
+        }
         func update(_ path: String, _ value: String) {
             if CGImageMetadataCopyTagWithPath(mutable, nil, path as CFString) != nil {
                 CGImageMetadataSetValueWithPath(mutable, nil, path as CFString, value as CFString)

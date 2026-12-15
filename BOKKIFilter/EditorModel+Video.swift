@@ -8,6 +8,7 @@ extension EditorModel {
     func open(video url: URL, reportsFailure: Bool = true, waitsForRow: Bool = true) async -> OpenOutcome {
         openingSerial += 1
         let token = openingSerial
+        let readsSlate = handover?.readsLookSlate == true
         leaveForHandover()
         closeVideo()
         video = url
@@ -34,6 +35,8 @@ extension EditorModel {
         let start = await VideoFilter.firstFrameTime(AVURLAsset(url: url))
         guard isCurrent(true) else { return supersededOutcome() }
         firstFrame = start
+        // Decode during startup. Swipes, projects and batches keep their existing choices.
+        async let sourceLook = readVideoLook(url, start: start, enabled: readsSlate)
         await player.seek(to: start, toleranceBefore: .zero, toleranceAfter: .zero)
         guard isCurrent(true) else { return supersededOutcome() }
         self.player = player
@@ -96,6 +99,40 @@ extension EditorModel {
         #if DEBUG
         FilterBench.importMark("engine_load")
         #endif
+        let (cameraLook, card) = await sourceLook
+        guard isCurrent(false) else { return supersededOutcome() }
+        if let cameraLook, isCurrent(true), selected == plainLook.id, !convertsLog {
+            acceptCapture(cameraLook)
+            if selected != plainLook.id { await apply(lookID: selected) }
+        } else if let card, kind == nil, isCurrent(true), selected == plainLook.id {
+            let input = card.isLog ? await Task.detached(priority: .userInitiated) {
+                UserLooks.input(for: card.camera)
+            }.value : nil
+            guard isCurrent(true) else { return supersededOutcome() }
+            if selected == plainLook.id, !convertsLog {
+                // Reset the previous edit before setting strength. Do not update a saved favourite.
+                arriveFromHandover()
+                strengthBeforeCapture = strength
+                lookSlate = card
+                if card.isLog {
+                    slateInput = input
+                    convertsLog = input != nil
+                    if input == nil { message = missingInputText(card.camera) }
+                }
+                if let city = looks.first(where: { $0.id == card.city && !$0.isPhotoOnly && $0.cube != nil }) {
+                    // Import is available in All and Yours, not in a city group.
+                    group = card.isLog && input == nil ? nil : city.group
+                    usesFaces = true
+                    strength = Double(card.strength)
+                    selected = city.id
+                } else {
+                    let note = "This BOKKI Look is unavailable for video. Choose another look."
+                    message = card.isLog && input == nil ? note + " " + missingInputText(card.camera) : note
+                }
+                await apply(lookID: selected)
+            }
+        }
+        guard isCurrent(false) else { return supersededOutcome() }
         videoStoredStill = stored
         var shown = loaded
         shown.isPoster = true
@@ -104,6 +141,18 @@ extension EditorModel {
         FilterBench.importMark("thumbnails")
         #endif
         return video == url ? .opened : .superseded
+    }
+
+    private nonisolated func readVideoLook(_ url: URL, start: CMTime, enabled: Bool) async -> (CaptureLook?, OsmoSlate?) {
+        guard enabled else { return (nil, nil) }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-BokkiDemoSlate"), url.lastPathComponent == "demo-slate.mp4" {
+            return (nil, OsmoSlate("BOKKI:1:P3:N:8:shotguide-golden_years_film"))
+        }
+        #endif
+        if let capture = await CaptureLook.movie(url) { return (capture, nil) }
+        guard !Task.isCancelled else { return (nil, nil) }
+        return (nil, await OsmoSlate.read(url, start: start))
     }
 
     /// The line under the picture for a movie: its container (the file's extension, MOV when it has none) and stored size.
@@ -127,6 +176,18 @@ extension EditorModel {
 
     func closeVideo() {
         videoSession.close()
+        if lookSlate != nil { convertsLog = false }
+        if let previous = strengthBeforeCapture {
+            let restoring = restoringEdit
+            restoringEdit = true
+            strength = previous
+            restoringEdit = restoring
+        }
+        strengthBeforeCapture = nil
+        captureLook = nil
+        camDevelopedRaw = false
+        lookSlate = nil
+        slateInput = nil
         detectedLog = nil
         videoStoredStill = nil
     }
@@ -175,7 +236,31 @@ extension EditorModel {
     }
 
     /// The conversion switched on by hand with the LOG button (D-Log).
-    var manualLogConversion: DLogConversion? { convertsLog ? DLogConversion.action6 : nil }
+    var manualLogConversion: DLogConversion? {
+        // This is also the batch fallback. Each file resolves its own Apple Log tag.
+        guard convertsLog else { return nil }
+        return lookSlate == nil ? DLogConversion.action6 : slateInput
+    }
+
+    var slateStatus: String? {
+        guard let card = lookSlate else { return nil }
+        let prefix = "QR · \(card.camera.name) · "
+        let mode: String
+        if !card.isLog { mode = "Normal" }
+        else if slateInput == nil { mode = "D-Log M · LUT missing" }
+        else { mode = convertsLog ? "D-Log M → Rec.709" : "D-Log M · LUT off" }
+        return prefix + mode
+    }
+
+    var slateTrimHint: String? {
+        guard lookSlate != nil else { return nil }
+        let trimmed = (movieTrim?.start ?? 0) > movieDesk.sourceStart.seconds + MovieTrim.edgeSlack
+        return trimmed ? "Check the first frame." : "Use Trim to remove the QR."
+    }
+
+    func missingInputText(_ camera: OsmoSlate.Camera) -> String {
+        "To save, select All and tap Import at the end of the looks row. Choose \(camera.downloadName) or name your \(camera.name) D-Log M to Rec.709 LUT \(camera.file)."
+    }
 
     /// What the open movie is converted with: Apple Log when its file says so (then the button is on and the manual
     /// conversion is not added on top), else the manual one.

@@ -1,6 +1,7 @@
 @preconcurrency import AVFoundation
 import CameraLUTRender
 import CoreMedia
+import CoreImage
 import VideoToolbox
 
 /// Small movies written inside a test, so the export is tested on real files without any fixture.
@@ -10,6 +11,7 @@ enum TestClip {
         var height = 360
         var seconds = 2.0
         var fps: Int32 = 30
+        var ntsc = false
         var codec = AVVideoCodecType.h264
         var tenBit = false
         var bitRate = 2_000_000
@@ -31,15 +33,18 @@ enum TestClip {
         var appleLog = false
         /// BT.2020 colour with the plain BT.709 transfer and no HDR metadata: how a log camera tags its footage.
         var wideSDR = false
+        var matrix601 = false
         /// The picture begins this many seconds after 0:00 (an empty edit before it), as some cameras and editors write it.
         var start = 0.0
         /// The first video track is marked as not enabled (with `secondVideo`, the second is then the picture).
         var firstVideoDisabled = false
+        var captureJSON: String?
+        var slateQR: String?
     }
 
     static let customItems: [(String, String)] = [
         ("mdta/com.bokki.colorreference", "reference-chart-v1"),
-        ("mdta/com.taption.shotguide.capture", "capture-0042"),
+        ("mdta/com.taption.shotguide.capture", #"{"captureID":"capture-0042"}"#),
     ]
 
     static func make(_ spec: Spec = Spec()) async throws -> URL {
@@ -50,7 +55,8 @@ enum TestClip {
                 let item = AVMutableMetadataItem()
                 item.identifier = AVMetadataIdentifier(rawValue: identifier)
                 item.dataType = kCMMetadataBaseDataType_UTF8 as String
-                item.value = value as NSString
+                let capture = identifier == "mdta/com.taption.shotguide.capture" ? spec.captureJSON : nil
+                item.value = (capture ?? value) as NSString
                 return item
             }
             if let reference = spec.reference, let real = try? reference.quickTimeMetadataItem() {
@@ -81,6 +87,13 @@ enum TestClip {
                 AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020,
             ]
         }
+        if spec.matrix601 {
+            settings[AVVideoColorPropertiesKey] = [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_601_4
+            ]
+        }
         if spec.wideSDR {
             settings[AVVideoColorPropertiesKey] = [
                 AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_2020,
@@ -90,6 +103,7 @@ enum TestClip {
         }
         let videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         videoIn.transform = spec.transform
+        if spec.ntsc { videoIn.mediaTimeScale = spec.fps * 1000 }
         videoIn.expectsMediaDataInRealTime = false
         videoIn.marksOutputTrackAsEnabled = !spec.firstVideoDisabled
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: videoIn, sourcePixelBufferAttributes: [
@@ -142,19 +156,37 @@ enum TestClip {
                 }
             }
         }
+        // Encode a real QR at integer scale with a white quiet zone, then run through the MOV encoder.
+        let qr: CIImage? = spec.slateQR.flatMap { payload in
+            guard let image = CIFilter(name: "CIQRCodeGenerator", parameters: [
+                "inputMessage": Data(payload.utf8), "inputCorrectionLevel": "M"
+            ])?.outputImage else { return nil }
+            let scale = floor(CGFloat(min(spec.width, spec.height)) / (image.extent.width + 8))
+            let scaled = image.samplingNearest().transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            let x = floor((CGFloat(spec.width) - scaled.extent.width) / 2)
+            let y = floor((CGFloat(spec.height) - scaled.extent.height) / 2)
+            return scaled.transformed(by: CGAffineTransform(translationX: x, y: y))
+                .composited(over: CIImage(color: .white))
+                .cropped(to: CGRect(x: 0, y: 0, width: spec.width, height: spec.height))
+        }
+        let qrContext = qr.map { _ in CIContext(options: [.useSoftwareRenderer: true]) }
         nonisolated(unsafe) var index = 0
         feed(videoIn, label: "video") {
             guard index < frames, let pool = adaptor.pixelBufferPool else { return nil }
             var made: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
             guard let buffer = made else { return nil }
-            if spec.hdr { paintTenBit(buffer, frame: index) } else { paint(buffer, frame: index, flat: spec.flat, noise: spec.noise) }
+            if let qr, let qrContext { qrContext.render(qr, to: buffer) }
+            else if spec.hdr { paintTenBit(buffer, frame: index) }
+            else { paint(buffer, frame: index, flat: spec.flat, noise: spec.noise) }
             if spec.appleLog {
                 CVBufferSetAttachment(buffer, kCVImageBufferLogTransferFunctionKey, kCVImageBufferLogTransferFunction_AppleLog, .shouldPropagate)
             }
-            let time = CMTime(value: Int64(index) + Int64((spec.start * Double(spec.fps)).rounded()), timescale: spec.fps)
+            let step: Int64 = spec.ntsc ? 1001 : 1
+            let scale = spec.ntsc ? spec.fps * 1000 : spec.fps
+            let time = CMTime(value: Int64(index) * step + Int64((spec.start * Double(scale)).rounded()), timescale: scale)
             index += 1
-            return sampleBuffer(buffer, time: time, fps: spec.fps)
+            return sampleBuffer(buffer, time: time, fps: scale, step: step)
         }
         if let secondIn {
             nonisolated(unsafe) var second = 0
@@ -236,11 +268,11 @@ enum TestClip {
         }
     }
 
-    private static func sampleBuffer(_ buffer: CVPixelBuffer, time: CMTime, fps: Int32) -> CMSampleBuffer? {
+    private static func sampleBuffer(_ buffer: CVPixelBuffer, time: CMTime, fps: Int32, step: Int64 = 1) -> CMSampleBuffer? {
         var format: CMVideoFormatDescription?
         CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: buffer, formatDescriptionOut: &format)
         guard let format else { return nil }
-        var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: fps), presentationTimeStamp: time, decodeTimeStamp: .invalid)
+        var timing = CMSampleTimingInfo(duration: CMTime(value: step, timescale: fps), presentationTimeStamp: time, decodeTimeStamp: .invalid)
         var sample: CMSampleBuffer?
         CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: buffer, formatDescription: format,
                                                  sampleTiming: &timing, sampleBufferOut: &sample)
@@ -278,6 +310,8 @@ struct ClipFacts {
     var bitDepth = 8
     var frames = 0
     var times: [CMTime] = []
+    // AVAssetReader can also return zero-sample boundary buffers at the movie clock.
+    var frameTimes: [CMTime] = []
     var dataRate = 0.0
     var audioBytes = Data()
     var audioTracks = 0
@@ -320,6 +354,7 @@ struct ClipFacts {
             facts.frames += CMSampleBufferGetNumSamples(sample)
             let time = CMSampleBufferGetPresentationTimeStamp(sample)
             if time.isValid { facts.times.append(time) }
+            if time.isValid && CMSampleBufferGetNumSamples(sample) > 0 { facts.frameTimes.append(time) }
         }
         facts.times.sort()
         while let sample = audioOut?.copyNextSampleBuffer() {
