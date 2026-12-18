@@ -176,7 +176,17 @@ enum ToneMatch {
         peaks.sort()
         let highlight = Double(peaks[min(peaks.count - 1, Int(Double(peaks.count - 1) * highlightPercentile))])
         let confidence = min(max((maxNeutralChroma - meanChroma) / (maxNeutralChroma - fullConfidenceChroma), 0), 1)
-        return Stats(logLuminance: logMean, neutral: sum / sumY, reliable: true, highlight: highlight, neutralConfidence: confidence)
+        // A warm window and a cool shadow can average to an apparently perfect grey.
+        // Measure colour disagreement independently of brightness in the same sample.
+        let centre = sum / sumY
+        let variance = grey.reduce(0.0) { total, sample in
+            let delta = sample.rgb / sample.y - centre
+            return total + simd_dot(delta, delta)
+        } / Double(grey.count)
+        let spread = sqrt(variance)
+        let agreement = min(1, max(0, (fullConfidenceChroma - spread) / 0.15))
+        return Stats(logLuminance: logMean, neutral: centre, reliable: true, highlight: highlight,
+                     neutralConfidence: confidence * agreement)
     }
 
     /// The middle value; the mean of the two middle ones for an even count.
@@ -239,6 +249,16 @@ enum ToneMatch {
             let ceiling = -log2(item.highlight * max(1, balance.max()))
             ev = min(ev, max(0, ceiling))
         }
-        return Adjustment(gains: balance * exp2(ev * s))
+        let exposure = exp2(ev * s)
+        // Even at zero EV a white-balance shift alone can clip a channel. Reduce
+        // the cast correction along its original direction, leaving exposure alone.
+        if item.highlight.isFinite, item.highlight > 0, balance.max() > 1 {
+            let room = max(1, 1 / item.highlight) / exposure - 1
+            if room < balance.max() - 1 {
+                let one = SIMD3<Double>(repeating: 1)
+                balance = one + (balance - one) * max(0, room / (balance.max() - 1))
+            }
+        }
+        return Adjustment(gains: balance * exposure)
     }
 }

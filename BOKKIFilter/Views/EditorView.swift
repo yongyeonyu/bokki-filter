@@ -100,7 +100,8 @@ struct EditorView: View {
         VStack(spacing: 0) {
             LookSign(model: model).padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 2)
             if !model.hidesGraphs {
-                ScopesPanel(model: model).padding(.horizontal, 20).padding(.vertical, 8)
+                ScopesPanel(model: model, compact: metrics.mode == .landscape)
+                    .padding(.horizontal, 20).padding(.vertical, metrics.mode == .landscape ? 2 : 8)
             }
             StrengthControl(model: model).padding(.horizontal, 20)
             RawControl(model: model).padding(.horizontal, 20)

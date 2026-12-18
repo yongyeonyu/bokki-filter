@@ -305,6 +305,76 @@ struct CameraCaptureLookTests {
         #expect(missing.contains("white border") && log.contains("Apple Log"))
     }
 
+    @Test func adaptiveQRIsExplicitAndNormalOnly() throws {
+        #expect(OsmoSlate.adaptiveCities.count == 5)
+        for id in OsmoSlate.adaptiveCities {
+            for camera in ["P3", "A6"] {
+                for level in 1...10 {
+                    let payload = "BOKKI:2:\(camera):N:\(level):\(id)"
+                    let card = try #require(OsmoSlate(payload))
+                    #expect(card.adaptive && card.payload == payload)
+                    #expect(OsmoSlate("BOKKI:2:\(camera):M:\(level):\(id)") == nil)
+                }
+                #expect(OsmoSlate("BOKKI:2:\(camera):N:0:\(id)") == nil)
+                #expect(OsmoSlate("BOKKI:1:\(camera):N:0:\(id)")?.adaptive == false)
+            }
+        }
+        for value in ["2:P3:N:8:shotguide-kyoto_film", "2:P3:N:8:shotguide-lisbon_polaroid",
+                      "3:P3:N:8:shotguide-otaru_snow", "2:A6:N:08:shotguide-otaru_snow"] {
+            #expect(OsmoSlate("BOKKI:" + value) == nil)
+        }
+    }
+
+    @MainActor @Test func adaptiveMovieReopensWithItsEditAndDoesNotRescan() async throws {
+        var spec = TestClip.Spec()
+        spec.metadata = false
+        spec.slateQR = "BOKKI:2:P3:N:8:shotguide-golden_years_film"
+        spec.seconds = 1
+        spec.fps = 10
+        spec.audio = false
+        let input = try await TestClip.make(spec)
+        defer { ExportFiles.discard(input) }
+        let model = EditorModel()
+        model.looks = FilterEngine.loadLooks().filter { $0.id == "shotguide-golden_years_film" }
+        model.handover = Handover(readsLookSlate: true)
+        _ = await model.open(video: input)
+        defer { model.closeVideo() }
+        #expect(model.lookSlate?.payload == spec.slateQR)
+        #expect(!model.usesFaces)
+        #expect(model.intensity == 0.8 && model.slateStatus?.contains("Adaptive") == true)
+        let look = try #require(model.selectedLook)
+        #expect(look.adaptsScene(intensity: 0.8, isHDR: false))
+        model.strength = 6
+        model.usesFaces = true
+        let state = model.currentProjectState()
+        var project = ProjectFile(name: "QR", savedAt: Date(), items: [.init(kind: .file, file: "item-0.mov", isMovie: true)],
+            position: 0, lookID: state.lookID, strength: state.strength, usesFaces: state.usesFaces, light: .off,
+            movie: state.movie, adaptiveSeoul: state.adaptiveSeoul, sceneVersion: state.sceneVersion)
+        let data = try JSONEncoder().encode(project)
+        let checked = try #require(Projects.sanitized(try JSONDecoder().decode(ProjectFile.self, from: data)))
+        model.configureScenes(.legacy)
+        model.lookSlate = nil
+        model.strength = 1
+        model.usesFaces = false
+        await model.applyProjectState(checked)
+        #expect(model.usesFaces)
+        #expect(model.strength == 6 && model.lookSlate?.payload == spec.slateQR)
+        let restored = try #require(model.selectedLook)
+        #expect(restored.adaptsScene(intensity: model.intensity, isHDR: false))
+        project.movie?.convertsLog = true
+        #expect(Projects.sanitized(project) == nil)
+        var options = BatchExport.ItemOptions(look: restored, intensity: model.intensity, usesFaces: false,
+            settings: ExportSettings(), usesReference: false, conversion: nil)
+        options.hasLookSlate = model.lookSlate != nil
+        let output = try await BatchExport.makeMovie(input, active: nil, options: options) { _ in }
+        defer { if !output.isSource { ExportFiles.discard(output.url) } }
+        #expect(!output.isSource)
+        let again = await OsmoSlate.read(output.url, start: .zero)
+        #expect(again == nil)
+        let note = await OsmoSlate.unappliedNote(output.url, detectedLog: false)
+        #expect(note.contains("already processed"))
+    }
+
     @Test func slateAndCameraFilenames() {
         #expect(OsmoSlate("BOKKI:1:P3:M:8:shotguide-lisbon_polaroid")?.city == "shotguide-porto_film")
         let name = "DJI OSMO Action 6 D-LogM to Rec.709 LUT-11.17.cube"

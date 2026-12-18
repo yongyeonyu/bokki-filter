@@ -1,6 +1,22 @@
 # BOKKI Filter 구조
 
-코드를 고치기 전에 읽는 설계 요약입니다(2026-12-15 갱신). 바꿀 때 이 문서도 같이 고칩니다.
+코드를 고치기 전에 읽는 설계 요약입니다(2026-12-18 갱신). 바꿀 때 이 문서도 같이 고칩니다.
+
+### 도시 5종 장면 분석 (2026-12-18)
+
+새 편집에서 내장 Seoul·Otaru·Jeonju·Rome·Tokyo와 CAM의 CameraAdaptiveLook.supports 양쪽에 해당하는 룩만 적용한다. 사진과 영상은 각각 미리보기와 저장 시 같은 filteredImage에 adaptiveLook을 전달한다. Seoul은 평균 밝기에 따른 그늘·하이라이트, Otaru는 흰 영역의 밝기, Jeonju는 따뜻한 색의 국부 질감, Rome은 감광층과 입자, Tokyo는 어두운 영역의 주변 광원 반사를 계산한다. 매 프레임에서 계산하고 이전 프레임 값은 쓰지 않는다. 색상표나 그래프용 테스트 띠에 굽지 않는다. 적응형 사진의 미리보기와 저장은 같은 outputContract를 써서 sRGB 원본의 밝은 채도가 P3 미리보기에서만 과하게 남지 않도록 한다.
+
+수동·자동 저장 모두 새 Filter 프로젝트는 sceneVersion 2와 이전 개발판용 adaptiveSeoul=true를 기록한다. 버전 없이 adaptiveSeoul만 true인 프로젝트는 Seoul만 적용한다. 알 수 없는 버전은 기존 룩을 유지한다. 필드 없는 기존 프로젝트와 Chart QR v1, CAM 원본 룩 자동 복원은 이전 렌더링을 유지한다. 새 작업의 적용 여부는 가져오기 성공 시에만 바꾼다. 강도 0·HDR·게인맵·Dolby Vision·Log 입력 변환·부분 마스크·영상 포스터는 기존 경로를 유지한다. 단축어는 변경하지 않는다.
+
+### 편집기 미리보기 위치 유지 (2026-12-18)
+
+사진·영상 공통으로 LookSign은 장면 태그가 없는 Original에서도 같은 글꼴 높이를 확보한다. 실제 태그는 그 위에 한 줄로 표시한다. 접기 버튼과 일괄 번호는 고정하고 중간 도구만 가로로 스크롤한다. 사진을 누르고 비교할 때는 같은 화면과 맞춤 사각형을 유지하며 원본 마스크만 전체로 넓힌다. 가로로 짧은 화면은 그래프와 썸네일 높이를 줄이고, 동작 줄이기 설정에서는 썸네일 확대 및 자동 이동 애니메이션을 생략한다.
+
+영상은 룩을 바꾼 뒤 80ms 대기 중 취소되면 합성을 시작하지 않는다. 원본 비교와 룩 변경은 별도 작업이므로 합성 전과 완료 후에 같은 영상 URL과 재생기, 선택 룩, 비교 상태인지 확인한다. 완료 시 합성 키도 일치해야 캐시하고 재생기에 표시한다. 만료된 요청의 오류도 표시하지 않는다.
+
+### Match colors 혼합광과 밝은 영역 (2026-12-16)
+
+사진·영상 공통으로 저채도 표본을 각각 휘도로 정규화한 뒤 대표 중립색과의 RGB 거리 제곱 평균의 제곱근을 구한다. 0.10 이하면 기존 신뢰도를 유지하고 0.25 이상이면 색온도 보정을 생략한다. 중간에서는 선형으로 감쇠하며 노출 추정은 유지한다. 노출을 적용한 다음 화이트밸런스만으로 상위 밝기 기준(99백분위)을 초과하는 경우 세 채널의 보정량을 같은 비율로 줄인다. 이미 1 이상이면 더 밝게 하지 않는다. 영상은 표본 중 가장 낮은 신뢰도와 가장 밝은 값을 사용해 클립 전체에 일정한 보정을 쓴다. 단일 룩의 엔진·ID·저장 형식은 바꾸지 않는다.
 
 ## BOKKI Creator 연동 (2026-12-15 개발판)
 
@@ -49,7 +65,7 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 - 경고로 알리는 것: Dolby Vision이 HLG로 바뀜, 공간(MV-HEVC) 영상이 2D가 됨, H.264 10비트·HDR이 8비트가 됨, 4:2:2/4:4:4가 4:2:0으로 바뀜(H.264 포함), 복사하지 못한 트랙, 일부 프레임 필터 실패(프레임 3개까지는 경고, 그보다 많으면 저장 실패. 전체의 1%를 넘어도 실패지만 프레임이 100개 이상일 때만 본다: `VideoLimits.gradeVerdict`).
 
 - **영상 패널 도구(2026-12-01, Meitu 무료 기능, 벤치마킹은 [idea.md](idea.md))**: 영상의 반짝이 버튼이 여는 패널(`LightPanel`의 영상 모드)은 탭 넷 Trim·Enhance·Blur·Join(`MovieTab`, `Views/MoviePanel.swift`)이고 Reset은 보이는 탭만 지운다.
-  - **Trim**(`MovieTrim`): 시작·끝 초. 영상 전체를 남기면 nil(`clamped`, 최소 0.5초, 끝에서 0.02초 안은 끝). 열린 영상의 값은 `EditorModel.movieDesk.trims`에 일괄 항목 id(혼자 연 영상은 파일 경로)로 둔다. 단일 영상 프로젝트에는 Trim과 수동 LOG 상태, 인식한 QR v1 문자열을 선택 필드로 보존한다. 자동 저장도 같은 형식이다. 열 때 소스를 재스캔하지 않고 편집했던 룩·강도를 우선한다. 사진과 영상의 프로젝트 강도는 0~10이며 CAM의 1 미만 소수값도 보존한다. 기존 자동 저장 생성 조건은 유지한다. Trim은 현재 길이에 맞춘다. 기종별 입력 LUT는 프로젝트에 복제하지 않고 등록본을 다시 읽으며 미등록 시 저장·공유를 막는다. 배치에는 이 정보를 적용하지 않는다. 손잡이를 끄는 동안 플레이어가 멈춰 그 프레임을 보이고, 놓으면 구간만 돈다(`firstFrame`=시작, `forwardPlaybackEndTime`=끝). 저장은 `VideoFilter.export(trim:)` → `Plan.keep`이 reader의 `timeRange`와 writer 세션 시작·끝, 길이·용량 추정을 그 구간으로 바꾼다(소리도 같이 잘림, 원본 그대로 돌려주지 않음). 일괄은 `BatchItem.trim` → `ItemOptions.trim`.
+  - **Trim**(`MovieTrim`): 시작·끝 초. 영상 전체를 남기면 nil(`clamped`, 최소 0.5초, 끝에서 0.02초 안은 끝). 열린 영상의 값은 `EditorModel.movieDesk.trims`에 일괄 항목 id(혼자 연 영상은 파일 경로)로 둔다. 단일 영상 프로젝트에는 Trim과 수동 LOG 상태, 인식한 QR v1·v2 문자열을 선택 필드로 보존한다. 자동 저장도 같은 형식이다. 열 때 소스를 재스캔하지 않고 편집했던 룩·강도를 우선한다. 사진과 영상의 프로젝트 강도는 0~10이며 CAM의 1 미만 소수값도 보존한다. 기존 자동 저장 생성 조건은 유지한다. Trim은 현재 길이에 맞춘다. 기종별 입력 LUT는 프로젝트에 복제하지 않고 등록본을 다시 읽으며 미등록 시 저장·공유를 막는다. 배치에는 이 정보를 적용하지 않는다. 손잡이를 끄는 동안 플레이어가 멈춰 그 프레임을 보이고, 놓으면 구간만 돈다(`firstFrame`=시작, `forwardPlaybackEndTime`=끝). 저장은 `VideoFilter.export(trim:)` → `Plan.keep`이 reader의 `timeRange`와 writer 세션 시작·끝, 길이·용량 추정을 그 구간으로 바꾼다(소리도 같이 잘림, 원본 그대로 돌려주지 않음). 일괄은 `BatchItem.trim` → `ItemOptions.trim`.
   - **Enhance**(`MovieEnhance`, `LightEffects.movie`): Low light(`CIHighlightShadowAdjust`+노출), Reduce noise(`CINoiseReduction`), Colour boost(`CIVibrance`+채도), 각 0~1. 매치 뒤·룩 앞에 그린다. 미리보기는 블러와 같은 잠금 상자(`VideoBlur.enhance`)를 프레임마다 읽어 합성을 다시 만들지 않는다. 사진에는 그리지 않고 `LightEffects.isEmpty`에도 세지 않는다(영상의 반짝이 색은 `lightIsEmpty`가 따로 본다). 켜면 색이 바뀐 것으로 보아 색 기준 태그를 지운다(`lookBaked`).
   - **Join**(`MovieJoin`, `EditorModel+Movie`): 일괄의 영상들을 고른 순서대로. "Join and Save"는 `save(to: .photos)`를 지나므로 구매 확인·사진 권한·진행·전달이 보통 저장과 같고, `produce`가 `movieDesk.joining`이면 `produceJoin`으로 간다: 영상마다 일괄 룩·효과·자기 Trim으로 원본 화질 그대로 만든 뒤(`makeMovie`, 바뀐 것 없으면 원본) `AVMutableComposition` 두 트랙을 번갈아 놓고 교차 페이드(투명도·소리 램프), `AVAssetExportPresetHEVCHighestQuality`로 첫 영상의 바로 선 크기에 맞춰 쓴다. 전환 길이는 고정 단계(0·0.5·1·2초, 기본 0.5)이고 가장 짧은 영상의 절반을 넘지 않으며 줄었으면 끝 문구에 알린다. 음악은 사용자가 고른 파일(파일 앱에서 복사) 또는 음악 보관함의 기기 안 곡(`MPMediaPickerController`, 클라우드·보호 곡은 안내)만, 영상 길이까지 반복하고 끝 1.5초(길이의 1/4 이하) 페이드 아웃. Music·Video sound 볼륨(기본 0.5·1). 사진 항목은 빼고 알린다.
 - **앱이 그리는 사진 룩(2026-12-01, `PhotoStyles.swift`)**: Flash(Light 탭: 누끼가 있으면 그 부분, 없으면 얼굴·가운데를 밝히고 배경을 낮춤, 누끼 윤곽을 오른쪽 아래로 민 딱딱한 그림자, 차가운 색), Digicam(Film 탭: 하이라이트 클립·언샤프 마스크 헤일로·감마 공간 색 노이즈·초록~파랑 끼임, 크기는 짧은 변 비율), Comic(Film 탭: 감마 공간 `CIColorPosterize` 계단을 밝기에만 씌우고(`CILuminosityBlendMode`, 색은 원본) + `CILineOverlay` 잉크선 + 종이 결, Strength로 원본과 섞음). `LightEffects`의 `flash`·`digicam`·`comic`이고 빛 효과보다 먼저 그려(`steps` 맨 앞) 레이어마다 따로 걸 수 있다. 사진 전용, PRO(빛 효과와 같음).
@@ -72,6 +88,7 @@ HDR·넓은 색역(2026-11-25 시뮬레이터 측정, `HighlightSurvivalTests`):
 
 ## 기준 컷 (`ChartReference.swift`)
 
+- 2026-12-18 Chart 적응형 QR은 `BOKKI:2:P3:N:8:shotguide-golden_years_film`처럼 현재 5종 ID와 P3·A6, Normal, 정수 1~10만 받는다. HDR·Dolby Vision·Apple Log에서는 자동 적용하지 않는다. v2는 Chart와 같이 처음에는 얼굴 보호를 끄고, 재열기에서는 마지막 사용자 설정을 살린다. v2 프로젝트에는 sceneVersion 2가 필요하며 Log 변환과 함께 기록된 파일은 거절한다. v1은 기존 결과를 유지하고 처리 표식은 두 버전 공통이다.
 - 2026-12-15 BOKKI LOOK: 새 단일 동영상 가져오기에서만 첫 영상 시각 기준 0.45, 1.35, 0초의 QR을 순서대로 찾는다. Vision이 유효한 코드를 읽지 못하면 같은 프레임을 Core Image로 한 번 더 확인한다. 한 프레임에서 유효한 코드가 여러 개 나오면 자동 선택하지 않는다. BOKKI:1:P3|A6:M|N:0…10:shotguide-… 형식으로 도시와 강도를 복원한다. 공통 QR 목록은 64종에서 사진 전용 2종과 고성능 5종을 제외한 57종이다. QR 영상은 기존 강도 슬라이더에서 0도 허용하며 강도 0은 입력 변환을 유지하고 룩 효과만 끈다. Apple Log 태그가 우선한다. 프로젝트 복원·일괄·스와이프는 제외. 기존 보정용 24패치 검출과 독립이다.
 - Import에서 Pocket3-DLogM-709.cube / Action6-DLogM-709.cube는 사용자 입력 변환으로 따로 저장한다. 기종별로 `DJI OSMO Pocket 3 D-Log M to Rec.709 V1.cube`와 `DJI OSMO Action 6 D-LogM to Rec.709 LUT-11.17.cube`도 허용한다. 대소문자는 구분하지 않으며 접두어·주석만으로 판단하지 않는다. 해당 모델 M에서만 Rec.709 코드값으로 표를 통과한 뒤 룩을 입힌다. 없으면 Import가 보이는 All 그룹에서 파일 이름을 안내하고 등록 전 저장·공유를 막는다. 등록한 파일을 교체하면 미리보기 캐시도 갱신한다. 파일을 잘못 명명하면 카메라를 구분하지 못한다. Normal QR은 수동 LOG를 잠그며, QR 없는 영상의 수동 변환은 기존 Action 6 임시값이다.
 - `bokkifilter://chart`는 실행 안내와 룩 로딩이 끝난 빈 편집기에서 기존 사진 선택기를 연다. URL은 설정을 전달하지 않는다. QR을 읽은 영상은 정보 줄에 기종·변환 상태를 표시하고 직접 저장한다. 다시 인코딩할 때 QuickTime `mdta/com.bokki.look.applied`에 1을 남긴다. 처리 표시가 하나라도 있거나 CAM capture가 있거나 메타데이터를 읽지 못하면 QR 자동 적용을 건너뛴다. 이전 도시 ID는 CAM의 currentIdentifier로 변환한다. 표시가 사라지는 외부 편집에 대비해 QR 영상의 정보 줄에서 Trim을 안내하고, 시작점을 옮기면 첫 프레임 확인을 안내한다. 자동 자르기는 하지 않는다. 원본을 그대로 전달하면 표시는 추가되지 않는다.

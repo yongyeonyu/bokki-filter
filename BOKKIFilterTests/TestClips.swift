@@ -27,6 +27,7 @@ enum TestClip {
         var reference: CameraColorReference?
         /// Every frame one flat grey (this value, 0...255) and never changing: for tests that follow a picture's level.
         var flat: UInt8?
+        var flashRange: Range<Int>?
         /// How much random grain each frame gets (0, 1, 3, 7 or 15 levels). The full 15 is far harder to compress than any camera.
         var noise: UInt8 = 15
         /// Frames carry the Apple Log tag on their pixel buffers, to see whether the file ends up declaring it.
@@ -40,6 +41,7 @@ enum TestClip {
         var firstVideoDisabled = false
         var captureJSON: String?
         var slateQR: String?
+        var slateFrames: Int?
     }
 
     static let customItems: [(String, String)] = [
@@ -176,9 +178,9 @@ enum TestClip {
             var made: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
             guard let buffer = made else { return nil }
-            if let qr, let qrContext { qrContext.render(qr, to: buffer) }
+            if let qr, let qrContext, index < (spec.slateFrames ?? frames) { qrContext.render(qr, to: buffer) }
             else if spec.hdr { paintTenBit(buffer, frame: index) }
-            else { paint(buffer, frame: index, flat: spec.flat, noise: spec.noise) }
+            else { paint(buffer, frame: index, flat: spec.flashRange?.contains(index) == true ? 222 : spec.flat, noise: spec.noise) }
             if spec.appleLog {
                 CVBufferSetAttachment(buffer, kCVImageBufferLogTransferFunctionKey, kCVImageBufferLogTransferFunction_AppleLog, .shouldPropagate)
             }

@@ -5,8 +5,10 @@ import SwiftUI
 struct ScopesPanel: View {
     let model: EditorModel
 
+    var compact = false
+
     var body: some View {
-        LookScopesView(scopes: model.scopes, ink: Style.ink)
+        LookScopesView(scopes: model.scopes, ink: Style.ink, compact: compact)
             .onAppear { model.scopeViewAppeared() }
             .onDisappear { model.scopeViewDisappeared() }
     }
@@ -103,10 +105,18 @@ struct LookSign: View {
         return VStack(alignment: .leading, spacing: 2) {
             nameRow(selectedLook)
             if !factsText.isEmpty { facts }
-            if !sceneTags.isEmpty {
-                SceneTagsLine(tags: sceneTags, size: factsSize)
-                    .accessibilityIdentifier("bokki.filter.sceneTags")
-            }
+            // Let the font measure the slot, even for Original and untagged looks.
+            // The real tags are an overlay so a fallback font cannot resize the preview.
+            Text("Ag")
+                .font(.system(size: factsSize, design: .rounded))
+                .hidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .leading) {
+                    if !sceneTags.isEmpty {
+                        SceneTagsLine(tags: sceneTags, size: factsSize)
+                            .accessibilityIdentifier("bokki.filter.sceneTags")
+                    }
+                }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -123,42 +133,21 @@ struct LookSign: View {
     /// Every tool takes a full 44 pt, side by side, so no two touch areas overlap.
     static let toolWidth: CGFloat = 44
 
-    /// The button that folds the graphs and the name away, the tools, and at the right end where the open item stands in a
-    /// batch (대표 2026-11-26). The sign keeps one height whatever the look offers: the counter goes on a line of its own first,
-    /// and when the tools still do not fit (a narrow iPhone, the side panel of an unfolded iPhone Duo) they slide sideways
-    /// (대표 2026-12-09) rather than draw closer than 44 pt.
+    /// Keep both ends pinned. Adding a favourite or layer tool must never
+    /// move the batch counter onto another line and shrink the image.
     private var toolsAndCounter: some View {
-        ViewThatFits(in: .horizontal) {
-            toolsLine(showsCounter: true)
-            VStack(alignment: .trailing, spacing: 2) {
-                toolsLine(showsCounter: false)
-                if !model.batch.isEmpty { counter }
-            }
-            VStack(alignment: .trailing, spacing: 2) {
-                HStack(spacing: 0) {
-                    foldButton(width: Self.toolWidth)
-                    // The row is drawn 28 pt high like the others; the padding gives the scroll view the full 44 pt touch height
-                    // without making the sign taller.
-                    ScrollView(.horizontal) {
-                        toolRow(model.selectedLook, width: Self.toolWidth)
-                            .padding(.vertical, 8)
-                    }
-                    .scrollIndicators(.hidden)
-                    .padding(.vertical, -8)
-                }
-                if !model.batch.isEmpty { counter }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func toolsLine(showsCounter: Bool) -> some View {
         HStack(spacing: 0) {
             foldButton(width: Self.toolWidth)
-            toolRow(model.selectedLook, width: Self.toolWidth)
-            Spacer(minLength: 0)
-            if showsCounter, !model.batch.isEmpty { counter.padding(.leading, 8) }
+            ScrollView(.horizontal) {
+                toolRow(model.selectedLook, width: Self.toolWidth)
+                    .padding(.vertical, 8)
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .padding(.vertical, -8)
+            if !model.batch.isEmpty { counter.padding(.leading, 8) }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Hides the graphs and the look's name so the picture is larger, and brings them back.
@@ -192,7 +181,7 @@ struct LookSign: View {
     private var facts: some View {
         Text(verbatim: factsText)
             .font(Style.mono(factsSize))
-            .foregroundStyle(Style.faded)
+            .foregroundStyle(Style.ink.opacity(0.76))
             .lineLimit(model.captureStatus != nil || model.slateStatus != nil ? 3 : 1)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -428,7 +417,10 @@ struct StrengthControl: View {
             Text(verbatim: value.wrappedValue.formatted(.number.precision(.fractionLength(0...1)).locale(Locale(identifier: "en_US"))))
                 .font(Style.mono(14))
                 .foregroundStyle(Style.ink)
-                .frame(width: 24, alignment: .trailing)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(width: 42, height: 26)
+                .background(Style.rose.opacity(0.16), in: Capsule())
         }
         .frame(height: 32)
         .opacity(model.shownLook?.cube == nil ? 0 : 1)

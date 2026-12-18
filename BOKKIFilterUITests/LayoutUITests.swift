@@ -28,6 +28,54 @@ final class LayoutUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bokki.filter.look.'"))
     }
 
+    func testOriginalAndCityKeepThePreviewInPlace() {
+        checkSwitches(launchEditor(), name: "photo")
+    }
+
+    func testBatchPhotoAndMovieStayInPlace() {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "trial"]
+        app.launch()
+        XCTAssertTrue(app.trySample())
+        XCTAssertTrue(app.waitForBatch(of: 3, timeout: 90))
+        checkSwitches(app, name: "batch", counter: app.itemCounter)
+        for index in 2...3 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.3))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
+            XCTAssertTrue(app.itemCounter.wait(for: \.label, toEqual: "Item \(index) of 3", timeout: 60))
+        }
+        checkSwitches(app, name: "movie", counter: app.itemCounter)
+    }
+
+    private func checkSwitches(_ app: XCUIApplication, name: String, counter: XCUIElement? = nil) {
+        let picture = app.descendants(matching: .any)["bokki.filter.picture"]
+        let kind = name == "movie" ? "Video" : "Photo"
+        let ready = expectation(for: NSPredicate(format: "label BEGINSWITH %@", kind), evaluatedWith: picture)
+        wait(for: [ready], timeout: 60)
+        let original = app.buttons["bokki.filter.look.original"]
+        XCTAssertTrue(original.waitForExistence(timeout: 30))
+        original.tap()
+        let before = picture.frame
+        XCTAssertGreaterThan(before.height, 0)
+        let position = counter?.frame
+        attach(app, name + "-original-start")
+        for id in ["shotguide-summer_platform", "original", "shotguide-summer_platform"] {
+            let button = app.buttons["bokki.filter.look." + id]
+            button.tap()
+            XCTAssertTrue(button.wait(for: \.isSelected, toEqual: true, timeout: 10))
+            if let counter, let position {
+                XCTAssertEqual(counter.frame.midX, position.midX, accuracy: 0.5)
+                XCTAssertEqual(counter.frame.midY, position.midY, accuracy: 0.5)
+            }
+            let after = picture.frame
+            XCTAssertEqual(after.minX, before.minX, accuracy: 0.5)
+            XCTAssertEqual(after.minY, before.minY, accuracy: 0.5)
+            XCTAssertEqual(after.width, before.width, accuracy: 0.5)
+            XCTAssertEqual(after.height, before.height, accuracy: 0.5)
+        }
+        attach(app, name + "-seoul-end")
+    }
+
     /// Picks the second look, so the strength slider is live, and returns its name.
     @discardableResult
     private func selectSecondLook(_ app: XCUIApplication) -> String {

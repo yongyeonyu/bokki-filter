@@ -16,6 +16,31 @@ struct FilterLook: Identifiable, Hashable, Sendable {
     let cube: CubeLUT?
     /// A second table for what is behind the subject (`SplitLook`); nil for an ordinary look.
     var back: CubeLUT? = nil
+    // Per-edit opt-in. A stored project, shortcut or imported cube must not silently inherit a new recipe.
+    static let seoulID = "shotguide-summer_platform"
+    enum SceneEdition: Int, Sendable {
+        case legacy = 0, seoul = 1, fiveCities = 2
+
+        func includes(_ id: String) -> Bool {
+            switch self {
+            case .legacy: return false
+            case .seoul: return id == FilterLook.seoulID
+            case .fiveCities:
+                return OsmoSlate.adaptiveCities.contains(id)
+            }
+        }
+    }
+    var sceneEdition: SceneEdition = .legacy
+
+    func adaptsScene(intensity: Double, isHDR: Bool) -> Bool {
+        guard sceneEdition.includes(id), intensity > 0, !isHDR, let cube else { return false }
+        return CameraAdaptiveLook.supports(cube)
+    }
+
+    func adaptsPhoto(_ photo: FilterEngine.Photo, intensity: Double, cutout: Cutout?) -> Bool {
+        cutout == nil && !photo.isPoster &&
+            adaptsScene(intensity: intensity, isHDR: photo.info.isHDR || photo.info.gainMap != nil)
+    }
 
     /// Not for movies: a look the engine keeps for photos, and every look with a second table (대표 2026-11-30): a movie
     /// cannot be divided frame by frame, and the subject's table alone would flatten its background.
@@ -426,7 +451,8 @@ actor FilterEngine {
                                                   faces: usesFaces ? photo.faces : [], faceColors: colors,
                                                   includesFinish: includesFinish, includesCorrection: false,
                                                   // This app divides a two-table look itself, by the subject it finds.
-                                                  division: .off)
+                                                  division: .off,
+                                                  adaptiveLook: includesFinish && look.adaptsPhoto(photo, intensity: intensity, cutout: cutout))
             }
             var graded = try through(cube, key: look.id)
             // A look with a table for the background: the photo is divided once and each part takes its own table. The
@@ -582,7 +608,12 @@ actor FilterEngine {
         // The framing, (the frosted poster,) sharpening, vignette and grain come last, on the finished picture.
         let cropped = output.cropped(to: image.extent)
         let framed = Self.finishing(cropped, picture: light.activePicture, poster: poster, mask: poster == nil ? nil : posterMask(photo, cutout: cutout))
-        guard let cgImage = try? renderer.createCGImage(cutout?.style.isTransparent == true ? Self.overCheckerboard(framed) : framed) else { return nil }
+        // Preview the same gamut as the saved SDR image. A fixed P3 preview can retain
+        // saturated highlights that the sRGB export clips, especially at full Otaru.
+        let contract: CameraImageColorContract = look.adaptsPhoto(photo, intensity: intensity, cutout: cutout)
+            ? Self.outputContract(for: photo.info) : .displayP3SDR
+        let display = cutout?.style.isTransparent == true ? Self.overCheckerboard(framed) : framed
+        guard let cgImage = try? renderer.createCGImage(display, colorContract: contract) else { return nil }
         return UIImage(cgImage: cgImage)
     }
 

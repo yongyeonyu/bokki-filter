@@ -194,7 +194,8 @@ extension EditorModel {
                            strength: state.strength, usesFaces: state.usesFaces, light: state.light,
                            recipe: state.recipe, cutout: cutout, rawBoost: state.rawBoost, auto: true,
                            leftOut: snapshot.leftOut > 0 ? snapshot.leftOut : nil, decor: state.decor,
-                           rawRecipes: state.rawRecipes, movie: state.movie)
+                           rawRecipes: state.rawRecipes, movie: state.movie, adaptiveSeoul: state.adaptiveSeoul,
+                           sceneVersion: state.sceneVersion)
     }
 
     /// Said once, until a later write works.

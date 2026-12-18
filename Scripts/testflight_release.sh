@@ -351,7 +351,8 @@ ARCHIVE_PATH="$RUN_DIR/$TF_SCHEME-$NEXT_BUILD.xcarchive"
 DERIVED_DATA="${TF_DERIVED_DATA:-/Volumes/BOKKIFilterWork/DerivedData-release}"
 
 echo "-- archive -----------------------------------------------------"
-run xcodebuild archive \
+# Serialize compilation only. Upload and App Store processing must not block other apps.
+run lockf -k /tmp/bokki-build.lock xcodebuild archive -jobs 1 \
     -project "$TF_PROJECT" \
     -scheme "$TF_SCHEME" \
     -configuration Release \

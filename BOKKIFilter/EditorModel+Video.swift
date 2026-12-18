@@ -64,6 +64,7 @@ extension EditorModel {
         guard isCurrent(false) else { return supersededOutcome() }
         detectedLog = kind
         await apply(lookID: plainLook.id)
+        guard isCurrent(false), self.player === player else { return .superseded }
         player.play()
         #if DEBUG
         Task {
@@ -113,6 +114,7 @@ extension EditorModel {
                 // Reset the previous edit before setting strength. Do not update a saved favourite.
                 arriveFromHandover()
                 strengthBeforeCapture = strength
+                configureScenes(card.adaptive ? .fiveCities : .legacy)
                 lookSlate = card
                 if card.isLog {
                     slateInput = input
@@ -122,7 +124,7 @@ extension EditorModel {
                 if let city = looks.first(where: { $0.id == card.city && !$0.isPhotoOnly && $0.cube != nil }) {
                     // Import is available in All and Yours, not in a city group.
                     group = card.isLog && input == nil ? nil : city.group
-                    usesFaces = true
+                    usesFaces = !card.adaptive
                     strength = Double(card.strength)
                     selected = city.id
                 } else {
@@ -152,7 +154,14 @@ extension EditorModel {
         #endif
         if let capture = await CaptureLook.movie(url) { return (capture, nil) }
         guard !Task.isCancelled else { return (nil, nil) }
-        return (nil, await OsmoSlate.read(url, start: start))
+        let card = await OsmoSlate.read(url, start: start)
+        if card?.adaptive == true {
+            guard let track = try? await VideoFilter.mainVideoTrack(AVURLAsset(url: url)),
+                  let format = try? await track.load(.formatDescriptions).first else { return (nil, nil) }
+            let source = VideoFilter.SourceColor(format)
+            guard !source.isHDR, !source.isDolbyVision else { return (nil, nil) }
+        }
+        return (nil, card)
     }
 
     /// The line under the picture for a movie: its container (the file's extension, MOV when it has none) and stored size.
@@ -202,9 +211,19 @@ extension EditorModel {
     /// colour reference's correction, which is what holding the picture shows.
     func apply(lookID: String, corrected: Bool = true) async {
         guard let video, let look = lookID == plainLook.id ? plainLook : looks.first(where: { $0.id == lookID }) else { return }
+        // The render task and the compare gesture finish independently, even for the same URL.
+        let target = player
+        func stillRequested() -> Bool {
+            !Task.isCancelled && self.video == video && player === target &&
+                corrected == !comparing && lookID == (corrected ? selected : plainLook.id)
+        }
+        guard stillRequested() else { return }
         syncVideoBlur()
         syncVideoPicture()
         let key = compositionKey(lookID, corrected: corrected)
+        func stillCurrent() -> Bool {
+            stillRequested() && key == compositionKey(lookID, corrected: corrected)
+        }
         let framing = shownVideoGeometry
         if compositions[key] == nil {
             let built: AVVideoComposition
@@ -219,15 +238,15 @@ extension EditorModel {
             } catch {
                 // Not marked as shown and not kept, so the next choice of it tries again; the movie is not left playing
                 // without its look (or its Log conversion) without a word.
-                guard self.video == video, !Task.isCancelled else { return }
+                guard stillCurrent() else { return }
                 message = "This look could not be shown on this video."
                 return
             }
             // A movie opened meanwhile has its own compositions: this one is for the one that was open.
-            guard self.video == video else { return }
+            guard stillCurrent() else { return }
             compositions[key] = built
         }
-        guard self.video == video, !Task.isCancelled, shownComposition != key else { return }
+        guard shownComposition != key else { return }
         shownComposition = key
         // Each one holds a cube: keep only the chosen look and the untouched picture it is compared with.
         let keep: Set<String> = [compositionKey(selected), compositionKey(plainLook.id, corrected: false)]
@@ -246,7 +265,8 @@ extension EditorModel {
         guard let card = lookSlate else { return nil }
         let prefix = "QR · \(card.camera.name) · "
         let mode: String
-        if !card.isLog { mode = "Normal" }
+        if card.adaptive { mode = "Normal · Adaptive" }
+        else if !card.isLog { mode = "Normal" }
         else if slateInput == nil { mode = "D-Log M · LUT missing" }
         else { mode = convertsLog ? "D-Log M → Rec.709" : "D-Log M · LUT off" }
         return prefix + mode
@@ -273,7 +293,7 @@ extension EditorModel {
         let reference = corrected ? referenceKey : "ref-off"
         let match = corrected ? matchKey : "match-off"
         // The picture as it came never shares a composition with the corrected one: that one carries the blur.
-        let held = corrected ? "" : "|asis"
+        let held = corrected ? (sceneEdition.includes(lookID) ? "|scene1" : "") : "|asis"
         // A framed movie has a composition of its own size; the held one is framed the same, so the two line up.
         let framed = shownVideoGeometry.map { "|g" + $0.key } ?? ""
         return lookID == plainLook.id && logKey == "off" && reference == "ref-off" && match == "match-off" && framed.isEmpty

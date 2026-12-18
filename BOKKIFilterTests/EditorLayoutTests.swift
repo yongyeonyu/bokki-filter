@@ -103,6 +103,7 @@ struct EditorLayoutTests {
     @Test func sideColumnsHaveAComfortableWidth() {
         let phone = EditorMetrics.make(size: CGSize(width: 874, height: 402), typeScale: 1)
         #expect(phone.mode == .landscape)
+        #expect((44...50).contains(phone.thumbnail))
         #expect((300...400).contains(phone.panelWidth))
         for width in [890, 1024, 1194, 1376, 2000] as [CGFloat] {
             let wide = EditorMetrics.make(size: CGSize(width: width, height: 800), typeScale: 1)

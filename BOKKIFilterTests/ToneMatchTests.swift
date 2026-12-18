@@ -6,6 +6,32 @@ import simd
 
 /// Match colors: measuring and correcting, all on synthetic pixels.
 struct ToneMatchTests {
+    @Test func opposingIlluminantsReduceOnlyColourConfidence() throws {
+        let warm = SIMD3<Float>(0.3, 0.25, 0.2)
+        let cool = SIMD3<Float>(0.2, 0.25, 0.3)
+        let indoor = ToneMatch.stats(fromLinearRGB: Array(repeating: warm, count: 100))
+        let mixed = ToneMatch.stats(fromLinearRGB: (0..<100).map { $0.isMultiple(of: 2) ? warm : cool })
+        #expect(mixed.reliable && mixed.neutralConfidence < indoor.neutralConfidence)
+        let clip = try #require(ToneMatch.average([indoor, mixed, indoor], framesOfOneItem: true))
+        #expect(clip.neutralConfidence == mixed.neutralConfidence)
+        var brighter = mixed
+        brighter.logLuminance += 0.5
+        #expect(ToneMatch.adjustment(from: mixed, to: brighter).gains.y > 1)
+    }
+
+    @Test func whiteBalanceAloneRespectsStillAndMovieHeadroom() throws {
+        let dim = ToneMatch.Stats(logLuminance: -2, neutral: SIMD3(0.75, 1, 1.25), reliable: true, highlight: 0.4)
+        var snow = dim
+        snow.highlight = 0.98
+        let clip = try #require(ToneMatch.average([dim, snow, dim], framesOfOneItem: true))
+        let target = ToneMatch.Stats(logLuminance: -2, neutral: SIMD3(repeating: 1), reliable: true)
+        for item in [snow, clip] {
+            let gain = ToneMatch.adjustment(from: item, to: target).gains
+            #expect(gain.max() * snow.highlight <= 1.00000001)
+            #expect(gain.x > 1 && gain.z < 1)
+        }
+    }
+
     /// A deterministic scene: half neutral greys, half colourful pixels, all well below clipping.
     static func scene(count: Int = 2000) -> [SIMD3<Float>] {
         var seed: UInt64 = 12345

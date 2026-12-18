@@ -337,6 +337,11 @@ struct OsmoSlate: Sendable {
         }
         var file: String { self == .pocket ? "Pocket3-DLogM-709.cube" : "Action6-DLogM-709.cube" }
     }
+    static let adaptiveCities: Set<String> = [
+        "shotguide-summer_platform", "shotguide-otaru_snow", "shotguide-jeonju_table",
+        "shotguide-golden_years_film", "shotguide-tokyo_street"
+    ]
+    let adaptive: Bool
     let camera: Camera
     let isLog: Bool
     let strength: Int
@@ -345,11 +350,16 @@ struct OsmoSlate: Sendable {
     init?(_ payload: String) {
         guard payload.utf8.count <= 100 else { return nil }
         let fields = payload.split(separator: ":", omittingEmptySubsequences: false)
-        guard fields.count == 6, fields[0] == "BOKKI", fields[1] == "1",
+        guard fields.count == 6, fields[0] == "BOKKI", fields[1] == "1" || fields[1] == "2",
               let source = Camera(rawValue: String(fields[2])), fields[3] == "M" || fields[3] == "N",
               let level = Int(fields[4]), (0...10).contains(level), String(level) == fields[4],
               fields[5].hasPrefix("shotguide-"), fields[5].count > 10,
               fields[5].dropFirst(10).utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 95 }) else { return nil }
+        adaptive = fields[1] == "2"
+        // v2 is opt-in and uses only current IDs. Legacy aliases are confined to v1.
+        if adaptive {
+            guard fields[3] == "N", level > 0, Self.adaptiveCities.contains(String(fields[5])) else { return nil }
+        }
         camera = source
         isLog = fields[3] == "M"
         strength = level
@@ -357,7 +367,7 @@ struct OsmoSlate: Sendable {
     }
 
     var payload: String {
-        "BOKKI:1:\(camera.rawValue):\(isLog ? "M" : "N"):\(strength):\(city)"
+        "BOKKI:\(adaptive ? 2 : 1):\(camera.rawValue):\(isLog ? "M" : "N"):\(strength):\(city)"
     }
 
     // The QR remains visible in an untrimmed export. Record only that it has already been handled.

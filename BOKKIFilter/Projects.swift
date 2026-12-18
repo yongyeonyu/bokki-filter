@@ -55,6 +55,18 @@ struct ProjectFile: Codable, Equatable, Sendable {
         var card: OsmoSlate? { slate.flatMap(OsmoSlate.init) }
     }
     var movie: Movie?
+    /// Absent in projects created before scene-adaptive Seoul.
+    var adaptiveSeoul: Bool?
+    var sceneVersion: Int?
+    var sceneEdition: FilterLook.SceneEdition {
+        if let movie, movie.slate != nil {
+            guard movie.card?.adaptive == true, !movie.convertsLog,
+                  sceneVersion == FilterLook.SceneEdition.fiveCities.rawValue else { return .legacy }
+            return .fiveCities
+        }
+        if let sceneVersion { return FilterLook.SceneEdition(rawValue: sceneVersion) ?? .legacy }
+        return adaptiveSeoul == true ? .seoul : .legacy
+    }
     /// The most recipes a project keeps.
     static let recipeLimit = 200
 }
@@ -170,7 +182,9 @@ enum Projects {
         guard !clean.items.isEmpty, let position = mappedPosition(file.position, kept: kept) else { return nil }
         clean.position = position
         if file.items.count != 1 || !clean.items[0].isMovie { clean.movie = nil }
-        if let movie = clean.movie, movie.slate != nil && movie.card == nil { return nil }
+        if let movie = clean.movie, movie.slate != nil {
+            guard let card = movie.card, !card.adaptive || clean.sceneEdition == .fiveCities else { return nil }
+        }
         // CAM can supply fractional strengths under 1; a saved edit can also explicitly turn a look off.
         clean.strength = file.strength.isFinite ? min(max(file.strength, 0), 10) : 10
         clean.light = file.light.sanitized

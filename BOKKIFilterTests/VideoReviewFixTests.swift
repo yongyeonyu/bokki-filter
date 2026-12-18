@@ -158,6 +158,34 @@ struct VideoReviewFixTests {
         #expect(EditorModel.videoFacts(URL(fileURLWithPath: "/tmp/a"), size: size) == "MOV 1920×1080")
     }
 
+    @Test func heldMovieRejectsLateLookAndReleaseRejectsLateOriginal() async throws {
+        let model = await proModel()
+        model.looks = FilterEngine.loadLooks()
+        let look = try #require(model.looks.first { $0.cube != nil && !CameraLUTPresets.isPhotoOnly($0.id) })
+        let url = try await TestClip.make(TestClip.Spec())
+        defer { model.closeVideo(); try? FileManager.default.removeItem(at: url) }
+        model.video = url
+        model.player = AVPlayer(url: url)
+        model.selected = look.id
+        model.comparing = true
+        await model.showComparison()
+        let held = model.compositionKey(plainLook.id, corrected: false)
+        #expect(model.shownComposition == held)
+        await model.apply(lookID: look.id)
+        #expect(model.shownComposition == held)
+        #expect(model.compositions[model.compositionKey(look.id)] == nil)
+        model.comparing = false
+        await model.showComparison()
+        let city = model.compositionKey(look.id)
+        #expect(model.shownComposition == city)
+        await model.apply(lookID: plainLook.id, corrected: false)
+        #expect(model.shownComposition == city)
+        model.selected = plainLook.id
+        await model.renderSelected()
+        await model.apply(lookID: look.id)
+        #expect(model.shownComposition == model.compositionKey(plainLook.id))
+    }
+
     // MARK: A look that cannot be shown
 
     @Test func aLookThatCannotBeShownSaysSoAndIsTriedAgain() async throws {
@@ -168,6 +196,7 @@ struct VideoReviewFixTests {
         try Data("not a movie".utf8).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
         model.video = url
+        model.selected = look.id
         await model.apply(lookID: look.id)
         let key = model.compositionKey(look.id)
         #expect(model.message == "This look could not be shown on this video.")

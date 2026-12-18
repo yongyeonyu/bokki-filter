@@ -66,6 +66,14 @@ final class EditorModel {
     /// The purchase screen closed through "Save Without PRO Effects".
     @ObservationIgnored var savesWithoutPro = false
     var looks: [FilterLook] = []
+    private(set) var sceneEdition: FilterLook.SceneEdition = .fiveCities
+
+    func configureScenes(_ edition: FilterLook.SceneEdition) {
+        sceneEdition = edition
+        for index in looks.indices where FilterLook.SceneEdition.fiveCities.includes(looks[index].id) {
+            if looks[index].sceneEdition != edition { looks[index].sceneEdition = edition }
+        }
+    }
     var pickerItems: [PhotosPickerItem] = []
     /// The Files importer is up.
     var importingFiles = false
@@ -590,7 +598,7 @@ final class EditorModel {
 
     /// Changes whenever the picture or its graphs have to be drawn again.
     var renderKey: String {
-        "\(opened)|\(looks.count)|\(selected)|\(strength)|\(usesFaces)|\(logKey)|\(recipeRevision)|\(referenceKey)|\(matchKey)|\(light.key)|\(activeCutout?.key ?? "-")|\(dragging)|\(rawRevision)|\(pictureViewKey)|\(shownPoster?.key ?? "-")"
+        "\(opened)|\(looks.count)|\(sceneEdition.rawValue)|\(selected)|\(strength)|\(usesFaces)|\(logKey)|\(recipeRevision)|\(referenceKey)|\(matchKey)|\(light.key)|\(activeCutout?.key ?? "-")|\(dragging)|\(rawRevision)|\(pictureViewKey)|\(shownPoster?.key ?? "-")"
     }
 
     var showsEditor: Bool { photo != nil || player != nil }
@@ -675,6 +683,7 @@ final class EditorModel {
             return (cities + community.looks + [UserLooks.customLook], community.skipped)
         }.value
         looks = read.0
+        configureScenes(sceneEdition)
         presentChartPickerIfReady()
         // A shipped file the app can't read whole is a mistake of the release, not the person's: logged, not shown.
         if read.1 > 0 { print("UserFilters.json: \(read.1) entries left out") }
@@ -855,7 +864,7 @@ final class EditorModel {
         resetCutout()
         thumbnails = [:]
         thumbnailTask?.cancel()
-        usesFaces = true
+        usesFaces = !(loaded.isPoster && lookSlate?.adaptive == true)
         graded = nil
         framedOriginal = nil
         arriveFromHandover()
@@ -948,7 +957,7 @@ final class EditorModel {
         guard let look = selectedLook else { return }
         if video != nil {
             // Swapping restarts the movie's pipeline, so a dragged slider swaps only where it comes to rest.
-            try? await Task.sleep(for: .milliseconds(80))
+            do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
             await apply(lookID: look.id)
             return
         }

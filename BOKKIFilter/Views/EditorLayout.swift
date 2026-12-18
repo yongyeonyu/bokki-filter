@@ -66,7 +66,7 @@ struct EditorMetrics: Equatable {
         // Short windows get smaller thumbnails; 800 pt and up keep the full size.
         let heightFactor = min(max((size.height - 560) / 240, 0.78), 1)
         let base: CGFloat = mode == .stacked && size.width >= 700 ? 72 : 62
-        let thumbnail = (base * scale * (mode == .stacked ? heightFactor : 1)).rounded()
+        let thumbnail = (base * scale * (mode == .wide ? 1 : heightFactor)).rounded()
         let stationWidth = max(thumbnail + 20, 82 * scale).rounded()
         let label = 16 * min(max(typeScale, 1), 2)
         let carouselHeight = (thumbnail * 78 / 62 + 6 + label + 2).rounded()

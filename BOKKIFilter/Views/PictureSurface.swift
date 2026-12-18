@@ -55,7 +55,7 @@ struct PictureSurface: View {
                         .accessibilityIdentifier("bokki.filter.picture")
                 } else if decorates, let shown {
                     DecoratedPicture(model: model, image: shown, bounds: proxy.size)
-                } else if showsSplit, let original = model.shownOriginal {
+                } else if let original = model.shownOriginal {
                     splitPhoto(original: original, graded: model.graded ?? original, rect: rect)
                 } else if let shown {
                     Image(uiImage: shown)
@@ -210,8 +210,9 @@ struct PictureSurface: View {
             Image(uiImage: original).resizable().frame(width: rect.width, height: rect.height)
                 .accessibilityHidden(true)
                 .mask(alignment: .leading) {
-                    Rectangle().frame(width: rect.width * model.splitFraction)
+                    Rectangle().frame(width: rect.width * (model.comparing ? 1 : model.splitFraction))
                 }
+                .transaction { $0.animation = nil }
         }
         .frame(width: rect.width, height: rect.height)
         .modifier(layerSpotlight)

@@ -127,7 +127,7 @@ extension EditorModel {
     }
 
     /// The same, for a source that already left some items out (`Skipped`), so they are counted with the ones that fail to open.
-    func beginImport(group: LibraryGroup? = nil, restoringProject: Bool = false, fromChart: Bool = false,
+    func beginImport(group: LibraryGroup? = nil, restoringProject: Bool = false, projectScenes: FilterLook.SceneEdition = .legacy, fromChart: Bool = false,
                      reporting items: @escaping () async -> ([ImportedItem], Skipped)) {
         // Opening something else deletes the copies and the movie that a running export reads.
         guard !exporting else { return }
@@ -155,7 +155,7 @@ extension EditorModel {
             let list = prepared.items
             guard !Task.isCancelled else { list.forEach(removeCopy); return }
             let openedBefore = opened
-            await open(items: list, group: group, skipped: skipped, restoringProject: restoringProject)
+            await open(items: list, group: group, skipped: skipped, restoringProject: restoringProject, projectScenes: projectScenes)
             if fromChart, opened != openedBefore, !Task.isCancelled, list.count == 1, let url = video,
                lookSlate == nil, captureLook == nil, selected == plainLook.id, message == nil {
                 let serial = openingSerial
@@ -191,7 +191,7 @@ extension EditorModel {
     /// Imports can overlap (the person picks again while one is still fetching). The newest one owns the batch state; an older
     /// one that wakes up later only removes its own files and never writes the state back.
     /// `skipped`: items the source already left out; they are counted, with their reason, in the same message.
-    func open(items: [ImportedItem], group: LibraryGroup? = nil, skipped: Skipped = .none, restoringProject: Bool = false) async {
+    func open(items: [ImportedItem], group: LibraryGroup? = nil, skipped: Skipped = .none, restoringProject: Bool = false, projectScenes: FilterLook.SceneEdition = .legacy) async {
         guard !exporting else { items.forEach(removeCopy); return }
         guard !items.isEmpty else {
             if !Task.isCancelled { importProgress = nil; message = Self.nothingReadText(reason: skipped.reason) }
@@ -255,8 +255,10 @@ extension EditorModel {
                                   // Anything but an album or a day clears the album; a group of one keeps it for its single save.
                                   albumTitle: group?.resultAlbumTitle, groupTitle: batched ? group?.title : nil, kept: nil)
             apply(mine)
-            handover = Handover(arrived: { [weak self] in self?.startNewWork() },
-                                readsLookSlate: !restoringProject && items.count == 1 && group == nil && skipped.count == 0)
+            handover = Handover(arrived: { [weak self] in
+                self?.startNewWork()
+                self?.configureScenes(restoringProject ? projectScenes : .fiveCities)
+            }, readsLookSlate: !restoringProject && items.count == 1 && group == nil && skipped.count == 0)
             let outcome = await load(shown, keepsCopy: batched, reportsFailure: items.count == 1 && fetched == nil)
             let kept = batched ? fetched.map { (id: rest[0].id, url: $0) } : nil
             switch outcome {

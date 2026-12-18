@@ -143,6 +143,7 @@ private let scopeBlue = Color(red: 0.26, green: 0.48, blue: 0.92)
 struct LookScopesView: View {
     let scopes: LookScopes?
     let ink: Color
+    var compact = false
 
     var body: some View {
         VStack(spacing: 6) {
@@ -151,7 +152,7 @@ struct LookScopesView: View {
                 tile("Vectorscope", label: "Vectorscope of the picture's colours") { Canvas { vectorscope(&$0, $1) } }
                 tile("Curves", label: "Curves of this look") { Canvas { curves(&$0, $1) } }
             }
-            .frame(height: 66)
+            .frame(height: compact ? 46 : 66)
             HStack(spacing: 6) {
                 VStack(spacing: 0) {
                     spectrum(scopes?.spectrumBefore)
@@ -181,13 +182,15 @@ struct LookScopesView: View {
 
     private func tile<Content: View>(_ title: String, label: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.system(size: 8, weight: .semibold, design: .rounded)).foregroundStyle(ink.opacity(0.55))
+            Text(title).font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(ink.opacity(0.78))
+                .lineLimit(1).minimumScaleFactor(0.8)
             content()
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .padding(6)
-        .background(.white.opacity(0.75), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 10).stroke(ink.opacity(0.10), lineWidth: 1) }
     }
 
     private func grid(_ context: inout GraphicsContext, _ size: CGSize) {

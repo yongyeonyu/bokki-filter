@@ -37,6 +37,7 @@ extension EditorModel {
             return
         }
         arriveFromHandover()
+        configureScenes(.legacy) // CAM v1 has no scene adaptation flag.
         strengthBeforeCapture = strength
         usesFaces = true
         strength = source.amount * 10

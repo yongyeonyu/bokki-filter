@@ -78,7 +78,8 @@ extension EditorModel {
                                                lookID: state.lookID, strength: state.strength, usesFaces: state.usesFaces,
                                                light: state.light, recipe: state.recipe, cutout: cutout,
                                                rawBoost: state.rawBoost, leftOut: left > 0 ? left : nil, decor: state.decor,
-                                               rawRecipes: state.rawRecipes, movie: state.movie), id: id)
+                                               rawRecipes: state.rawRecipes, movie: state.movie, adaptiveSeoul: state.adaptiveSeoul,
+                                               sceneVersion: state.sceneVersion), id: id)
                 self.projects = Projects.list()
                 self.showStatus("Project saved")
                 let notes = [skipped > 0 ? Self.skippedText(count: skipped, reason: firstError.map(Self.keepFailureText)) : nil,
@@ -141,6 +142,8 @@ extension EditorModel {
         var decor: Decoration?
         var rawRecipes: [RawDevelopRecipe]? = nil
         var movie: ProjectFile.Movie? = nil
+        var adaptiveSeoul: Bool? = nil
+        var sceneVersion: Int? = nil
     }
 
     func currentProjectState() -> ProjectState {
@@ -154,7 +157,8 @@ extension EditorModel {
                      rawRecipes: Self.projectRecipes(engine.recipes.all),
                      movie: video != nil && batch.count <= 1
                         ? .init(slate: lookSlate?.payload, convertsLog: convertsLog || (slateCamera != nil && slateInput == nil),
-                                trim: movieTrim) : nil)
+                                trim: movieTrim) : nil, adaptiveSeoul: sceneEdition.includes(FilterLook.seoulID) ? true : nil,
+                     sceneVersion: sceneEdition == .fiveCities ? sceneEdition.rawValue : nil)
     }
 
     /// What is open, as things to keep: the batch's items, or the one open item.
@@ -289,7 +293,7 @@ extension EditorModel {
             camera.flatMap { UserLooks.input(for: $0) }
         }
         // Keep import busy until the conversion is ready. A late LUT must not overwrite a newer edit.
-        beginImport(restoringProject: true, reporting: {
+        beginImport(restoringProject: true, projectScenes: file.sceneEdition, reporting: {
             _ = await loading.value
             return (items, Skipped.none)
         })
@@ -360,6 +364,7 @@ extension EditorModel {
     func applyProjectState(_ file: ProjectFile, id: String? = nil, openID: String? = nil, edits: [String: PhotoEdit] = [:],
                            partMask: CGImage? = nil, removedLook: Bool = false, input: DLogConversion? = nil) async {
         applyingProject = true
+        configureScenes(file.sceneEdition)
         defer { applyingProject = false }
         var notes: [String] = []
         if let movie = file.movie, file.items.count == 1, video != nil, batch.count <= 1 {

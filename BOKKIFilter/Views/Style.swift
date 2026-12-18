@@ -4,7 +4,7 @@ import SwiftUI
 /// Sky, pink and yellow pastels, with a soft ink for reading. Each look is a station on a line.
 enum Style {
     static let ink = Color(red: 0.17, green: 0.22, blue: 0.35)
-    static let faded = ink.opacity(0.62)
+    static let faded = ink.opacity(0.74)
     static let track = ink.opacity(0.16)
     static let sky = Color(red: 0.74, green: 0.89, blue: 0.98)
     static let pink = Color(red: 0.99, green: 0.82, blue: 0.87)

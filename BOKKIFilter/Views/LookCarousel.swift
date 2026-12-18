@@ -47,11 +47,11 @@ struct GroupChips: View {
                 if let symbol { Image(systemName: symbol).font(.system(size: size * 0.85)).foregroundStyle(Style.rose) }
                 Text(title)
             }
-                .font(.system(size: size, weight: isOn ? .semibold : .regular))
+                .font(.system(size: size, weight: .medium))
                 .foregroundStyle(isOn ? Style.ink : Style.faded)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 30)
-                .background { if isOn { Capsule().fill(Style.yellow) } }
+                .background { Capsule().fill(isOn ? Style.yellow : Style.ink.opacity(0.045)) }
                 // Points came in since the market was last open.
                 .overlay(alignment: .topTrailing) {
                     if badge { Circle().fill(Style.rose).frame(width: 9, height: 9).offset(x: -4, y: 6).accessibilityHidden(true) }
@@ -85,6 +85,7 @@ private struct EmptyLooks: View {
 
 /// One look: its thumbnail, name and marks. Reads the thumbnails itself, so a new thumbnail redraws the list and no more.
 private struct LookStation: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: EditorModel
     let look: FilterLook
     let metrics: EditorMetrics
@@ -103,7 +104,7 @@ private struct LookStation: View {
                         Rectangle().fill(line.first ? .clear : Style.track)
                         Rectangle().fill(line.last ? .clear : Style.track)
                     }
-                    .frame(height: 4)
+                    .frame(height: 2)
                 }
                 ZStack {
                     Style.sky.opacity(0.18)
@@ -119,8 +120,8 @@ private struct LookStation: View {
                     if ProLooks.isPro(look) { ProBadge(size: labelSize * 0.55).shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
                         .offset(x: thumbnail * 0.08, y: -thumbnail * 0.02) }
                 }
-                .scaleEffect(isOn ? 1.14 : 1)
-                .animation(.spring(response: 0.25, dampingFraction: 0.7), value: isOn)
+                .scaleEffect(isOn && !reduceMotion ? 1.08 : 1)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isOn)
             }
             .frame(height: thumbnail * 78 / 62)
             HStack(spacing: 2) {
@@ -175,6 +176,7 @@ private struct ImportStation: View {
 
 /// The looks as stations on a line, with a thumbnail each.
 struct LookCarousel: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var model: EditorModel
     let metrics: EditorMetrics
 
@@ -206,7 +208,7 @@ struct LookCarousel: View {
             .overlay { if list.isEmpty { EmptyLooks(model: model) } }
             .onAppear { reader.scrollTo(model.shownLookID, anchor: .center) }
             .onChange(of: model.shownLookID) { _, id in
-                withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(id, anchor: .center) }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { reader.scrollTo(id, anchor: .center) }
             }
         }
     }
@@ -214,6 +216,7 @@ struct LookCarousel: View {
 
 /// The same looks, in the same order, as a grid for the wide and the landscape column.
 struct LookGrid: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var model: EditorModel
     let metrics: EditorMetrics
     /// False when the grid sits inside a scroll view that holds the sign and the graphs too: scrolling to the selected
@@ -245,7 +248,7 @@ struct LookGrid: View {
             .onAppear { if scrollsToSelection { reader.scrollTo(model.shownLookID, anchor: .center) } }
             .onChange(of: model.shownLookID) { _, id in
                 guard scrollsToSelection else { return }
-                withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(id, anchor: .center) }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { reader.scrollTo(id, anchor: .center) }
             }
         }
     }

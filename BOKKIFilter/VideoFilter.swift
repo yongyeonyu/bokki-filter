@@ -135,7 +135,6 @@ enum VideoFilter {
         let info = try await previewInfo(url)
         let scale = min(1, previewSide / max(info.size.width, info.size.height))
         let canvas = CGRect(x: 0, y: 0, width: (info.size.width * scale).rounded(), height: (info.size.height * scale).rounded())
-        let grade = try look.cube.map { try grader($0, intensity: intensity, usesFaces: usesFaces) }
         // A framed movie is drawn at its framed size (the box is a share of the picture, so the small canvas takes it alike).
         let framing = framing.flatMap { $0.isIdentity ? nil : $0 }
         let shown = framing.map { CGRect(origin: .zero, size: $0.outputSize(canvas.size, even: true)) } ?? canvas
@@ -143,6 +142,8 @@ enum VideoFilter {
         if let track = try await mainVideoTrack(asset), let description = try await track.load(.formatDescriptions).first {
             sourceColor = SourceColor(description)
         }
+        let adaptive = conversion == nil && look.adaptsScene(intensity: intensity, isHDR: sourceColor.map { $0.isHDR || $0.isDolbyVision } ?? true)
+        let grade = try look.cube.map { try grader($0, intensity: intensity, usesFaces: usesFaces, adaptive: adaptive) }
         // A Log conversion starts from the frame's stored values read as Rec.709, as the saved file does (`FrameLoop`). The
         // preview keeps the source's tags so the frames arrive as stored, and reads them back that way (2026-11-29: an HLG
         // movie's preview had started from its light turned into Rec.709, much darker than the file).
@@ -285,7 +286,8 @@ enum VideoFilter {
         if let trim { plan.keep(trim) }
         try ExportFiles.requireRoom(forBytes: plan.estimatedBytes)
         let failures = GradeFailures()
-        let lookGrade = try cube.map { try grader($0, intensity: intensity, usesFaces: usesFaces, failures: failures) }
+        let adaptive = conversion == nil && look?.adaptsScene(intensity: intensity, isHDR: plan.color.isHDR || plan.color.isDolbyVision) == true
+        let lookGrade = try cube.map { try grader($0, intensity: intensity, usesFaces: usesFaces, adaptive: adaptive, failures: failures) }
         var grade: (@Sendable (CIImage, Double) -> CIImage)?
         let matte = PersonMatte(quality: .balanced)
         // The export's frames lie as the file stores them; they are drawn on as they are seen, as the preview's are.
@@ -370,7 +372,7 @@ enum VideoFilter {
 
     /// The same work on every frame: faces looked up every 0.2 s of movie time unless turned off, then the whole look.
     /// A frame the look fails on goes through ungraded and is counted; the export decides what that many failures mean.
-    private static func grader(_ cube: CubeLUT, intensity: Double, usesFaces: Bool, failures: GradeFailures? = nil) throws -> @Sendable (CIImage, Double) -> CIImage {
+    private static func grader(_ cube: CubeLUT, intensity: Double, usesFaces: Bool, adaptive: Bool, failures: GradeFailures? = nil) throws -> @Sendable (CIImage, Double) -> CIImage {
         let renderer = CameraLUTRenderer()
         let prepared = try renderer.prepare(cube)
         let tracker = usesFaces ? CameraFaceRegionTracker(interval: 0.2) : nil
@@ -379,7 +381,7 @@ enum VideoFilter {
             do {
                 // A frame is never divided on its own: the edge between a two-table look's parts would move.
                 let graded = try renderer.filteredImage(image, lut: cube, intensity: intensity, preparedCube: prepared,
-                                                        canvas: image.extent, faces: faces, division: .off)
+                                                        canvas: image.extent, faces: faces, division: .off, adaptiveLook: adaptive)
                 // A custom look's own finish, as the engine draws a bundled look's (no style that is for photos only).
                 return UserFinish.apply(to: graded, id: cube.descriptor.identifier, canvas: image.extent, intensity: intensity,
                                         faces: faces, stills: false)
