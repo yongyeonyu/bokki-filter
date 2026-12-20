@@ -62,7 +62,7 @@
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
-		<!-- The App Attest key id and public key kept with the market account (docs/community.md "App Attest"). -->
+		<!-- Device ID: Market App Attest, and BYOA device proof only if the product build is configured and the user connects. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeDeviceID</string>

@@ -13,10 +13,15 @@ settings:
     CURRENT_PROJECT_VERSION: "39"
     # Empty: the Filter Market stays closed (debug and test builds). Release builds point at the deployed server.
     BOKKI_MARKET_URL: ""
+    # BYOA host is supplied in the authorized production build configuration. No network without it.
+    BOKKI_BYOA_HOST: ""
   configs:
     Release:
       BOKKI_MARKET_URL: "https://market.bokkiyaw.com"
 packages:
+  BOKKIBYOA:
+    url: https://github.com/yongyeonyu/bokki-byoa-swift.git
+    exactVersion: 1.0.0-rc.6
   CameraLUTKit:
     path: ../BOKKI Cam/Packages/CameraLUTKit
   CameraQualityKit:
@@ -78,8 +83,13 @@ targets:
             CFBundleTypeRole: Viewer
             CFBundleURLSchemes:
               - bokkifilter
+          - CFBundleURLName: com.bokki.filter.byoa
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes:
+              - bokki-byoa-filter
         # The Filter Market server (https only); empty until it is deployed, and the market then says it opens soon.
         BokkiMarketURL: "$(BOKKI_MARKET_URL)"
+        BokkiBYOAHost: "$(BOKKI_BYOA_HOST)"
         # Anonymous usage events (FilterAnalytics), from Config/PostHog.xcconfig. Empty: analytics stays off.
         PostHogAPIKey: "$(POSTHOG_API_KEY)"
         PostHogHost: "$(POSTHOG_HOST)"
@@ -105,6 +115,7 @@ targets:
         # Only Apple frameworks and the keychain; no export-compliance question on each upload.
         ITSAppUsesNonExemptEncryption: false
     dependencies:
+      - package: BOKKIBYOA
       - package: CameraLUTKit
         product: CameraLUTRender
       - package: CameraLUTKit
@@ -149,6 +160,7 @@ targets:
       - path: Shared/base-looks.json
         buildPhase: resources
     dependencies:
+      - package: BOKKIBYOA
       - target: BOKKIFilter
     settings:
       base:

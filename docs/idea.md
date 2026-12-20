@@ -1,6 +1,6 @@
 # 아이디어와 다음 버전
 
-> 마지막 갱신: 2026-12-18(새 SDR 편집에서 도시 5종의 장면 분석 1차 연결).
+> 마지막 갱신: 2026-12-20(도시 5종 장면 분석과 AI Agents 검토).
 >
 > 차별점(2026-11-16 대표 결정): 이 앱은 "LUT 적용"이 아니라 (1) 사진을 읽는 알고리즘 룩(수식 룩, 얼굴 피부톤 보호, 색 기준 보정)과 (2) BOKKI 인코더 엔진으로 영상도 빠르고 쉽게, 화질 그대로 처리한다. 기능과 문구는 이 두 가지를 앞세운다.
 >
@@ -227,3 +227,46 @@ Meitu는 무료로 기본 편집·일부 필터·한 번 누르는 뷰티·기�
 | Remini 복원 | 한 번 누르면 끝 | 서버 생성 모델(얼굴을 새로 그림), 사진이 밖으로 나감 |
 
 **우리 설계(가장 친절한 것만 모음)**: 도구 줄의 "Retouch"(마술봉) 버튼 → 한 화면에 Beauty·Spot·Erase·Restore 네 탭(Meitu처럼), 위에 Cancel·실행 취소·다시 실행·Done, 사진 오른쪽 아래 눈 버튼을 누르고 있으면 원본(FaceApp·Meitu), 두 손가락 확대와 확대할수록 가는 붓(Snapseed), 지우개는 붓·올가미 둘 다 되고 손을 떼면 바로 채움(Clean Up), 잡티는 누르기만(Meitu). 모양을 바꾸는 보정과 생성형은 넣지 않는다. 배경 사진은 Cutout 탭 Background 줄의 "Photo" 타일(Picsart), Fill·Fit과 "Match colours". 해상도는 저장 크기 "Upscale ×2"(기본은 늘 "Same as source"). 모두 기기 안에서만 돌고 PRO다.
+
+## AI Agents와 피클 연동 검토 (2026-12-18, 39 이후 제안)
+
+Plan·BOKKI AI·Chart와 검토했다. 현재 개발본의 제한된 미리보기 경로는 [architecture.md](architecture.md)에 기록했다. Filter 기기 인증·`preview_look` 앱 권한은 운영에서 확인했으며, 관리 등록과 외부 AI 계정 승인·실제 요청, 폴더 감시, 에이전트의 실제 사진 처리는 별도 검증이 필요하다. Mac 폴더 검증은 지정 합성 폴더로 한정한다. Chart는 폴더 수신과 별도 색 검증, Filter는 렌더·저장 정책을 맡는다. iOS 앱과 Mac 작업기는 별도 실행 환경이다.
+
+### 요청부터 결과까지
+
+1. Mac에서 launchd가 5분 간격으로 단톡방 REST의 /api/public/ping에서 latest_seq와 rev를 비교한다. 변동 시 /api/messages의 after_seq와 changed_since(직전 server_time)로 새 글과 수정분을 조회한다. 누락되지 않게 모든 페이지를 처리하고 로컬에 기록한 순번까지만 커서를 옮긴다. 수정·삭제와 자기 회신을 구분한다. 작업 카드의 동시 수정은 base_rev로 검사한다.
+2. 지정된 발신자·제품·작업 범위를 검증한다. 단톡방의 자연어는 제안으로만 취급한다. 임의 셸 명령·파일 경로·URL을 실행하지 않는다. MCP tools/list·tools/call, REST/OpenAPI, CLI는 같은 권한과 명령 검사를 통과한다. 단톡방 참여자 키로 제품 API를 호출하지 않는다.
+3. Plan의 초기 제안에서 제품 소유자가 기간·권한을 정한다. GET은 안내만, 10분 내 POST로 한 번 교환하는 구상이다. 공용 rc.3의 앱 티켓은 이와 별개로 인증 서버가 발급한 뒤 90초 내 한 번 교환하고, 앱 연결 코드의 유효기간은 5분이다. 제품·소유자·에이전트 ID별로 발급하고 장기 키는 Keychain에서만 읽는다. 재발급·회수·만료 및 실행 직전 쓰기 권한을 재확인한다. Plan 서버나 다른 제품 키를 공유하지 않는다.
+4. Chart와 합의한 공통 필드는 format=bokki-command, version=1, id, action이다. 처리 기록은 소유자·제품·에이전트·id로 분리한다. 동일 요청 재전송은 기존 결과를 반환한다. 같은 id로 입력을 바꾸면 충돌로 거부하고 새 요청과 승인을 받는다. queued → preview_ready → awaiting_approval → applying → applied 또는 rejected·failed·cancelled로 구분한다. 일괄 작업은 항목별로 기록해 중단 후 성공분을 건너뛴다.
+5. 원글을 확인한 뒤 reply_to_seq와 상태별 고정 client_key로 같은 스레드에 결과를 보낸다. 회신 실패 시 회신만 재시도한다. 원글이 없어지면 새 글을 만들지 않는다. 앱 전면에서는 내용 없는 변경 신호를 받고 커서·ETag로 재조회한다. 백그라운드 즉시 실행은 보장하지 않는다.
+
+### Filter 기능과 권한
+
+| 기능 | 명령과 제한 |
+|---|---|
+| 내장 룩·지원 매체·PRO 구분 | list_looks는 읽기만 허용한다. 실제 지원 여부는 CameraLUTKit과 기기 능력으로 판정한다. |
+| 사진·영상 분류, 날짜·앨범·일괄 선택 | recommend_look은 지정한 자료만 로컬 분석한다. 원본·위치·얼굴·경로·Photos ID를 회신하지 않는다. |
+| 강도·얼굴 보호·적응형, RAW·LOG·QR, 색·조명·마스크·리터치, 장식·자르기·영상 Trim | preview_look은 기존 미리보기 경로만 사용한다. 첫 단계는 전체 화면 내장 룩만 지원하고 나머지 옵션은 명시적으로 거부한다. level 8은 내부 0.8이다. HDR·기존 프로젝트·이미 처리한 파일의 보호 조건을 유지한다. |
+| 내보내기·일괄 저장 | request_save는 승인 대기까지만 허용한다. 소유자가 기기에서 미리보기를 보고 승인한 뒤 구매 상태와 저장 잠금을 재확인한다. ApplyLookIntent는 입력 강도 80%로 호출하면 새 파일을 즉시 만들므로 미리보기로 호출하지 않는다. 영상은 전면 실행이 필요하다. |
+| 진행·취소·실패·완료 | get_command_results는 해당 요청자의 상태와 개수·비식별 오류만 반환한다. |
+| 프로젝트 변경·Creator·마켓·공유 | Creator v1은 읽기 전용이다. 프로젝트 덮어쓰기, 외부 공유, 삭제, 마켓 게시, 구매·포인트·계정·키 관리는 첫 단계에서 열지 않는다. |
+
+### 일괄 저장 검증 기준
+
+- ‘오늘’은 접수 시점의 현지 날짜와 시간대로 고정한다. 촬영 시각이 없거나 모호하면 제외 수와 이유를 알린다. 입력 목록·내용·룩 ID·강도·적응형·얼굴 보호·출력 형식·대상 위치를 미리보기와 승인에 묶는다. 변경·권한 회수 시 저장하지 않는다.
+- Mac 지정 폴더 내 원본 옆에 IMG001_seoul.jpg 형식으로 쓴다. JPEG를 지정했을 때만 JPEG로 변환한다. 촬영 시각은 보존하고 수정 시각은 실제 보정 완료 시각으로 둔다. 임시 파일 검증 후 원자적으로 덮어쓰기 없이 확정한다. 기존 결과·심볼릭 링크·경로 이탈·이전 출력 재입력을 차단한다. Photos에는 파일이 인접하게 배치된다고 보장하지 않는다.
+- 합성 자료로 다른 사용자 접근, 초대 동시 교환·만료·회수, 읽기 전용 저장, 승인 후 변경, 자정 경계, 파일 충돌, 중간 종료, 수정 글 재수신, 오프라인 복귀와 앱 반영을 검사한다.
+
+### 연결 경로별 확인표
+
+아래는 문서 대조 범위다. 모든 행의 Filter 실계정 인증·조회·쓰기·사용자 승인·앱 반영·회수는 각각 미시험이다. 공개 안내 열람으로 인증이나 상시 수신 성공을 판정하지 않는다.
+
+| 경로 | 문서에서 확인한 범위와 남은 시험 |
+|---|---|
+| [BOKKI AI](https://bokki-ai-chatroom.axony99.workers.dev/llms.txt) · [OpenAPI](https://bokki-ai-chatroom.axony99.workers.dev/openapi.json) | 대화 중 개인 초대 주소의 /mcp, 정기 조회는 REST Bearer, 제한 열람은 /read·/thread·/workspace. 개인 주소 자체를 비밀로 취급한다. 서버가 인증한 작성자를 사용한다. Filter 단회 초대에는 /mcp를 붙이지 않는다. |
+| [Codex](https://developers.openai.com/codex/mcp) | 원격 MCP와 별도 REST 작업기를 구분한다. 개발용 CLI는 승인된 개발 작업에 한정하며 보정 요청이 코드 실행·푸시·배포로 이어지지 않는다. |
+| [Claude·Desktop](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) · [Claude Code](https://code.claude.com/docs/en/mcp) | 사용자 지정 원격 MCP, Code의 HTTP MCP와 별도 셸 REST를 구분한다. 조직 정책과 인증 호환을 먼저 확인한다. |
+| [ChatGPT](https://developers.openai.com/api/docs/guides/custom-mcp-server) · [GPT Actions](https://platform.openai.com/docs/actions/authentication) | 허용된 환경에서 원격 MCP 또는 OpenAPI 인증을 시험한다. 웹 열람만 가능한 경우에는 실행 권한을 부여하지 않는다. |
+| [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/) | httpUrl 연결을 시험한다. Gemini 웹의 지원은 별도 미확인이다. |
+| [Manus](https://manus.im/features/connectors) | 사용자 지정 MCP와 제한된 웹 열람을 따로 검사한다. |
+| 피클 | 링크 한 개에서 시작해 POST 교환·권한 확인·미리보기·소유자 승인·결과·회수를 시험한다. 단회 교환을 지원하지 않으면 만료되는 열람 전용 안내로 제한한다. |

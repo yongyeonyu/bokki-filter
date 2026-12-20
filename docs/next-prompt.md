@@ -1,6 +1,6 @@
 # 다음 세션 프롬프트
 
-> 이 파일은 하나만 두고 덮어쓴다. 마지막 갱신: 2026-12-18(1.0.4(39) 미리보기 안정화·SDR 5종·Chart QR v2 TestFlight VALID·서버 `11b29729`·웹 방침 `469ccc6` 배포 완료). 할 일·실기기 검증·시험 현황은 [todo.md](todo.md)에만, 빌드·배포 기록은 [release.md](release.md)에만, 설계는 [architecture.md](architecture.md)에만 있다. 아래 "붙여 넣을 프롬프트"를 새 대화에 그대로 붙이면 이어서 할 수 있다.
+> 이 파일은 하나만 두고 덮어쓴다. 마지막 갱신: 2026-12-20(BYOA SDK RC6 고정 원격 의존성, AI Agents 관리 앱 위임 및 직접 연결 주소). 할 일·실기기 검증·시험 현황은 [todo.md](todo.md)에만, 빌드·배포 기록은 [release.md](release.md)에만, 설계는 [architecture.md](architecture.md)에만 있다. 아래 "붙여 넣을 프롬프트"를 새 대화에 그대로 붙이면 이어서 할 수 있다.
 
 ## 붙여 넣을 프롬프트
 
@@ -14,14 +14,17 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘.
 4. docs/next-prompt.md "지금 상태"와 docs/todo.md를 읽는다.
 
 할 일(순서대로, 세부는 todo.md 해당 절):
-1. 1.0.4(39) TestFlight 실기기 검증(todo.md 3.1·3.2): 한국 10종·Korea 칩·장면 태그(A안)·프로스티드 포스터 1단계(Cutout Backdrop 안내 포함)·PostHog Live events 확인·도구 줄/Add Text·카카오톡 링크 등. 공용 아이폰 11 Pro 사용 전 대표 알림·잠금.
-2. 1.0.4 심사 제출 전 대표 확인: App Store Connect 앱 개인정보 라벨 3항목(`Product Interaction`·`Performance Data`·`Other Diagnostic Data`, 비연결·비추적) 게시 확인(웹 포털 직접 게시, Apple API 미지원). (`Config/PostHog.local.xcconfig` 설정과 웹 방침 `469ccc6` 배포는 완료.)
-3. 카카오톡 OPEN IN APP 버튼: 3.1 실기기 카카오톡 확인이 통과하면 `bokkiyaw-site` `filter/kakao-open` 배포를 대표와 진행한다.
+1. BYOA 개발본: SDK RC6 실제 리비전과 새 빌드 결과 확인, 11 Pro 최신 앱/관리 앱 설치 및 관리 위임·실제 에이전트 명령 확인. 기기 잠금 소유 및 대표 직접 승인 조건은 todo.md를 따른다. 기본 호스트 공란, 판매판·TestFlight와 구분한다.
+2. 1.0.4(39) TestFlight 실기기 검증(todo.md 3.1·3.2): 한국 10종·Korea 칩·장면 태그(A안)·프로스티드 포스터 1단계(Cutout Backdrop 안내 포함)·PostHog Live events 확인·도구 줄/Add Text·카카오톡 링크 등. 공용 아이폰 11 Pro 사용 전 대표 알림·잠금.
+3. 1.0.4 심사 제출 전 대표 확인: App Store Connect 앱 개인정보 라벨 3항목(`Product Interaction`·`Performance Data`·`Other Diagnostic Data`, 비연결·비추적) 게시 확인(웹 포털 직접 게시, Apple API 미지원). (`Config/PostHog.local.xcconfig` 설정과 웹 방침 `469ccc6` 배포는 완료.)
+4. 카카오톡 OPEN IN APP 버튼: 3.1 실기기 카카오톡 확인이 통과하면 `bokkiyaw-site` `filter/kakao-open` 배포를 대표와 진행한다.
 
 끝나면: 시험 결과를 통과·실패·건너뜀 숫자로 보고(돌리지 않은 것은 돌리지 않았다고), todo.md에서 끝낸 것을 지우고 새 실기기 항목을 넣고, architecture·approvals를 고치고, 이 파일의 "지금 상태"를 덮어쓴다.
 ```
 
-## 지금 상태 (2026-12-18)
+## 지금 상태 (2026-12-20)
+
+**39 이후 BYOA 개발본** — 공용 Swift SDK `1.0.0-rc.6` 고정 원격 의존성(태그·실제 Xcode 해석 커밋 `fe08c2fc8e790b39c65397a39771f3d3676061f7` 일치). 외장 HDD 부족으로 RC6 전환 이후 앱 빌드와 전체 회귀는 미실행, 공간 확보 후 재개한다. 11 Pro에서 이전 개발본의 App Attest 기기 인증·`preview_look` 전용 세션 1건을 운영에서 확인했다. 관리 코드 버튼 문제는 SDK에서 수정했고, Filter의 전면 미리보기 후보 조회와 `bokki-byoa-filter://connect` 직접 설정 연결을 추가했다. 관리 등록·외부 에이전트 실제 호출은 미확인, 상세 검증은 [todo.md](todo.md). 공개 배포 전 개인정보 문서와 사용자 승인 경계를 확인한다. 기본 호스트 공란이며 판매판·TestFlight 39는 기존 버전이다.
 
 **TestFlight 1.0.4(39)** — 원본·룩 비교 위치 안정화, 새 SDR 편집의 서울·오타루·전주·로마·도쿄 장면 분석 및 Chart QR v2 수신. 기존 프로젝트와 HDR은 기존 동작을 유지한다. 실촬영 동일 원본 비교는 사용자 선택 대기.
 

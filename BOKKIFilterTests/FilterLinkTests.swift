@@ -6,6 +6,64 @@ import Testing
 struct FilterLinkTests {
     private let id = "0123456789abcdef01234567"
 
+    @Test func onlyTheExactBYOAConnectAddressIsAccepted() throws {
+        let valid = try #require(URL(string: "bokki-byoa-filter://connect"))
+        #expect(FilterLink.isBYOAConnect(valid))
+        for text in ["bokki-byoa-filter://connect/", "bokki-byoa-filter://connect?token=sample",
+                     "bokki-byoa-filter://connect#auth", "bokki-byoa-filter://connect:443",
+                     "bokki-byoa-filter://user@connect", "bokki-byoa-filter://connect/execute",
+                     "bokki-byoa-filter://authenticate", "bokkifilter://connect", "https://connect"] {
+            #expect(!FilterLink.isBYOAConnect(try #require(URL(string: text))), "\(text)")
+        }
+    }
+
+    @MainActor @Test func byoaLinkOpensExistingSettingsAndPreservesEdit() async throws {
+        let url = try #require(URL(string: "bokki-byoa-filter://connect"))
+        let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        model.looks = [plainLook]
+        #expect(model.openFilterLink(url))
+        #expect(model.byoaSettingsPending && !model.showsOptions)
+        model.launchOfferDecided = true
+        model.showsPurchases = true
+        model.presentBYOASettingsIfReady()
+        #expect(model.byoaSettingsPending && !model.showsOptions)
+        model.showsPurchases = false
+        model.launchOfferClosed()
+        #expect(model.showsOptions && model.optionsPath == [.agents] && !model.byoaSettingsPending)
+        #expect(model.openFilterLink(url))
+        #expect(model.optionsPath == [.agents])
+        model.showsOptions = false
+        #expect(model.optionsPath.isEmpty)
+
+        _ = await model.open(try PhotoFixture.make(.init()))
+        model.strength = 6
+        let edit = model.renderKey
+        #expect(model.showsEditor && model.openFilterLink(url))
+        #expect(model.showsOptions && model.optionsPath == [.agents])
+        #expect(model.renderKey == edit && model.strength == 6)
+        let session = try await model.previewAgent.managementHub()
+        #expect(session == nil)
+    }
+
+    @MainActor @Test func byoaLinkCannotInterruptAnotherOperation() throws {
+        let url = try #require(URL(string: "bokki-byoa-filter://connect"))
+        let bad = try #require(URL(string: "bokki-byoa-filter://connect?execute=1"))
+        let model = EditorModel()
+        model.looks = [plainLook]
+        model.launchOfferDecided = true
+        model.launchCover = false
+        model.exporting = true
+        #expect(model.openFilterLink(url) && !model.showsOptions && !model.byoaSettingsPending)
+        model.exporting = false
+        model.importingFiles = true
+        #expect(model.openFilterLink(url) && !model.showsOptions && model.importingFiles)
+        model.importingFiles = false
+        model.showsPhotoPicker = true
+        #expect(model.openFilterLink(url) && model.showsPhotoPicker && !model.showsOptions)
+        model.showsPhotoPicker = false
+        #expect(!model.openFilterLink(bad) && !model.showsOptions && model.optionsPath.isEmpty)
+    }
+
     @MainActor @Test func chartLinkOnlyPresentsOnceWhenIdle() async throws {
         let url = try #require(URL(string: "bokkifilter://chart"))
         let bad = try #require(URL(string: "bokkifilter://chart?strength=8"))
@@ -90,7 +148,7 @@ struct FilterLinkTests {
     @Test func theAppDeclaresItsOwnAddress() throws {
         let types = try #require(Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]])
         let schemes = types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
-        #expect(schemes == [FilterLink.scheme])
+        #expect(schemes == [FilterLink.scheme, FilterLink.byoaScheme])
     }
 
     @Test func aLinkWhoseLookIsGoneSaysSo() {

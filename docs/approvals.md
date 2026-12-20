@@ -1,5 +1,7 @@
 # 대표 승인 기록 (화면·컨트롤)
 
+마지막 갱신 2026-12-20
+
 > 메뉴와 컨트롤은 요청 없이 늘리지 않는다. 아래에 있는 것만 승인된 것이다. 새 컨트롤은 대표에게 묻고, 승인되면 날짜와 함께 여기에 한 줄 추가한다. 안내 문구(영어)는 컨트롤이 아니므로 승인 없이 추가해도 된다.
 
 | 날짜 | 승인된 것 |
@@ -90,3 +92,5 @@
 | 2026-12-08 | (대표 지시, PHG1208A01) 분석(PostHog 익명 사용 기록): **새 컨트롤 없음** — 설정 스위치 없이 키가 있는 빌드에서 항상 켜짐. 고지는 개인정보 방침과 App Store 라벨로 |
 | 2026-12-10 | (대표 선택, 객관식) 프로스티드 글래스 분할 포스터: Decorate > Frame 탭에 "Frosted" 타일 하나와 단어 입력칸 하나(기본 "BLOOM"). 슬라이더 없음(고정 프리셋), PRO. 사진 전용. 1단계 구현(2026-12-10): `bokki.filter.decor.frame.frosted`·`bokki.filter.decor.frame.frostedWord`, Frame 탭의 다른 프레임과 하나만 선택 |
 | 2026-12-14 | (대표 선택, 객관식) 새 "Korea" 그룹 칩(`Favorites` 바로 뒤: `Market · All · Favorites · Korea · Clean · …`). 한국 도시 룩 전체 13종(Seoul·Jeju·Sokcho + 한국 감성 10종; 영상에선 사진 전용 Sokcho 제외)을 모아 보여 주며, 기존 느낌별 그룹에도 그대로 둔다. 같은 날 확정: 한국 감성 10종 중 7종 무료(`Jeonju·Gangneung·Geoje·Suncheon·Mokpo·Chuncheon·Pohang`) / 3종 PRO(`Gyeongju·Yeosu·Gunsan`), 프로스티드 포스터 켜짐 시 Cutout 탭 `Backdrop` 줄 흐림 + 한 줄 안내, PostHog 3항목(`Product Interaction`·`Performance Data`·`Other Diagnostic Data`) 유지 |
+| 2026-12-18 | 설정에 AI Agents 연결 화면 및 미리보기 승인·취소 추가. |
+| 2026-12-19 | 기존 AI Agents 연결 화면에 BYOA 관리 앱 전환과 Filter 기기 연결·재접속 확인. PIN·Face ID는 BYOA 관리 앱에서 담당. |

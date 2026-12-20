@@ -39,6 +39,14 @@ let plainLook = FilterLook(id: "original", name: "Original", group: nil, cube: n
 @MainActor @Observable
 final class EditorModel {
     @ObservationIgnored let engine = FilterEngine()
+    @ObservationIgnored let previewAgent = FilterPreviewAgent()
+    private(set) var renderedAgentKey: String?
+
+    var readyAgentKey: String? {
+        guard let key = renderedAgentKey, photo != nil, video == nil, !comparing, !dragging,
+              !isOpeningItem, !exporting, graded != nil, key == renderKey else { return nil }
+        return key
+    }
     let store: Store
     /// The paywall is up, and a save the person asked for is waiting for it.
     var showsPaywall = false
@@ -48,6 +56,7 @@ final class EditorModel {
     /// sees that screen before the home screen (대표 2026-11-21).
     var launchCover = true
     @ObservationIgnored var chartPickerPending = false
+    @ObservationIgnored var byoaSettingsPending = false
     @ObservationIgnored var creatorPending: CreatorRequest?
     @ObservationIgnored var creatorRetry: (id: UUID, until: ContinuousClock.Instant)?
     @ObservationIgnored var creatorSource: LibraryItem?
@@ -100,7 +109,10 @@ final class EditorModel {
     /// Match colors "To the average" as it would be applied to the open item, once the batch's stats are known; nil until then.
     var matchAdjustment: ToneMatch.Adjustment?
     /// The export options sheet is up.
-    var showsOptions = false
+    var showsOptions = false {
+        didSet { if !showsOptions { optionsPath = [] } }
+    }
+    var optionsPath: [ExportOptionsRoute] = []
     /// More than one picked: the first is shown, and saving goes through them all.
     var batch: [ImportedItem] = []
     /// Which item of `batch` is open: swiping the picture moves it. Saving still goes through the whole batch.
@@ -624,6 +636,7 @@ final class EditorModel {
         defer {
             launchOfferDecided = true
             presentChartPickerIfReady()
+            presentBYOASettingsIfReady()
         }
         var offer = Self.offersAtLaunch(store.access) && !showsPaywall
         #if DEBUG
@@ -645,6 +658,7 @@ final class EditorModel {
     func launchOfferClosed() {
         launchCover = false
         presentChartPickerIfReady()
+        presentBYOASettingsIfReady()
     }
 
     func start() async {
@@ -685,6 +699,7 @@ final class EditorModel {
         looks = read.0
         configureScenes(sceneEdition)
         presentChartPickerIfReady()
+        presentBYOASettingsIfReady()
         // A shipped file the app can't read whole is a mistake of the release, not the person's: logged, not shown.
         if read.1 > 0 { print("UserFilters.json: \(read.1) entries left out") }
         // After the cities, so a large imported cube does not hold up the list.
@@ -954,6 +969,7 @@ final class EditorModel {
     }
 
     func renderSelected() async {
+        let revision = renderKey
         guard let look = selectedLook else { return }
         if video != nil {
             // Swapping restarts the movie's pipeline, so a dragged slider swaps only where it comes to rest.
@@ -972,7 +988,10 @@ final class EditorModel {
                                          cutout: activeCutout, side: dragging ? Self.draftSide : nil, poster: poster)
         guard !Task.isCancelled else { return }
         await frameOriginal(photo, geometry: shown.picture?.geometry)
-        if !Task.isCancelled { graded = image }
+        if !Task.isCancelled {
+            graded = image
+            renderedAgentKey = image != nil && revision == renderKey && !dragging && look.id.hasPrefix("shotguide-") ? revision : nil
+        }
     }
 
     /// The graphs are drawn somewhere: a graph view is on screen, or the tuning sheet is up.

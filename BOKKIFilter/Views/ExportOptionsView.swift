@@ -1,5 +1,9 @@
 import SwiftUI
 
+enum ExportOptionsRoute: Hashable {
+    case agents
+}
+
 /// What a saved photo or movie is made of. Every default says "same as source". The choices are kept between launches.
 struct ExportOptionsView: View {
     @Bindable var model: EditorModel
@@ -34,7 +38,7 @@ struct ExportOptionsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $model.optionsPath) {
             Form {
                 Section("Video resolution") {
                     ForEach(ExportSettings.VideoResolution.allCases, id: \.self) { resolution in
@@ -43,6 +47,11 @@ struct ExportOptionsView: View {
                         row(Self.title(resolution), selected: settings.videoResolution == resolution, enabled: !blocked,
                             id: "resolution.\(resolution.rawValue)") { model.exportSettings.videoResolution = resolution }
                     }
+                }
+                Section {
+                    NavigationLink(value: ExportOptionsRoute.agents) {
+                        Label("AI Agents", systemImage: "sparkles")
+                    }.accessibilityIdentifier("bokki.filter.options.agents")
                 }
                 Section("Video size") {
                     ForEach(SizeChoice.allCases, id: \.self) { choice in
@@ -139,6 +148,11 @@ struct ExportOptionsView: View {
             }
             .navigationTitle("Export options")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: ExportOptionsRoute.self) { route in
+                switch route {
+                case .agents: AgentReviewView(model: model)
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }.accessibilityIdentifier("bokki.filter.options.done")

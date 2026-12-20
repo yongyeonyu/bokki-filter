@@ -8,6 +8,109 @@ final class ExportUITests: XCTestCase {
         return app
     }
 
+    func testAgentReviewCancelAndApply() {
+        let app = launch()
+        let options = app.buttons["bokki.filter.options"]
+        XCTAssertTrue(app.buttons["bokki.filter.share"].waitForExistence(timeout: 90))
+        options.tap()
+        for action in ["cancel", "apply"] {
+            let link = app.buttons["bokki.filter.options.agents"]
+            guard app.buttons["bokki.filter.options.done"].waitForExistence(timeout: 15) else {
+                return XCTFail("Export options did not open")
+            }
+            for _ in 0..<3 where !link.exists || !link.isHittable { app.swipeUp() }
+            guard link.exists, link.isHittable else { return XCTFail("AI Agents is not reachable") }
+            link.tap()
+            XCTAssertTrue(app.buttons["bokki.filter.agent.apply"].waitForExistence(timeout: 45))
+            if action == "cancel" {
+                let manual = app.buttons["Open BOKKI BYOA"]
+                for _ in 0..<4 where !manual.exists || !manual.isHittable { app.swipeUp() }
+                XCTAssertTrue(manual.exists)
+                XCTAssertFalse(app.buttons["Let BYOA manage AI connections for this app"].exists)
+            }
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "agent-review-" + action
+            shot.lifetime = .keepAlways
+            add(shot)
+            let button = app.buttons["bokki.filter.agent." + action]
+            for _ in 0..<4 where !button.exists || !button.isHittable { app.swipeDown() }
+            button.tap()
+        }
+        XCTAssertTrue(options.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["bokki.filter.look.original"].isSelected)
+    }
+
+    func testBYOAManagerHandoffAndReturn() {
+        let app = launch()
+        let options = app.buttons["bokki.filter.options"]
+        XCTAssertTrue(app.buttons["bokki.filter.share"].waitForExistence(timeout: 90))
+        let original = app.buttons["bokki.filter.look.original"]
+        XCTAssertTrue(original.isSelected)
+        options.tap()
+        let agents = app.buttons["bokki.filter.options.agents"]
+        for _ in 0..<4 where !agents.exists || !agents.isHittable { app.swipeUp() }
+        guard agents.exists, agents.isHittable else { return XCTFail("AI Agents is not reachable") }
+        agents.tap()
+        let apply = app.buttons["bokki.filter.agent.apply"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 45))
+        let open = app.buttons["Open BOKKI BYOA"]
+        for _ in 0..<4 where !open.exists || !open.isHittable { app.swipeUp() }
+        guard open.exists, open.isHittable else { return XCTFail("BYOA is not reachable") }
+        XCTAssertFalse(app.buttons["Let BYOA manage AI connections for this app"].exists)
+        open.tap()
+
+        // Never unlock the manager or read its private account contents.
+        let manager = XCUIApplication(bundleIdentifier: "com.bokki.byoa.manager")
+        let missing = app.staticTexts["Install BOKKI BYOA to manage AI connections."]
+        if manager.wait(for: .runningForeground, timeout: 15) {
+            print("BYOA_MANAGER_FOREGROUND")
+            app.activate()
+        } else {
+            XCTAssertTrue(missing.waitForExistence(timeout: 5))
+            print("BYOA_MANAGER_MISSING")
+        }
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        let cancel = app.buttons["bokki.filter.agent.cancel"]
+        for _ in 0..<4 where !cancel.exists || !cancel.isHittable { app.swipeDown() }
+        guard cancel.exists, cancel.isHittable else { return XCTFail("Review was not restored") }
+        cancel.tap()
+        let done = app.buttons["bokki.filter.options.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 15))
+        done.tap()
+        XCTAssertTrue(original.waitForExistence(timeout: 15))
+        XCTAssertTrue(original.isSelected)
+    }
+
+    func testBYOAConnectLinkOpensExistingSettings() {
+        let app = launch()
+        let picture = app.images["bokki.filter.picture"]
+        let seoul = app.buttons["bokki.filter.look.shotguide-summer_platform"]
+        XCTAssertTrue(app.buttons["bokki.filter.share"].waitForExistence(timeout: 90))
+        XCTAssertTrue(picture.waitForExistence(timeout: 45))
+        XCTAssertTrue(seoul.waitForExistence(timeout: 20))
+        seoul.tap()
+        XCTAssertTrue(seoul.isSelected)
+        let link = URL(string: "bokki-byoa-filter://connect")!
+        XCUIDevice.shared.system.open(link)
+        let cancel = app.buttons["bokki.filter.agent.cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 20))
+        XCUIDevice.shared.system.open(link)
+        XCTAssertTrue(cancel.waitForExistence(timeout: 15))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "byoa-connect-link"
+        shot.lifetime = .keepAlways
+        add(shot)
+        for _ in 0..<4 where !cancel.isHittable { app.swipeUp() }
+        XCTAssertTrue(cancel.isHittable)
+        cancel.tap()
+        let done = app.buttons["bokki.filter.options.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 15))
+        done.tap()
+        XCTAssertTrue(picture.waitForExistence(timeout: 15))
+        XCTAssertTrue(seoul.waitForExistence(timeout: 15))
+        XCTAssertTrue(seoul.isSelected)
+    }
+
     func testTheOptionsSheetOpens() {
         let app = launch()
         let options = app.buttons["bokki.filter.options"]

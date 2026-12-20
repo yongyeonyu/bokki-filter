@@ -144,6 +144,11 @@ extension EditorModel {
     /// look's card comes up over it. False for a link that is not one, which is left alone.
     @discardableResult
     func openFilterLink(_ url: URL) -> Bool {
+        if FilterLink.isBYOAConnect(url) {
+            byoaSettingsPending = true
+            presentBYOASettingsIfReady()
+            return true
+        }
         let creatorID = CreatorProject.linkedID(url)
         let isDocument = url.isFileURL && url.pathExtension.lowercased() == CreatorProject.suffix
         let isChart = url.absoluteString == "bokkifilter://chart"
@@ -174,6 +179,18 @@ extension EditorModel {
         openMarket()
         Task { await showLinkedFilter(id) }
         return true
+    }
+
+    /// A manager link may open existing settings, but must never interrupt another operation or authorize a connection.
+    func presentBYOASettingsIfReady() {
+        guard byoaSettingsPending, launchOfferDecided, !launchCover, !looks.isEmpty, !showsPurchases else { return }
+        byoaSettingsPending = false
+        guard !isOpeningItem, !exporting, !applyingProject, !installingInput, !importingFiles, !importingCube,
+              !market.shows, !showsPaywall, !showsPoints, !showsCollage, !showsCutout, !showsRetouch,
+              !showsPhotoPicker, !showsAlbumPicker, !namingProject, tuning == nil, savingAs == nil,
+              shared == nil, lastShared == nil, message == nil, photosAccessMessage == nil, batchPrompt == nil else { return }
+        if optionsPath != [.agents] { optionsPath = [.agents] }
+        showsOptions = true
     }
 
     /// Chart only requests the existing picker. Never queue a replacement for an active edit.

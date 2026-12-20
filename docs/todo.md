@@ -1,4 +1,4 @@
-# 액션 아이템과 검증 (2026-12-18 기준)
+# 액션 아이템과 검증 (2026-12-20 기준)
 
 > 이 저장소의 남은 일은 이 파일 하나에만 적는다: 대표 할 일·결정, 구현할 것, 실기기 검증, 시험 현황, BOKKI CAM에 넘길 것, 운영 확인. 다른 문서(next-prompt, release, architecture, community, idea)에는 할 일 목록을 두지 않고 여기로 링크한다.
 > - 끝낸 것은 지운다(기록은 git log, 빌드별 변경은 [release.md](release.md) "TestFlight 기록").
@@ -9,6 +9,11 @@
 ## 1. 대표가 할 일 / 대표 결정 대기
 
 질문은 질문 도구로 한국어 객관식(추천 먼저)으로 묻는다. 아래 선택지는 그대로 쓸 수 있게 적었다.
+
+- [ ] **39 이후 AI Agents** — 연결 화면과 미리보기 승인·취소 승인 완료. 설치별 마켓 계정과 구분되는 BYOA 기기 인증 경로 개발. 2026-12-19 공용 BYOA가 Filter `preview_look` 전용 발급자 등록(30일 유효) 및 관리 기능 운영 활성화를 보고했다. 지정 호스트를 포함한 production App Attest 서명의 1.0.4(39) 개발본을 11 Pro에 업데이트 설치했다. 대표 직접 Connect this app 승인으로 운영 기기 인증 1·활성 Filter 세션 1·`preview_look` 단일 권한을 공용 BYOA가 확인했다. 관리 코드 등록·AI 계정 승인과 실제 도구 호출 대기. 키 회수·재접속·동시 요청·승인 후 변경·실기기 확인 및 배포 전 개인정보 문서 재검토 필요.
+- [ ] BYOA 실기기 관리 위임 수정(2026-12-19) — 대표 제공 11 Pro 화면 녹화에서 기기 인증 성공 후 관리 코드 확인 창 없이 관리 앱 전환·Paste 비활성·관리 앱 0개 확인. 서버 관리 코드 발급·등록 0. BYOA 공용 SDK에서 같은 행의 두 버튼 동작 분리, 사용자 확인→코드 발급 성공→붙여넣기 저장→관리 앱 자동 전환으로 보완. Filter는 AI Agents 전면 화면에서 현재 사진의 기존 `preview_look` 후보를 5초 간격·최대 12회 조회하고 수신된 미리보기를 표시하도록 보완. macOS actor 합성 8/8 및 최신 iOS Debug 서명 빌드 통과. 11 Pro 잠금 반환·수정본 업데이트 후 실제 관리 등록과 외부 AI 단회 요청 검증 필요.
+- [ ] BYOA 관리자→Filter 직접 열기(2026-12-20) — `bokki-byoa-filter://connect`의 신규 URL scheme을 등록했고 기존 AI Agents 설정 화면으로만 연결한다. 전용 iOS 27.0 시뮬레이터에서 FilterLinkTests 12/12, UI 수동 진입·취소/적용 및 링크 진입 2/2, 기존 사진과 선택한 Seoul 룩 유지 강화 UI 재검사 1/1 통과. 중복 주소를 받은 뒤 돌아와 같은 사진·룩 유지, 스크린샷 확인 완료. 실기기에서 운영 관리 앱의 Open 단계 및 승인 흐름을 확인한다. 시험 결과 외장 `tmp/byoa-connect-link/link-test.xcresult`, `warm-link.xcresult`.
+- [ ] BYOA RC6 원격 SDK 재검증(2026-12-20) — 앱 정상 XcodeGen 경로의 `exactVersion: 1.0.0-rc.6` 적용. 실제 Xcode `Package.resolved`와 체크아웃 HEAD 모두 `fe08c2fc8e790b39c65397a39771f3d3676061f7` 일치, 외장 `tmp/byoa-rc6-commit/Package.resolved`, `resolve.log` 보존. 외장 HDD 실제 여유 719MiB(100%)로 급감하여 대기 중인 빌드를 시작 전 중단. RC6 적용 후 앱 빌드·전체 단위/UI 회귀·실기기·실제 AI 요청은 미실행. 공간 확보 후 정상 앱 빌드와 전체 회귀 및 관리 연결 승인→미리보기 수신 검증을 진행한다. 기존 로컬 SDK 검증 결과는 위 항목과 구분한다.
 
 **대표가 직접 할 일**
 - [ ] **실기기 확인**(아래 3): 먼저 3.1(TestFlight 1.0.3(35))의 민감 사진 검사·카카오톡 버튼, 그다음 3.2(다음 빌드 후보, main)의 꾸미기 글자·도구 줄. 결과를 날짜·기기·빌드와 함께 알려 주면 이 파일에서 지운다.
@@ -57,8 +62,12 @@
 
 ## 3. 실기기 검증
 
+- [ ] BYOA-MANAGER-02 · 운영 인증 후 관리 상태·권한 수·만료·오류, 미설치 안내 및 관리 앱 전환·복귀 후 편집 유지 실기 검증. Filter 자체 PIN 없음.
+
+- [ ] 39 이후 개발본 · Export options → AI Agents에서 단일 사진 및 일반 영상 추천을 취소한 뒤 편집 보존, 승인 후 편집만 변경, 기존 저장 버튼으로 결과 확인. 작은 화면 및 iPad에서 글자·스크롤 확인.
+
 - [ ] REAL5 · 12월 18일 CAM 실촬영 재개. 대표가 기기에서 직접 지정한 시험용 원본과 처리본만 비교한다. 공용 11 Pro에서 새 시험 촬영만 기기 안에서 쓴다. 같은 SDR 사진 한 장 및 SDR 영상 한 편을 CAM과 Filter의 기존 저장 경로에서 각 5종 0.8·얼굴 보호 끔·원본 크기로 처리한다. Chart는 저장 기능이 없으므로 같은 원본·동일 영상 프레임의 사진 미리보기로 구분한다. 기기 내 동일 테스트 호스트 연결을 먼저 확인하며 기존 사진 탐색과 식별자·미디어 전송은 금지한다. BOKKIFilterTests/VideoPreviewTests.swift의 SavedLookComparison으로 방향과 크기, 실제 공통 PTS를 확인하고 긴 변 640 이하 Display P3 8비트 채널 절대차 평균·p95·최댓값만 기록한다. 서로 다른 결과는 원본/보정 전후, 색 태그, 재인코딩을 구분해 원인 수정 후 재측정한다.
-- [ ] QR v2 · Filter 지원판을 Chart 발신판보다 먼저 준비한다. 실물 기기의 Normal 영상에서 5개 도시·강도 1/8/10·프로젝트 재열기·저장본 중복 방지와 v1·M·0 기존 색 유지 확인.
+- [ ] QR v2 · Filter 39, Chart 1.1.1(8) 지원. 실물 기기의 Normal 영상에서 5개 도시·강도 1/8/10·프로젝트 재열기·저장본 중복 방지와 v1·M·0 기존 색 유지 확인.
 
 - [ ] 2026-12-18 Seoul·Otaru·Jeonju·Rome·Tokyo 장면 분석 · 새 SDR 사진과 영상, 어두운 실내에서 창밖으로 움직이는 영상에서 강도 0·8·10 미리보기와 저장본, 깜박임과 재생 속도를 11 Pro·18 Pro Max에서 확인한다. 구형 프로젝트·QR·HDR 색 유지와 새 프로젝트 재열기도 확인한다.
 
@@ -176,7 +185,23 @@
 
 ## 4. 시험 현황
 
+2026-12-19 21시대 · 공용 BYOA 운영 전환 후 Filter 1.0.4(39) Debug 본 앱 빌드 성공. Team/App ID·서명 무결성·production App Attest·운영 호스트 일치·두 기기 개발 프로파일을 확인. 대표 승인 후 iPhone 11 Pro에서 기존 37을 39로 업데이트하고 운영 호스트를 포함한 BYOA Manager 0.1.0(1)도 업데이트. Filter 앱 실행 성공. 앱 데이터 삭제 및 실물 미디어 조회 없음. 11 Pro 잠금 반환. 이날 서명 빌드와 설치 로그는 외장 tmp/live-manager1219에 보존했다. 대표가 관리 앱 연결 완료를 알린 뒤 11 Pro 두 앱의 설치 버전을 재확인했다. BYOA 담당이 운영 D1의 Filter 활성 발급자는 존재하나 기기·앱 세션·관리 권한·MCP/bridge 권한·실행 기록이 각각 0임을 비식별 집계로 확인했다. 과거 challenge 소비 및 HTTP 결과는 기록되지 않아 사용자 연결 화면의 단계·오류 확인 대기. 실제 AI 연동은 아직 미확인.
+
+2026-12-19 18:47 · BYOA 관리 앱 연동 최신 개발본, 전용 시뮬레이터 단위 10/10 및 UI 2/2 통과. AI Agents의 Open BOKKI BYOA 버튼으로 관리 앱 전면 실행, 복귀 후 편집 유지와 추천 취소·적용 확인. iPhone 18 Pro Max 별도 Filter Lab 단위 10/10, 관리 앱 0.1.0(1) 개발 서명 설치, 공용 SDK URL 호출 성공·관리 앱 프로세스 확인·합성 사진 렌더 키 복귀 일치. XCUITest 실기기 초기화 시간 초과, 실기기 전환은 격리 디버그 검사로 확인. iPhone 11 Pro도 18:50 기준 단위 10/10, 관리 앱 설치·URL opened·프로세스 확인·복귀 편집 키 returned-unchanged 통과. 두 기기 반환. Filter 전용 발급자 개발판 서버 44/44(공용 세션 보고), 운영 등록·관리 서버 활성화 및 실제 기기 증명·PIN·AI 계정 연결은 당시 미확인.
+
 ### 4.1 최근 숫자
+
+2026-12-19 BYOA-MANAGER-02 · 전용 시뮬레이터 FilterPreviewAgentTests 8/8, ExportUITests.testAgentReviewCancelAndApply 1/1, 실패·건너뜀 0. 미인증 영어 안내와 내장 사진 미리보기 확인. 사용자 인증 후 관리 상태 수치는 미검증.
+
+2026-12-19 10:30 · Filter Lab 1.0.4(39) 이후 개발본, 공용 SDK DeviceTicket.swift 포함. FilterPreviewAgentTests 11 Pro와 18 Pro Max 각각 8 통과·0 실패·0 건너뜀. 합성 키 ID와 승인 거절로 두 기기 모두 declined. tmp/dev1219/hub11·hub18.xcresult. 운영 rc.5는 기기 발급 미지원. Filter 본 앱 preview_look 전용 발급자 미등록, 실제 App Attest, PIN·Face ID, 실계정 조회 미검증.
+
+2026-12-19 BYOA rc.5 · 외장 tmp/byoa05filter에서 FilterPreviewAgent와 공용 로컬 SDK를 macOS SwiftPM으로 빌드해 합성 4 통과·0 실패·0 건너뜀. 전환 후 공개 healthz 200 connection-only. 활성 발급자 없음, 실계정 연결·기능 조회와 당시 iOS 재빌드는 미확인.
+
+2026-12-19 · 1.0.4(39) 이후 개발본, 독립 Filter Lab (기존 설치본 유지, URL·문서 등록·분석 키 제외). iPhone 11 Pro 27.2.1 / 18 Pro Max 27.3에서 합성 단위 6개 스위트 각각 69 통과·0 실패·0 건너뜀(D-Log 관련 별도 제외). 최초 양쪽 67/68, 영상 추천 nil 발생. 재생 끝·구간 경계 처리와 프레임 재시도 추가 후 재검증. 기기별 SDR 5종 × 0/0.8/1 사진·영상 15조합, QR v2 Normal P3/A6 × 5종 강도 8 재저장·재열기 10조합 포함. 실제 CAM 촬영본 직접 비교, 실제 계정·Photos·배포 서명 검증은 제외. 결과는 외장 tmp/dev1219/{11,18}fixed.xcresult의 Swift Testing 기준. 수정 전 UI 단독 실행은 18 Pro Max 취소·적용 통과, 11 Pro는 목록 스크롤 누락으로 실패해 시험 보완. 수정 후 UI 각 0 통과·실행기 초기화 실패 1·0 건너뜀(동일 검사 재시도 포함 중복 제외). 두 기기 모두 automation mode 시간 초과, 18 재시도 정체 중지. 기기에서 자동화 가능 상태 확인 후 ExportUITests/testAgentReviewCancelAndApply 재실행 필요.
+
+2026-12-18 39 이후 AI Agents 설정 · 전용 시뮬레이터 단위 7개 스위트 79 통과·0 실패·0 건너뜀. FilterPreviewAgent·CreatorProject·CameraCaptureLook·ApplyLookIntent·PhotoExport·VideoPreview·VideoExport 포함. QR v2 Normal 5종 × P3/A6 강도 8 합성 MOV 10건에서 편집·재열기·재인식 차단 확인. UI 최초 2 통과·1 실패 후 가로 720p 옵션 가림을 해소해 재검 3 통과·0 실패·0 건너뜀. TestFlight 사전점검 12 통과. 미배포. CAM 엔진 5종 후속 ID·알고리즘 및 Chart 합성 대조 대기. 운영 소유자 인증·실계정 에이전트 연결 및 기기 간 왕복은 미확인.
+
+2026-12-18 39 이후 개발본 · BOKKIBYOA rc.3 연결 빌드, FilterPreviewAgentTests 4건과 VideoPreviewTests 11건 합계 15 통과·0 실패·0 건너뜀. 미리보기 전환 UI 2 통과·0 실패·0 건너뜀. 합성 후보·중복·변경·상태 및 비활성 경로 검사. 공개 상태 및 MCP 리소스 메타데이터 GET은 첫 HTTP 오류 후 User-Agent 명시 재조회에서 두 건 모두 200, connection-only. 로그인·실계정·코드 교환·사용자 승인·배경 수신은 미검증.
 
 2026-12-18 1.0.4(39) 전체 회귀 · BOKKI-Filter-Test 동일 빌드 재검사 반영 단위 1,288 통과·0 실패·6 건너뜀, UI 58 통과·0 실패·10 건너뜀. 최초 단위 승인 대기 1건 실패, 재검 중 환불도 실패해 각각 독립 통과 후 StoreKit 13건 묶음 전부 통과. UI 실행 중단 후 통과한 10건을 제외한 58건 실행, 영상·레이어·리터치 실패분 모두 재검 통과. 원본과 Seoul 전환 첨부 화면 대조. 서버 미변경으로 서버 시험 미실행.
 

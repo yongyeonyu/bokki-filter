@@ -325,17 +325,18 @@ struct CameraCaptureLookTests {
         }
     }
 
-    @MainActor @Test func adaptiveMovieReopensWithItsEditAndDoesNotRescan() async throws {
+    @MainActor @Test(.serialized, arguments: OsmoSlate.adaptiveCities.sorted(), ["P3", "A6"])
+    func adaptiveMovieReopensWithItsEditAndDoesNotRescan(city: String, camera: String) async throws {
         var spec = TestClip.Spec()
         spec.metadata = false
-        spec.slateQR = "BOKKI:2:P3:N:8:shotguide-golden_years_film"
+        spec.slateQR = "BOKKI:2:\(camera):N:8:\(city)"
         spec.seconds = 1
         spec.fps = 10
         spec.audio = false
         let input = try await TestClip.make(spec)
         defer { ExportFiles.discard(input) }
         let model = EditorModel()
-        model.looks = FilterEngine.loadLooks().filter { $0.id == "shotguide-golden_years_film" }
+        model.looks = FilterEngine.loadLooks().filter { $0.id == city }
         model.handover = Handover(readsLookSlate: true)
         _ = await model.open(video: input)
         defer { model.closeVideo() }

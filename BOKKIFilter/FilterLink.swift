@@ -8,7 +8,13 @@ enum FilterLink {
     /// The app's own address for a look, `bokkifilter://f/<id>`: for a browser inside another app (KakaoTalk) that does not
     /// hand the site's links to the app. Declared in `project.yml` (CFBundleURLTypes). The app never shares it.
     static let scheme = "bokkifilter"
+    static let byoaScheme = "bokki-byoa-filter"
     private static let hosts: Set<String> = [host, "www.\(host)"]
+
+    /// An exact, parameter-free address to open the existing AI Agents settings.
+    static func isBYOAConnect(_ url: URL) -> Bool {
+        url.absoluteString == "\(byoaScheme)://connect"
+    }
 
     /// The link for a market filter id (24 hex digits, as the server makes them); nil for anything else.
     static func url(for id: String) -> URL? {

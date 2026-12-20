@@ -174,3 +174,7 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 | 1.0(3) | 2026-11-17 | | 8e5dc1ab-d2ed-45cc-b523-ad6aa0472425 | |
 
 2026-11-19: 예전 "BOKKI Filter Internal" 그룹은 이름만 내부이고 실제로는 외부 그룹(테스터 0명)이어서, 진짜 내부 그룹 "BOKKI Filter Team"을 만들었다. 예전 그룹은 그대로 두었다(`Scripts/testflight.env`의 그룹 ID는 새 것).
+
+2026-12-19 개발본 BYOA 기기 인증 준비: 호스트 공란이라 네트워크 비활성. 활성화 전 Filter 본 앱 production App Attest, 기기 증명·익명 사용자/세션·불투명 룩 후보 ID의 보존·회수 정책을 BYOA 담당과 확인하고 앱 개인정보 항목 및 웹 방침을 함께 갱신한다. 사진·영상 원본과 PIN·생체값은 Filter BYOA에 전송하지 않는다.
+
+2026-12-20 개발본 BYOA SDK `1.0.0-rc.6` 고정 원격 의존성으로 전환. 기본 호스트 공란 유지, 기기 인증·관리 등록·실제 에이전트 호출은 별도 검증 범위. 판매판 및 TestFlight 기록은 그대로다. 자세한 검증은 [todo.md](todo.md).

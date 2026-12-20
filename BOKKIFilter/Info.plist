@@ -6,6 +6,8 @@
 	<array>
 		<string>com.bokki.filter.export.*</string>
 	</array>
+	<key>BokkiBYOAHost</key>
+	<string>$(BOKKI_BYOA_HOST)</string>
 	<key>BokkiMarketURL</key>
 	<string>$(BOKKI_MARKET_URL)</string>
 	<key>CFBundleDevelopmentRegion</key>
@@ -47,6 +49,16 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>bokkifilter</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>com.bokki.filter.byoa</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>bokki-byoa-filter</string>
 			</array>
 		</dict>
 	</array>

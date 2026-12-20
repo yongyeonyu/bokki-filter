@@ -71,3 +71,7 @@ Network: the app talks to https://market.bokkiyaw.com only when the Filter Marke
 3. (끝) `BOKKI_MARKET_URL`은 1.0(10)부터 Release 빌드에 들어 있다.
 4. `ASC_*` 비밀값을 넣고(등록 요청용) 실기기에서 [todo.md](todo.md) 3.6의 마켓 항목 확인.
 5. 심사 메모(위 3)를 붙여 제출.
+
+## BYOA 연결 개발본 (2026-12-19)
+
+기본 빌드 호스트는 공란이고 판매판·TestFlight 39에는 BYOA가 없다. 개발용 본 앱에 운영 호스트와 production App Attest를 주입한 11 Pro 시험에서 기기 인증과 `preview_look` 단일 권한을 확인했다. 공개 빌드 활성화 전 BYOA 담당의 기기 증명·설치별 익명 계정 및 세션·후보 UUID·접속 권한 보존과 회수 정책을 확인해서 기존 Device ID, User ID, Product Interaction 등 해당 분류와 웹 개인정보 방침을 함께 갱신한다. 실제 사진·영상, 경로, PIN, 생체정보는 BYOA 연결 경로에 포함하지 않는다.

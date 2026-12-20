@@ -174,6 +174,13 @@ private struct EditorDrivers: ViewModifier {
                 if !Task.isCancelled { model.autosaveNow() }
             }
             .onChange(of: scenePhase) { _, phase in if phase != .active { model.autosaveNow() } }
+            .task(id: scenePhase == .active ? model.readyAgentKey : nil) {
+                do {
+                    try await model.previewAgent.refresh(renderedKey: scenePhase == .active ? model.readyAgentKey : nil)
+                } catch {
+                    if !Task.isCancelled { model.showStatus("Could not sync the look preview.", failed: true) }
+                }
+            }
             .sensoryFeedback(.selection, trigger: model.selected)
             .task(id: model.renderKey) {
                 await model.renderSelected()
