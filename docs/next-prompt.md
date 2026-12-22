@@ -1,30 +1,36 @@
 # 다음 세션 프롬프트
 
-> 이 파일은 하나만 두고 덮어쓴다. 마지막 갱신: 2026-12-20(BYOA SDK RC6 고정 원격 의존성, AI Agents 관리 앱 위임 및 직접 연결 주소). 할 일·실기기 검증·시험 현황은 [todo.md](todo.md)에만, 빌드·배포 기록은 [release.md](release.md)에만, 설계는 [architecture.md](architecture.md)에만 있다. 아래 "붙여 넣을 프롬프트"를 새 대화에 그대로 붙이면 이어서 할 수 있다.
+2026-12-23 갱신 · [개발 및 시험 목록](todo.md) · [구조](architecture.md) · [출시](release.md)
 
-## 붙여 넣을 프롬프트
+## 새 채팅에 붙여 넣기
 
 ```text
-BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘.
+BOKKI Filter main 개발을 이어서 진행해줘. AGENTS.md, docs/next-prompt.md, docs/todo.md, docs/architecture.md를 읽고 git status와 origin/main을 확인해. 9cc4f65는 마지막 앱 코드 기준이야. 기존 작업과 사용자 데이터를 보존해.
 
-시작:
-1. AGENTS.md를 읽고 규칙을 따른다(한국어 답, 앱 문구는 영어, 커밋·푸시·TestFlight·서버 배포·심사 제출은 내가 요청할 때만, 질문은 질문 도구로 한국어 객관식 2~4개·추천 먼저).
-2. git status --short. 내가 만들지 않은 변경은 되돌리지 않는다.
-3. pickle-bridge/inbox/의 status: pending 문서를 파일 이름 순서로 처리한다(pickle-bridge/README.md).
-4. docs/next-prompt.md "지금 상태"와 docs/todo.md를 읽는다.
+먼저 외장 HDD와 /Volumes/BOKKIFilterWork의 실제 마운트·여유, 공용 작업 일정을 확인해. 빌드에는 공용 lockf -k /tmp/bokki-build.lock과 Filter 전용 잠금, -jobs 1을 사용하고 컴파일 후 공용 잠금을 반환해. 지정 시뮬레이터만 사용해.
 
-할 일(순서대로, 세부는 todo.md 해당 절):
-1. BYOA 개발본: SDK RC6 실제 리비전과 새 빌드 결과 확인, 11 Pro 최신 앱/관리 앱 설치 및 관리 위임·실제 에이전트 명령 확인. 기기 잠금 소유 및 대표 직접 승인 조건은 todo.md를 따른다. 기본 호스트 공란, 판매판·TestFlight와 구분한다.
-2. 1.0.4(39) TestFlight 실기기 검증(todo.md 3.1·3.2): 한국 10종·Korea 칩·장면 태그(A안)·프로스티드 포스터 1단계(Cutout Backdrop 안내 포함)·PostHog Live events 확인·도구 줄/Add Text·카카오톡 링크 등. 공용 아이폰 11 Pro 사용 전 대표 알림·잠금.
-3. 1.0.4 심사 제출 전 대표 확인: App Store Connect 앱 개인정보 라벨 3항목(`Product Interaction`·`Performance Data`·`Other Diagnostic Data`, 비연결·비추적) 게시 확인(웹 포털 직접 게시, Apple API 미지원). (`Config/PostHog.local.xcconfig` 설정과 웹 방침 `469ccc6` 배포는 완료.)
-4. 카카오톡 OPEN IN APP 버튼: 3.1 실기기 카카오톡 확인이 통과하면 `bokkiyaw-site` `filter/kakao-open` 배포를 대표와 진행한다.
+todo.md의 다음 시험 순서대로 RC6 중단 영상 시험과 전체 회귀, BYOA 관리 등록과 실제 preview_look 수신, Chart 34 LUT 재열기와 SDR 영상, 기존 편집·앱 연동을 검증해. 11 Pro는 사용 전 알리고 일정·잠금을 확인해. 합성 자료만 쓰고 PIN·Face ID·외부 서비스 승인은 내가 직접 처리해. 개인 미디어 전송과 유료 호출은 하지 마.
 
-끝나면: 시험 결과를 통과·실패·건너뜀 숫자로 보고(돌리지 않은 것은 돌리지 않았다고), todo.md에서 끝낸 것을 지우고 새 실기기 항목을 넣고, architecture·approvals를 고치고, 이 파일의 "지금 상태"를 덮어쓴다.
+실패하면 재현 근거에 따라 수정하고 다시 확인해. Chart AI01은 보류야. 출시 전 개인정보와 남은 실기기 항목을 정리하고 통과·실패·건너뜀·미실행을 구분해 문서를 갱신해. 커밋·푸시·배포·심사 제출은 별도 지시가 있을 때만 해.
 ```
 
-## 지금 상태 (2026-12-20)
+## Chart → Filter 실기기 기록
 
-**39 이후 BYOA 개발본** — 공용 Swift SDK `1.0.0-rc.6` 고정 원격 의존성(태그·실제 Xcode 해석 커밋 `fe08c2fc8e790b39c65397a39771f3d3676061f7` 일치). 외장 HDD 부족으로 RC6 전환 이후 앱 빌드와 전체 회귀는 미실행, 공간 확보 후 재개한다. 11 Pro에서 이전 개발본의 App Attest 기기 인증·`preview_look` 전용 세션 1건을 운영에서 확인했다. 관리 코드 버튼 문제는 SDK에서 수정했고, Filter의 전면 미리보기 후보 조회와 `bokki-byoa-filter://connect` 직접 설정 연결을 추가했다. 관리 등록·외부 에이전트 실제 호출은 미확인, 상세 검증은 [todo.md](todo.md). 공개 배포 전 개인정보 문서와 사용자 승인 경계를 확인한다. 기본 호스트 공란이며 판매판·TestFlight 39는 기존 버전이다.
+2026-12-21 [Chart 시험 기록](<../../BOKKI Color/docs/chart-development.md>)과 외장 결과를 12월 23일 대조했다. 사진 쌍에서 만든 sRGB LUT를 파일로 내보내 Filter 1.0.4(39)에 가져온 뒤 강도 10으로 HEIC를 저장했다. 표는 Seoul 10 직접 출력 대비 평균 ΔE00이다. 인물은 LUT 생성에 사용하지 않았다.
+
+| Chart 1.1.1 빌드 | 기기 | 노을 | 거리 인물 |
+|---|---|---:|---:|
+| 32 | iPhone 18 Pro Max | 0.659 | 0.989 |
+| 34 | iPhone 18 Pro Max | 0.3858 | 0.7742 |
+| 34 | iPad Pro | 0.3863 | 0.7733 |
+
+34의 두 LUT는 1,186,312바이트 전체가 같았다. 근거는 `/Volumes/ChartPhoto29/Chart34/evidence/cube-comparison.txt`와 같은 폴더의 phone.txt, results.txt, cross.txt다. 이번에는 기존 기록을 검토했다. 자동 전송이나 영상 결과까지 검증한 것은 아니다.
+
+## 12월 20일 작업 기록과 빌드 근거
+
+**저장소** — `main` `9cc4f6532a83b61c1b4fafd32f795a4a2054eb3d`(Integrate BYOA RC6 and AI preview settings), 2026-12-20 GitHub main 푸시 및 원격 HEAD 일치 확인.  `pickle-bridge/inbox` pending 없음.
+
+**39 이후 BYOA 개발본** — 공용 Swift SDK `1.0.0-rc.6` 고정 원격 의존성(태그·실제 Xcode 해석 커밋 `fe08c2fc8e790b39c65397a39771f3d3676061f7` 일치). 12월 20일 앱·시험 타깃 빌드 성공, 핵심 단위 38/38 통과, AI Agents UI 2건 첫 실행 통과·1건 단독 재실행 통과. 전체 단위·UI 회귀는 아직 완료되지 않았다. 운영 허브는 rc.5 connection-only이며 관리 앱 최신 UI는 타입 검사만 통과한 상태다. 11 Pro에서 이전 개발본의 App Attest 기기 인증·`preview_look` 전용 세션 1건을 운영에서 확인했다. 관리 코드 버튼 문제는 SDK에서 수정했고, Filter의 전면 미리보기 후보 조회와 `bokki-byoa-filter://connect` 직접 설정 연결을 추가했다. 관리 등록·외부 에이전트 실제 호출은 미확인, 상세 검증은 [todo.md](todo.md). 공개 배포 전 개인정보 문서와 사용자 승인 경계를 확인한다. 기본 호스트 공란이며 판매판·TestFlight 39는 기존 버전이다.
 
 **TestFlight 1.0.4(39)** — 원본·룩 비교 위치 안정화, 새 SDR 편집의 서울·오타루·전주·로마·도쿄 장면 분석 및 Chart QR v2 수신. 기존 프로젝트와 HDR은 기존 동작을 유지한다. 실촬영 동일 원본 비교는 사용자 선택 대기.
 
@@ -54,3 +60,5 @@ BOKKI Filter(~/Documents/BOKKI Filter) 작업을 main에서 이어서 해 줘.
 **기기·디스크**
 - 산출물은 외장 볼륨 `/Volumes/BOKKIFilterWork`에 둔다.
 - 시뮬레이터는 `BOKKI-Filter-Test`(`E5284FAB-C400-4484-9D02-BCE1794633F4`, iPhone 18 Pro, iOS 27.0)만 쓴다.
+- 2026-12-20 추가 정리에서 TestFlight 38 IPA와 67개 파일 SHA-256 일치한 중복 압축 해제본, 종료 빌드의 `.o`/`.swiftmodule`을 제거했다. 서명 앱·배포 IPA·xcresult·RC6 Package.resolved는 보존했고 이미지를 정상 분리·압축하여 물리 203.25MiB 회수했다. 13:02 재확인 외장 HDD 약 261GiB, 내장 약 132GiB 여유이며 다른 세션 정리와 빌드로 변동 중이다. Filter RC6 빌드·선택 시험 후 작업 볼륨을 정상 분리했다. `PreservedEvidence20261220` 및 출시·시험 증거는 보존했다. 재개 직전 공간과 공용 컴파일 상태를 다시 확인한다.
+- 11 Pro(AGENTS.md의 공용 기기) 잠금은 11:41 확인 시 보이지 않았다. 과거 22:00 잠금으로 수정 앱 설치가 지연됐으므로 현재 소유자와 일정 재확인 후 사용한다. 18 Pro Max도 기기 일정과 잠금을 동일하게 확인한다. 이전 승인 범위에 맞춰 기존 앱 데이터 보존, 새 시험 자료만 사용한다.

@@ -1,6 +1,10 @@
 # BOKKI Filter 구조
 
-코드를 고치기 전에 읽는 설계 요약입니다(2026-12-20 갱신). 바꿀 때 이 문서도 같이 고칩니다.
+### Chart 사진 LUT 가져오기
+
+Chart의 sRGB 3D `.cube`는 룩 목록의 Import → `EditorModel.importCube` → `UserLooks.importCube` 순으로 읽는다. 최대 65³, 32 MiB, 입력 범위 0…1을 검사하고 원본 파일을 ImportedLooks에 복사한다. 표시명은 TITLE을 우선하므로 서로 다른 파일도 같은 이름으로 보일 수 있다. 내부 ID는 각각 새로 만든다. `bokkifilter://chart`는 미디어 선택기를 연다. LUT 전달이나 수신 확인은 포함하지 않는다.
+
+코드를 고치기 전에 읽는 설계 요약입니다(2026-12-23 갱신). 바꿀 때 이 문서도 같이 고칩니다.
 
 ### AI Agents 개발본 (39 이후, 2026-12-19)
 

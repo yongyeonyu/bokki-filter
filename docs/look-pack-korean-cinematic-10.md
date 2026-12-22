@@ -1,6 +1,8 @@
 # 한국 감성 시네마틱 10종 룩 팩 (설계 정본)
 
-> 마지막 갱신: 2026-12-14. 출처: 비야 브리지 `20261208-2114-korean-cinematic-10-looks-benchmark`(4·5·6·7·9절을 옮김). 엔진(레시피·룩 목록·장면 태그 표)은 BOKKI CAM 저장소가 원본이고, 이 저장소는 앱 쪽 배치·UI만 담당한다. 장면 태그는 A안(대표 승인 2026-12-08), 새 `"Korea"` 그룹 칩과 무료 7종/PRO 3종 배치는 2026-12-14 대표 확정([approvals.md](approvals.md)).
+> 2026-12-23 · 한국 10종은 Filter 내부 시험판 1.0.4(39)에 포함됐다. Chart 비교의 기준인 Seoul은 기존 룩이다. 해당 비교로 새 10종의 실기기 품질을 판정하지 않는다.
+
+> 이전 기록: 2026-12-14. 출처: 비야 브리지 `20261208-2114-korean-cinematic-10-looks-benchmark`(4·5·6·7·9절을 옮김). 엔진(레시피·룩 목록·장면 태그 표)은 BOKKI CAM 저장소가 원본이고, 이 저장소는 앱 쪽 배치·UI만 담당한다. 장면 태그는 A안(대표 승인 2026-12-08), 새 `"Korea"` 그룹 칩과 무료 7종/PRO 3종 배치는 2026-12-14 대표 확정([approvals.md](approvals.md)).
 >
 > **지금 상태(2026-12-14)**: **구현·테스트·배포 완료.** BOKKI CAM `CameraLUTKit`에 10종·64종 `sceneTags(for:)`가 반영되었고(`99ea3aa`), 이 저장소에서 `Shared/base-looks.json`(64종)·`ProLooks.alsoFree`(무료 7종 `Jeonju·Gangneung·Geoje·Suncheon·Mokpo·Chuncheon·Pohang`, PRO 3종 `Gyeongju·Yeosu·Gunsan`)·새 `"Korea"` 그룹 칩(한국 도시 13종 수집, `Favorites` 바로 뒤)·장면 태그 A안 UI(편집기 사진 정보 줄 + Filter Market 카드)를 구현해 전체 단위/UI/서버 테스트 통과 후 Filter Market 서버(`11b29729`)와 TestFlight `1.0.4(36)`·`1.0.4(37)`에 반영했다. 남은 실기기 확인은 [todo.md](todo.md) 3.2.
 

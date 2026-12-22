@@ -1,5 +1,7 @@
 # BOKKI Filter 출시와 운영
 
+> 2026-12-23 · 마지막 조회 기준 공개판은 1.0.3(35), 내부 TestFlight는 1.0.4(39)다. BYOA RC6는 39 이후 개발본이다. [개인정보 응답](app-store-privacy-label.md)과 [출시 전 검증](todo.md)을 버전별로 확인한다.
+
 ## App Store Connect
 
 | 항목 | 값 |
@@ -60,8 +62,8 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 - App Attest: 서버는 계정마다 키 식별자·공개키·카운터를 두고(계정 삭제 때 함께 삭제), 앱은 키 이름을 이 기기에만 두는 키체인에 둔다. 라벨에서는 "Device ID"로 신고한다(2026-11-28 대표 결정).
 - Filter Market 서버(`server/`, Cloudflare): 위 데이터만 저장한다. IP 주소는 저장하지 않고, 계정 만들기 횟수 제한에 날마다 바뀌는 소금을 친 해시만 하루 쓴다. 계정 삭제(앱의 마켓 계정 화면)는 계정·필터·사진·기록을 지운다. 토큰은 해시만 저장한다.
 - **분석(PostHog, 2026-12-09, PHG1208A01 대표 2026-12-08)**: `FilterAnalytics`가 익명 사용 기록(`app_open`·`screen_view`·`feature_used`·`error`·`perf`)을 PostHog 미국(`us.i.posthog.com`)으로 보낸다. 설계와 보내지 않는 것은 [architecture.md](architecture.md) "분석". 앱에 끄는 스위치는 없다(승인된 컨트롤만; 고지는 방침·라벨로).
-  - **키**: `Config/PostHog.xcconfig`(커밋, 값 비움)가 git이 무시하는 `Config/PostHog.local.xcconfig`를 읽는다. 대표가 맥에서 이 파일을 만들고 `POSTHOG_API_KEY = <프로젝트 키>` 한 줄을 넣는다. 키는 저장소·문서·커밋에 쓰지 않는다. 비어 있으면 SDK를 켜지 않는다(지금 상태). `project.yml`에는 `POSTHOG_API_KEY`를 두지 않는다(빈 값이 xcconfig를 덮는다).
-  - **키를 넣은 첫 빌드를 올리기 전**: ① 앱 개인정보 라벨에 세 항목을 더해 게시([app-store-privacy-label.md](app-store-privacy-label.md)), ② 웹 방침 `/privacy/filter/`의 "분석 도구 없음"을 고쳐 배포(사이트 저장소). 둘 다 대표가 한다.
+  - **키**: `Config/PostHog.xcconfig`(커밋, 값 비움)가 git이 무시하는 `Config/PostHog.local.xcconfig`를 읽는다. 대표가 맥에서 이 파일을 만들고 `POSTHOG_API_KEY = <프로젝트 키>` 한 줄을 넣는다. 키는 저장소·문서·커밋에 쓰지 않는다. 비어 있으면 SDK를 켜지 않는다. `project.yml`에는 `POSTHOG_API_KEY`를 두지 않는다(빈 값이 xcconfig를 덮는다).
+  - TestFlight 39는 분석이 활성화됐다. 웹 방침에 분석 설명을 반영했다. 공개 전 ASC의 분석 세 항목 게시 여부를 재확인한다.
   - 같은 PostHog 프로젝트를 BOKKI 앱들이 같이 쓴다(`app: "bokki-filter"`로 구분). 무료 범위 안에서만 쓰고, 이벤트 100%·세션 리플레이 0%. `screen_view`가 월 20만 건을 넘으면 그때 50%로 낮춘다.
 - 계정 토큰: iCloud 키체인(동기화). 같은 Apple 계정의 다른 기기와만 공유되고 우리 서버·분석에는 보내지 않는다. 서버에는 해시만 있다.
 - Filter Market 서버: 2026-11-20 첫 배포, 2026-11-21 마이그레이션 0004와 Worker 82c3d57c 배포, 같은 날 프로필 사진(마이그레이션 0005, 비밀값 `AVATAR_KEY`, Worker 4d4bc6bb) 배포, 2026-11-25 App Attest(마이그레이션 0006, 비밀값 `ATTEST_KEY`, `workers_dev = false`, Worker 6159e141-a1c9-4a5a-88e2-2af9b890a292) 배포, 최신 배포는 2026-12-14 Worker 11b29729-8715-4daf-88e3-816ef8910c68(한국 감성 10종·무료 7종/PRO 3종 `Shared/base-looks.json` 64종 반영, edfb587, 서버 83 통과, 공개 목록 200), 그 앞 2026-12-04 Worker be1b3f61-8e6b-4ac3-a590-0d10dd850460(백업 쓰기·지우기 실패를 cron이 고치는 `syncPhotoBackup`, cdfd4d2, 서버 83 통과, 공개 목록 200), 그 앞 2026-12-04 d25dfe93(사진 백업)·b2fc072f(오류 줄)·a6da2dfc(인기순 점수, 마이그레이션 0007), 2026-12-02 1a5d5a86(DER 서명 태그 검사·신고 수·Dublin·Amsterdam 무료, 커밋 e6f939c), 그 앞 2026-12-01 34e2e350-a2da-40f3-9c9b-e074b1064235(코드는 2026-11-30 6df32398과 같음), 주소 `https://market.bokkiyaw.com`(Worker `bokki-filter-market`, D1 `bokki-market`, R2 `bokki-market-photos`). 코드 배포는 `cd server && npx wrangler deploy`, 스키마는 `npx wrangler d1 migrations apply bokki-market --remote`. 빌드 임시 파일은 `TMPDIR=/Volumes/BOKKIFilterWork/tmp/`. 공식 계정 `BOKKI`(KR, id ba264353cac0e278158bd0f2; 사용자 닉네임으로는 막힌 이름이라 D1에서 바꿈), 토큰은 `~/.bokki-filter-market-official-token`(권한 600). 2026-11-20 이 계정으로 일반 LUT 3개(Busan 스플릿 톤, Incheon 차가운 크롬, Daegu 바랜 세이지 매트)를 올림; 사진·레시피는 `BOKKIFilterTests/MarketSeedTests`(`TEST_RUNNER_BOKKI_SEED_OUT`)로 다시 만들 수 있다.
