@@ -10,10 +10,11 @@
 
 ### 완료한 일
 
-- **BYOA 연결·백그라운드 후보 유지·App Attest 키 회전 복구 수정**(2026-12-26, 미커밋):
+- **BYOA 연결·백그라운드 후보 유지·App Attest 키 회전 복구 수정 및 TestFlight `1.0.4(41)` 배포**(2026-12-26, 커밋 `dde7ac9`, Delivery `bf329232-0850-4e9d-9900-c5c48b762698`, `VALID` · `"BOKKI Filter Team"` 노출 확인):
   - ① 같은 iPhone에서 `BOKKI BYOA`·외부 AI 앱(피클·ChatGPT·Claude 등)으로 화면을 전환할 때 `ContentView`(`EditorDrivers`)가 `scenePhase != .active`에서 `refresh(renderedKey: nil)`을 호출해 서버의 `preview_look` 후보를 즉시 `[]`로 지우고 복귀 시 새 `command` UUID로 회전시키던 문제를 수정했다(사진 닫기 등 `readyAgentKey == nil`일 때만 철회, 복귀 시 동일 `command` 유지·240초 경과 시 갱신 및 즉시 `inbox` 수신).
   - ② Xcode `Debug` 서명 설치본(`development` App Attest — 운영 허브 `allowDevelopmentEnvironment: false`가 401로 거부)에서 TestFlight/App Store 배포판(`production` App Attest)으로 제자리 업데이트하거나 최초 증명이 중단됐을 때 기존 `keyID`가 회전되지 않아 `Connect this app`이 영구 실패하던 문제를 `FilterPreviewAgent.connect` 1회 자동 키 회전(`401`·`DCError.invalidKey`·`DCError.invalidInput`) 및 미확립 키 정리로 수정했다.
-  - ③ `AgentReviewView`에서 일시적 `.inactive` 전환 시 `hub = nil`·`connectionRequest = nil`로 초기화해 연결 중 태스크와 관리 코드 확인 시트를 끊던 문제 및 서버에서 해제된 세션(`401`)이 로컬에 남아 관리 코드 발급이 실패하던 문제를 `validatedManagementHub()`와 원인별 영어 안내 문구로 수정했다(`FilterPreviewAgentTests`·`FilterLinkTests` 28/28 통과).
+  - ③ `AgentReviewView`에서 일시적 `.inactive` 전환 시 `hub = nil`·`connectionRequest = nil`로 초기화해 연결 중 태스크와 관리 코드 확인 시트를 끊던 문제 및 서버에서 해제된 세션(`401`)이 로컬에 남아 관리 코드 발급이 실패하던 문제를 `validatedManagementHub()`와 원인별 영어 안내 문구로 수정했다.
+  - **1.0.4(41) 마무리 시뮬레이터 전체 회귀(`BOKKI-Filter-Test`)**: `BOKKIFilterTests` **1,327개 중 1,311 통과 · 0 실패 · 16 건너뜀**(151스위트, 첫 실행), `BOKKIFilterUITests` **73개 중 58 통과 · 0 실패 · 15 건너뜀**(첫 실행).
 - 공개 1.0.3(35), 내부 TestFlight **1.0.4(40)**(`2026-12-26`, 커밋 `d577257`, Delivery `63157cd7-82fc-40be-9218-6a41aaacac88`, `VALID` · `"BOKKI Filter Team"` 노출 확인)을 구분한다. 39에 장면 분석 5종과 QR v2가 들어갔고, 40에 Gallery Light + `A1` 전체 UI·동영상 즉시 썸네일/실시간 슬라이더·`Undo/Redo/Reset`·`BatchPeek` 탭 이동·마켓 임시 비활성화·`VisionCutout` `Float32` 수정·`BOKKIBYOA 1.0.0`(Release `BOKKI_BYOA_HOST` 포함)이 들어갔다. 2026-12-23 RC6 회귀 및 2026-12-26 1.0.4(40) 전체 시뮬레이터 회귀를 완료했다:
   - `BOKKIFilterTests`: **1,295 통과 · 0 실패 · 16 건너뜀**(1,311개/150스위트, 360.1초). 중단됐던 `aSizePresetHoldsTheRateOfAVeryNoisyMovie()` 포함 통과(`wanted 4665600.0 out 4705188.0`). `TestClip.paint()` 내부 루프의 나눗셈·범위 검사를 제거해 픽셀 동일하게 최적화했다(앱 코드 무변경).
   - `BOKKIFilterUITests`: **61 통과 · 0 실패 · 10 건너뜀**(71개, 1,412.2초, 첫 실행 통과). AI Agents UI 3건 포함 `ExportUITests` 7/7 통과.

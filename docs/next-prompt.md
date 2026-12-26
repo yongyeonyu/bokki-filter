@@ -5,19 +5,23 @@
 ## 새 채팅에 붙여 넣기
 
 ```text
-BOKKI Filter main 개발을 이어서 진행해줘. AGENTS.md, docs/next-prompt.md, docs/todo.md, docs/architecture.md를 읽고 git status와 origin/main을 확인해. main은 TestFlight 1.0.4(40) 업로드·검증 완료 상태(Gallery Light + A1 전체 UI 마감, 하단 우측 Undo·Redo·Reset, 좌우 하단 BatchPeek 탭 이동 및 배치 닫기 크래시 수정, Filter Market `[MARKET_DISABLED]` 주석 비활성화 및 구매 아이콘 우상단 이동, 동영상 첫 프레임 썸네일 즉시 표시 및 재생 중 슬라이더 무지연 반영, VisionCutout Float32 실기기 수정, BOKKIBYOA 1.0.0 정식 전환 및 Release BOKKI_BYOA_HOST 주입)로 GitHub 푸시 완료되어 있어. 기존 작업과 사용자 데이터를 보존해.
+BOKKI Filter main 개발을 이어서 진행해줘. AGENTS.md, docs/next-prompt.md, docs/todo.md, docs/architecture.md를 읽고 git status와 origin/main을 확인해. main은 TestFlight 1.0.4(41) 업로드·검증 완료 상태(BYOA 백그라운드 preview_look 후보 유지·App Attest 키 회전 복구·회수 세션 정리, Gallery Light + A1 전체 UI 마감, 하단 우측 Undo·Redo·Reset, 좌우 하단 BatchPeek 탭 이동 및 배치 닫기 크래시 수정, Filter Market `[MARKET_DISABLED]` 주석 비활성화 및 구매 아이콘 우상단 이동, 동영상 첫 프레임 썸네일 즉시 표시 및 재생 중 슬라이더 무지연 반영, VisionCutout Float32 실기기 수정, BOKKIBYOA 1.0.0 정식 전환 및 Release BOKKI_BYOA_HOST 주입)로 GitHub 푸시 완료되어 있어. 기존 작업과 사용자 데이터를 보존해.
 
 먼저 외장 HDD와 /Volumes/BOKKIFilterWork의 실제 마운트·여유, 공용 작업 일정을 확인해. 빌드에는 공용 lockf -k /tmp/bokki-build.lock과 Filter 전용 잠금, -jobs 1을 사용하고 컴파일 후 공용 잠금을 반환해. 지정 시뮬레이터(BOKKI-Filter-Test)만 사용해.
 
-시뮬레이터 전체 회귀(단위 1,322 중 1,306 통과·0 실패·16 건너뜀, UI 73 중 58 통과·0 실패·15 건너뜀), iPhone 18 Pro Max·iPhone 11 Pro 제자리 업데이트 및 하드웨어 검증(Chart 34 실파일 사진·SDR·HLG10 10비트, 프로스티드 포스터 Float32 Vision 분리·+31.5ms 미리보기·12MP 저장, MobileSAM CPU, 하드웨어 인코더 3종, 영상 verify 15/15·cancel, bokki-byoa-filter://connect 및 BYOA 설치 표식 보존), TestFlight 1.0.4(40) VALID 및 BOKKI Filter Team 노출 확인까지 완료됐어.
+시뮬레이터 전체 회귀(단위 1,327 중 1,311 통과·0 실패·16 건너뜀, UI 73 중 58 통과·0 실패·15 건너뜀), iPhone 18 Pro Max·iPhone 11 Pro 제자리 업데이트 및 하드웨어 검증(Chart 34 실파일 사진·SDR·HLG10 10비트, 프로스티드 포스터 Float32 Vision 분리·+31.5ms 미리보기·12MP 저장, MobileSAM CPU, 하드웨어 인코더 3종, 영상 verify 15/15·cancel, bokki-byoa-filter://connect 및 BYOA 설치 표식 보존), TestFlight 1.0.4(41) VALID 및 BOKKI Filter Team 노출 확인까지 완료됐어.
 
-남은 우선순위는 ① 실기기(BOKKI BYOA 1.0(26)이 설치된 iPhone 18 Pro Max, 또는 11 Pro의 BOKKI BYOA를 0.1.0(7) → 1.0(26)으로 업데이트한 뒤)에서 관리 코드 Paste 등록 → 승인된 외부 AI preview_look 단회 수신 → 취소·수동 저장 확인 ② BYOA 세션과 FILTER_AUTHORITY 일일 자동 갱신(renews: true, ~2027-01-18 만료 전) 조율 ③ 실기기에서 TestFlight 1.0.4(40) UI·동영상·프로스티드 포스터 및 todo.md 3절 대화형 회귀 확인 ④ 1.0.4 심사 제출 전 ASC PostHog 분석 3항목 대표 직접 게시와 실기기 이벤트 확인이야. 개인 미디어 전송과 유료 호출은 하지 마.
+남은 우선순위는 ① 실기기(BOKKI BYOA 1.0(26)이 설치된 iPhone 18 Pro Max에 TestFlight 1.0.4(41) 업데이트 후, 또는 11 Pro의 BOKKI BYOA를 0.1.0(7) → 1.0(26)으로 업데이트한 뒤)에서 Connect this app → Let BYOA manage AI connections → Copy code and open BYOA → BOKKI BYOA 붙여넣기 등록 → 승인된 외부 AI preview_look 단회 수신 → 취소·수동 저장 확인 ② BYOA 세션과 FILTER_AUTHORITY 일일 자동 갱신(renews: true, ~2027-01-18 만료 전) 조율 ③ 실기기에서 TestFlight 1.0.4(41) UI·동영상·프로스티드 포스터 및 todo.md 3절 대화형 회귀 확인 ④ 1.0.4 심사 제출 전 ASC PostHog 분석 3항목 대표 직접 게시와 실기기 이벤트 확인이야. 개인 미디어 전송과 유료 호출은 하지 마.
 
 커밋·푸시·배포·심사 제출은 별도 지시가 있을 때만 해.
 ```
 
-## 2026-12-26 TestFlight `1.0.4(40)` 업로드·`VALID` 완료 · Gallery Light 전체 UI 마감 · 동영상 미리보기 즉시 반영 · `BOKKIBYOA 1.0.0`
+## 2026-12-26 TestFlight `1.0.4(41)` · `1.0.4(40)` 업로드·`VALID` 완료 · BYOA 연결/후보 유지 복구 · Gallery Light 전체 UI 마감 · 동영상 미리보기 즉시 반영
 
+- **TestFlight `1.0.4(41)` `VALID` 및 내부 그룹 `"BOKKI Filter Team"` 노출 확인(2026-12-26, 커밋 `dde7ac9`, Delivery `bf329232-0850-4e9d-9900-c5c48b762698`)**:
+  - 영수증: `/Volumes/BOKKIFilterWork/testflight/20261226T073325Z/verification.json`.
+  - BYOA 연결·수신 복구 4건 반영: ① 같은 iPhone에서 `BOKKI BYOA`·외부 AI 앱으로 전환(`scenePhase != .active`)해도 서버의 `preview_look` 후보를 빈 배열로 지우지 않고 5분 유효 기간 유지·전면 복귀 시 동일 `command` UUID로 즉시 `inbox` 수신 ② `Debug`→`TestFlight` 제자리 업데이트 또는 최초 증명 중단으로 기존 App Attest `keyID`가 거부(`401`, `DCError.invalidKey`, `DCError.invalidInput`)될 때 1회 자동 하드웨어 키 회전 및 미확립 키 정리 ③ 일시적 `.inactive` 전환 시 `hub`·연결 태스크 유지 ④ 서버 회수(`401`) 세션 자동 정리(`validatedManagementHub()`) 및 원인별 영어 안내 문구.
+  - **1.0.4(41) 마무리 시뮬레이터 전체 회귀(`BOKKI-Filter-Test`)**: `BOKKIFilterTests` **1,327개 중 1,311 통과 · 0 실패 · 16 건너뜀**(151스위트, 첫 실행), `BOKKIFilterUITests` **73개 중 58 통과 · 0 실패 · 15 건너뜀**(첫 실행; `StoreShots`/iPad 10건 + `[MARKET_DISABLED]` 5건 건너뜀).
 - **TestFlight `1.0.4(40)` `VALID` 및 내부 그룹 `"BOKKI Filter Team"` 노출 확인(2026-12-26, 커밋 `d577257`, Delivery `63157cd7-82fc-40be-9218-6a41aaacac88`)**:
   - 영수증: `/Volumes/BOKKIFilterWork/testflight/20261226T043133Z/verification.json`.
   - Release 구성에 `BOKKI_BYOA_HOST=bokki-byoa.axony99.workers.dev` 반영 완료(`BOKKIBYOA 1.0.0` 정식 태그 `7e39d4d2a1ab7150f10613b46e47fa7ef4755a0b`).
@@ -91,7 +95,7 @@ BOKKI Filter main 개발을 이어서 진행해줘. AGENTS.md, docs/next-prompt.
 
 **출시**
 - App Store: **1.0.3(35) 판매 중**(2026-12-10 READY_FOR_SALE).
-- TestFlight: **1.0.4(40) VALID · 내부 그룹 "BOKKI Filter Team" 노출 확인**(2026-12-26, 커밋 `d577257`, ASC build id `63157cd7-82fc-40be-9218-6a41aaacac88`, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261226T043133Z/verification.json`; 직전 39는 `4e990d7`).
+- TestFlight: **1.0.4(41) VALID · 내부 그룹 "BOKKI Filter Team" 노출 확인**(2026-12-26, 커밋 `dde7ac9`, ASC build id `bf329232-0850-4e9d-9900-c5c48b762698`, 영수증 `/Volumes/BOKKIFilterWork/testflight/20261226T073325Z/verification.json`; 직전 40은 `d577257`, 39는 `4e990d7`).
   - 포함 내용: Gallery Light + `A1`(`Looks | Tools`) 전체 UI 마감, 하단 우측 `Undo · Redo · Reset`, 좌우 하단 `BatchPeek` 탭 이동, Filter Market·프로필 임시 비활성화(`[MARKET_DISABLED]`) 및 구매 아이콘 우상단 이동, 동영상 첫 프레임 썸네일 즉시 표시 및 재생 중 슬라이더 무지연 반영, `VisionCutout` `Float32` 수정, `BOKKIBYOA 1.0.0` + Release `BOKKI_BYOA_HOST`, 한국 감성 10종·`"Korea"` 칩·장면 태그·프로스티드 포스터 1단계·PostHog 분석 SDK(**활성**).
 - 1.0.4 심사 제출 전 남은 것: 실기기 검증(todo.md 3.1·3.2) 및 App Store Connect 앱 개인정보 라벨 3항목 대표 직접 게시.
 
