@@ -10,7 +10,7 @@
 
 ### 완료한 일
 
-- 공개 1.0.3(35), 내부 TestFlight 1.0.4(39), 이후 개발 코드 `9cc4f65`(문서 기준 `6896b69`)를 구분한다. 39에 장면 분석 5종과 QR v2가 들어갔고, RC6 개발본에서 2026-12-23 전체 시뮬레이터 회귀를 완료했다:
+- 공개 1.0.3(35), 내부 TestFlight **1.0.4(40)**(`2026-12-26`, 커밋 `d577257`, Delivery `63157cd7-82fc-40be-9218-6a41aaacac88`, `VALID` · `"BOKKI Filter Team"` 노출 확인)을 구분한다. 39에 장면 분석 5종과 QR v2가 들어갔고, 40에 Gallery Light + `A1` 전체 UI·동영상 즉시 썸네일/실시간 슬라이더·`Undo/Redo/Reset`·`BatchPeek` 탭 이동·마켓 임시 비활성화·`VisionCutout` `Float32` 수정·`BOKKIBYOA 1.0.0`(Release `BOKKI_BYOA_HOST` 포함)이 들어갔다. 2026-12-23 RC6 회귀 및 2026-12-26 1.0.4(40) 전체 시뮬레이터 회귀를 완료했다:
   - `BOKKIFilterTests`: **1,295 통과 · 0 실패 · 16 건너뜀**(1,311개/150스위트, 360.1초). 중단됐던 `aSizePresetHoldsTheRateOfAVeryNoisyMovie()` 포함 통과(`wanted 4665600.0 out 4705188.0`). `TestClip.paint()` 내부 루프의 나눗셈·범위 검사를 제거해 픽셀 동일하게 최적화했다(앱 코드 무변경).
   - `BOKKIFilterUITests`: **61 통과 · 0 실패 · 10 건너뜀**(71개, 1,412.2초, 첫 실행 통과). AI Agents UI 3건 포함 `ExportUITests` 7/7 통과.
 - **Gallery Light 전체 UI 마감 통일 · `BatchPeek` 배치 닫기 크래시 수정 · Release `BOKKI_BYOA_HOST` 주입 · 전체 단위/UI 회귀 완료**(2026-12-26, 대표 승인):
@@ -38,7 +38,7 @@
 ### 남은 개발과 결정
 
 1. **11 Pro 대화형 BYOA 관리 등록 및 실제 AI `preview_look` 수신 검증**: 11 Pro의 `BOKKI Filter`는 `BOKKIBYOA 1.0.0` + 운영 호스트로 업데이트·실행 대기 중이다. 대표가 11 Pro의 `BOKKI BYOA` 앱을 구형 `0.1.0(7)`에서 App Store 출시판 `1.0(26)`으로 업데이트한 뒤 `AI Agents → Let BYOA manage AI connections → Paste` 및 승인된 외부 AI 단회 `preview_look` 요청을 확인한다. 또한 BYOA 세션에 `FILTER_AUTHORITY` 일일 자동 갱신(`renews: true`, 현재 `CHART`·`PLAN`만 활성, 약 2027-01-18 만료 전)과 `GET /v1/app/session`의 `filter` 허용 여부를 공유한다.
-2. **대표 결정 대기**: ① Release / TestFlight 아카이브에도 `BOKKI_BYOA_HOST=bokki-byoa.axony99.workers.dev`를 주입해 AI Agents 연결 UI를 노출할지 여부(현재 `project.yml` 기본값은 `""`라 개발 설치본에만 주입됨) ② Chart 34처럼 `TITLE "BOKKI Photo Look v1"`이 같은 `.cube` 2개가 `Yours`에 동일 이름으로 표시되는 점을 구분하도록(예: 파일명 병기·접미사) 바꿀지 여부 ③ 미커밋 변경(Gallery Light + `A1`, `BOKKIBYOA 1.0.0`, `VisionCutout` `Float32` 수정, Chart 34 테스트·문서) 커밋 여부.
+2. **대표 결정 대기**: Chart 34처럼 `TITLE "BOKKI Photo Look v1"`이 같은 `.cube` 2개가 `Yours`에 동일 이름으로 표시되는 점을 구분하도록(예: 파일명 병기·접미사) 바꿀지 여부. (Release `BOKKI_BYOA_HOST` 주입 및 TestFlight `1.0.4(40)` 커밋·업로드는 2026-12-26 완료)
 3. 프로스티드 포스터의 실기기 Vision 분리 및 1800px/12MP 성능 측정은 11 Pro에서 완료했다(2.1절). 남은 것은 대표의 11 Pro 화면 육안 검수(3절)와 출시·운영 결정(1·6절)이다.
 4. Chart에서 자동으로 LUT를 보내는 기능은 미구현이다. 브리지 AI01은 12월 20일 정정으로 보류 중이다.
 5. `server/` 테스트의 `api.test.js`·`attest.test.js` 2건은 `server/node_modules/@cloudflare/workerd-darwin-arm64/bin/workerd` 바이너리 부재(2026-12-20 18:49 빈 폴더)로 실행 불가 상태다(순수 단위 28건 통과, 서버 코드 변경 없음).

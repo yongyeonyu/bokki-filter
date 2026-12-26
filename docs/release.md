@@ -1,6 +1,6 @@
 # BOKKI Filter 출시와 운영
 
-> 2026-12-23 · 마지막 조회 기준 공개판은 1.0.3(35), 내부 TestFlight는 1.0.4(39)다. BYOA RC6는 39 이후 개발본이다. [개인정보 응답](app-store-privacy-label.md)과 [출시 전 검증](todo.md)을 버전별로 확인한다.
+> 2026-12-26 · 마지막 조회 기준 공개판은 1.0.3(35), 내부 TestFlight는 1.0.4(40)이다(`BOKKIBYOA 1.0.0` 및 운영 호스트 포함). [개인정보 응답](app-store-privacy-label.md)과 [출시 전 검증](todo.md)을 버전별로 확인한다.
 
 ## App Store Connect
 
@@ -137,6 +137,7 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 
 | 빌드 | 날짜 | 커밋 | Delivery | 주요 변경 |
 |---|---|---|---|---|
+| 1.0.4(40) | 2026-12-26 | d577257 | 63157cd7-82fc-40be-9218-6a41aaacac88 | Gallery Light + `A1`(`Looks \| Tools`) 전체 UI 개편·마감 통일, 하단 우측 `Undo · Redo · Reset`, 여러 장 좌우 하단 `BatchPeek` 탭 이동(배치 닫기 크래시 수정 포함), Filter Market·프로필 임시 주석 비활성화(`[MARKET_DISABLED]`) 및 구매 아이콘 우상단 이동, 동영상 첫 프레임 썸네일 즉시 표시 및 재생 중 슬라이더(`VideoLookControls`·비동기 Vision·트림 탐색 병합) 무지연 반영, `VisionCutout` `Float32` 실기기 마스크 수정, `BOKKIBYOA 1.0.0` 정식 전환 및 Release `BOKKI_BYOA_HOST` 주입. 단위 1322 중 1306 통과·0 실패·16 건너뜀, UI 73 중 58 통과·0 실패·15 건너뜀(1차 56/2/15 → `BatchPeek` 수정 후 9/9 통과), 서버 무변경(공개 목록 HTTP 200). VALID 및 BOKKI Filter Team 확인. 영수증 `/Volumes/BOKKIFilterWork/testflight/20261226T043133Z/verification.json` |
 | 1.0.1(28) | 2026-11-29 | 78b2003 | 75efcb4a-a894-42a9-b0f4-8bf681e37484 | 크기를 고른 영상 저장의 용량 상한, 넘긴 사진의 Save·넘기기가 바로 열림, 실행 정리가 최근 단축어 결과를 남김, Device ID 선언. What to Test는 갱신하지 않음. 단위 892 통과·1 실패(StoreKit 재실행 통과)·4 건너뜀, UI 37 통과(부하 실패 6개 재실행 포함)·10 건너뜀 |
 | 1.0.1(29) | 2026-11-29 | 98c3822 | ded7c0e7-3770-4bc9-8d23-1e3d3d165b77 | PRO 효과를 뺀 저장(구매 화면의 이유 한 줄과 "Save Without PRO Effects"), 빛 효과·Cutout·Filter 패널 글자 크기, HDR 영상 Log 변환의 미리보기·썸네일·그래프·Match colors가 저장본과 같은 값에서 출발. 심사에는 붙이지 않음(28이 심사 대기). What to Test는 갱신하지 않음. 단위 890 통과·0 실패·12 건너뜀, UI 39 통과·0 실패·10 건너뜀 |
 | 1.0.1(30) | 2026-11-29 | 867beb2 | de42ef32-7d3f-4515-84c1-199a3f89f50b | 자동 저장을 뒤에서 쓰기(하드 링크, 미완성 폴더 정리), 누끼 도구 줄 글자 크기, 내려받은 룩에 만든 사람 국기, 마켓 서명 시각을 서버 Date 헤더 기준으로. 심사에는 붙이지 않음(28이 심사 대기). What to Test는 갱신하지 않음. 단위 897 통과·0 실패·12 건너뜀, UI 39 통과·0 실패·10 건너뜀, 서버 62 통과 |
