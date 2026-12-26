@@ -1,4 +1,4 @@
-# 액션 아이템과 검증 (2026-12-26 기준)
+# 액션 아이템과 검증 (2026-12-27 기준)
 
 > 이 저장소의 남은 일은 이 파일 하나에만 적는다: 대표 할 일·결정, 구현할 것, 실기기 검증, 시험 현황, BOKKI CAM에 넘길 것, 운영 확인. 다른 문서(next-prompt, release, architecture, community, idea)에는 할 일 목록을 두지 않고 여기로 링크한다.
 > - 끝낸 것은 지운다(기록은 git log, 빌드별 변경은 [release.md](release.md) "TestFlight 기록").
@@ -7,6 +7,10 @@
 > - 확실하지 않은 항목은 지우지 않고 "(확인 필요: …)"를 붙인다.
 
 ## 개발 현황 요약
+
+2026-12-27 · 42 후보 · 전용 시뮬레이터 단위 1,332 통과 / 0 실패 / 6 건너뜀. 연결 관련 선택 단위 51 및 UI 4 통과. 전체 UI 56 통과 / 4 실패 / 15 건너뜀. 재시험에서 비교선 이동 후 스와이프와 모서리 썸네일 2건 통과. 앨범 5개 카운터와 사진·영상 혼합 넘기기는 2회 재시험에도 실패. 같은 시뮬레이터에서 다른 빌드 부하가 낮을 때 재검증 필요. AI Agents 관련 3건은 전체 UI에서도 통과했다.
+
+- [ ] AlbumUITests.testTheEditorMenuOffersAlbumOrDayToo 및 SwipeUITests.testSwipingTurnsThroughAMixedBatch의 카운터 대기 및 몸짓 인식 재검증. 실행 로그와 스크린샷은 외장 tmp/byoa-review.4kkbyn에 보존.
 
 ### 완료한 일
 
@@ -42,11 +46,11 @@
   - `BOKKIFilterTests`: **1,296 통과 · 0 실패 · 16 건너뜀**(1,312개, 동적 파라미터 포함 1,386회 실행, `AlbumBatchTests` 기존 QoS 경고 1건; 12-25 `CutoutTests` +1건 추가 후 1,297/0/16).
   - `BOKKIFilterUITests`: **61 통과 · 0 실패 · 10 건너뜀**(71개: 전체 실행 60/1/10 → `AlbumUITests`에서 기본 접힌 `facts`를 `Tools → Scopes`로 열어 확인하도록 보완 후 2/2 통과). 세로·가로·`AccessibilityXXXL`·`qr-trim-hint` 스크린샷 육안 검수 완료.
 - Chart 34 sRGB `.cube` 실파일(`phone.cube`·`pad.cube`, 각 1,186,312바이트·33³·`TITLE "BOKKI Photo Look v1"`·값 0~1·`#BOKKI_BACK` 없음)과 기존 사진 적용·저장 기록을 대조했다([인계 기록](next-prompt.md)). 2026-12-23 시뮬레이터 단위 검증(`UserLooksTests`·`ChartLUTVideoTests`)에 이어 2026-12-25 11 Pro 실기기에서 실파일 가져오기·재열기·사진 HEIC·SDR 영상·HLG 10비트 HDR 태그 보존을 모두 확인했다.
-- BYOA 연동 점검(2026-12-25): 공용 `BOKKI BYOA 1.0(26)`은 2026-12-24 App Store 출시(`READY_FOR_SALE`) 완료됐고 라이브 허브(`bokki-byoa.axony99.workers.dev/.well-known/oauth-authorization-server`, `/browser`)·방침 4경로·마켓 목록 모두 HTTP 200, `check_bokki_looks.py` 5앱 차이 0을 재확인했다. 단, **11 Pro에 깔린 `BOKKI BYOA`(`com.bokki.byoa.manager`)가 아직 구형 개발판 `0.1.0(7)`**이라 실제 관리 코드 Paste 시험 전에 App Store `1.0(26)`으로 업데이트해야 하며, 공용 BYOA Worker(`DeviceServer/cam.mjs`)의 `FILTER_AUTHORITY`에 `renews: true`가 빠져 있어 12월 19일 발급자 등록분(30일)이 약 **2027-01-18** 만료되기 전 BYOA 세션에 자동 갱신 추가를 요청해야 한다.
+- BYOA 연동 점검(2026-12-25): 공용 `BOKKI BYOA 1.0(26)`은 2026-12-24 App Store 출시(`READY_FOR_SALE`) 완료됐고 라이브 허브(`bokki-byoa.axony99.workers.dev/.well-known/oauth-authorization-server`, `/browser`)·방침 4경로·마켓 목록 모두 HTTP 200, `check_bokki_looks.py` 5앱 차이 0을 재확인했다. 단, **11 Pro에 깔린 `BOKKI BYOA`(`com.bokki.byoa.manager`)가 아직 구형 개발판 `0.1.0(7)`**이라 실제 관리 코드 Paste 시험 전에 App Store `1.0(26)`으로 업데이트해야 한다.
 
 ### 남은 개발과 결정
 
-1. **11 Pro 대화형 BYOA 관리 등록 및 실제 AI `preview_look` 수신 검증**: 11 Pro의 `BOKKI Filter`는 `BOKKIBYOA 1.0.0` + 운영 호스트로 업데이트·실행 대기 중이다. 대표가 11 Pro의 `BOKKI BYOA` 앱을 구형 `0.1.0(7)`에서 App Store 출시판 `1.0(26)`으로 업데이트한 뒤 `AI Agents → Let BYOA manage AI connections → Paste` 및 승인된 외부 AI 단회 `preview_look` 요청을 확인한다. 또한 BYOA 세션에 `FILTER_AUTHORITY` 일일 자동 갱신(`renews: true`, 현재 `CHART`·`PLAN`만 활성, 약 2027-01-18 만료 전)과 `GET /v1/app/session`의 `filter` 허용 여부를 공유한다.
+1. **BYOA 실기기 검증**. 18 Pro Max의 관리 앱 1.0(26)에서 등록하고 승인된 외부 AI의 단회 미리보기 수신·취소·수동 저장을 확인한다. 11 Pro는 관리 앱 업데이트 후 진행한다.
 2. **대표 결정 대기**: Chart 34처럼 `TITLE "BOKKI Photo Look v1"`이 같은 `.cube` 2개가 `Yours`에 동일 이름으로 표시되는 점을 구분하도록(예: 파일명 병기·접미사) 바꿀지 여부. (Release `BOKKI_BYOA_HOST` 주입 및 TestFlight `1.0.4(40)` 커밋·업로드는 2026-12-26 완료)
 3. 프로스티드 포스터의 실기기 Vision 분리 및 1800px/12MP 성능 측정은 11 Pro에서 완료했다(2.1절). 남은 것은 대표의 11 Pro 화면 육안 검수(3절)와 출시·운영 결정(1·6절)이다.
 4. Chart에서 자동으로 LUT를 보내는 기능은 미구현이다. 브리지 AI01은 12월 20일 정정으로 보류 중이다.
@@ -66,14 +70,15 @@
 - [ ] **39 이후 AI Agents** — 연결 화면과 미리보기 승인·취소 승인 완료. 설치별 마켓 계정과 구분되는 BYOA 기기 인증 경로 개발. 2026-12-19 공용 BYOA가 Filter `preview_look` 전용 발급자 등록(30일 유효) 및 관리 기능 운영 활성화를 보고했다. 지정 호스트를 포함한 production App Attest 서명의 1.0.4(39) 개발본을 11 Pro에 업데이트 설치했다. 대표 직접 Connect this app 승인으로 운영 기기 인증 1·활성 Filter 세션 1·`preview_look` 단일 권한을 공용 BYOA가 확인했다. 관리 코드 등록·AI 계정 승인과 실제 도구 호출 대기. 키 회수·재접속·동시 요청·승인 후 변경·실기기 확인 및 배포 전 개인정보 문서 재검토 필요.
 - [ ] BYOA 실기기 관리 위임 수정(2026-12-19) — 대표 제공 11 Pro 화면 녹화에서 기기 인증 성공 후 관리 코드 확인 창 없이 관리 앱 전환·Paste 비활성·관리 앱 0개 확인. 서버 관리 코드 발급·등록 0. BYOA 공용 SDK에서 같은 행의 두 버튼 동작 분리, 사용자 확인→코드 발급 성공→붙여넣기 저장→관리 앱 자동 전환으로 보완. Filter는 AI Agents 전면 화면에서 현재 사진의 기존 `preview_look` 후보를 5초 간격·최대 12회 조회하고 수신된 미리보기를 표시하도록 보완. macOS actor 합성 8/8 및 최신 iOS Debug 서명 빌드 통과. 11 Pro 잠금 반환·수정본 업데이트 후 실제 관리 등록과 외부 AI 단회 요청 검증 필요.
 - [ ] BYOA 관리자→Filter 직접 열기(2026-12-20) — `bokki-byoa-filter://connect`의 신규 URL scheme을 등록했고 기존 AI Agents 설정 화면으로만 연결한다. 전용 iOS 27.0 시뮬레이터에서 FilterLinkTests 12/12, UI 수동 진입·취소/적용 및 링크 진입 2/2, 기존 사진과 선택한 Seoul 룩 유지 강화 UI 재검사 1/1 통과. 중복 주소를 받은 뒤 돌아와 같은 사진·룩 유지, 스크린샷 확인 완료. 실기기에서 운영 관리 앱의 Open 단계 및 승인 흐름을 확인한다. 시험 결과 외장 `tmp/byoa-connect-link/link-test.xcresult`, `warm-link.xcresult`.
-- [ ] BYOA 정식 SDK `1.0.0` 전환 및 11 Pro 제자리 업데이트(2026-12-25 갱신) — `project.yml`을 `exactVersion: 1.0.0`(`7e39d4d2a1ab7150f10613b46e47fa7ef4755a0b`)으로 전환하고 시뮬레이터 BYOA·레이아웃 38/38 통과 후, 11 Pro에 production App Attest + `BOKKI_BYOA_HOST=bokki-byoa.axony99.workers.dev` 서명 빌드를 제자리 업데이트했다(`BokkiBYOA.install.bokki-byoa.axony99.workers.dev` 보존, `bokki-byoa-filter://connect` 기동 확인). **남은 것**: ① 11 Pro의 `BOKKI BYOA`를 `0.1.0(7)` → App Store `1.0(26)`으로 업데이트한 뒤 대표 직접 관리 위임(Paste) 및 외부 AI `preview_look` 단회 수신 확인 ② Release/TestFlight 아카이브에 `BOKKI_BYOA_HOST` 주입 여부 결정 ③ BYOA Worker `FILTER_AUTHORITY`에 `renews: true` 추가(2027-01-18 만료 전).
+- [ ] iPhone 18 Pro Max · 내부 42에서 피클 Filter 전용 연결 후 로컬 120초 만료, 같은 세션 복원, 내장 사진 룩 미리보기 승인, 피클 상태와 서버 영수증 대조 및 미디어 미전송 확인.
+- [ ] BYOA 담당 세션이 운영 Worker `031052a2` 반영 및 Filter 발급자 425일 갱신을 보고했다. 공용 소스에서 전체 발급자 순회 및 Filter 세션 조회 허용을 확인했다. 실기기에서 기존 세션의 로컬 기한이 지난 뒤 서버 기한을 조회하여 복원하는지와 회수 시 복원되지 않는지 확인한다.
 - [ ] BYOA 외부 AI 실제 연동 후속(2026-12-20) — 공용 `Docs/MANAGER-01.md`에 일반 고객용 관리 앱의 제품 열기 및 원격 MCP 미지원 피클의 브라우저 연결 경로(다른 기기에서 10자리 요청→iPhone 관리 앱 승인→브라우저 승인 확인)가 준비됐다. Filter 기기 인증 성공과 관리 위임·외부 AI grant·실제 요청 수신은 별개다. BYOA 담당에게 최신 운영 배포/무료 D1 한도·실제 비식별 권한 집계를 재확인하고 최신 서명 관리 앱으로 업데이트한 뒤 대표가 직접 등록 및 서비스 권한 승인한다. 승인된 외부 에이전트의 `preview_look` 후보 요청을 합성 사진에서 확인하고 AI Agents 수신 표시/기존 룩 유지/수동 저장 경계를 대조한다. 실제 사용자 계정·미디어·비밀의 외부 전송 또는 유료 호출 없음. Talk 내부용 계정은 사용하지 않는다.
 
 2026-12-20 13:02 KST 재개 환경 — main `9cc4f65` 원격 일치 확인, 기존 문서 두 파일의 미커밋 변경 보존. 다른 세션의 승인된 정리 뒤 외장 HDD 약 261GiB·내장 약 132GiB 여유(계속 변동), Filter RC6 빌드·선택 시험을 마치고 작업 볼륨 정상 분리. `PreservedEvidence20261220`, 배포본·서명 앱·시험 결과·원본과 소스 보존. 11 Pro는 사용하지 않았으며 기기 일정·잠금·대표의 직접 승인과 최신 관리 앱 빌드 확인 뒤 설치한다.
 
 **대표가 직접 할 일**
 - [ ] **실기기 확인**(아래 3): 먼저 3.1(TestFlight 1.0.3(35))의 민감 사진 검사·카카오톡 버튼, 그다음 3.2(다음 빌드 후보, main)의 꾸미기 글자·도구 줄. 결과를 날짜·기기·빌드와 함께 알려 주면 이 파일에서 지운다.
-- [ ] **PostHog 분석 켜기 마무리**(구현 끝 2026-12-10, 1.0.4(37)에 키 포함 2026-12-14, 라벨 3항목 유지): ① (끝 2026-12-14) 맥 `Config/PostHog.local.xcconfig` 키 설정 ② **남음(대표 직접)** App Store Connect 앱 개인정보 라벨에 세 항목(Product Interaction·Performance Data·Other Diagnostic Data, 계정에 연결 안 됨, 추적 아님, 목적: 분석·앱 기능)을 더해 **게시**([app-store-privacy-label.md](app-store-privacy-label.md), Apple API 미지원) ③ (끝 2026-12-14) 웹 방침 `bokkiyaw.com/privacy/filter/` 수정·프로덕션 배포(`469ccc6`). ②는 **1.0.4 심사 제출 전에** 끝낸다.
+- [ ] **PostHog 분석 켜기 마무리**(구현 끝 2026-12-10, 1.0.4(37)에 키 포함 2026-12-14, 미국 공개 라벨에 분석 3항목 미표시): ① (끝 2026-12-14) 맥 `Config/PostHog.local.xcconfig` 키 설정 ② **남음(대표 직접)** App Store Connect 앱 개인정보 라벨에 세 항목(Product Interaction·Performance Data·Other Diagnostic Data, 계정에 연결 안 됨, 추적 아님, 목적: 분석·앱 기능)을 더해 **게시**([app-store-privacy-label.md](app-store-privacy-label.md), Apple API 미지원) ③ (끝 2026-12-14) 웹 방침 `bokkiyaw.com/privacy/filter/` 수정·프로덕션 배포(`469ccc6`). ②는 **1.0.4 심사 제출 전에** 끝낸다.
 - [ ] **D-Log 짝 영상 촬영**(Osmo Action 6): 삼각대로 같은 위치·화각에서 D-Log와 일반 모드 짝을 찍어 카드 원본으로 준다. 촬영 조건은 [dlog-action6.md](dlog-action6.md) 끝. 받으면 3.7의 `dlog_fit.py`를 돌린다.
 - [ ] **1.0.3 출시 뒤 할 일**(1.0.3은 2026-12-10 App Store Connect 조회로 READY_FOR_SALE, 1.0.4 버전은 PREPARE_FOR_SUBMISSION으로 만들어져 있다): 6의 User filters 운영(`community_pull.py --shipped`는 승인 룩이 있을 때만), 아래 카카오 결정, App Attest 증명 비율 보기.
 

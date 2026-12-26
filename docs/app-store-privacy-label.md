@@ -1,10 +1,10 @@
 # App Store Connect 개인정보 라벨과 심사 메모
 
-2026-12-23 갱신 · 앱 ID 6835251448 · [Filter 방침](https://bokkiyaw.com/privacy/filter/) · [BYOA 방침](https://bokkiyaw.com/privacy/byoa/)
+2026-12-27 갱신 · 앱 ID 6835251448 · [Filter 방침](https://bokkiyaw.com/privacy/filter/) · [BYOA 방침](https://bokkiyaw.com/privacy/byoa/)
 
-- 공개 1.0.3(35) 기준 마지막 조회에서 마켓 5종과 Filter 방침 URL을 확인했다. 기존 게시 상태를 유지했다.
-- 내부 1.0.4(39)는 PostHog 활성 빌드다. 심사 준비 시 실제 제출본과 아래 분석 3종을 대조하고 게시 상태를 재조회한다.
-- BYOA는 39 이후 개발본이다. 공개 전 등록·요청 ID와 상태, 승인 결과의 실제 전송 범위를 확인한다. 허브 결과 파일의 최대 1시간 다운로드 기간과 연결 해제 시 기록 삭제를 구분한다. Filter의 로컬 원본과 외부 수신자가 보관한 사본은 별도다.
+- 2026-12-26 [미국 App Store 공개 라벨](https://apps.apple.com/us/app/bokki-filter/id6835251448)에는 마켓 5종만 표시된다. 분석 3종은 보이지 않는다. App Store Connect는 로그인 화면으로 이동해 초안과 게시 이력은 확인하지 못했다.
+- 내부 1.0.4(41) 배포 IPA에서 PostHog 키와 BYOA 호스트 설정을 확인했다. 실기기 이벤트 수신은 미확인이다. 심사 준비 시 실제 제출본과 아래 분석 3종을 대조하고 게시 상태를 재조회한다.
+- BYOA는 내부 41에 포함됐다. 공개 전 등록·요청 ID와 상태, 승인 결과의 실제 전송 범위를 확인한다. 허브 결과 파일의 최대 1시간 다운로드 기간과 연결 해제 시 기록 삭제를 구분한다. Filter의 로컬 원본과 외부 수신자가 보관한 사본은 별도다.
 
 ## 1. 설문 답
 
@@ -74,6 +74,8 @@ Network: the app talks to https://market.bokkiyaw.com only when the Filter Marke
 4. `ASC_*` 비밀값을 넣고(등록 요청용) 실기기에서 [todo.md](todo.md) 3.6의 마켓 항목 확인.
 5. 심사 메모(위 3)를 붙여 제출.
 
-## BYOA 연결 개발본 (2026-12-23 갱신)
+## BYOA 연결 개발본 (2026-12-27 갱신)
 
-기본 빌드 호스트는 공란이고 판매판·TestFlight 39에는 BYOA가 없다. 개발용 본 앱에 운영 호스트와 production App Attest를 주입한 11 Pro 시험에서 기기 인증과 `preview_look` 단일 권한을 확인했다. 공용 BYOA 허브는 2026-12-21 운영 버전 `ab968d8a-e55f-4382-9ff4-1db8589861e4`에서 보관·해제 정책(`COMMON-DATA-RETENTION.md`: 결과 파일 1시간 만료 정리, 개별 앱 해제 시 해당 데이터 정리)을 적용했고, `ASC-PRIVACY-20261221.md` 대조 기준 Filter 공개 1.0.3(35)은 마켓 5종만 게시 상태다(1.0.4 분석 3종은 심사 전 대표 직접 게시 필요). 2026-12-23 웹 방침 4개 경로(`privacy/filter`, `ko/privacy/filter`, `privacy/byoa`, `ko/privacy/byoa`) 모두 HTTP 200을 확인했다. 공개 빌드 활성화 전 BYOA 담당의 기기 증명·설치별 익명 계정 및 세션·후보 UUID·접속 권한 보존과 회수 정책을 확인해서 기존 Device ID, User ID, Product Interaction 등 해당 분류와 웹 개인정보 방침을 함께 갱신한다. 실제 사진·영상, 경로, PIN, 생체정보는 BYOA 연결 경로에 포함하지 않는다.
+내부 42의 `preview_look`은 제안과 상태, 승인 시 임의 영수증 UUID, 거절 시 거절 상태만 허브에 전달한다. 룩 사진·영상 및 편집 설정을 보내지 않으며 파일 업로드가 없다. 만료 확인은 기존 세션으로 허브 기한을 조회한다. 신규 권한·저장소·분석 이벤트는 추가하지 않는다.
+
+Debug 기본 호스트는 공란이며 Release에는 운영 호스트가 설정된다. 판매판·TestFlight 39에는 BYOA가 없다. 개발용 본 앱에 운영 호스트와 production App Attest를 주입한 11 Pro 시험에서 기기 인증과 `preview_look` 단일 권한을 확인했다. 공용 BYOA 허브는 2026-12-21 운영 버전 `ab968d8a-e55f-4382-9ff4-1db8589861e4`에서 보관·해제 정책(`COMMON-DATA-RETENTION.md`: 결과 파일 1시간 만료 정리, 개별 앱 해제 시 해당 데이터 정리)을 적용했고, `ASC-PRIVACY-20261221.md` 대조 기준 Filter 공개 1.0.3(35)은 마켓 5종만 게시 상태다(1.0.4 분석 3종은 심사 전 대표 직접 게시 필요). 2026-12-23 웹 방침 4개 경로(`privacy/filter`, `ko/privacy/filter`, `privacy/byoa`, `ko/privacy/byoa`) 모두 HTTP 200을 확인했다. 공개 빌드 활성화 전 BYOA 담당의 기기 증명·설치별 익명 계정 및 세션·후보 UUID·접속 권한 보존과 회수 정책을 확인해서 기존 Device ID, User ID, Product Interaction 등 해당 분류와 웹 개인정보 방침을 함께 갱신한다. 실제 사진·영상, 경로, PIN, 생체정보는 BYOA 연결 경로에 포함하지 않는다.

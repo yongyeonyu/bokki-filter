@@ -54,6 +54,8 @@ struct FilterPreviewAgentTests {
 
     private actor FakeHub: FilterPreviewAgent.Service {
         var choices: [AgentProposal] = []
+        var decisions: [Bool] = []
+        func respond(to job: AgentStatus, approve: Bool) { decisions.append(approve) }
         var readyCount = 0
         var publishCount = 0
         var jobs: [AgentStatus] = []
@@ -207,7 +209,11 @@ struct FilterPreviewAgentTests {
             return record
         }
 
-        func session() throws -> BYOAHub? { storedHub }
+        var restore: (() async throws -> BYOAHub?)?
+        func session() async throws -> BYOAHub? {
+            if let restore { return try await restore() }
+            return storedHub
+        }
         func saveSession(_ hub: BYOAHub, account: UUID) throws { storedHub = hub }
         func forgetSession(account: UUID) throws {
             forgottenSessions.append(account)
@@ -227,6 +233,55 @@ struct FilterPreviewAgentTests {
             guard !validateResults.isEmpty else { return }
             try validateResults.removeFirst().get()
         }
+    }
+
+    @Test func sendDecisionOnlyForCurrentPendingLook() async throws {
+        for approved in [true, false] {
+            let service = FakeHub()
+            let agent = FilterPreviewAgent(testService: service)
+            try await agent.refresh(renderedKey: "one")
+            let p = try #require(await service.choices.first)
+            await service.enqueue(try status(p))
+            #expect(try await agent.receive(renderedKey: "one"))
+            await #expect(throws: BYOAHub.Failure.declined) {
+                try await agent.decide(renderedKey: "two", command: p.command, approve: approved)
+            }
+            await #expect(throws: BYOAHub.Failure.declined) {
+                try await agent.decide(renderedKey: "one", command: p.command, approve: approved)
+            }
+            await service.enqueue(try status(p, phase: "pending"))
+            try await agent.decide(renderedKey: "one", command: p.command, approve: approved)
+            await #expect(throws: BYOAHub.Failure.declined) {
+                try await agent.decide(renderedKey: "one", command: p.command, approve: approved)
+            }
+            #expect(await service.decisions == [approved])
+            #expect(await service.choices.first?.command != p.command)
+        }
+    }
+
+    @Test func pendingRecoveryDoesNotReplyOrReacknowledge() async throws {
+        let service = FakeHub()
+        let agent = FilterPreviewAgent(testService: service)
+        try await agent.refresh(renderedKey: "one")
+        let p = try #require(await service.choices.first)
+        await service.enqueue(try status(p, phase: "pending"))
+        #expect(try await agent.receive(renderedKey: "one"))
+        #expect(await service.readyCount == 0)
+        #expect(await service.decisions.isEmpty)
+        try await agent.refresh(renderedKey: "changed")
+        await #expect(throws: BYOAHub.Failure.declined) {
+            try await agent.decide(renderedKey: "one", command: p.command, approve: true)
+        }
+        #expect(await service.decisions.isEmpty)
+    }
+
+    @Test func localCacheCapDoesNotExtendOrChangeAuthority() throws {
+        let hub = try FakeDeviceStore().makeHub()
+        let now = hub.session.expires - 900
+        let local = try FilterDeviceIdentityStore.capped(hub, now: now)
+        #expect(local.session.expires == now + 120)
+        #expect(try FilterDeviceIdentityStore.capped(local, now: now + 45).session.expires == now + 120)
+        #expect(hub.session.expires == now + 900)
     }
 
     @Test func deviceKeyRotationClassificationAndMessages() {
@@ -269,6 +324,75 @@ struct FilterPreviewAgentTests {
         }
         #expect(store.storedRecord == nil)
         #expect(store.forgottenIdentities.count == 1)
+    }
+
+    @Test func serverExtendedSessionIsReusedWithoutNewTicketOrWriteback() async throws {
+        let store = try FakeDeviceStore()
+        let renewed = try store.makeHub()
+        store.restore = { renewed }
+        store.ticketResults = [.failure(URLError(.badURL))]
+        let agent = FilterPreviewAgent(testDevice: store)
+        let hub = try await agent.connect(approved: true)
+        #expect(hub.session.expires == renewed.session.expires)
+        #expect(store.ticketResults.count == 1)
+        #expect(store.storedHub == nil)
+    }
+
+    @Test func cancelledRestoreCannotReturnAnOldHub() async throws {
+        let store = try FakeDeviceStore()
+        let old = try store.makeHub()
+        store.restore = {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return old
+        }
+        let agent = FilterPreviewAgent(testDevice: store)
+        let task = Task { try await agent.validatedManagementHub() }
+        await #expect(throws: CancellationError.self) { _ = try await task.value }
+        #expect(store.forgottenSessions.isEmpty)
+    }
+
+    @Test func unavailableDeadlineDoesNotEnrollOrRemoveCredentials() async throws {
+        let store = try FakeDeviceStore()
+        store.restore = { throw URLError(.timedOut) }
+        store.ticketResults = [.success("unused")]
+        let agent = FilterPreviewAgent(testDevice: store)
+        await #expect(throws: URLError.self) { _ = try await agent.connect(approved: true) }
+        #expect(store.ticketResults.count == 1)
+        #expect(store.forgottenSessions.isEmpty)
+        #expect(store.forgottenIdentities.isEmpty)
+    }
+
+    @Test func revokedDeadlineReturnsNoManagementSession() async throws {
+        let store = try FakeDeviceStore()
+        store.restore = { nil }
+        let agent = FilterPreviewAgent(testDevice: store)
+        let result = try await agent.validatedManagementHub()
+        #expect(result == nil)
+        #expect(store.generatedKeys == 0)
+    }
+
+    @Test func delayedRestoreCannotResurrectARevokedSession() async throws {
+        actor Gate {
+            var pending: CheckedContinuation<Void, Never>?
+            func wait() async { await withCheckedContinuation { pending = $0 } }
+            func release() { pending?.resume(); pending = nil }
+        }
+        let gate = Gate()
+        let store = try FakeDeviceStore()
+        _ = try await store.identity()
+        let old = try store.makeHub()
+        store.storedHub = old
+        store.restore = { await gate.wait(); return old }
+        let agent = FilterPreviewAgent(testDevice: store)
+        let delayed = Task { try await agent.managementHub() }
+        while await gate.pending == nil { await Task.yield() }
+        store.restore = nil
+        store.validateResults = [.failure(BYOAHub.Failure.server(401))]
+        let revoked = try await agent.validatedManagementHub()
+        await gate.release()
+        #expect(revoked == nil)
+        await #expect(throws: CancellationError.self) { _ = try await delayed.value }
+        #expect(store.storedHub == nil)
     }
 
     @Test func revokedSessionIsClearedByValidatedManagementHub() async throws {

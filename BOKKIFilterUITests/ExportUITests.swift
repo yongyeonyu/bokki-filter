@@ -22,6 +22,8 @@ final class ExportUITests: XCTestCase {
             guard link.exists, link.isHittable else { return XCTFail("AI Agents is not reachable") }
             link.tap()
             XCTAssertTrue(app.buttons["bokki.filter.agent.apply"].waitForExistence(timeout: 45))
+            XCTAssertFalse(app.buttons["bokki.filter.agent.approvePreview"].exists)
+            XCTAssertFalse(app.buttons["bokki.filter.agent.declinePreview"].exists)
             if action == "cancel" {
                 let manual = app.buttons["Open BOKKI BYOA"]
                 for _ in 0..<4 where !manual.exists || !manual.isHittable { app.swipeUp() }

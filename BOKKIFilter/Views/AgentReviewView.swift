@@ -96,6 +96,10 @@ struct AgentReviewView: View {
     @State private var connectionRequest: UUID?
     @State private var connecting = false
     @State private var receivedAgentKey: String?
+    @State private var receivedCommand: UUID?
+    @State private var sendingDecision = false
+    @State private var decisionNotice: String?
+    @State private var trialNotice: String?
     @State private var agentPreviewStatus: String?
     @State private var loading = false
     @State private var failed = false
@@ -128,19 +132,45 @@ struct AgentReviewView: View {
         return "Connection status unavailable. Try again."
     }
 
+    private func decide(_ approved: Bool, key: String, command: UUID) {
+        guard !sendingDecision, phase == .active, livePreviewKey == key, receivedCommand == command else { return }
+        sendingDecision = true
+        decisionNotice = nil
+        Task {
+            defer { sendingDecision = false }
+            do {
+                try await model.previewAgent.decide(renderedKey: key, command: command, approve: approved)
+                guard livePreviewKey == key, receivedCommand == command else { return }
+                receivedCommand = nil
+                receivedAgentKey = nil
+                agentPreviewStatus = approved ? "Preview approved. No photo sent." : "Preview declined."
+            } catch {
+                guard livePreviewKey == key, receivedCommand == command else { return }
+                decisionNotice = "Reply not confirmed. Reopen AI Agents to check the request."
+            }
+        }
+    }
+
     private var livePreviewKey: String? {
         hub != nil && phase != .background ? model.readyAgentKey : nil
     }
 
     var body: some View {
         Form {
-            if let receivedAgentKey, receivedAgentKey == model.readyAgentKey, let image = model.graded {
+            if let receivedAgentKey, let receivedCommand, receivedAgentKey == livePreviewKey, let image = model.graded {
                 Section("AI preview") {
                     Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 260)
                         .frame(maxWidth: .infinity).accessibilityLabel("AI requested look preview")
                     Text("AI preview request received").font(.headline)
                     Text("\(model.selectedLook?.name ?? "Original") · \(Int(model.strength * 10))%")
-                    Text("Review this preview in your edit. Saving remains manual.")
+                    Text("Only your decision is sent. Your photo and edit stay on this device.")
+                    if let decisionNotice { Text(decisionNotice) }
+                    Button("Approve preview") { decide(true, key: receivedAgentKey, command: receivedCommand) }
+                        .buttonStyle(.borderedProminent).disabled(sendingDecision)
+                        .accessibilityIdentifier("bokki.filter.agent.approvePreview")
+                    Button("Decline", role: .destructive) { decide(false, key: receivedAgentKey, command: receivedCommand) }
+                        .buttonStyle(.bordered).disabled(sendingDecision)
+                        .accessibilityIdentifier("bokki.filter.agent.declinePreview")
                 }
             } else if let agentPreviewStatus {
                 Section("AI preview") { Text(agentPreviewStatus).foregroundStyle(.secondary) }
@@ -165,6 +195,7 @@ struct AgentReviewView: View {
                 Text("Applying changes the edit only. Use Save in the editor to choose where to export.")
             }
             BYOAAppSettings(product: "filter", hub: hub) {
+                if let trialNotice { Text(trialNotice).font(.footnote) }
                 if let connectionNotice {
                     Text(connectionNotice).foregroundStyle(.orange)
                 }
@@ -203,6 +234,7 @@ struct AgentReviewView: View {
             do {
                 let session = try await model.previewAgent.validatedManagementHub()
                 guard !Task.isCancelled else { return }
+                trialNotice = await model.previewAgent.trialNotice
                 hub = session
             } catch {
                 guard !Task.isCancelled else { return }
@@ -212,6 +244,8 @@ struct AgentReviewView: View {
             if let key = livePreviewKey, receivedAgentKey != key,
                (try? await model.previewAgent.receive(renderedKey: key)) == true,
                !Task.isCancelled, key == livePreviewKey {
+                guard let command = await model.previewAgent.pendingCommand(for: key), key == livePreviewKey, !Task.isCancelled else { return }
+                receivedCommand = command
                 receivedAgentKey = key
                 agentPreviewStatus = nil
             }
@@ -231,6 +265,7 @@ struct AgentReviewView: View {
                 let connected = try await model.previewAgent.connect(approved: true)
                 guard !Task.isCancelled else { return }
                 hub = connected
+                trialNotice = await model.previewAgent.trialNotice
                 try await model.previewAgent.refresh(renderedKey: model.readyAgentKey)
             } catch {
                 if !Task.isCancelled {
@@ -242,6 +277,8 @@ struct AgentReviewView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: livePreviewKey) {
             receivedAgentKey = nil
+            receivedCommand = nil
+            decisionNotice = nil
             agentPreviewStatus = nil
             guard let key = livePreviewKey else { return }
             agentPreviewStatus = "Waiting for an AI preview request…"
@@ -249,6 +286,8 @@ struct AgentReviewView: View {
                 try await model.previewAgent.refresh(renderedKey: key)
                 if try await model.previewAgent.receive(renderedKey: key) {
                     guard key == livePreviewKey, !Task.isCancelled else { return }
+                    guard let command = await model.previewAgent.pendingCommand(for: key), key == livePreviewKey, !Task.isCancelled else { return }
+                    receivedCommand = command
                     receivedAgentKey = key
                     agentPreviewStatus = nil
                     return
@@ -258,6 +297,8 @@ struct AgentReviewView: View {
                     guard key == livePreviewKey, !Task.isCancelled else { return }
                     if try await model.previewAgent.receive(renderedKey: key) {
                         guard key == livePreviewKey, !Task.isCancelled else { return }
+                        guard let command = await model.previewAgent.pendingCommand(for: key), key == livePreviewKey, !Task.isCancelled else { return }
+                        receivedCommand = command
                         receivedAgentKey = key
                         agentPreviewStatus = nil
                         return
