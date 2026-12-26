@@ -1,6 +1,9 @@
 import SwiftUI
 import AVFoundation
 import BOKKIBYOA
+#if os(iOS)
+import DeviceCheck
+#endif
 
 extension EditorModel {
     struct LocalSuggestion {
@@ -87,7 +90,7 @@ struct AgentReviewView: View {
     @State private var suggestion: EditorModel.LocalSuggestion?
     @Environment(\.scenePhase) private var phase
     @State private var hub: BYOAHub?
-    @State private var statusUnavailable = false
+    @State private var connectionNotice: String?
     @State private var canConnect = false
     @State private var confirmConnection = false
     @State private var connectionRequest: UUID?
@@ -98,8 +101,35 @@ struct AgentReviewView: View {
     @State private var failed = false
     @Environment(\.dismiss) private var dismiss
 
+    nonisolated static func connectionFailureMessage(for error: Error) -> String {
+        if let failure = error as? BYOAHub.Failure {
+            switch failure {
+            case .server(401):
+                return "Device verification was rejected. Install BOKKI Filter from TestFlight or the App Store to connect BOKKI BYOA."
+            case .server(403), .blocked:
+                return "BOKKI BYOA connection is temporarily unavailable. Try again in a moment."
+            case .expired:
+                return "App authorization expired. Tap Connect this app to reconnect."
+            case .declined:
+                return "Connection was cancelled."
+            case .invalidResponse, .server:
+                return "Connection status unavailable. Try again."
+            }
+        }
+        if error is URLError {
+            return "Could not reach BOKKI BYOA. Check your internet connection and try again."
+        }
+        #if os(iOS)
+        let nsError = error as NSError
+        if nsError.domain == DCErrorDomain {
+            return "App Attest could not verify this device. Check your internet connection or use a TestFlight or App Store build."
+        }
+        #endif
+        return "Connection status unavailable. Try again."
+    }
+
     private var livePreviewKey: String? {
-        hub != nil && phase == .active ? model.readyAgentKey : nil
+        hub != nil && phase != .background ? model.readyAgentKey : nil
     }
 
     var body: some View {
@@ -135,11 +165,22 @@ struct AgentReviewView: View {
                 Text("Applying changes the edit only. Use Save in the editor to choose where to export.")
             }
             BYOAAppSettings(product: "filter", hub: hub) {
-                if statusUnavailable { Text("Connection status unavailable.") }
+                if let connectionNotice {
+                    Text(connectionNotice).foregroundStyle(.orange)
+                }
                 if canConnect {
+                    Text(hub == nil
+                         ? "Step 1: Tap Connect this app below. Step 2: Tap Let BYOA manage AI connections above, copy the code, and tap Paste in BOKKI BYOA."
+                         : "Tap Let BYOA manage AI connections above to copy a 2-minute registration code, then tap Paste in BOKKI BYOA.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                     Button(hub == nil ? "Connect this app" : "Reconnect this app") { confirmConnection = true }
                         .disabled(connecting)
                     if connecting { ProgressView("Connecting…") }
+                } else {
+                    Text("Server connection is enabled in TestFlight and App Store builds.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
                 LabeledContent("Feature", value: "Look suggestions")
                 LabeledContent("Processing", value: "On this device")
@@ -151,20 +192,28 @@ struct AgentReviewView: View {
             .environment(\.locale, Locale(identifier: "en"))
         }
         .task(id: phase) {
-            hub = nil
-            statusUnavailable = false
             guard phase == .active else {
-                connectionRequest = nil
-                connecting = false
+                if phase == .background {
+                    connecting = false
+                }
                 return
             }
+            connectionNotice = nil
             canConnect = await model.previewAgent.canConnect
             do {
-                let session = try await model.previewAgent.managementHub()
+                let session = try await model.previewAgent.validatedManagementHub()
                 guard !Task.isCancelled else { return }
                 hub = session
             } catch {
-                if !Task.isCancelled { statusUnavailable = true }
+                guard !Task.isCancelled else { return }
+                hub = try? await model.previewAgent.managementHub()
+                connectionNotice = Self.connectionFailureMessage(for: error)
+            }
+            if let key = livePreviewKey, receivedAgentKey != key,
+               (try? await model.previewAgent.receive(renderedKey: key)) == true,
+               !Task.isCancelled, key == livePreviewKey {
+                receivedAgentKey = key
+                agentPreviewStatus = nil
             }
         }
         .confirmationDialog("Connect Filter to BOKKI BYOA?", isPresented: $confirmConnection, titleVisibility: .visible) {
@@ -174,9 +223,9 @@ struct AgentReviewView: View {
             Text("This registers this installation for look previews. Manage AI permissions in BOKKI BYOA. Edits still require your approval.")
         }
         .task(id: connectionRequest) {
-            guard connectionRequest != nil, phase == .active else { return }
+            guard connectionRequest != nil, phase != .background else { return }
             connecting = true
-            statusUnavailable = false
+            connectionNotice = nil
             defer { if !Task.isCancelled { connecting = false } }
             do {
                 let connected = try await model.previewAgent.connect(approved: true)
@@ -184,7 +233,9 @@ struct AgentReviewView: View {
                 hub = connected
                 try await model.previewAgent.refresh(renderedKey: model.readyAgentKey)
             } catch {
-                if !Task.isCancelled { statusUnavailable = true }
+                if !Task.isCancelled {
+                    connectionNotice = Self.connectionFailureMessage(for: error)
+                }
             }
         }
         .navigationTitle("AI Agents")
@@ -196,6 +247,12 @@ struct AgentReviewView: View {
             agentPreviewStatus = "Waiting for an AI preview request…"
             do {
                 try await model.previewAgent.refresh(renderedKey: key)
+                if try await model.previewAgent.receive(renderedKey: key) {
+                    guard key == livePreviewKey, !Task.isCancelled else { return }
+                    receivedAgentKey = key
+                    agentPreviewStatus = nil
+                    return
+                }
                 for _ in 0..<12 {
                     try await Task.sleep(for: .seconds(5))
                     guard key == livePreviewKey, !Task.isCancelled else { return }

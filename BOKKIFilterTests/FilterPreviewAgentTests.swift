@@ -1,5 +1,8 @@
 import AVFoundation
 import BOKKIBYOA
+#if os(iOS)
+import DeviceCheck
+#endif
 import Foundation
 import Testing
 @testable import BOKKIFilter
@@ -173,5 +176,137 @@ struct FilterPreviewAgentTests {
         #expect(model.renderKey == key)
         #expect(model.approveSuggestion(proposal))
         #expect(model.selected == proposal.id && !model.exporting)
+    }
+
+    private final class FakeDeviceStore: FilterDeviceEnrolling, @unchecked Sendable {
+        let connection: AgentConnection
+        var storedRecord: FilterDeviceIdentityStore.Record?
+        var storedHub: BYOAHub?
+        var generatedKeys = 0
+        var forgottenIdentities: [UUID] = []
+        var forgottenSessions: [UUID] = []
+        var ticketResults: [Result<String, Error>] = []
+        var validateResults: [Result<Void, Error>] = []
+
+        init(host: String = "example.invalid") throws {
+            connection = try #require(AgentConnection(host: host))
+        }
+
+        func makeHub() throws -> BYOAHub {
+            let json = #"{"token":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","host":"\#(connection.host)","expires":4102444800}"#
+            let session = try JSONDecoder().decode(BYOAHub.Session.self, from: Data(json.utf8))
+            return try BYOAHub(connection: connection, session: session)
+        }
+
+        func identity() async throws -> FilterDeviceIdentityStore.Record {
+            if let storedRecord { return storedRecord }
+            generatedKeys += 1
+            let key = Data(repeating: UInt8(generatedKeys), count: 32).base64EncodedString()
+            let record = FilterDeviceIdentityStore.Record(account: UUID(), keyID: key)
+            storedRecord = record
+            return record
+        }
+
+        func session() throws -> BYOAHub? { storedHub }
+        func saveSession(_ hub: BYOAHub, account: UUID) throws { storedHub = hub }
+        func forgetSession(account: UUID) throws {
+            forgottenSessions.append(account)
+            storedHub = nil
+        }
+        func forgetIdentity(account: UUID) throws {
+            forgottenIdentities.append(account)
+            storedHub = nil
+            if storedRecord?.account == account { storedRecord = nil }
+        }
+        func issueTicket(keyID: String) async throws -> String {
+            guard !ticketResults.isEmpty else { return "ticket-" + keyID }
+            return try ticketResults.removeFirst().get()
+        }
+        func connectHub(ticket: String) async throws -> BYOAHub { try makeHub() }
+        func validateSession(_ hub: BYOAHub) async throws {
+            guard !validateResults.isEmpty else { return }
+            try validateResults.removeFirst().get()
+        }
+    }
+
+    @Test func deviceKeyRotationClassificationAndMessages() {
+        #expect(FilterPreviewAgent.shouldRotateDeviceKey(BYOAHub.Failure.server(401)))
+        #expect(!FilterPreviewAgent.shouldRotateDeviceKey(BYOAHub.Failure.server(503)))
+        #expect(!FilterPreviewAgent.shouldRotateDeviceKey(URLError(.notConnectedToInternet)))
+        #if os(iOS)
+        let invalidKey = NSError(domain: DCErrorDomain, code: DCError.invalidKey.rawValue)
+        let unavailable = NSError(domain: DCErrorDomain, code: DCError.serverUnavailable.rawValue)
+        #expect(FilterPreviewAgent.shouldRotateDeviceKey(invalidKey))
+        #expect(!FilterPreviewAgent.shouldRotateDeviceKey(unavailable))
+        #expect(AgentReviewView.connectionFailureMessage(for: invalidKey).contains("App Attest"))
+        #endif
+        #expect(AgentReviewView.connectionFailureMessage(for: BYOAHub.Failure.server(401)).contains("TestFlight"))
+        #expect(AgentReviewView.connectionFailureMessage(for: URLError(.timedOut)).contains("internet"))
+    }
+
+    @Test func staleDevelopmentDeviceKeyRotatesOnceAndConnects() async throws {
+        let store = try FakeDeviceStore()
+        let staleAccount = UUID()
+        store.storedRecord = .init(account: staleAccount, keyID: Data(repeating: 9, count: 32).base64EncodedString())
+        store.ticketResults = [.failure(BYOAHub.Failure.server(401)), .success("fresh-ticket")]
+        let agent = FilterPreviewAgent(testDevice: store)
+
+        let hub = try await agent.connect(approved: true)
+        #expect(hub.connection.host == "example.invalid")
+        #expect(store.forgottenIdentities == [staleAccount])
+        #expect(store.generatedKeys == 1)
+        #expect(store.storedRecord?.account != staleAccount)
+        #expect(store.storedHub != nil)
+    }
+
+    @Test func unestablishedKeyIsCleanedUpWhenInitialAttestationFails() async throws {
+        let store = try FakeDeviceStore()
+        store.ticketResults = [.failure(URLError(.networkConnectionLost))]
+        let agent = FilterPreviewAgent(testDevice: store)
+
+        await #expect(throws: URLError.self) {
+            _ = try await agent.connect(approved: true)
+        }
+        #expect(store.storedRecord == nil)
+        #expect(store.forgottenIdentities.count == 1)
+    }
+
+    @Test func revokedSessionIsClearedByValidatedManagementHub() async throws {
+        let store = try FakeDeviceStore()
+        let record = try await store.identity()
+        store.storedHub = try store.makeHub()
+        store.validateResults = [.failure(BYOAHub.Failure.server(401))]
+        let agent = FilterPreviewAgent(testDevice: store)
+
+        let validated = try await agent.validatedManagementHub()
+        #expect(validated == nil)
+        #expect(store.storedHub == nil)
+        #expect(store.forgottenSessions == [record.account])
+    }
+
+    @Test func foregroundResumeKeepsSameCommandUntilRenewalWindow() async throws {
+        final class ClockBox: @unchecked Sendable { var current = ContinuousClock.now }
+        let box = ClockBox()
+        let service = FakeHub()
+        let agent = FilterPreviewAgent(testService: service, now: { box.current })
+
+        try await agent.refresh(renderedKey: "photo|Seoul|6")
+        let first = try #require(await service.choices.first)
+        #expect(await service.publishCount == 1)
+
+        // Returning from BOKKI BYOA / AI assistant with the same edit keeps the exact command UUID
+        // and does not republish before the 240s renewal threshold, while still checking inbox.
+        box.current = box.current.advanced(by: .seconds(45))
+        await service.enqueue(try status(first))
+        try await agent.refresh(renderedKey: "photo|Seoul|6")
+        #expect(await service.publishCount == 1)
+        #expect(await service.readyCount == 1)
+        #expect(try await agent.receive(renderedKey: "photo|Seoul|6"))
+
+        // After 240s, the same command UUID is renewed on the server without rotating it.
+        box.current = box.current.advanced(by: .seconds(245))
+        try await agent.refresh(renderedKey: "photo|Seoul|6")
+        #expect(await service.publishCount == 2)
+        #expect(await service.choices.first == first)
     }
 }

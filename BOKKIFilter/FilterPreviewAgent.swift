@@ -1,6 +1,21 @@
 import BOKKIBYOA
 import Foundation
 import Security
+#if os(iOS)
+import DeviceCheck
+#endif
+
+protocol FilterDeviceEnrolling: Sendable {
+    var connection: AgentConnection { get }
+    func identity() async throws -> FilterDeviceIdentityStore.Record
+    func session() throws -> BYOAHub?
+    func saveSession(_ hub: BYOAHub, account: UUID) throws
+    func forgetSession(account: UUID) throws
+    func forgetIdentity(account: UUID) throws
+    func issueTicket(keyID: String) async throws -> String
+    func connectHub(ticket: String) async throws -> BYOAHub
+    func validateSession(_ hub: BYOAHub) async throws
+}
 
 /// The only allowed operation is acknowledging a preview already rendered locally.
 /// No account may be inferred from the anonymous Market token or an incoming link.
@@ -41,32 +56,73 @@ actor FilterPreviewAgent {
         func ready(_ job: AgentStatus) async throws
     }
 
+    nonisolated static let offerRenewalInterval: Duration = .seconds(240)
+
+    nonisolated static func shouldRotateDeviceKey(_ error: Error) -> Bool {
+        if let failure = error as? BYOAHub.Failure {
+            return failure == .server(401)
+        }
+        #if os(iOS)
+        let nsError = error as NSError
+        if nsError.domain == DCErrorDomain {
+            return nsError.code == DCError.invalidKey.rawValue || nsError.code == DCError.invalidInput.rawValue
+        }
+        #endif
+        return false
+    }
+
+    nonisolated static func isSessionInvalidated(_ error: Error) -> Bool {
+        guard let failure = error as? BYOAHub.Failure else { return false }
+        return failure == .expired || failure == .server(401)
+    }
+
     private let service: (@Sendable () throws -> (any Service)?)?
-    private let device: FilterDeviceIdentityStore?
+    private let clearInvalidSession: (@Sendable () -> Void)?
+    private let device: (any FilterDeviceEnrolling)?
+    private let now: @Sendable () -> ContinuousClock.Instant
     private var connecting = false
     private var offer = Offer()
+    private var publishedProposal: AgentProposal?
+    private var publishedAt: ContinuousClock.Instant?
     private var acknowledged: UUID?
     private var syncing = false
     private var refreshRequested = false
 
     // Only the signed production bundle with an explicit build-time hub host can enroll.
     init(identity: Identity? = nil) {
+        now = { ContinuousClock.now }
         if let identity {
             device = nil
             service = { try HubKeychain.load(identity.connection, account: identity.account) }
+            clearInvalidSession = { try? HubKeychain.forget(identity.connection, account: identity.account) }
         } else if let store = FilterDeviceIdentityStore.configured {
             device = store
             service = { try store.session() }
+            clearInvalidSession = { try? store.forgetCurrentSession() }
         } else {
             device = nil
             service = nil
+            clearInvalidSession = nil
         }
     }
 
     #if DEBUG
-    init(testService: any Service) {
+    init(testService: any Service, now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }) {
         device = nil
         service = { testService }
+        clearInvalidSession = nil
+        self.now = now
+    }
+
+    init(testDevice: any FilterDeviceEnrolling, now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }) {
+        device = testDevice
+        service = { try testDevice.session() }
+        clearInvalidSession = {
+            if let record = try? testDevice.session() {
+                _ = record
+            }
+        }
+        self.now = now
     }
     #endif
 
@@ -80,36 +136,83 @@ actor FilterPreviewAgent {
         connecting = true
         defer { connecting = false }
 
-        let identity = try await device.identity()
+        var identity = try await device.identity()
+        var hadSavedSession = false
         if let saved = try device.session() {
+            hadSavedSession = true
             do {
-                _ = try await saved.discovery()
+                try await device.validateSession(saved)
                 return saved
-            } catch BYOAHub.Failure.expired {
-                try HubKeychain.forget(device.connection, account: identity.account)
-            } catch BYOAHub.Failure.server(401) {
-                try HubKeychain.forget(device.connection, account: identity.account)
+            } catch where Self.isSessionInvalidated(error) {
+                try device.forgetSession(account: identity.account)
             }
         }
         try Task.checkCancellation()
-        let ticket = try await BYOAHub.deviceTicket(to: device.connection, product: "filter", keyID: identity.keyID) {
-            !Task.isCancelled
+        let ticket: String
+        do {
+            ticket = try await device.issueTicket(keyID: identity.keyID)
+        } catch where Self.shouldRotateDeviceKey(error) {
+            // An App Attest key generated under a development build or left half-attested
+            // cannot attest in production; rotate once to a fresh hardware key.
+            try device.forgetIdentity(account: identity.account)
+            publishedProposal = nil
+            publishedAt = nil
+            try Task.checkCancellation()
+            identity = try await device.identity()
+            do {
+                ticket = try await device.issueTicket(keyID: identity.keyID)
+            } catch {
+                try? device.forgetIdentity(account: identity.account)
+                throw error
+            }
+        } catch {
+            if !hadSavedSession {
+                try? device.forgetIdentity(account: identity.account)
+            }
+            throw error
         }
         try Task.checkCancellation()
-        let hub = try await BYOAHub.connect(to: device.connection, ticket: ticket)
+        let hub = try await device.connectHub(ticket: ticket)
         do {
-            _ = try await hub.discovery()
+            try await device.validateSession(hub)
             try Task.checkCancellation()
-            try HubKeychain.save(hub, account: identity.account)
+            try device.saveSession(hub, account: identity.account)
+            publishedProposal = nil
+            publishedAt = nil
             return hub
         } catch {
             try? await hub.revoke()
+            if !hadSavedSession {
+                try? device.forgetIdentity(account: identity.account)
+            }
             throw error
         }
     }
 
     func managementHub() throws -> BYOAHub? {
         try service?() as? BYOAHub
+    }
+
+    /// Verifies the stored session against the server and forgets it if expired or revoked (401).
+    func validatedManagementHub() async throws -> BYOAHub? {
+        guard let session = try managementHub() else { return nil }
+        do {
+            if let device {
+                try await device.validateSession(session)
+            } else {
+                _ = try await session.discovery()
+            }
+            return session
+        } catch where Self.isSessionInvalidated(error) {
+            if let device, let record = try? await device.identity() {
+                try? device.forgetSession(account: record.account)
+            } else {
+                clearInvalidSession?()
+            }
+            publishedProposal = nil
+            publishedAt = nil
+            return nil
+        }
     }
 
     func refresh(renderedKey: String?) async throws {
@@ -132,16 +235,36 @@ actor FilterPreviewAgent {
         guard !syncing else { return }
         syncing = true
         defer { syncing = false }
-        if checkOnly, !refreshRequested, let hub = try service() {
-            try await acknowledgeCurrent(using: hub)
-        }
-        while refreshRequested {
-            refreshRequested = false
-            guard let hub = try service() else { return }
-            let candidate = offer.proposal
-            try await hub.publish(candidate.map { [$0] } ?? [])
-            guard candidate == offer.proposal else { continue }
-            try await acknowledgeCurrent(using: hub)
+        do {
+            if checkOnly, !refreshRequested, let hub = try service() {
+                try await acknowledgeCurrent(using: hub)
+            }
+            while refreshRequested {
+                refreshRequested = false
+                guard let hub = try service() else {
+                    publishedProposal = nil
+                    publishedAt = nil
+                    return
+                }
+                let candidate = offer.proposal
+                let instant = now()
+                let needsRenewal = publishedAt.map { instant - $0 >= Self.offerRenewalInterval } ?? true
+                if candidate != publishedProposal || candidate == nil || needsRenewal {
+                    try await hub.publish(candidate.map { [$0] } ?? [])
+                    publishedProposal = candidate
+                    publishedAt = candidate == nil ? nil : instant
+                }
+                guard candidate == offer.proposal else { continue }
+                try await acknowledgeCurrent(using: hub)
+            }
+        } catch where Self.isSessionInvalidated(error) {
+            if let device, let record = try? await device.identity() {
+                try? device.forgetSession(account: record.account)
+            } else {
+                clearInvalidSession?()
+            }
+            publishedProposal = nil
+            publishedAt = nil
         }
     }
 
@@ -164,7 +287,7 @@ extension BYOAHub: FilterPreviewAgent.Service {
 }
 
 /// Independent of Market credentials. The UUID only names a local Keychain session.
-struct FilterDeviceIdentityStore: Sendable {
+struct FilterDeviceIdentityStore: FilterDeviceEnrolling, Sendable {
     struct Record: Codable, Sendable {
         let account: UUID
         let keyID: String
@@ -202,7 +325,10 @@ struct FilterDeviceIdentityStore: Sendable {
         request[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
         let status = SecItemCopyMatching(request as CFDictionary, &item)
-        if status == errSecItemNotFound { return nil }
+        if status == errSecItemNotFound {
+            UserDefaults.standard.removeObject(forKey: marker)
+            return nil
+        }
         guard status == errSecSuccess, let bytes = item as? Data else {
             throw HubKeychain.Failure.security(status == errSecSuccess ? errSecDecode : status)
         }
@@ -214,6 +340,44 @@ struct FilterDeviceIdentityStore: Sendable {
     func session() throws -> BYOAHub? {
         guard let saved = try read() else { return nil }
         return try HubKeychain.load(connection, account: saved.account)
+    }
+
+    func saveSession(_ hub: BYOAHub, account: UUID) throws {
+        try HubKeychain.save(hub, account: account)
+    }
+
+    func forgetSession(account: UUID) throws {
+        try HubKeychain.forget(connection, account: account)
+    }
+
+    func forgetCurrentSession() throws {
+        guard let saved = try read() else { return }
+        try HubKeychain.forget(connection, account: saved.account)
+    }
+
+    func forgetIdentity(account: UUID) throws {
+        try? HubKeychain.forget(connection, account: account)
+        let status = SecItemDelete(query(account: account) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw HubKeychain.Failure.security(status)
+        }
+        if UserDefaults.standard.string(forKey: marker) == account.uuidString {
+            UserDefaults.standard.removeObject(forKey: marker)
+        }
+    }
+
+    func issueTicket(keyID: String) async throws -> String {
+        try await BYOAHub.deviceTicket(to: connection, product: "filter", keyID: keyID) {
+            !Task.isCancelled
+        }
+    }
+
+    func connectHub(ticket: String) async throws -> BYOAHub {
+        try await BYOAHub.connect(to: connection, ticket: ticket)
+    }
+
+    func validateSession(_ hub: BYOAHub) async throws {
+        _ = try await hub.discovery()
     }
 
     func identity() async throws -> Record {
