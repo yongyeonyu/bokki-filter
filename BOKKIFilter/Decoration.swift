@@ -2,27 +2,35 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
-/// What the Decorate panel puts on a photo (대표 2026-12-01, the free Meitu tools): words, stickers, a drawing and a frame round
-/// the photo. Everything is kept relative to the photo (positions 0…1 across it, sizes as a share of its short side), so the same
-/// value draws the same on the small picture on screen and on the full-size saved file, and a frame can come and go without
-/// moving anything. Photos only, one at a time (not a batch, not a movie). PRO, like the other tools.
+/// What the Decorate panel puts on a photo or movie: words, emoji, stickers, movable handwriting segments, and (on photos)
+/// a frame or frosted split poster. Everything is kept relative to the picture (positions 0…1 across it, sizes as a share of
+/// its short side), so the same value draws identically on the small preview on screen and on the full-size saved photo or
+/// 4K video.
 struct Decoration: Codable, Equatable, Sendable {
-    /// Words and stickers, back to front.
+    /// Words, emoji, stickers and handwriting segments, back to front.
     var items: [DecorItem] = []
-    /// The finger drawing, oldest first.
+    /// Legacy ungrouped finger lines from earlier projects, oldest first. New drawing creates selectable `.drawing` items.
     var strokes: [DoodleStroke] = []
-    /// The border round the photo; nil for none.
+    /// The border round a photo; nil for none (ignored on movies).
     var frame: FrameStyle?
-    /// The frosted-glass split poster (the "Frosted" tile on the Frame tab, 대표 2026-12-10); nil for none. It shares the
-    /// Frame tab's one choice, so it is never on with a `frame`. Files from before it have no value and open without one.
+    /// The frosted-glass split poster ("Frosted" tile on the Frame tab, 대표 2026-12-10); nil for none (photos only).
     var poster: FrostedPoster?
 
     var isEmpty: Bool { items.isEmpty && strokes.isEmpty && frame == nil && poster == nil }
 
+    /// Only the overlays that apply to a movie (frames and frosted posters are photo-only).
+    var forVideo: Decoration? {
+        var copy = sanitized
+        copy.frame = nil
+        copy.poster = nil
+        copy.items.removeAll { $0.text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true }
+        return copy.isEmpty ? nil : copy
+    }
+
     /// Every number inside the ranges the panel allows (a project file is not trusted).
     var sanitized: Decoration {
         var copy = self
-        copy.items = Array(items.prefix(Self.itemLimit)).map(\.sanitized)
+        copy.items = Array(items.prefix(Self.itemLimit)).map(\.sanitized).filter { !$0.hasEmptyDrawing }
         copy.strokes = Array(strokes.prefix(Self.strokeLimit)).map(\.sanitized).filter { !$0.points.isEmpty }
         copy.poster = poster?.sanitized
         // One choice on the Frame tab: a file that holds both keeps the poster.
@@ -33,6 +41,30 @@ struct Decoration: Codable, Equatable, Sendable {
     static let itemLimit = 60
     static let strokeLimit = 400
     static let pointLimit = 2000
+}
+
+/// Optional start and end time (in source asset seconds) during which an overlay segment appears in a video.
+/// Nil means the segment stays visible across the whole photo or video clip.
+struct DecorTimeRange: Codable, Equatable, Hashable, Sendable {
+    var start: Double
+    var end: Double
+
+    static let minimumDuration = 0.1
+
+    var duration: Double { max(0, end - start) }
+
+    func contains(_ seconds: Double, tolerance: Double = 0.002) -> Bool {
+        guard seconds.isFinite else { return true }
+        return seconds >= start - tolerance && seconds <= end + tolerance
+    }
+
+    func sanitized(maxDuration: Double? = nil) -> DecorTimeRange? {
+        guard start.isFinite, end.isFinite else { return nil }
+        let cap = maxDuration.flatMap { $0.isFinite && $0 > Self.minimumDuration ? $0 : nil } ?? 86_400
+        let s = min(max(start, 0), max(0, cap - Self.minimumDuration))
+        let e = min(max(end, s + Self.minimumDuration), max(s + Self.minimumDuration, cap))
+        return DecorTimeRange(start: s, end: e)
+    }
 }
 
 /// A colour as the panel picks it (sRGB, 0…1).
@@ -72,7 +104,7 @@ struct DecorColor: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-// MARK: Words and stickers
+// MARK: Words, emoji, stickers, and handwriting segments
 
 /// The typefaces the text tool offers. All ship with iOS, so nothing is downloaded or licensed.
 enum DecorFont: String, Codable, CaseIterable, Sendable {
@@ -114,6 +146,23 @@ enum TextStyle: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// Curated creator emoji presets for 1-tap placement; any custom emoji string is also accepted.
+enum EmojiCatalog {
+    static let presets: [String] = [
+        "❤️", "✨", "🔥", "🥹", "😂", "😍",
+        "🥰", "😎", "🥳", "🩷", "🤍", "⭐",
+        "🌸", "🍀", "🌈", "☀️", "🌙", "🎵",
+        "📸", "🎬", "👍", "🫶", "🎉", "💫"
+    ]
+
+    /// Keeps up to 4 grapheme clusters so an emoji or short emoji combo renders cleanly as a sticker.
+    static func sanitized(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "✨" }
+        return String(trimmed.prefix(4))
+    }
+}
+
 /// The stickers: shapes drawn here, so there is no artwork of anyone else's in the app.
 enum StickerShape: String, Codable, CaseIterable, Sendable {
     case heart, star, sparkle, burst, circle, square, arrow, check, speech, thought, smile, crown
@@ -147,45 +196,178 @@ enum StickerShape: String, Codable, CaseIterable, Sendable {
     }
 }
 
-enum DecorContent: Codable, Equatable, Sendable {
-    case text(String, font: DecorFont, style: TextStyle)
-    case sticker(StickerShape)
+/// One stroke inside a movable/resizable/rotatable handwriting segment.
+/// Coordinates are isotropic offsets from the segment's center measured in shares of the picture's short side,
+/// so rotating a handwriting segment on any aspect ratio never skews or stretches the strokes.
+struct HandwritingStroke: Codable, Equatable, Hashable, Sendable {
+    var brush: Brush
+    var colour: DecorColor
+    var width: Double
+    var offsets: [CGPoint]
+
+    var sanitized: HandwritingStroke {
+        var copy = self
+        copy.width = width.isFinite ? min(max(width, 0.002), 0.08) : 0.01
+        copy.offsets = Array(offsets.prefix(Decoration.pointLimit))
+            .filter { $0.x.isFinite && $0.y.isFinite }
+            .map { CGPoint(x: min(max($0.x, -2.5), 2.5), y: min(max($0.y, -2.5), 2.5)) }
+        copy.colour = colour.sanitized
+        return copy
+    }
 }
 
-/// One word box or sticker: where its middle is on the photo, how big, how turned, in what colour.
+/// Normalized bounding size (in shares of the picture's short side) of a handwriting segment at scale `size == 1.0`.
+struct HandwritingBox: Codable, Equatable, Hashable, Sendable {
+    var width: Double
+    var height: Double
+
+    var sanitized: HandwritingBox {
+        HandwritingBox(
+            width: width.isFinite ? min(max(width, 0.02), 4.0) : 0.2,
+            height: height.isFinite ? min(max(height, 0.02), 4.0) : 0.2
+        )
+    }
+}
+
+enum DecorContent: Codable, Equatable, Hashable, Sendable {
+    case text(String, font: DecorFont, style: TextStyle)
+    case sticker(StickerShape)
+    case emoji(String)
+    case drawing([HandwritingStroke], box: HandwritingBox)
+}
+
+/// One word box, emoji, sticker, or handwriting segment: where its middle is, how big, how turned, opacity, flip, and video timing.
 struct DecorItem: Codable, Equatable, Identifiable, Sendable {
     var id = UUID()
     var content: DecorContent
-    /// The middle, 0…1 across and down the photo (it may stand a little past the edge onto a frame).
+    /// The middle, 0…1 across and down the photo or video frame (it may stand a little past the edge onto a frame).
     var center: CGPoint = CGPoint(x: 0.5, y: 0.5)
-    /// Text: the font size; a sticker: its side. A share of the photo's short side.
+    /// Text/Emoji: font size share; Sticker: side share; Drawing: scale multiplier (`1.0` = as drawn, `0.2...4.0`).
     var size: Double
     /// Clockwise, in radians.
     var rotation: Double = 0
     var colour: DecorColor
+    /// Layer opacity (0.1…1.0).
+    var opacity: Double = 1.0
+    /// Horizontal mirror flip.
+    var isFlippedX: Bool = false
+    /// Video segment visibility window in source seconds; nil shows for the whole clip.
+    var timeRange: DecorTimeRange?
 
     static let sizeRange = 0.02...1.5
+    static let drawingScaleRange = 0.15...4.0
+    static let opacityRange = 0.1...1.0
     static let textStartSize = 0.09
+    static let emojiStartSize = 0.18
     static let stickerStartSize = 0.24
 
+    init(
+        id: UUID = UUID(),
+        content: DecorContent,
+        center: CGPoint = CGPoint(x: 0.5, y: 0.5),
+        size: Double,
+        rotation: Double = 0,
+        colour: DecorColor,
+        opacity: Double = 1.0,
+        isFlippedX: Bool = false,
+        timeRange: DecorTimeRange? = nil
+    ) {
+        self.id = id
+        self.content = content
+        self.center = center
+        self.size = size
+        self.rotation = rotation
+        self.colour = colour
+        self.opacity = opacity
+        self.isFlippedX = isFlippedX
+        self.timeRange = timeRange
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, content, center, size, rotation, colour, opacity, isFlippedX, timeRange
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        content = try c.decode(DecorContent.self, forKey: .content)
+        center = try c.decodeIfPresent(CGPoint.self, forKey: .center) ?? CGPoint(x: 0.5, y: 0.5)
+        size = try c.decode(Double.self, forKey: .size)
+        rotation = try c.decodeIfPresent(Double.self, forKey: .rotation) ?? 0
+        colour = try c.decode(DecorColor.self, forKey: .colour)
+        opacity = try c.decodeIfPresent(Double.self, forKey: .opacity) ?? 1.0
+        isFlippedX = try c.decodeIfPresent(Bool.self, forKey: .isFlippedX) ?? false
+        timeRange = try c.decodeIfPresent(DecorTimeRange.self, forKey: .timeRange)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(content, forKey: .content)
+        try c.encode(center, forKey: .center)
+        try c.encode(size, forKey: .size)
+        try c.encode(rotation, forKey: .rotation)
+        try c.encode(colour, forKey: .colour)
+        if abs(opacity - 1.0) > 1e-6 { try c.encode(opacity, forKey: .opacity) }
+        if isFlippedX { try c.encode(isFlippedX, forKey: .isFlippedX) }
+        if let timeRange { try c.encode(timeRange, forKey: .timeRange) }
+    }
+
     var isText: Bool { if case .text = content { true } else { false } }
+    var isEmoji: Bool { if case .emoji = content { true } else { false } }
+    var isSticker: Bool { if case .sticker = content { true } else { false } }
+    var isDrawing: Bool { if case .drawing = content { true } else { false } }
+
+    var hasEmptyDrawing: Bool {
+        if case .drawing(let strokes, _) = content {
+            return strokes.isEmpty || strokes.allSatisfy { $0.offsets.isEmpty }
+        }
+        return false
+    }
+
     var text: String? { if case .text(let s, _, _) = content { s } else { nil } }
+    var emoji: String? { if case .emoji(let s) = content { s } else { nil } }
+
+    var allowedSizeRange: ClosedRange<Double> {
+        isDrawing ? Self.drawingScaleRange : Self.sizeRange
+    }
+
+    func isVisible(at videoSeconds: Double?) -> Bool {
+        guard let videoSeconds, let timeRange else { return true }
+        return timeRange.contains(videoSeconds)
+    }
 
     /// What VoiceOver calls it.
     var spokenName: String {
         switch content {
         case .text(let s, _, _): "Text: \(s.isEmpty ? "empty" : s)"
         case .sticker(let shape): "Sticker: \(shape.title)"
+        case .emoji(let symbol): "Emoji: \(symbol)"
+        case .drawing(let strokes, _): "Handwriting (\(strokes.count) stroke\(strokes.count == 1 ? "" : "s"))"
         }
     }
 
     var sanitized: DecorItem {
         var copy = self
-        copy.size = size.isFinite ? min(max(size, Self.sizeRange.lowerBound), Self.sizeRange.upperBound) : Self.textStartSize
+        let range = allowedSizeRange
+        let fallbackSize = isDrawing ? 1.0 : Self.textStartSize
+        copy.size = size.isFinite ? min(max(size, range.lowerBound), range.upperBound) : fallbackSize
         copy.rotation = rotation.isFinite ? rotation.truncatingRemainder(dividingBy: 2 * .pi) : 0
         copy.center = DecorGeometry.clampedCenter(center.x.isFinite && center.y.isFinite ? center : CGPoint(x: 0.5, y: 0.5))
         copy.colour = colour.sanitized
-        if case .text(let s, let font, let style) = content { copy.content = .text(String(s.prefix(Self.textLimit)), font: font, style: style) }
+        copy.opacity = opacity.isFinite ? min(max(opacity, Self.opacityRange.lowerBound), Self.opacityRange.upperBound) : 1.0
+        copy.timeRange = timeRange?.sanitized()
+        switch content {
+        case .text(let s, let font, let style):
+            copy.content = .text(String(s.prefix(Self.textLimit)), font: font, style: style)
+        case .emoji(let s):
+            copy.content = .emoji(EmojiCatalog.sanitized(s))
+        case .drawing(let strokes, let box):
+            let cleanStrokes = Array(strokes.prefix(Decoration.strokeLimit)).map(\.sanitized).filter { !$0.offsets.isEmpty }
+            copy.content = .drawing(cleanStrokes, box: box.sanitized)
+        case .sticker:
+            break
+        }
         return copy
     }
 
@@ -291,7 +473,54 @@ struct FrameLayout: Equatable, Sendable {
     }
 }
 
-// MARK: Geometry
+// MARK: Geometry & NLE Snapping
+
+/// Magnetic NLE canvas alignment: horizontal/vertical center lines and 45° cardinal rotation detents.
+enum DecorSnap {
+    struct PositionResult: Equatable, Sendable {
+        var center: CGPoint
+        var snappedX: Bool
+        var snappedY: Bool
+    }
+
+    struct AngleResult: Equatable, Sendable {
+        var radians: Double
+        var snappedDegrees: Int?
+    }
+
+    /// Snaps `center` (0…1) to 0.5 horizontally and/or vertically when within `thresholdPoints` on screen.
+    static func position(_ center: CGPoint, in photo: CGRect, thresholdPoints: CGFloat = 6) -> PositionResult {
+        let clamped = DecorGeometry.clampedCenter(center)
+        guard photo.width > 0, photo.height > 0 else {
+            return PositionResult(center: clamped, snappedX: false, snappedY: false)
+        }
+        let dxPoints = abs(clamped.x - 0.5) * photo.width
+        let dyPoints = abs(clamped.y - 0.5) * photo.height
+        let snapX = dxPoints <= thresholdPoints
+        let snapY = dyPoints <= thresholdPoints
+        return PositionResult(
+            center: CGPoint(x: snapX ? 0.5 : clamped.x, y: snapY ? 0.5 : clamped.y),
+            snappedX: snapX,
+            snappedY: snapY
+        )
+    }
+
+    /// Snaps `radians` to the nearest 45° (`π/4`) increment when within `thresholdDegrees`.
+    static func angle(_ radians: Double, thresholdDegrees: Double = 3.5) -> AngleResult {
+        guard radians.isFinite else { return AngleResult(radians: 0, snappedDegrees: 0) }
+        let step = Double.pi / 4
+        let threshold = thresholdDegrees * .pi / 180
+        let index = (radians / step).rounded()
+        let candidate = index * step
+        if abs(radians - candidate) <= threshold {
+            var deg = Int((index * 45).rounded()) % 360
+            if deg > 180 { deg -= 360 }
+            if deg <= -180 { deg += 360 }
+            return AngleResult(radians: candidate, snappedDegrees: deg)
+        }
+        return AngleResult(radians: radians, snappedDegrees: nil)
+    }
+}
 
 /// The arithmetic that puts an item from its 0…1 place on the photo to pixels on a picture of any size.
 enum DecorGeometry {
@@ -321,9 +550,9 @@ enum DecorGeometry {
     }
 
     /// The new size after a pinch, inside the allowed range.
-    static func pinched(_ size: Double, by factor: Double) -> Double {
+    static func pinched(_ size: Double, by factor: Double, range: ClosedRange<Double> = DecorItem.sizeRange) -> Double {
         guard factor.isFinite, factor > 0 else { return size }
-        return min(max(size * factor, DecorItem.sizeRange.lowerBound), DecorItem.sizeRange.upperBound)
+        return min(max(size * factor, range.lowerBound), range.upperBound)
     }
 
     /// The corner handle: the finger's distance and angle from the middle, against where it began, give the size and the turn.
@@ -339,6 +568,73 @@ enum DecorGeometry {
     static func contains(_ point: CGPoint, size: CGSize, transform: CGAffineTransform, slack: CGFloat = 0) -> Bool {
         let local = point.applying(transform.inverted())
         return abs(local.x) <= size.width / 2 + slack && abs(local.y) <= size.height / 2 + slack
+    }
+
+    /// Builds or updates a tight, centered handwriting segment from unit-space `DoodleStroke`s given the picture's aspect size.
+    /// Offsets are stored in isotropic short-side units around the tight bounding box center so rotation never skews.
+    static func makeDrawingSegment(strokes: [DoodleStroke], canvasSize: CGSize) -> (center: CGPoint, strokes: [HandwritingStroke], box: HandwritingBox)? {
+        let valid = strokes.filter { !$0.points.isEmpty }
+        guard !valid.isEmpty else { return nil }
+        let w = max(canvasSize.width, 1), h = max(canvasSize.height, 1)
+        let short = min(w, h)
+        let sx = Double(w / short), sy = Double(h / short)
+
+        var minX = Double.infinity, maxX = -Double.infinity
+        var minY = Double.infinity, maxY = -Double.infinity
+        for stroke in valid {
+            let pad = stroke.width * (stroke.brush == .neon ? 2.6 : stroke.brush == .highlighter ? 1.5 : 0.7)
+            for pt in stroke.points {
+                let ix = Double(pt.x) * sx, iy = Double(pt.y) * sy
+                minX = min(minX, ix - pad)
+                maxX = max(maxX, ix + pad)
+                minY = min(minY, iy - pad)
+                maxY = max(maxY, iy + pad)
+            }
+        }
+        guard minX.isFinite, maxX.isFinite, minY.isFinite, maxY.isFinite else { return nil }
+        let midIsoX = (minX + maxX) / 2
+        let midIsoY = (minY + maxY) / 2
+        let center = clampedCenter(CGPoint(x: midIsoX / sx, y: midIsoY / sy))
+        let centerIsoX = Double(center.x) * sx
+        let centerIsoY = Double(center.y) * sy
+        let converted = valid.map { stroke in
+            HandwritingStroke(
+                brush: stroke.brush,
+                colour: stroke.colour,
+                width: stroke.width,
+                offsets: stroke.points.map { pt in
+                    CGPoint(x: Double(pt.x) * sx - centerIsoX, y: Double(pt.y) * sy - centerIsoY)
+                }
+            )
+        }
+        let box = HandwritingBox(
+            width: max(0.04, maxX - minX),
+            height: max(0.04, maxY - minY)
+        )
+        return (center, converted, box)
+    }
+
+    /// Reconstructs unit-space `DoodleStroke`s from an unrotated (`size == 1`, `rotation == 0`, `!isFlippedX`) drawing segment
+    /// so consecutive strokes drawn in one session merge and re-center seamlessly.
+    static func rawStrokes(from item: DecorItem, canvasSize: CGSize) -> [DoodleStroke]? {
+        guard case .drawing(let strokes, _) = item.content,
+              abs(item.size - 1.0) < 1e-6,
+              abs(item.rotation) < 1e-6,
+              !item.isFlippedX else { return nil }
+        let w = max(canvasSize.width, 1), h = max(canvasSize.height, 1)
+        let short = min(w, h)
+        let sx = Double(w / short), sy = Double(h / short)
+        let cx = Double(item.center.x) * sx, cy = Double(item.center.y) * sy
+        return strokes.map { stroke in
+            DoodleStroke(
+                brush: stroke.brush,
+                colour: stroke.colour,
+                width: stroke.width,
+                points: stroke.offsets.map { off in
+                    CGPoint(x: (cx + Double(off.x)) / sx, y: (cy + Double(off.y)) / sy)
+                }
+            )
+        }
     }
 }
 

@@ -1,5 +1,7 @@
+import AVFoundation
 import CoreGraphics
 import CoreImage
+import CoreMedia
 import Foundation
 import ImageIO
 import Testing
@@ -392,21 +394,142 @@ struct DecorationTests {
         #expect(desk.selected == nil && desk.decoration.items.count == 1)
     }
 
-    @MainActor @Test func drawingKeepsEachLineAndUndoTakesTheLastAway() {
+    @MainActor @Test func drawingCreatesMovableHandwritingSegmentsAndUndoTakesTheLastStrokeAway() {
         let desk = DecorDesk()
+        desk.mediaCanvasSize = CGSize(width: 1600, height: 900)
         desk.tab = .draw
         desk.setColour(DecorColor.swatches[6])
-        desk.beginStroke(at: CGPoint(x: 0.1, y: 0.1))
-        desk.extendStroke(to: CGPoint(x: 0.1, y: 0.1)) // the same point is not kept twice
-        desk.extendStroke(to: CGPoint(x: 0.4, y: 0.2))
+        desk.beginStroke(at: CGPoint(x: 0.1, y: 0.2))
+        desk.extendStroke(to: CGPoint(x: 0.1, y: 0.2)) // duplicate point ignored
+        desk.extendStroke(to: CGPoint(x: 0.3, y: 0.2))
         #expect(desk.shown.strokes.count == 1)
-        #expect(desk.decoration.strokes.isEmpty)
+        #expect(desk.decoration.items.isEmpty)
         desk.endStroke()
-        #expect(desk.decoration.strokes.count == 1)
-        #expect(desk.decoration.strokes[0].points.count == 2)
-        #expect(desk.decoration.strokes[0].colour == DecorColor.swatches[6])
+        #expect(desk.decoration.items.count == 1)
+        #expect(desk.decoration.items[0].isDrawing)
+        #expect(desk.decoration.items[0].colour == DecorColor.swatches[6])
+
+        // A consecutive stroke merges into the same untransformed handwriting segment so a word moves together.
+        desk.beginStroke(at: CGPoint(x: 0.32, y: 0.2))
+        desk.extendStroke(to: CGPoint(x: 0.5, y: 0.3))
+        desk.endStroke()
+        #expect(desk.decoration.items.count == 1)
+        if case .drawing(let strokes, _) = desk.decoration.items[0].content {
+            #expect(strokes.count == 2)
+            #expect(strokes[0].offsets.count == 2)
+        } else {
+            Issue.record("Expected .drawing segment")
+        }
+
+        // Moving/rotating seals that segment so the next stroke becomes an independent segment; Undo pops one stroke at a time.
+        let id = desk.decoration.items[0].id
+        desk.commitTransform(id, center: CGPoint(x: 0.6, y: 0.5), size: 1.4, rotation: .pi / 4)
+        desk.beginStroke(at: CGPoint(x: 0.15, y: 0.7))
+        desk.extendStroke(to: CGPoint(x: 0.25, y: 0.75))
+        desk.endStroke()
+        #expect(desk.decoration.items.count == 2)
+
         desk.undoStroke()
-        #expect(desk.decoration.strokes.isEmpty)
+        #expect(desk.decoration.items.count == 1)
+        desk.undoStroke()
+        #expect(desk.decoration.items.count == 1)
+        desk.undoStroke()
+        #expect(desk.decoration.items.isEmpty)
+    }
+
+    @Test func magneticSnapAlignsToCenterAndCardinalAngles() {
+        let photo = CGRect(x: 0, y: 0, width: 400, height: 600)
+        let nearCenter = DecorSnap.position(CGPoint(x: 0.51, y: 0.495), in: photo, thresholdPoints: 6)
+        #expect(nearCenter.snappedX && nearCenter.snappedY)
+        #expect(nearCenter.center == CGPoint(x: 0.5, y: 0.5))
+
+        let offCenter = DecorSnap.position(CGPoint(x: 0.6, y: 0.3), in: photo, thresholdPoints: 6)
+        #expect(!offCenter.snappedX && !offCenter.snappedY)
+        #expect(offCenter.center == CGPoint(x: 0.6, y: 0.3))
+
+        let near90 = DecorSnap.angle(.pi / 2 + 0.03)
+        #expect(near90.snappedDegrees == 90)
+        #expect(abs(near90.radians - .pi / 2) < 1e-9)
+
+        let freeAngle = DecorSnap.angle(0.35)
+        #expect(freeAngle.snappedDegrees == nil)
+        #expect(abs(freeAngle.radians - 0.35) < 1e-9)
+    }
+
+    @MainActor @Test func nleOperationsEmojiDuplicateFlipLayerOrderOpacityAndLegacyDecode() throws {
+        // Legacy DecorItem JSON without opacity / isFlippedX / timeRange must decode cleanly with defaults.
+        let legacyJSON = """
+        {"id":"11111111-2222-3333-4444-555555555555","content":{"sticker":{"_0":"star"}},"center":[0.4,0.6],"size":0.25,"rotation":0.1,"colour":{"red":1,"green":1,"blue":1}}
+        """
+        let decodedLegacy = try JSONDecoder().decode(DecorItem.self, from: Data(legacyJSON.utf8))
+        #expect(decodedLegacy.opacity == 1.0 && !decodedLegacy.isFlippedX && decodedLegacy.timeRange == nil)
+
+        let desk = DecorDesk()
+        desk.addEmoji("🔥", defaultTimeRange: DecorTimeRange(start: 0.5, end: 2.5))
+        let emojiID = try #require(desk.selected)
+        #expect(desk.selectedItem?.isEmoji == true)
+        #expect(desk.selectedItem?.isVisible(at: 1.2) == true)
+        #expect(desk.selectedItem?.isVisible(at: 3.0) == false)
+
+        desk.toggleFlipX(emojiID)
+        desk.setOpacity(emojiID, 0.55)
+        #expect(desk.selectedItem?.isFlippedX == true)
+        #expect(abs((desk.selectedItem?.opacity ?? 0) - 0.55) < 1e-9)
+
+        desk.duplicate(emojiID)
+        let dupID = try #require(desk.selected)
+        #expect(dupID != emojiID && desk.decoration.items.count == 2)
+        #expect(desk.canMoveLayer(dupID, forward: false) && !desk.canMoveLayer(dupID, forward: true))
+        desk.moveLayer(dupID, forward: false)
+        #expect(desk.decoration.items.first?.id == dupID)
+
+        desk.centerAndStraighten(dupID)
+        #expect(desk.selectedItem?.center == CGPoint(x: 0.5, y: 0.5) && desk.selectedItem?.rotation == 0)
+
+        // Tight per-item GPU sprite renders non-empty pixels for emoji, text, sticker, and handwriting.
+        for item in desk.decoration.items {
+            let sprite = try #require(DecorRenderer.itemSprite(item, shortSidePoints: 320, displayScale: 2))
+            #expect(sprite.image.width > 10 && sprite.image.height > 10)
+        }
+    }
+
+    @Test func videoExportCompositesTimedNLEDecorationsOnlyInsideTimeRange() async throws {
+        var spec = TestClip.Spec()
+        spec.seconds = 2
+        spec.audio = false
+        spec.noise = 0
+        let clip = try await TestClip.make(spec)
+        defer { ExportFiles.discard(clip) }
+
+        var deco = Decoration()
+        // Big yellow burst in dead center visible ONLY during 0.0...0.6s (absent at t >= 1.2s).
+        deco.items = [
+            DecorItem(
+                content: .sticker(.burst),
+                center: CGPoint(x: 0.5, y: 0.5),
+                size: 0.75,
+                colour: DecorColor(red: 1, green: 0.9, blue: 0.1),
+                timeRange: DecorTimeRange(start: 0.0, end: 0.6)
+            )
+        ]
+
+        let exported = try await VideoFilter.export(clip, look: plainLook, intensity: 0, decor: deco)
+        defer { if !exported.isOriginal { ExportFiles.discard(exported.url) } }
+        #expect(!exported.isOriginal)
+
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: exported.url))
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = CMTime.zero
+        generator.requestedTimeToleranceAfter = CMTime.zero
+
+        let early = try await generator.image(at: CMTime(seconds: 0.2, preferredTimescale: 600)).image
+        let late = try await generator.image(at: CMTime(seconds: 1.4, preferredTimescale: 600)).image
+        let earlyMid = pixel(early, early.width / 2, early.height / 2)
+        let lateMid = pixel(late, late.width / 2, late.height / 2)
+        let earlyRG = Int(earlyMid[0]) + Int(earlyMid[1])
+        let lateRG = Int(lateMid[0]) + Int(lateMid[1])
+        // At 0.2s the bright yellow burst covers the center; at 1.4s the timed overlay has exited.
+        #expect(earlyRG > lateRG + 60)
     }
 
     @MainActor @Test func resetClearsOnlyTheShownTab() {

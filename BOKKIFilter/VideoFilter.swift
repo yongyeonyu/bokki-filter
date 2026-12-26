@@ -304,6 +304,7 @@ enum VideoFilter {
                        match: ToneMatch.Adjustment? = nil,
                        blur: LayerBlur? = nil, enhance: MovieEnhance? = nil, trim: MovieTrim? = nil,
                        picture: PictureEdit? = nil,
+                       decor: Decoration? = nil,
                        outputMetadata: (@Sendable ([AVMetadataItem]) -> [AVMetadataItem])? = nil, forceReencode: Bool = false, inFlight: Int = framesInFlight,
                        progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Exported {
         if let look, look.isPhotoOnly { throw ExportError.photoOnlyLook(look.name) }
@@ -317,8 +318,9 @@ enum VideoFilter {
         // The framing and the adjustments (2026-12-01): the tones before the look, the rest on the framed frame (`FrameLoop`).
         let picture = picture.flatMap { $0.isEmpty ? nil : $0 }
         let tones = picture.flatMap { $0.adjust.tonesAreEmpty ? nil : $0.adjust }
+        let videoDecor = decor?.forVideo
         if cube == nil, conversion == nil, preCorrection == nil, !matches, movieBlur == nil, lift == nil, trim == nil, picture == nil,
-           !settings.changesVideo, !forceReencode {
+           videoDecor == nil, !settings.changesVideo, !forceReencode {
             guard FileManager.default.fileExists(atPath: source.path) else { throw CocoaError(.fileNoSuchFile) }
             let facts = await originalFacts(source, started: started)
             return Exported(url: source, isOriginal: true, warnings: [], facts: facts)
@@ -329,6 +331,10 @@ enum VideoFilter {
         var plan = try await Plan.make(asset: asset, settings: settings, convertsToRec709: conversion != nil, picture: picture)
         // Only the kept part is read and written (대표 2026-12-01); a trim that keeps everything was already left out.
         if let trim { plan.keep(trim) }
+        if let videoDecor {
+            let uprightOutput = ExportFacts.uprightSize(plan.outputSize, transform: plan.writtenTransform)
+            plan.decor = VideoDecorCompositor(decoration: videoDecor, uprightSize: uprightOutput)
+        }
         try ExportFiles.requireRoom(forBytes: plan.estimatedBytes)
         let failures = GradeFailures()
         let adaptive = conversion == nil && look?.adaptsScene(intensity: intensity, isHDR: plan.color.isHDR || plan.color.isDolbyVision) == true

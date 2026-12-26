@@ -543,7 +543,8 @@ enum BatchExport {
         // The enhancement and the adjustments change the colours as a look does.
         let baked = changesMoviePixels(look: options.look, intensity: options.intensity, conversion: conversion, match: match)
             || !(options.light.movie?.isEmpty ?? true)
-            || options.light.activePicture.map { !$0.adjust.tonesAreEmpty } ?? false
+            || (options.light.activePicture.map { !$0.adjust.tonesAreEmpty } ?? false)
+            || !(options.decor?.forVideo?.isEmpty ?? true)
         for attempt in 1...attempts {
             // A movie started in the foreground goes on in the background while the continued task is granted; any retry waits.
             await waitUntilActive(allowBackground: attempt == 1 && BackgroundExport.isRunning)
@@ -554,6 +555,7 @@ enum BatchExport {
                     settings: options.settings, preCorrection: correction, match: match, blur: options.light.blur,
                     enhance: options.light.movie, trim: options.trim,
                     picture: options.light.activePicture,
+                    decor: options.decor,
                     outputMetadata: ColorReferences.videoMetadataWriter(active: active, correctionApplied: correction != nil,
                                                                         lookBaked: baked, consumedSlate: options.hasLookSlate),
                     progress: progress)

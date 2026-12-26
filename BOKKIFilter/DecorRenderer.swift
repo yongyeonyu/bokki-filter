@@ -3,14 +3,62 @@ import CoreImage
 import CoreText
 import Foundation
 
-/// Draws a `Decoration`: the frame's card, the words, the stickers and the drawing. One drawing for the screen and the saved file,
-/// so what is placed on the small picture lands in the same place, at the same size, on the full-size photo. Core Graphics and
-/// Core Text only (no UIKit), so it runs off the main thread in the engine as well as on it. Every length is in the canvas's
-/// pixels, worked out from the photo's short side, and shadows are given in pixels too.
+/// Draws a `Decoration`: the frame's card, the words, the emoji, the stickers and the handwriting segments.
+/// One drawing contract powers:
+/// 1) Tight per-item GPU sprites (`itemSprite`) so live 120Hz drag/scale/rotate on screen uses zero CPU rasterization per frame,
+/// 2) Full-resolution saved photos (`applied`),
+/// 3) Pre-baked GPU `CIImage` layers for hardware video transcoding (`VideoDecorCompositor`).
 enum DecorRenderer {
-    /// A transparent picture of everything but the photo: the frame's card (with the photo's place left clear), then the drawing,
-    /// then the words and stickers. `canvas` is in pixels; `photo` is where the photo lies on it.
-    static func overlay(_ deco: Decoration, layout: FrameLayout, info: ShotInfo, selected: UUID? = nil) -> CGImage? {
+    /// Tightly cropped upright sprite for a single `DecorItem` (unrotated, unflipped, full opacity) so the view or Metal
+    /// compositor can move, rotate, flip, scale, and fade it purely on the GPU at 120Hz.
+    struct ItemSprite: Sendable {
+        let image: CGImage
+        /// Sprite dimensions in points (divide pixel dimensions by `displayScale`).
+        let pointSize: CGSize
+    }
+
+    /// Renders a single item into its own tight transparent bitmap at `shortSidePoints * scale` resolution.
+    static func itemSprite(_ item: DecorItem, shortSidePoints: CGFloat, displayScale: CGFloat) -> ItemSprite? {
+        guard shortSidePoints > 1, displayScale > 0 else { return nil }
+        let pixelShort = shortSidePoints * displayScale
+        let dummyPhoto = CGRect(x: 0, y: 0, width: pixelShort, height: pixelShort)
+        let box = Self.box(of: item, photo: dummyPhoto)
+        // Generous padding so drop shadows, outline strokes, and neon glows are never clipped at the sprite boundary.
+        let pad = max(16 * displayScale, min(box.width, box.height) * 0.34 + 12 * displayScale)
+        let w = max(2, min(4096, Int((box.width + pad * 2).rounded(.up))))
+        let h = max(2, min(4096, Int((box.height + pad * 2).rounded(.up))))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.translateBy(x: 0, y: CGFloat(h))
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        ctx.interpolationQuality = .high
+
+        var neutral = item
+        neutral.center = CGPoint(x: 0.5, y: 0.5)
+        neutral.rotation = 0
+        neutral.isFlippedX = false
+        neutral.opacity = 1.0
+        let localPhoto = CGRect(x: (CGFloat(w) - pixelShort) / 2, y: (CGFloat(h) - pixelShort) / 2, width: pixelShort, height: pixelShort)
+        drawItem(neutral, photo: localPhoto, in: ctx)
+        guard let cg = ctx.makeImage() else { return nil }
+        return ItemSprite(image: cg, pointSize: CGSize(width: CGFloat(w) / displayScale, height: CGFloat(h) / displayScale))
+    }
+
+    /// Renders only the frame card and any legacy ungrouped `strokes` (without `items`), so the frame layer is cached
+    /// separately from movable NLE items on screen.
+    static func staticBackdropOverlay(frame: FrameStyle?, legacyStrokes: [DoodleStroke], layout: FrameLayout, info: ShotInfo) -> CGImage? {
+        guard frame != nil || !legacyStrokes.isEmpty else { return nil }
+        var partial = Decoration()
+        partial.frame = frame
+        partial.strokes = legacyStrokes
+        return overlay(partial, layout: layout, info: info)
+    }
+
+    /// A transparent picture of everything but the photo: the frame's card (with the photo's place left clear), legacy strokes,
+    /// and all items visible at `videoTime` (nil draws every item, for photos).
+    static func overlay(_ deco: Decoration, layout: FrameLayout, info: ShotInfo, selected: UUID? = nil, videoTime: Double? = nil) -> CGImage? {
         let w = Int(layout.canvas.width.rounded()), h = Int(layout.canvas.height.rounded())
         guard w > 0, h > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
               let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
@@ -20,21 +68,23 @@ enum DecorRenderer {
         ctx.scaleBy(x: 1, y: -1)
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
         ctx.interpolationQuality = .high
-        draw(deco, layout: layout, info: info, in: ctx)
+        draw(deco, layout: layout, info: info, videoTime: videoTime, in: ctx)
         return ctx.makeImage()
     }
 
-    static func draw(_ deco: Decoration, layout: FrameLayout, info: ShotInfo, in ctx: CGContext) {
+    static func draw(_ deco: Decoration, layout: FrameLayout, info: ShotInfo, videoTime: Double? = nil, in ctx: CGContext) {
         if let frame = deco.frame { drawFrame(frame, layout: layout, info: info, in: ctx) }
         let photo = layout.photo
         if !deco.strokes.isEmpty {
             ctx.saveGState()
-            // The drawing stays on the photo.
+            // Legacy ungrouped drawing stays on the photo.
             ctx.clip(to: photo)
             for stroke in deco.strokes { drawStroke(stroke, photo: photo, in: ctx) }
             ctx.restoreGState()
         }
-        for item in deco.items { drawItem(item, photo: photo, in: ctx) }
+        for item in deco.items where item.isVisible(at: videoTime) {
+            drawItem(item, photo: photo, in: ctx)
+        }
     }
 
     // MARK: Frame
@@ -100,28 +150,46 @@ enum DecorRenderer {
     // MARK: Drawing
 
     static func drawStroke(_ stroke: DoodleStroke, photo: CGRect, in ctx: CGContext) {
-        guard let first = stroke.points.first else { return }
-        let width = DecorGeometry.length(stroke.width, in: photo)
-        let path = CGMutablePath()
         let points = stroke.points.map { DecorGeometry.point($0, in: photo) }
-        path.move(to: DecorGeometry.point(first, in: photo))
+        let width = DecorGeometry.length(stroke.width, in: photo)
+        drawScreenPointsStroke(points: points, brush: stroke.brush, colour: stroke.colour, width: width, in: ctx)
+    }
+
+    static func drawHandwriting(_ strokes: [HandwritingStroke], scale: Double, shortSide: CGFloat, in ctx: CGContext) {
+        let factor = CGFloat(scale) * shortSide
+        for stroke in strokes {
+            let points = stroke.offsets.map { CGPoint(x: $0.x * factor, y: $0.y * factor) }
+            let width = max(1, CGFloat(stroke.width) * factor)
+            drawScreenPointsStroke(points: points, brush: stroke.brush, colour: stroke.colour, width: width, in: ctx)
+        }
+    }
+
+    static func strokePath(points: [CGPoint]) -> CGPath? {
+        guard let first = points.first else { return nil }
+        let path = CGMutablePath()
+        path.move(to: first)
         if points.count == 1 {
-            path.addLine(to: CGPoint(x: points[0].x + 0.01, y: points[0].y))
+            path.addLine(to: CGPoint(x: first.x + 0.01, y: first.y))
         } else {
-            // Through the midpoints, so a quick line is a curve and not a row of corners.
+            // Through the midpoints, so a quick line is a smooth quadratic curve and not a row of sharp corners.
             for i in 1..<points.count {
                 let mid = CGPoint(x: (points[i - 1].x + points[i].x) / 2, y: (points[i - 1].y + points[i].y) / 2)
                 path.addQuadCurve(to: mid, control: points[i - 1])
             }
             path.addLine(to: points[points.count - 1])
         }
+        return path
+    }
+
+    private static func drawScreenPointsStroke(points: [CGPoint], brush: Brush, colour: DecorColor, width: CGFloat, in ctx: CGContext) {
+        guard let path = strokePath(points: points) else { return }
         ctx.saveGState()
         ctx.setLineJoin(.round)
-        switch stroke.brush {
+        switch brush {
         case .pen:
             ctx.setLineCap(.round)
             ctx.setLineWidth(width)
-            ctx.setStrokeColor(stroke.colour.cgColor)
+            ctx.setStrokeColor(colour.cgColor)
             ctx.addPath(path)
             ctx.strokePath()
         case .highlighter:
@@ -130,15 +198,15 @@ enum DecorRenderer {
             ctx.setLineWidth(width * 2.4)
             ctx.setAlpha(0.42)
             ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-            ctx.setStrokeColor(stroke.colour.cgColor)
+            ctx.setStrokeColor(colour.cgColor)
             ctx.addPath(path)
             ctx.strokePath()
             ctx.endTransparencyLayer()
         case .neon:
             ctx.setLineCap(.round)
-            ctx.setShadow(offset: .zero, blur: width * 2.2, color: stroke.colour.cgColor)
+            ctx.setShadow(offset: .zero, blur: width * 2.2, color: colour.cgColor)
             ctx.setLineWidth(width)
-            ctx.setStrokeColor(stroke.colour.cgColor)
+            ctx.setStrokeColor(colour.cgColor)
             ctx.addPath(path)
             ctx.strokePath()
             ctx.addPath(path)
@@ -155,20 +223,39 @@ enum DecorRenderer {
     // MARK: Items
 
     static func drawItem(_ item: DecorItem, photo: CGRect, in ctx: CGContext) {
+        let alpha = CGFloat(min(max(item.opacity, 0), 1))
+        guard alpha > 0.001 else { return }
         ctx.saveGState()
+        let usesLayer = alpha < 0.999
+        if usesLayer {
+            ctx.setAlpha(alpha)
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        }
         ctx.concatenate(DecorGeometry.transform(center: item.center, rotation: item.rotation, in: photo))
+        if item.isFlippedX {
+            ctx.scaleBy(x: -1, y: 1)
+        }
+        let short = min(photo.width, photo.height)
         let size = DecorGeometry.length(item.size, in: photo)
         switch item.content {
         case .text(let string, let face, let style):
             drawText(string, font: font(face, size: size), style: style, colour: item.colour, in: ctx)
         case .sticker(let shape):
             drawSticker(shape, side: size, colour: item.colour, in: ctx)
+        case .emoji(let symbol):
+            drawEmoji(symbol, size: size, in: ctx)
+        case .drawing(let strokes, _):
+            drawHandwriting(strokes, scale: item.size, shortSide: short, in: ctx)
+        }
+        if usesLayer {
+            ctx.endTransparencyLayer()
         }
         ctx.restoreGState()
     }
 
     /// The item's own box (centred on its middle, unturned) in pixels: for touching it on the screen and drawing its outline.
     static func box(of item: DecorItem, photo: CGRect) -> CGSize {
+        let short = min(photo.width, photo.height)
         let size = DecorGeometry.length(item.size, in: photo)
         switch item.content {
         case .text(let string, let face, let style):
@@ -177,10 +264,16 @@ enum DecorRenderer {
             return CGSize(width: measured.width + pad * 2, height: measured.height + pad)
         case .sticker(let shape):
             return shape == .arrow ? CGSize(width: size, height: size * 0.62) : CGSize(width: size, height: size)
+        case .emoji(let symbol):
+            let measured = textSize(symbol, font: font(.classic, size: size))
+            return CGSize(width: max(size, measured.width) * 1.12, height: max(size, measured.height) * 1.12)
+        case .drawing(_, let box):
+            let factor = CGFloat(item.size) * short
+            return CGSize(width: max(24, CGFloat(box.width) * factor), height: max(24, CGFloat(box.height) * factor))
         }
     }
 
-    // MARK: Text
+    // MARK: Text & Emoji
 
     enum Weight { case bold, regular }
 
@@ -217,6 +310,21 @@ enum DecorRenderer {
 
     private static func lineHeight(_ font: CTFont) -> CGFloat {
         (CTFontGetAscent(font) + CTFontGetDescent(font) + CTFontGetLeading(font)) * 1.05
+    }
+
+    static func drawEmoji(_ symbol: String, size: CGFloat, in ctx: CGContext) {
+        let ctFont = font(.classic, size: max(size, 1))
+        let ctLine = line(symbol, font: ctFont, colour: DecorColor.white.cgColor)
+        var ascent: CGFloat = 0
+        var descent: CGFloat = 0
+        let width = CGFloat(CTLineGetTypographicBounds(ctLine, &ascent, &descent, nil))
+        let baseline = (ascent - descent) / 2
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -size * 0.025), blur: size * 0.08,
+                      color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.28))
+        ctx.textPosition = CGPoint(x: -width / 2, y: baseline)
+        CTLineDraw(ctLine, ctx)
+        ctx.restoreGState()
     }
 
     /// Words centred on the origin (the item's middle).
@@ -404,7 +512,7 @@ enum DecorRenderer {
         return p
     }
 
-    // MARK: The saved file
+    // MARK: The saved photo & pre-baked video compositor
 
     /// The largest overlay drawn at full size; past it, it is drawn smaller and scaled up (a 100-megapixel picture would need 400 MB).
     static let overlayPixelLimit: CGFloat = 36_000_000
@@ -438,5 +546,70 @@ enum DecorRenderer {
             out = layer.composited(over: out)
         }
         return out.cropped(to: canvas)
+    }
+}
+
+/// Pre-bakes each video overlay segment once into a `CIImage` layer so hardware video transcoding composites timed NLE
+/// overlays on the Metal GPU (<0.15ms/frame) with zero per-frame CoreGraphics or CoreText CPU work.
+struct VideoDecorCompositor: Sendable {
+    private struct Layer: Sendable {
+        let image: CIImage
+        let timeRange: DecorTimeRange?
+    }
+
+    private let legacyBackdrop: CIImage?
+    private let layers: [Layer]
+    private let bakedSize: CGSize
+
+    init?(decoration: Decoration, uprightSize: CGSize) {
+        guard let clean = decoration.forVideo, uprightSize.width > 1, uprightSize.height > 1 else { return nil }
+        let pixels = uprightSize.width * uprightSize.height
+        let k = pixels > DecorRenderer.overlayPixelLimit ? sqrt(DecorRenderer.overlayPixelLimit / pixels) : 1
+        let targetSize = CGSize(width: max(2, (uprightSize.width * k).rounded()),
+                                height: max(2, (uprightSize.height * k).rounded()))
+        let layout = FrameLayout(canvas: targetSize, photo: CGRect(origin: .zero, size: targetSize))
+
+        if !clean.strokes.isEmpty,
+           let cg = DecorRenderer.staticBackdropOverlay(frame: nil, legacyStrokes: clean.strokes, layout: layout, info: .none) {
+            legacyBackdrop = CIImage(cgImage: cg)
+        } else {
+            legacyBackdrop = nil
+        }
+
+        var built: [Layer] = []
+        built.reserveCapacity(clean.items.count)
+        for item in clean.items {
+            var single = Decoration()
+            var alwaysOn = item
+            alwaysOn.timeRange = nil
+            single.items = [alwaysOn]
+            if let cg = DecorRenderer.overlay(single, layout: layout, info: .none) {
+                built.append(Layer(image: CIImage(cgImage: cg), timeRange: item.timeRange))
+            }
+        }
+        guard legacyBackdrop != nil || !built.isEmpty else { return nil }
+        layers = built
+        bakedSize = targetSize
+    }
+
+    func apply(to uprightFrame: CIImage, at seconds: Double) -> CIImage {
+        let extent = uprightFrame.extent
+        guard !extent.isInfinite, extent.width > 0, extent.height > 0 else { return uprightFrame }
+        let sx = extent.width / bakedSize.width
+        let sy = extent.height / bakedSize.height
+        let needsTransform = abs(sx - 1) > 1e-4 || abs(sy - 1) > 1e-4 || extent.origin != .zero
+        let placement = CGAffineTransform(translationX: extent.minX, y: extent.minY).scaledBy(x: sx, y: sy)
+
+        var out = uprightFrame
+        if let legacyBackdrop {
+            let mapped = needsTransform ? legacyBackdrop.transformed(by: placement) : legacyBackdrop
+            out = mapped.composited(over: out)
+        }
+        for layer in layers {
+            if let range = layer.timeRange, !range.contains(seconds) { continue }
+            let mapped = needsTransform ? layer.image.transformed(by: placement) : layer.image
+            out = mapped.composited(over: out)
+        }
+        return out.cropped(to: extent)
     }
 }

@@ -157,6 +157,66 @@ final class DecorateUITests: XCTestCase {
         XCTAssertFalse(app.buttons["bokki.filter.decor.done"].exists)
     }
 
+    func testEmojiHandwritingMoveAndNLEInspector() {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto"]
+        app.launch()
+        openDecorate(app)
+
+        // Emoji tab: add first preset emoji, duplicate, flip, center.
+        app.segmentedControls["bokki.filter.decor.tab"].buttons["Emoji"].tap()
+        let firstEmoji = app.buttons["bokki.filter.decor.emoji.0"]
+        XCTAssertTrue(firstEmoji.waitForExistence(timeout: 5))
+        firstEmoji.tap()
+        XCTAssertTrue(app.buttons["bokki.filter.decor.duplicate"].waitForExistence(timeout: 5))
+        app.buttons["bokki.filter.decor.flip"].tap()
+        app.buttons["bokki.filter.decor.duplicate"].tap()
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "bokki.filter.decor.item").count, 2)
+
+        // Draw tab: draw a handwriting stroke, switch to Move mode, and drag the handwriting segment.
+        app.segmentedControls["bokki.filter.decor.tab"].buttons["Draw"].tap()
+        let pad = app.descendants(matching: .any)["bokki.filter.decor.pad"]
+        XCTAssertTrue(pad.waitForExistence(timeout: 5))
+        pad.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: pad.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
+        let moveMode = app.buttons["bokki.filter.decor.drawMode.move"]
+        XCTAssertTrue(moveMode.waitForExistence(timeout: 5))
+        moveMode.tap()
+        let items = app.descendants(matching: .any).matching(identifier: "bokki.filter.decor.item")
+        XCTAssertEqual(items.count, 3)
+        attach(app, "decor-nle-emoji-handwriting")
+        app.buttons["bokki.filter.decor.done"].tap()
+    }
+
+    func testVideoDecorateAndSegmentTimeline() {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoSlate"]
+        app.launch()
+        let qrHint = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Use Trim to remove the QR.")).firstMatch
+        XCTAssertTrue(qrHint.waitForExistence(timeout: 90))
+        openDecorate(app)
+
+        let tabs = app.segmentedControls["bokki.filter.decor.tab"]
+        XCTAssertEqual(tabs.buttons.allElementsBoundByIndex.map(\.label), ["Text", "Emoji", "Stickers", "Draw"],
+                       "video Decorate hides Frame tab")
+
+        tabs.buttons["Emoji"].tap()
+        let firstEmoji = app.buttons["bokki.filter.decor.emoji.0"]
+        XCTAssertTrue(firstEmoji.waitForExistence(timeout: 5))
+        firstEmoji.tap()
+
+        let timeline = app.descendants(matching: .any)["bokki.filter.decor.timeline"]
+        XCTAssertTrue(timeline.waitForExistence(timeout: 5))
+        let startHandle = app.descendants(matching: .any)["bokki.filter.decor.timeline.start"]
+        XCTAssertTrue(startHandle.waitForExistence(timeout: 5))
+        startHandle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)))
+        XCTAssertTrue(app.buttons["bokki.filter.decor.timeline.full"].waitForExistence(timeout: 5),
+                      "trimming segment timing reveals Full clip reset button")
+        attach(app, "decor-nle-video-timeline")
+        app.buttons["bokki.filter.decor.done"].tap()
+    }
+
     func testCollageLayoutsLooksAndStyle() {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoCollage", "4"]

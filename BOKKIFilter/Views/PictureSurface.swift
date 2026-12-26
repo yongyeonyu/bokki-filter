@@ -41,9 +41,10 @@ struct PictureSurface: View {
     private static let grabHold: TimeInterval = 0.5
 
     var body: some View {
-        // A photo with words, stickers, a drawing or a frame (or the Decorate panel open) is drawn with them, and has no split line.
-        let decorates = !model.comparing && model.canDecorate && (model.showsDecor || !model.decorDesk.decoration.isEmpty)
-        let showsSplit = !decorates && !model.comparing && (model.player != nil || model.original != nil)
+        // Photos and videos with words, emoji, stickers, handwriting or frames draw their live 120Hz NLE overlay.
+        let decoratesPhoto = model.video == nil && !model.comparing && model.canDecorate && (model.showsDecor || !model.decorDesk.decoration.isEmpty)
+        let hasVideoDecor = model.video != nil && !model.comparing && model.canDecorate && (model.showsDecor || !(model.decorDesk.decoration.forVideo?.isEmpty ?? true))
+        let showsSplit = !decoratesPhoto && !model.showsDecor && !model.comparing && (model.player != nil || model.original != nil)
         // The before picture framed like the picture (crop and rotate, 2026-12-01).
         let shown = model.comparing ? model.shownOriginal : (model.graded ?? model.shownOriginal)
         GeometryReader { proxy in
@@ -53,7 +54,10 @@ struct PictureSurface: View {
                     VideoSurface(player: player, firstFrame: model.firstFrame).allowsHitTesting(false)
                         .modifier(pictureAccessibility)
                         .accessibilityIdentifier("bokki.filter.picture")
-                } else if decorates, let shown {
+                    if hasVideoDecor {
+                        DecoratedVideoOverlay(model: model, player: player, rect: rect, bounds: proxy.size)
+                    }
+                } else if decoratesPhoto, let shown {
                     DecoratedPicture(model: model, image: shown, bounds: proxy.size)
                 } else if let original = model.shownOriginal {
                     splitPhoto(original: original, graded: model.graded ?? original, rect: rect)

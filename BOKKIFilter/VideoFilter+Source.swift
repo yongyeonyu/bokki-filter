@@ -399,12 +399,14 @@ extension VideoFilter {
         var framing: PictureGeometry?
         /// Sharpening, vignette and grain, on the finished frame.
         var finishing: PictureAdjust?
+        /// Pre-baked NLE text, emoji, sticker, and handwriting overlays with per-segment start~end time ranges.
+        var decor: VideoDecorCompositor?
         /// What the frames are before the resize: the framed size, or the stored size.
         var drawnSize: CGSize { framing == nil ? size : framing.map { $0.outputSize(VideoFilter.uprightSize(size, transform: transform), even: true) } ?? size }
         /// The turn the written track carries: none for framed frames (they are written upright).
         var writtenTransform: CGAffineTransform { framing == nil ? transform : .identity }
         /// Nothing about the picture changes: the frames can go through as they are.
-        var drawsNothing: Bool { framing == nil && finishing == nil }
+        var drawsNothing: Bool { framing == nil && finishing == nil && decor == nil }
 
         /// The tracks other than the picture that go through untouched.
         static let carriedTypes: [AVMediaType] = [.audio, .timecode, .metadata, .text, .subtitle, .closedCaption]

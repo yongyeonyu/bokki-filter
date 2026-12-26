@@ -1,6 +1,6 @@
 # BOKKI Filter
 
-2026-12-23 개발 안내 · [새 채팅 인계](docs/next-prompt.md) · [완료·개발·검증 구분](docs/todo.md) · [출시 기록](docs/release.md)
+2026-12-26 개발 안내 · [새 채팅 인계](docs/next-prompt.md) · [완료·개발·검증 구분](docs/todo.md) · [출시 기록](docs/release.md)
 
 BOKKI Chart에서 사진용 프로필 **sRGB · BOKKI Filter**로 내보낸 파일은 사진을 연 뒤 룩 목록의 **All → Import**에서 선택합니다. 가져온 `.cube`는 **Yours**에 보관됩니다.
 
@@ -28,6 +28,7 @@ BOKKI LOOK (2026-12-15): BOKKI Chart에서 Osmo Pocket 3 또는 Action 6, 색 �
 | 색 편집 (PRO) | 곡선·색 범위·마감 스타일 등으로 룩을 고쳐 저장 |
 | 누끼·레이어 (PRO) | 올가미·Pick(MobileSAM, Vision)으로 나눠 레이어마다 룩·빛 효과, 배경(투명·흰색·검정·색)과 테두리 |
 | 빛 효과 (PRO) | Light·Lens·Film 패널(햇살·플레어·보케·Blur 등). 영상에는 Blur |
+| 꾸미기·콜라주 (PRO) | 120Hz GPU NLE 캔버스(단일 사진·단일 동영상): 텍스트·이모티콘(프리셋 24종+자유 입력)·스티커·이동/크기/회전 가능한 손글씨 세그먼트(`Draw \| Move`), 4모서리 핸들·복제·좌우반전·레이어 순서·불투명도·중앙/45° 마그네틱 스냅, 동영상 세그먼트 등장 구간 `Timeline`(In/Out), 사진 프레임·프로스티드 포스터, 콜라주 |
 | RAW | DNG 현상과 "RAW" 슬라이더 |
 | BOKKI Creator (개발판) | Files에서 기기 내부 BOKKI CAM → BOKKI Creator 폴더 연결 또는 .bokkicreator 파일 열기. 같은 기기의 사진·영상만 참조 |
 | 프로젝트 (PRO) | 편집 상태 저장·다시 열기, 자동 저장("Autosave"), 단일 영상의 Trim·QR 입력 설정 복원 |
@@ -37,7 +38,7 @@ BOKKI LOOK (2026-12-15): BOKKI Chart에서 Osmo Pocket 3 또는 Action 6, 색 �
 | 샘플 | 앱에 포함된 사진 2장(거리 인물, 비 오는 밤)과 영상 1개 — 첫 화면 + 메뉴의 "Sample" |
 | Apple Log | 자동 인식해 변환한 뒤 룩 적용 |
 | 단축어 | "Apply Look" 한 가지(App Intents) |
-| Filter Market | 직접 만든 룩(이름은 도시)을 올리고 남의 룩을 내려받기, 프로필 사진(선택)·좋아요·포인트(받기 200포인트, BOKKI 룩 무료)·등록 요청([docs/community.md](docs/community.md)). 서버 `https://market.bokkiyaw.com` |
+| Filter Market | 직접 만든 룩(이름은 도시)을 올리고 남의 룩을 내려받기, 프로필 사진(선택)·좋아요·포인트(받기 200포인트, BOKKI 룩 무료)·등록 요청([docs/community.md](docs/community.md)). 서버 `https://market.bokkiyaw.com` (현재 UI 진입점은 `[MARKET_DISABLED]` 임시 주석 비활성화) |
 | D-Log | DJI Osmo Action 6 D-Log 변환(눈으로 맞춘 임시값, [docs/dlog-action6.md](docs/dlog-action6.md)) |
 
 ## 저장소 구조

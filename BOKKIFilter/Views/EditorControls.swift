@@ -406,9 +406,9 @@ struct ToolsGrid: View {
                 symbol: "textformat",
                 id: "bokki.filter.decorate",
                 label: "Decorate",
-                hint: locked ? "Part of PRO" : "Text, stickers, drawing and frames",
+                hint: locked ? "Part of PRO" : (model.video != nil ? "Text, emoji, stickers and handwriting" : "Text, emoji, stickers, handwriting and frames"),
                 dimmed: locked,
-                active: !model.decorDesk.decoration.isEmpty
+                active: model.video != nil ? !(model.decorDesk.decoration.forVideo?.isEmpty ?? true) : !model.decorDesk.decoration.isEmpty
             ) {
                 if model.proTool(.decorate) { model.openDecor() }
             }

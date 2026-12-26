@@ -149,15 +149,20 @@ extension VideoFilter {
                     : CIImage(cvPixelBuffer: buffer, options: [.colorSpace: space as Any])
                 let image: CIImage
                 if let framing = plan.framing {
-                    // Graded as stored, turned upright, framed, finished, then resized (2026-12-01).
+                    // Graded as stored, turned upright, framed, finished, decorated, then resized (2026-12-01).
                     let graded = grade?(frame, time.seconds) ?? frame
                     let framed = framing.apply(to: VideoBlur.uprightFrame(graded, turned: plan.transform), even: true)
                     let finished = plan.finishing?.finish(framed, time: time.seconds) ?? framed
-                    image = resize.finish(resize.scaled(finished))
+                    let decorated = plan.decor?.apply(to: finished, at: time.seconds) ?? finished
+                    image = resize.finish(resize.scaled(decorated))
                 } else {
                     let sized = resize.scaled(frame)
                     let graded = grade?(sized, time.seconds) ?? sized
-                    image = resize.finish(plan.finishing?.finish(graded, time: time.seconds) ?? graded)
+                    let finished = plan.finishing?.finish(graded, time: time.seconds) ?? graded
+                    let decorated = plan.decor.map { compositor in
+                        VideoBlur.upright(finished, turned: plan.transform) { compositor.apply(to: $0, at: time.seconds) }
+                    } ?? finished
+                    image = resize.finish(decorated)
                 }
                 pending.append((try context.startTask(toRender: image, to: destination), target, time))
             }
