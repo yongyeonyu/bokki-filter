@@ -1,6 +1,6 @@
 # 다음 세션 프롬프트
 
-2026-12-26 갱신 · [개발 및 시험 목록](todo.md) · [구조](architecture.md) · [출시](release.md)
+2026-12-27 갱신 · [개발 및 시험 목록](todo.md) · [구조](architecture.md) · [출시](release.md)
 
 ## 새 채팅에 붙여 넣기
 
@@ -9,14 +9,14 @@ BOKKI Filter main 개발을 이어서 진행해줘. AGENTS.md, docs/next-prompt.
 
 현재 상태:
 - App Store 공개판: 1.0.3(35)
-- TestFlight 내부판: 1.0.4(41) VALID · "BOKKI Filter Team" 노출 완료 (커밋 18fd0e8 / dde7ac9: BYOA 백그라운드 preview_look 후보 유지·App Attest 키 회전 복구·회수 세션 정리, Gallery Light + A1 전체 UI 마감, 하단 우측 Undo·Redo·Reset, 좌우 하단 BatchPeek 탭 이동, Filter Market [MARKET_DISABLED] 주석 비활성화 및 구매 아이콘 우상단 이동, 동영상 첫 프레임 썸네일 즉시 표시 및 재생 중 슬라이더 무지연 반영, VisionCutout Float32 수정, BOKKIBYOA 1.0.0 + Release BOKKI_BYOA_HOST 주입)
-- main 최신 커밋(41 이후 추가 반영, GitHub 푸시 완료): Decorate 120Hz GPU NLE 캔버스 풀세트 및 동영상 세그먼트 타임라인 확장 — 항목별 CGImage 스프라이트 캐시(DecorSpriteCache) + 제스처 중 CPU 재래스터화 0회 순수 GPU 행렬 변환(LiveItemTransform) + 실시간 한 획 LiveStrokeCanvas, 등방 손글씨 세그먼트(.drawing, Draw | Move 전환·+ New), Emoji 탭(24종 2열 가로 그리드 + 자유 입력, 5탭 UISegmentedControl 무말줄임), 4모서리 NLE 핸들(삭제·복제·좌우반전·크기/회전) + 두 손가락 동시 핀치/회전 + 인스펙터(Duplicate·Flip·Center·Back·Front·Delete·Opacity 10~100%) + 중앙 X/Y 및 45° 마그네틱 스냅·햅틱, 단일 동영상 Decorate 활성화 + 세그먼트 등장 구간 Timeline(In/Out 핸들·실시간 프레임 탐색) + VideoDecorCompositor Metal GPU 하드웨어 내보내기 합성. (BOKKI-Filter-Test 단위 4스위트 63/63 통과, DecorateUITests 7/7 통과 및 스크린샷 육안 검수 완료)
+- TestFlight 내부판 1.0.4(42) VALID · BOKKI Filter Team 노출 및 영수증 확인. 내부 전용. 로컬 2분 복원 시험과 명시적인 preview_look 승인·거절 추가. 서버·사진 저장 변경 없음.
+- 42에 포함된 41 이후 변경: Decorate 120Hz GPU NLE 캔버스 풀세트 및 동영상 세그먼트 타임라인 확장 — 항목별 CGImage 스프라이트 캐시(DecorSpriteCache) + 제스처 중 CPU 재래스터화 0회 순수 GPU 행렬 변환(LiveItemTransform) + 실시간 한 획 LiveStrokeCanvas, 등방 손글씨 세그먼트(.drawing, Draw | Move 전환·+ New), Emoji 탭(24종 2열 가로 그리드 + 자유 입력, 5탭 UISegmentedControl 무말줄임), 4모서리 NLE 핸들(삭제·복제·좌우반전·크기/회전) + 두 손가락 동시 핀치/회전 + 인스펙터(Duplicate·Flip·Center·Back·Front·Delete·Opacity 10~100%) + 중앙 X/Y 및 45° 마그네틱 스냅·햅틱, 단일 동영상 Decorate 활성화 + 세그먼트 등장 구간 Timeline(In/Out 핸들·실시간 프레임 탐색) + VideoDecorCompositor Metal GPU 하드웨어 내보내기 합성. (BOKKI-Filter-Test 단위 4스위트 63/63 통과, DecorateUITests 7/7 통과 및 스크린샷 육안 검수 완료)
 
 기존 작업과 사용자 데이터를 보존하고, 산출물은 반드시 외장 볼륨(/Volumes/BOKKIFilterWork, 필요 시 hdiutil attach "/Volumes/외장형HDD/BOKKIFilterWork3.sparsebundle", 사용 후 Scripts/dev.sh clean 및 hdiutil detach)만 사용해. 시뮬레이터는 BOKKI-Filter-Test(E5284FAB-C400-4484-9D02-BCE1794633F4)만 사용해.
 
 다음 우선순위 작업:
-1. 대표 지시에 따라 전체 단위·전체 UI 풀 스위트 회귀 1회 실행 후 TestFlight 1.0.4(42) 업로드(또는 실기기 직접 설치)로 120Hz NLE Decorate(사진·동영상 타임라인) 실기기 터치 체감 및 저장 검증
-2. 실기기(BOKKI BYOA 1.0(26)이 설치된 iPhone 18 Pro Max 또는 11 Pro 업데이트 후)에서 Connect this app → Let BYOA manage AI connections → BOKKI BYOA 붙여넣기 등록 → 승인된 외부 AI preview_look 단회 수신 → 취소·수동 저장 확인 및 BYOA 세션과 FILTER_AUTHORITY 일일 자동 갱신(renews: true, ~2027-01-18 만료 전) 조율
+1. 신규 빌드 설치 확인과 BYOA 실기기 복원, Decorate 체감·저장 시험, 앨범과 혼합 배치 스와이프 UI 재확인은 docs/todo.md를 기준으로 진행한다.
+2. iPhone 18 Pro Max에서 피클 Filter 단독 권한, 로컬 만료 후 동일 세션 복원, 승인 결과만 회신하는지 확인한다. 개인 미디어 사용 금지.
 3. 실기기에서 Gallery Light UI·동영상 미리보기·프로스티드 포스터 및 docs/todo.md 3절 대화형 회귀 마무리
 4. 1.0.4 심사 제출 전 App Store Connect 앱 개인정보 라벨 PostHog 분석 3항목(Product Interaction·Performance Data·Other Diagnostic Data) 대표 직접 게시 및 실기기 이벤트 확인
 
