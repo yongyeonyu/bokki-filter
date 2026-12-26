@@ -47,6 +47,8 @@ enum FilterBench {
         if parts.contains("brush") { await brush(engine: engine, log: log) }
         if parts.contains("memory") { await memory(looks: looks, engine: engine, log: log) }
         if parts.contains("order") { await order(looks: looks, engine: engine, log: log) }
+        if parts.contains("poster") { await poster(looks: looks, engine: engine, log: log) }
+        if parts.contains("chart34") { await chart34(engine: engine, log: log) }
         log.add("left_foreground", watcher.count)
         log.add("done", true)
     }
@@ -272,6 +274,216 @@ enum FilterBench {
         after["thermal"] = ProcessInfo.processInfo.thermalState.rawValue
         log.add("memory_batch50", after)
         watch.stop()
+    }
+
+    // MARK: Frosted poster (todo §2.1)
+
+    /// Measures Frosted Poster on real hardware: Vision subject mask coverage + blue/glass separation on `sample-photo`,
+    /// 1800px preview added latency (target <= +40ms), and 12MP (`bench-12mp.jpg`) save time/memory delta & saved file validity.
+    private static func poster(looks: [FilterLook], engine: FilterEngine, log: Log) async {
+        let look = looks.first(where: { $0.id == "shotguide-summer_platform" }) ?? looks.first(where: { $0.id == lookID }) ?? plainLook
+        let spec = FrostedPoster(word: "BLOOM")
+        var out: [String: Any] = ["look": look.id]
+
+        if let sampleURL = EditorModel.sampleURLs().first(where: { $0.lastPathComponent.hasPrefix("sample-photo") }),
+           let sampleData = try? Data(contentsOf: sampleURL),
+           let samplePhoto = await engine.load(sampleData) {
+            // Warm up once so Core Image pipeline compilation does not skew steady-state preview timing.
+            _ = await engine.preview(samplePhoto, look: look, intensity: 1, usesFaces: true, poster: nil)
+            _ = await engine.preview(samplePhoto, look: look, intensity: 1, usesFaces: true, poster: spec)
+
+            let ciContext = CIContext(options: [.cacheIntermediates: false])
+            do {
+                let direct = try VisionCutout.subject(in: samplePhoto.preview)
+                out["vision_subject_size"] = "\(direct.width)x\(direct.height)"
+                if let bytes = SplitLook.grey(direct) {
+                    out["vision_subject_coverage"] = SplitLook.coverage(bytes)
+                }
+            } catch {
+                out["vision_subject_error"] = String(describing: error)
+            }
+            let mask = SplitLook.mask(for: samplePhoto.preview, context: ciContext)
+            if let mask {
+                out["sample_mask_size"] = "\(mask.width)x\(mask.height)"
+                if let grey = MaskCanvas(shape: CGSize(width: mask.width, height: mask.height), side: max(mask.width, mask.height)) {
+                    grey.set(from: mask)
+                    out["sample_mask_coverage"] = grey.coverage
+                }
+            } else {
+                out["sample_mask_size"] = "nil"
+            }
+
+            let runs = 5
+            var plainSum = 0.0, posterSum = 0.0
+            var lastRendered: UIImage?
+            for _ in 0..<runs {
+                plainSum += await timedAsync { _ = await engine.preview(samplePhoto, look: look, intensity: 1, usesFaces: true, poster: nil) }
+                posterSum += await timedAsync { lastRendered = await engine.preview(samplePhoto, look: look, intensity: 1, usesFaces: true, poster: spec) }
+            }
+            let plainMs = plainSum / Double(runs)
+            let posterMs = posterSum / Double(runs)
+            out["preview_1800_plain_ms"] = plainMs
+            out["preview_1800_poster_ms"] = posterMs
+            out["preview_1800_added_ms"] = posterMs - plainMs
+
+            // Inspect lower poster half for distinct blue background pixels vs frosted subject pixels.
+            if let cg = lastRendered?.cgImage,
+               let p = LookScopes.pixels(CIImage(cgImage: cg), context: ciContext) {
+                let startRow = Int(Double(p.height) * 0.56)
+                var blueDominant = 0, neutralOrWarm = 0, total = 0
+                for y in stride(from: startRow, to: p.height, by: 2) {
+                    for x in stride(from: 0, to: p.width, by: 2) {
+                        let i = (y * p.width + x) * 4
+                        let r = Int(p.bytes[i]), g = Int(p.bytes[i + 1]), b = Int(p.bytes[i + 2])
+                        total += 1
+                        if b - r >= 25 && b >= g { blueDominant += 1 } else { neutralOrWarm += 1 }
+                    }
+                }
+                out["lower_half_blue_share"] = total > 0 ? Double(blueDominant) / Double(total) : 0
+                out["lower_half_subject_or_text_share"] = total > 0 ? Double(neutralOrWarm) / Double(total) : 0
+            }
+        }
+
+        if let documents,
+           let data12 = try? Data(contentsOf: documents.appendingPathComponent("bench-12mp.jpg")),
+           let photo12 = await engine.load(data12) {
+            out["save_12mp_size"] = "\(Int(photo12.source.extent.width))x\(Int(photo12.source.extent.height))"
+            let watch = PeakWatch()
+            defer { watch.stop() }
+            let baseMB = footprintMB()
+            _ = watch.takePeak()
+            var plainSec = 0.0
+            if let plainOut = try? await {
+                let t = Date()
+                let res = try await engine.exportWithFacts(photo12, look: look, intensity: 1, usesFaces: true, decor: nil)
+                plainSec = Date().timeIntervalSince(t)
+                return res
+            }() {
+                ExportFiles.discard(plainOut.url)
+            }
+            let plainPeak = max(0, watch.takePeak() - baseMB)
+
+            var decor = Decoration()
+            decor.poster = spec
+            let baseMB2 = footprintMB()
+            _ = watch.takePeak()
+            let t2 = Date()
+            do {
+                let posterOut = try await engine.exportWithFacts(photo12, look: look, intensity: 1, usesFaces: true, decor: decor)
+                let posterSec = Date().timeIntervalSince(t2)
+                let posterPeak = max(0, watch.takePeak() - baseMB2)
+                let fileBytes = (try? posterOut.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                var savedSize = "unreadable"
+                if let src = CGImageSourceCreateWithURL(posterOut.url as CFURL, nil),
+                   let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+                   let w = props[kCGImagePropertyPixelWidth] as? Int,
+                   let h = props[kCGImagePropertyPixelHeight] as? Int {
+                    savedSize = "\(w)x\(h)"
+                }
+                ExportFiles.discard(posterOut.url)
+                out["save_12mp_plain_s"] = plainSec
+                out["save_12mp_poster_s"] = posterSec
+                out["save_12mp_increase_pct"] = plainSec > 0 ? ((posterSec - plainSec) / plainSec) * 100 : 0
+                out["save_12mp_plain_peak_delta_mb"] = plainPeak
+                out["save_12mp_poster_peak_delta_mb"] = posterPeak
+                out["save_12mp_extra_peak_mb"] = posterPeak - plainPeak
+                out["save_12mp_saved_bytes"] = fileBytes
+                out["save_12mp_saved_dimensions"] = savedSize
+            } catch {
+                out["save_12mp_error"] = String(describing: error)
+            }
+        }
+        log.add("poster", out)
+    }
+
+    // MARK: Chart 34 real .cube verification
+
+    /// Verifies real Chart 34 33^3 sRGB `.cube` files (`bench-chart34-phone.cube`, `bench-chart34-pad.cube` in Documents)
+    /// inside an isolated `UserLooks` sandbox (never touching user's real `Yours`), testing restart reload, photo save,
+    /// SDR movie export (timing + audio), and HLG 10-bit HDR color-tag preservation on real hardware.
+    private static func chart34(engine: FilterEngine, log: Log) async {
+        guard let documents else { return }
+        let phoneCube = documents.appendingPathComponent("bench-chart34-phone.cube")
+        let padCube = documents.appendingPathComponent("bench-chart34-pad.cube")
+        guard FileManager.default.fileExists(atPath: phoneCube.path),
+              FileManager.default.fileExists(atPath: padCube.path) else {
+            log.add("chart34_error", "missing bench-chart34-*.cube in Documents")
+            return
+        }
+
+        let sandboxDir = FileManager.default.temporaryDirectory.appendingPathComponent("chart34-\(UUID().uuidString)", isDirectory: true)
+        let suiteName = "bokki.bench.chart34.\(UUID().uuidString)"
+        guard let sandboxDefaults = UserDefaults(suiteName: suiteName) else { return }
+        try? FileManager.default.createDirectory(at: sandboxDir, withIntermediateDirectories: true)
+        let savedDir = UserLooks.baseDirectory
+        let savedDefaults = UserLooks.defaults
+        UserLooks.baseDirectory = sandboxDir
+        UserLooks.defaults = sandboxDefaults
+        defer {
+            UserLooks.baseDirectory = savedDir
+            UserLooks.defaults = savedDefaults
+            sandboxDefaults.removePersistentDomain(forName: suiteName)
+            try? FileManager.default.removeItem(at: sandboxDir)
+        }
+
+        var out: [String: Any] = [:]
+        do {
+            let t0 = Date()
+            let importedPhone = try UserLooks.importCube(from: phoneCube)
+            let importMs = Date().timeIntervalSince(t0) * 1000
+            let importedPad = try UserLooks.importCube(from: padCube)
+            let reloaded = UserLooks.loadImported()
+            out["import_phone_ms"] = importMs
+            out["imported_count"] = reloaded.count
+            out["distinct_ids"] = importedPhone.id != importedPad.id
+            out["titles"] = reloaded.map(\.name)
+            out["cube_dimension"] = importedPhone.cube?.descriptor.size ?? 0
+
+            // Photo strength 0 vs strength 10 + HEIC save
+            if let sampleURL = EditorModel.sampleURLs().first(where: { $0.lastPathComponent.hasPrefix("sample-photo") }),
+               let sampleData = try? Data(contentsOf: sampleURL),
+               let photo = await engine.load(sampleData),
+               let p0 = await engine.preview(photo, look: importedPhone, intensity: 0, usesFaces: false)?.cgImage,
+               let p10 = await engine.preview(photo, look: importedPhone, intensity: 1, usesFaces: false)?.cgImage {
+                out["photo_s0_vs_s10"] = difference(p0, p10)
+                let saved = try await engine.export(photo, look: importedPhone, intensity: 1, usesFaces: false)
+                out["photo_saved_bytes"] = (try? saved.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                ExportFiles.discard(saved)
+            }
+
+            // SDR movie export (sample-video.mp4): verify graded difference, duration, and audio track preservation
+            if let movieURL = Bundle.main.url(forResource: "sample-video", withExtension: "mp4") {
+                let sdrOut = try await VideoFilter.export(movieURL, look: importedPhone, intensity: 1, usesFaces: false) { _ in }
+                let srcAsset = AVURLAsset(url: movieURL)
+                let outAsset = AVURLAsset(url: sdrOut.url)
+                let srcDur = (try? await srcAsset.load(.duration).seconds) ?? 0
+                let outDur = (try? await outAsset.load(.duration).seconds) ?? 0
+                let outAudio = (try? await outAsset.loadTracks(withMediaType: .audio).count) ?? 0
+                out["sdr_video_duration_in"] = srcDur
+                out["sdr_video_duration_out"] = outDur
+                out["sdr_video_duration_diff_s"] = abs(srcDur - outDur)
+                out["sdr_video_audio_tracks"] = outAudio
+                ExportFiles.discard(sdrOut.url)
+            }
+
+            // HLG 10-bit HDR video export (`verify-hlg10.mov` in Documents): verify transfer function & 10-bit preservation
+            let hlgIn = documents.appendingPathComponent("verify-hlg10.mov")
+            if FileManager.default.fileExists(atPath: hlgIn.path) {
+                let hlgOut = try await VideoFilter.export(hlgIn, look: importedPhone, intensity: 1, usesFaces: false) { _ in }
+                let outTrack = try? await AVURLAsset(url: hlgOut.url).loadTracks(withMediaType: .video).first
+                let desc = (try? await outTrack?.load(.formatDescriptions))?.first
+                let exts = (desc.flatMap { CMFormatDescriptionGetExtensions($0) as? [String: Any] }) ?? [:]
+                out["hlg10_out_hdr"] = hlgOut.facts.isHDR
+                out["hlg10_out_bit_depth"] = hlgOut.facts.bitDepth
+                out["hlg10_out_size"] = "\(Int(hlgOut.facts.size.width))x\(Int(hlgOut.facts.size.height))"
+                out["hlg10_transfer"] = (exts[kCMFormatDescriptionExtension_TransferFunction as String] as? String) ?? "none"
+                out["hlg10_primaries"] = (exts[kCMFormatDescriptionExtension_ColorPrimaries as String] as? String) ?? "none"
+                ExportFiles.discard(hlgOut.url)
+            }
+        } catch {
+            out["error"] = String(describing: error)
+        }
+        log.add("chart34", out)
     }
 
     // MARK: Look, then smaller (todo §2)

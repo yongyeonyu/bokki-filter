@@ -14,8 +14,14 @@ struct DecorPanel: View {
     var body: some View {
         @Bindable var desk = desk
         VStack(spacing: 6) {
+            Rectangle()
+                .fill(Style.hairline)
+                .frame(height: 1)
+                .padding(.horizontal, 20)
             HStack(spacing: 10) {
                 Button("Reset") { desk.resetTab() }
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(desk.tabIsEmpty ? Style.faded.opacity(0.45) : Style.faded)
                     .frame(minHeight: 44).contentShape(Rectangle())
                     .disabled(desk.tabIsEmpty)
                     .accessibilityIdentifier("bokki.filter.decor.reset")
@@ -25,14 +31,20 @@ struct DecorPanel: View {
                 .pickerStyle(.segmented)
                 .dynamicTypeSize(...DynamicTypeSize.large)
                 .accessibilityIdentifier("bokki.filter.decor.tab")
-                Button("Done") { typing = false; typingWord = false; model.closeDecor() }
-                    .frame(minHeight: 44).contentShape(Rectangle())
-                    .fontWeight(.semibold)
+                Button { typing = false; typingWord = false; model.closeDecor() } label: {
+                    Text("Done")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .frame(height: 28)
+                        .background(Capsule().fill(Style.ink))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
                     .accessibilityIdentifier("bokki.filter.decor.done")
             }
-            .font(.system(size: 15, design: .rounded))
             .buttonStyle(.plain)
-            .foregroundStyle(Style.rose)
+            .foregroundStyle(Style.ink)
             .padding(.horizontal, 20)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -64,10 +76,12 @@ struct DecorPanel: View {
         HStack(spacing: 10) {
             Button { desk.addText() } label: {
                 Label("Add Text", systemImage: "textformat")
-                    .font(PanelType.font(15, weight: .semibold, typeSize))
-                    .padding(.horizontal, 14).frame(minHeight: 44)
-                    .background(Capsule().fill(Style.yellow))
-                    .foregroundStyle(Style.ink)
+                    .font(PanelType.font(14, weight: .semibold, typeSize))
+                    .padding(.horizontal, 14).frame(minHeight: 36)
+                    .background(Capsule().fill(Style.ink))
+                    .foregroundStyle(.white)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("bokki.filter.decor.addText")

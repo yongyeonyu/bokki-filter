@@ -2,7 +2,7 @@
 
 > 2026-12-23 · Chart LUT 확인에는 기존 Import와 Yours를 사용했다. 자동 전송, 수신 확인, AI 색 제안 화면에 대한 신규 승인 기록은 없다.
 
-마지막 갱신 2026-12-23
+마지막 갱신 2026-12-26
 
 > 메뉴와 컨트롤은 요청 없이 늘리지 않는다. 아래에 있는 것만 승인된 것이다. 새 컨트롤은 대표에게 묻고, 승인되면 날짜와 함께 여기에 한 줄 추가한다. 안내 문구(영어)는 컨트롤이 아니므로 승인 없이 추가해도 된다.
 
@@ -96,3 +96,9 @@
 | 2026-12-14 | (대표 선택, 객관식) 새 "Korea" 그룹 칩(`Favorites` 바로 뒤: `Market · All · Favorites · Korea · Clean · …`). 한국 도시 룩 전체 13종(Seoul·Jeju·Sokcho + 한국 감성 10종; 영상에선 사진 전용 Sokcho 제외)을 모아 보여 주며, 기존 느낌별 그룹에도 그대로 둔다. 같은 날 확정: 한국 감성 10종 중 7종 무료(`Jeonju·Gangneung·Geoje·Suncheon·Mokpo·Chuncheon·Pohang`) / 3종 PRO(`Gyeongju·Yeosu·Gunsan`), 프로스티드 포스터 켜짐 시 Cutout 탭 `Backdrop` 줄 흐림 + 한 줄 안내, PostHog 3항목(`Product Interaction`·`Performance Data`·`Other Diagnostic Data`) 유지 |
 | 2026-12-18 | 설정에 AI Agents 연결 화면 및 미리보기 승인·취소 추가. |
 | 2026-12-19 | 기존 AI Agents 연결 화면에 BYOA 관리 앱 전환과 Filter 기기 연결·재접속 확인. PIN·Face ID는 BYOA 관리 앱에서 담당. |
+| 2026-12-24 | (대표 승인, 미리보기 후 "좋다 진행해") **Gallery Light 디자인 + `A1` 단순화 레이아웃(`Looks \| Tools` 2모드 분리)**: 따뜻한 중립 배경(`#F6F6F4`)·진한 잉크(`#141413`)·시스템 산세리프·`"Save"` 캡슐 저장 버튼·화이트 글래스 프로젝트/닫기 버튼·비교선 드래그 중에만 보이는 Before/After 배지·연결선 없는 4:5 둥근 필름 타일·밑줄 그룹 탭·2줄 고정 헤더(제목+인라인 강도 / 장면 태그·룩 액션·카운터)·Scopes 기본 접힘(`foldsGraphs = true`)·하단 `[Looks \| Tools]` 전환(`bokki.filter.deck.looks`·`bokki.filter.deck.tools`)·4×2 `Tools` 카드 격자(기존 8개 도구와 `bokki.filter.*` 식별자 전부 유지). |
+| 2026-12-25 | (대표 요청·객관식 승인) **하단 바 오른쪽 끝 `Undo · Redo · Reset`**: 하단 데크 줄 왼쪽에 `[Looks \| Tools]`, 같은 줄 오른쪽 끝에 `Undo`(`bokki.filter.undo`)·`Redo`(`bokki.filter.redo`)·`Reset`(`bokki.filter.reset`) 배치(각 44pt 이상 터치 영역, 사진 가림·높이 변화 0, `Reset`은 확인 창 없이 원본으로 되돌리되 `Undo` 한 번으로 즉시 복구 가능). |
+| 2026-12-25 | (대표 요청) **여러 장 불러오기 시 좌하단·우하단 옆 미리보기(`BatchPeek`) 탭 이동**: 기존 보기 전용이던 좌하단·우하단 작은 썸네일(`bokki.filter.batch.previous`·`bokki.filter.batch.next`, 44pt 이상 터치 영역)을 누르면 이전·다음 항목으로 넘김(스와이프 넘기기도 그대로 유지; 11-22의 "보기만, 누를 수 없음"을 대신함). |
+| 2026-12-25 | (대표 지시) **Filter Market 화면·진입점 임시 주석 비활성화(`[MARKET_DISABLED]`)**: 그룹 탭의 `"Market"` 칩(`bokki.filter.market`), 상단 툴바 프로필·포인트 버튼(`bokki.filter.points.open`), 설정의 `"Profile"` 행(`bokki.filter.options.profile`), 마켓·포인트 시트 및 시작 시 포인트 확인·마켓 필터 링크 열기를 모두 `[MARKET_DISABLED]` 주석으로 비활성화(기존 코드·단위 시험·기기에 받아 둔 마켓 룩 데이터는 보존하여 추후 사용자 증가 시 주석 해제만으로 즉시 재활성화). |
+| 2026-12-25 | (대표 요청) **구매 아이콘(`bokki.filter.purchases.open`) 우상단 이동 및 프로필 시트(`PointsView`) 유료·무료 모드 표시**: 상단 왼쪽에 있던 가방(구매) 버튼을 오른쪽 상단 프로필 버튼 바로 왼쪽(`Save` 오른쪽; 프로필 주석 비활성화 동안 우상단 맨 오른쪽 끝)으로 이동(2026-11-20의 "툴바 왼쪽 가방 버튼"을 대신함). 프로필 시트(`PointsView`)에는 현재 이용 상태(`Free` / `PRO Trial` / `PRO`, `bokki.filter.points.plan`) 배지와 Plan 섹션(탭 시 구매 창 이동)을 추가해 두고 프로필 진입 버튼은 마켓과 함께 `[MARKET_DISABLED]` 주석 비활성화 유지. |
+| 2026-12-26 | (대표 객관식 승인) **Gallery Light 전체 UI 마감 통일 및 Release `BOKKI_BYOA_HOST` 주입**: 하단 5단 적층 `20pt` 정렬·헤어라인 분리·`[Looks \| Tools]` 및 `[Undo \| Redo \| Reset]` 34pt 통합 세그먼트 캡슐, 상단 툴바 32pt 화이트 글래스 원형 버튼(`+`·`⚙`·`🛍`) 및 32pt `Save` 캡슐, 빈 화면 `+` 메달리온 안내(`"Open Photo or Video"`), 열림 패널(`Crop/Adjust`·`Light`·`Video`·`Decorate`) 상단 헤어라인·`Done` 잉크 캡슐·화이트 카드 톤 통일, Release/TestFlight 구성에 `BOKKI_BYOA_HOST=bokki-byoa.axony99.workers.dev` 반영. |

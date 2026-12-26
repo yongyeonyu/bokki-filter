@@ -86,12 +86,13 @@ struct ProBadge: View {
 
     var body: some View {
         Text("PRO")
-            .font(.system(size: size, weight: .heavy, design: .rounded))
-            .foregroundStyle(Style.ink)
+            .font(.system(size: size, weight: .bold, design: .default))
+            .tracking(0.4)
+            .foregroundStyle(.white)
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, size * 0.42).padding(.vertical, size * 0.12)
-            .background(Capsule().fill(Style.yellow))
+            .padding(.horizontal, size * 0.48).padding(.vertical, size * 0.16)
+            .background(Capsule().fill(Style.ink.opacity(0.84)))
             .accessibilityLabel("Pro look")
     }
 }

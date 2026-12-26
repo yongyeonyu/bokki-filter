@@ -8,7 +8,7 @@ struct OpeningBadge: View {
         HStack(spacing: 10) {
             ProgressView().tint(Style.ink)
             Text("Opening")
-                .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                .font(.system(.subheadline, weight: .medium))
                 .foregroundStyle(Style.ink)
             if progress > 0 {
                 Text(verbatim: "\(Int(progress * 100))%").font(Style.mono(13)).foregroundStyle(Style.faded)
@@ -29,7 +29,7 @@ struct ProgressTextBadge: View {
         HStack(spacing: 10) {
             ProgressView().tint(Style.ink)
             Text(text)
-                .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                .font(.system(.subheadline, weight: .medium))
                 .foregroundStyle(Style.ink)
                 .lineLimit(4)
                 .multilineTextAlignment(.leading)
@@ -51,7 +51,7 @@ struct StatusBadge: View {
         HStack(spacing: 10) {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(Style.ink)
             Text(text)
-                .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                .font(.system(.subheadline, weight: .medium))
                 .foregroundStyle(Style.ink)
                 .lineLimit(4)
                 .multilineTextAlignment(.leading)
@@ -75,6 +75,7 @@ struct ShareButton: View {
             if model.exportProgress != nil || model.exporting {
                 busy
             } else {
+                let disabled = model.isOpeningItem || !model.showsEditor
                 Menu {
                     Button { model.shareOrCancel(to: .photos) } label: { Label("Save to Photos", systemImage: "photo.on.rectangle") }
                         .accessibilityIdentifier("bokki.filter.save.photos")
@@ -83,18 +84,24 @@ struct ShareButton: View {
                     Button { model.shareOrCancel(to: .share) } label: { Label("Share", systemImage: "square.and.arrow.up") }
                         .accessibilityIdentifier("bokki.filter.save.share")
                 } label: {
-                    // Saving the picture is the floppy disk; saving a look is the arrow (대표 2026-11-27).
-                    FloppyIcon()
-                        .frame(width: 20, height: 20)
-                        .foregroundStyle(Style.ink)
-                        .frame(width: 44, height: 44)
+                    Text("Save")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(disabled ? Style.faded.opacity(0.65) : .white)
+                        .padding(.horizontal, 15)
+                        .frame(height: 32)
+                        .background {
+                            Capsule()
+                                .fill(disabled ? Style.ink.opacity(0.06) : Style.ink)
+                                .overlay(Capsule().strokeBorder(disabled ? Style.hairline : Color.clear, lineWidth: 1))
+                        }
+                        .frame(minWidth: 58, minHeight: 44)
                         .contentShape(Rectangle())
                 } primaryAction: {
                     model.shareOrCancel(to: .photos)
                 }
                 .hoverEffect(.highlight)
                 // A picture still opening (or a swiped item still loading) could be swapped under the save: it waits until the item is open.
-                .disabled(model.isOpeningItem || !model.showsEditor)
+                .disabled(disabled)
                 .accessibilityLabel("Save")
                 .accessibilityIdentifier("bokki.filter.share")
             }

@@ -33,8 +33,12 @@ final class AlbumUITests: XCTestCase {
         use.tap()
         XCTAssertTrue(app.buttons["bokki.filter.share"].waitForExistence(timeout: 90), "the editor is open")
         XCTAssertTrue(app.waitForBatch(of: 5, timeout: 10), "the counter has the whole album")
-        XCTAssertTrue(app.staticTexts["Holiday"].exists, "the facts line names the album")
         XCTAssertFalse(app.descendants(matching: .any)["bokki.filter.album.sheet"].exists, "the sheet is closed")
+        app.openToolsDeck()
+        let scopes = app.buttons["bokki.filter.panels"]
+        XCTAssertTrue(scopes.waitForExistence(timeout: 10))
+        scopes.tap()
+        XCTAssertTrue(app.staticTexts["Holiday"].waitForExistence(timeout: 10), "the facts line names the album")
     }
 
     func testTheEditorMenuOffersAlbumOrDayToo() {

@@ -12,6 +12,7 @@ final class ColorEditorUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]
         app.launch()
+        app.openToolsDeck()
         let palette = app.buttons["bokki.filter.color"]
         XCTAssertTrue(palette.waitForExistence(timeout: 60))
         XCTAssertTrue(app.buttons["bokki.filter.light"].exists)
@@ -86,6 +87,7 @@ final class ColorEditorUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-miami_neon"]
         app.launch()
+        app.openToolsDeck()
         let palette = app.buttons["bokki.filter.color"]
         XCTAssertTrue(palette.waitForExistence(timeout: 60))
         // The tools show as soon as the picture does; the debug launch picks the look after the row of thumbnails is drawn.
@@ -110,6 +112,7 @@ final class ColorEditorUITests: XCTestCase {
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
+        app.openToolsDeck()
         // Separate the layers first, so the Cutout tab has its rows.
         let cutout = app.buttons["bokki.filter.cutout"]
         XCTAssertTrue(cutout.waitForExistence(timeout: 60))
@@ -153,6 +156,7 @@ final class ColorEditorUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto"]
         app.launch()
+        app.openToolsDeck()
         let light = app.buttons["bokki.filter.light"]
         XCTAssertTrue(light.waitForExistence(timeout: 60))
         light.tap()
@@ -168,6 +172,7 @@ final class ColorEditorUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto"]
         app.launch()
+        app.openToolsDeck()
         let light = app.buttons["bokki.filter.light"]
         XCTAssertTrue(light.waitForExistence(timeout: 60))
         light.tap()
@@ -198,6 +203,7 @@ final class ColorEditorUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto"]
         app.launch()
+        app.openToolsDeck()
         let light = app.buttons["bokki.filter.light"]
         XCTAssertTrue(light.waitForExistence(timeout: 60))
         light.tap()
@@ -260,6 +266,7 @@ final class ColorEditorUITests: XCTestCase {
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]
         app.launch()
         XCTAssertTrue(app.buttons["bokki.filter.favorite"].waitForExistence(timeout: 60), "the look is chosen")
+        app.openToolsDeck()
         app.buttons["bokki.filter.light"].tap()
         let tabs = app.segmentedControls["bokki.filter.light.group"]
         XCTAssertTrue(tabs.waitForExistence(timeout: 10))
@@ -300,6 +307,7 @@ final class ColorEditorUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "expired", "-BokkiDemoPhoto"]
         app.launch()
+        app.openToolsDeck()
         let light = app.buttons["bokki.filter.light"]
         XCTAssertTrue(light.waitForExistence(timeout: 60))
         light.tap()

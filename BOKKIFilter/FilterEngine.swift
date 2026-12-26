@@ -264,6 +264,31 @@ actor FilterEngine {
                      previewColors: CameraFaceRegionDetector.colors(in: preview, faces: faces), info: info)
     }
 
+    /// A movie's first frame loaded directly as a poster `Photo`, without JPEG round-trip or actor-blocking Vision face
+    /// detection. Pre-bakes a 240px `thumbnail` once so the look strip renders immediately on any video.
+    func loadPoster(_ frame: CGImage, fileDate: Date? = nil) -> Photo {
+        let source = CIImage(cgImage: frame)
+        let space = frame.colorSpace
+        let name = space?.name as String?
+        let isHDR = name.map { $0.contains("PQ") || $0.contains("HLG") } ?? false
+        let info = SourceInfo(
+            data: Data(), uti: UTType.jpeg.identifier, format: .jpeg,
+            bitDepth: max(8, frame.bitsPerComponent), colorSpaceName: name,
+            isWideGamut: space?.isWideGamutRGB ?? false, isHDR: isHDR,
+            gainMap: nil, orientation: 1, properties: [:], metadata: nil,
+            colorReference: nil, fileDate: fileDate)
+        func scaled(_ image: CIImage, _ side: CGFloat) -> CIImage {
+            let extent = image.extent
+            let k = min(1, side / max(extent.width, extent.height, 1))
+            return k < 1 ? image.transformed(by: CGAffineTransform(scaleX: k, y: k)) : image
+        }
+        let preview = scaled(source, Self.previewSide)
+        let thumb = Self.pixels(of: preview, scaledTo: Self.thumbnailSide, context: readback) ?? scaled(preview, Self.thumbnailSide)
+        var photo = Photo(source: source, preview: preview, thumbnail: thumb, faces: [], previewColors: nil, info: info)
+        photo.isPoster = true
+        return photo
+    }
+
     /// A RAW developed to linear light by `CIRAWFilter`: the full-size picture stays lazy (it is only drawn at export), and the
     /// preview is decoded at its own size (`scaleFactor`) rather than decoded whole and shrunk. nil when the decoder cannot read
     /// the file; the caller then falls back to ImageIO.
@@ -568,7 +593,8 @@ actor FilterEngine {
 
     func thumbnail(_ photo: Photo, look: FilterLook, preCorrection: PreCorrection? = nil,
                    match: ToneMatch.Adjustment? = nil) -> UIImage? {
-        render(photo.thumbnail, look: look, photo: photo, intensity: 1, preCorrection: preCorrection, match: match, quickSplit: true)
+        guard !Task.isCancelled else { return nil }
+        return render(photo.thumbnail, look: look, photo: photo, intensity: 1, preCorrection: preCorrection, match: match, quickSplit: true)
     }
 
     /// The graphs for one look at one strength.

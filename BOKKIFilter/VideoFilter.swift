@@ -48,6 +48,28 @@ enum VideoFilter {
     }
 
     private static let posterContext = CIContext(options: [.cacheIntermediates: false])
+    private static let previewContext = CIContext(options: [.cacheIntermediates: false])
+
+    /// Decodes the first visible frame directly as an upright `CGImage` without JPEG round-trip. Falls back to wider tolerance
+    /// when a file's GOP has no sample within 1 s after `start`, and cancels the underlying generator on task cancellation.
+    static func posterFrame(_ url: URL, start: CMTime? = nil, side: CGFloat = 1800) async throws -> CGImage {
+        let asset = AVURLAsset(url: url)
+        let target = if let start { start } else { await firstFrameTime(asset) }
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: side, height: side)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 1, preferredTimescale: 600)
+        return try await withTaskCancellationHandler {
+            if let first = try? await generator.image(at: target).image { return first }
+            try Task.checkCancellation()
+            generator.requestedTimeToleranceBefore = .positiveInfinity
+            generator.requestedTimeToleranceAfter = .positiveInfinity
+            return try await generator.image(at: target).image
+        } onCancel: {
+            generator.cancelAllCGImageGeneration()
+        }
+    }
 
     /// The first frame, as a still file the photo path can read for the thumbnails. A movie whose picture starts after
     /// 0:00 is black before that, so the still is taken where it starts, as the player and the export do.
@@ -55,14 +77,7 @@ enum VideoFilter {
         #if DEBUG
         defer { FilterBench.importMark("poster") }
         #endif
-        let asset = AVURLAsset(url: url)
-        let start = await firstFrameTime(asset)
-        let generator = AVAssetImageGenerator(asset: asset)
-        generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: side, height: side)
-        // Never a moment before the picture starts; any frame after it is fine.
-        generator.requestedTimeToleranceBefore = .zero
-        let frame = try await generator.image(at: start).image
+        let frame = try await posterFrame(url, side: side)
         guard let srgb = CGColorSpace(name: CGColorSpace.sRGB),
               let data = posterContext.jpegRepresentation(of: CIImage(cgImage: frame), colorSpace: srgb) else {
             throw CocoaError(.fileReadCorruptFile)
@@ -86,15 +101,39 @@ enum VideoFilter {
     }
 
     /// The first frame as `storedFrame` reads it, the size of `poster`: what the thumbnails and graphs start a Log conversion
-    /// from (2026-11-29), so they match the playing preview and the saved file. Nil when the movie's tags are not known.
-    static func storedStill(_ url: URL, side: CGFloat = 1800) async -> CIImage? {
+    /// from (2026-11-29), so they match the playing preview and the saved file. Nil when the movie's tags are already Rec.709
+    /// SDR (where `storedValues` is an identity no-op) or cannot be read within the generator timeout.
+    static func storedStill(_ url: URL, start: CMTime? = nil, side: CGFloat = 1800) async -> CIImage? {
         let asset = AVURLAsset(url: url)
-        guard let space = await storedSpace(asset) else { return nil }
+        guard let track = try? await mainVideoTrack(asset),
+              let description = try? await track.load(.formatDescriptions).first else { return nil }
+        let color = SourceColor(description)
+        if color.primaries == AVVideoColorPrimaries_ITU_R_709_2,
+           color.transfer == AVVideoTransferFunction_ITU_R_709_2,
+           color.matrix == AVVideoYCbCrMatrix_ITU_R_709_2,
+           !color.isHDR, !color.isDolbyVision {
+            return nil
+        }
+        guard let space = DLogConversion.space(primaries: color.primaries, transfer: color.transfer, matrix: color.matrix) else { return nil }
+        let target = if let start { start } else { await firstFrameTime(asset) }
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: side, height: side)
         generator.requestedTimeToleranceBefore = .zero
-        return try? await storedFrame(generator, at: await firstFrameTime(asset), space: space)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 1, preferredTimescale: 600)
+        return await withTaskGroup(of: CIImage??.self) { group in
+            group.addTask {
+                try? await storedFrame(generator, at: target, space: space)
+            }
+            group.addTask {
+                try? await Task.sleep(for: .milliseconds(1500))
+                return .some(nil)
+            }
+            let first = await group.next() ?? nil
+            generator.cancelAllCGImageGeneration()
+            group.cancelAll()
+            return first ?? nil
+        }
     }
 
     // MARK: Preview
@@ -125,6 +164,8 @@ enum VideoFilter {
     /// colour match) to the left of the line and the graded picture to the right. It is only read here, per frame: an export
     /// never takes it. `match` is the batch's Match colors gain for this movie, applied before the look.
     static func previewComposition(_ url: URL, look: FilterLook, intensity: Double = 1, usesFaces: Bool = true,
+                                   lookControls: VideoLookControls? = nil,
+                                   realtimeFaces: Bool = false,
                                    conversion: DLogConversion? = nil,
                                    preCorrection: (@Sendable (CIImage) -> CIImage)? = nil,
                                    match: ToneMatch.Adjustment? = nil,
@@ -142,8 +183,12 @@ enum VideoFilter {
         if let track = try await mainVideoTrack(asset), let description = try await track.load(.formatDescriptions).first {
             sourceColor = SourceColor(description)
         }
-        let adaptive = conversion == nil && look.adaptsScene(intensity: intensity, isHDR: sourceColor.map { $0.isHDR || $0.isDolbyVision } ?? true)
-        let grade = try look.cube.map { try grader($0, intensity: intensity, usesFaces: usesFaces, adaptive: adaptive) }
+        let isHDRSource = sourceColor.map { $0.isHDR || $0.isDolbyVision } ?? true
+        let canAdapt = conversion == nil && look.adaptsScene(intensity: 1, isHDR: isHDRSource)
+        let grade = try look.cube.map {
+            try grader($0, intensity: intensity, usesFaces: usesFaces, adaptive: canAdapt,
+                       controls: lookControls, realtimeFaces: realtimeFaces)
+        }
         // A Log conversion starts from the frame's stored values read as Rec.709, as the saved file does (`FrameLoop`). The
         // preview keeps the source's tags so the frames arrive as stored, and reads them back that way (2026-11-29: an HLG
         // movie's preview had started from its light turned into Rec.709, much darker than the file).
@@ -175,7 +220,7 @@ enum VideoFilter {
             #endif
             let framed = framing.map { $0.apply(to: result.cropped(to: canvas), even: true) } ?? result.cropped(to: canvas)
             let finished = adjust.finish(framed, time: request.compositionTime.seconds)
-            return AVCIImageFilteringResult(resultImage: finished.cropped(to: shown), ciContext: nil)
+            return AVCIImageFilteringResult(resultImage: finished.cropped(to: shown), ciContext: previewContext)
         }
         composition.renderSize = shown.size
         // An HDR source keeps its own tags; declaring Rec.709 over HLG or PQ frames would show the preview blown out or flat.
@@ -370,20 +415,41 @@ enum VideoFilter {
         try? await Plan.make(asset: AVURLAsset(url: source), settings: settings).estimatedBytes
     }
 
-    /// The same work on every frame: faces looked up every 0.2 s of movie time unless turned off, then the whole look.
-    /// A frame the look fails on goes through ungraded and is counted; the export decides what that many failures mean.
-    private static func grader(_ cube: CubeLUT, intensity: Double, usesFaces: Bool, adaptive: Bool, failures: GradeFailures? = nil) throws -> @Sendable (CIImage, Double) -> CIImage {
+    /// The same work on every frame: faces looked up every 0.2 s of movie time unless turned off (or skipped entirely for looks
+    /// without skin protection or face glow), then the whole look. Live `AVPlayer` preview (`realtimeFaces`) uses asynchronous
+    /// background face updates on a downscaled copy so Vision never stalls the video composition render queue.
+    private static func grader(_ cube: CubeLUT, intensity: Double, usesFaces: Bool, adaptive: Bool,
+                               controls: VideoLookControls? = nil, realtimeFaces: Bool = false,
+                               failures: GradeFailures? = nil) throws -> @Sendable (CIImage, Double) -> CIImage {
         let renderer = CameraLUTRenderer()
         let prepared = try renderer.prepare(cube)
-        let tracker = usesFaces ? CameraFaceRegionTracker(interval: 0.2) : nil
+        let id = cube.descriptor.identifier
+        let baseUsesFaces = CameraLUTFaceGuard.strength(forIdentifier: id) != nil
+            || CameraLUTFaceGuard.softGlow(forIdentifier: id) != nil
+        let tracker = CameraFaceRegionTracker(interval: realtimeFaces ? 0.25 : 0.2)
         return { image, time in
-            let faces = tracker?.faces(in: image, at: time) ?? []
+            let state = controls?.values ?? (intensity: intensity, usesFaces: usesFaces)
+            guard state.intensity > 0 else { return image }
+            let needsFaces = state.usesFaces && (baseUsesFaces || (UserFinishes.finish(for: id)?.faceGlow ?? 0) > 0)
+            let faces: [CGRect]
+            if needsFaces {
+                if realtimeFaces {
+                    let long = max(image.extent.width, image.extent.height)
+                    let k = long > 320 ? 320 / long : 1
+                    let sample = k < 1 ? image.transformed(by: CGAffineTransform(scaleX: k, y: k)) : image
+                    faces = tracker.latestFaces(updatingWith: sample)
+                } else {
+                    faces = tracker.faces(in: image, at: time)
+                }
+            } else {
+                faces = []
+            }
             do {
                 // A frame is never divided on its own: the edge between a two-table look's parts would move.
-                let graded = try renderer.filteredImage(image, lut: cube, intensity: intensity, preparedCube: prepared,
+                let graded = try renderer.filteredImage(image, lut: cube, intensity: state.intensity, preparedCube: prepared,
                                                         canvas: image.extent, faces: faces, division: .off, adaptiveLook: adaptive)
                 // A custom look's own finish, as the engine draws a bundled look's (no style that is for photos only).
-                return UserFinish.apply(to: graded, id: cube.descriptor.identifier, canvas: image.extent, intensity: intensity,
+                return UserFinish.apply(to: graded, id: id, canvas: image.extent, intensity: state.intensity,
                                         faces: faces, stills: false)
             } catch {
                 failures?.record()

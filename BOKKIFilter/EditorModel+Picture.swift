@@ -28,6 +28,7 @@ extension EditorModel {
     func closePicture() {
         showsPicture = false
         croppingNow = false
+        dragging = false
     }
 
     // MARK: What the screen shows

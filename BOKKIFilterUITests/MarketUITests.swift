@@ -1,6 +1,11 @@
 import XCTest
 
 final class MarketUITests: XCTestCase {
+    override func setUpWithError() throws {
+        // [MARKET_DISABLED] Temporarily disabled until user base grows (대표 2026-12-25). Remove this skip when re-enabling Filter Market UI.
+        throw XCTSkip("Filter Market UI is temporarily disabled.")
+    }
+
     private func attach(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name

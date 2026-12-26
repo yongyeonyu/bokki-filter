@@ -31,7 +31,7 @@ extension EditorModel {
     /// A dragged slider writes it once, when the finger lifts (`dragging`): each write encodes the list into the defaults and
     /// changes `favorites`, which the row of looks reads.
     func syncFavorite() {
-        guard !dragging, !restoringEdit, !applyingProject, let index = favorites.firstIndex(where: { $0.id == selected }) else { return }
+        guard !dragging, !restoringEdit, !restoringHistory, !applyingProject, let index = favorites.firstIndex(where: { $0.id == selected }) else { return }
         let now = currentFavorite()
         guard favorites[index] != now else { return }
         favorites[index] = now
@@ -46,14 +46,16 @@ extension EditorModel {
             setCutoutLook(part, to: look)
             return
         }
-        selected = look.id
-        guard group == Favorites.groupName, let kept = favorites.first(where: { $0.id == look.id }) else { return }
-        if let recipe = kept.recipe, CameraLUTRecipe.isUserEditable(look.id) {
-            UserLooks.saveRecipe(recipe, forIdentifier: look.id)
-            recipeRevision += 1
+        withCombinedHistoryStep {
+            selected = look.id
+            guard group == Favorites.groupName, let kept = favorites.first(where: { $0.id == look.id }) else { return }
+            if let recipe = kept.recipe, CameraLUTRecipe.isUserEditable(look.id) {
+                UserLooks.saveRecipe(recipe, forIdentifier: look.id)
+                recipeRevision += 1
+            }
+            strength = kept.strength
+            usesFaces = kept.usesFaces
         }
-        strength = kept.strength
-        usesFaces = kept.usesFaces
     }
 }
 

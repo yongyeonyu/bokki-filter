@@ -33,6 +33,20 @@ enum PointsHistory {
         guard entry.points > 0, ready > now else { return at }
         return "\(at) · arrives \(ready.formatted(date: .abbreviated, time: .omitted))"
     }
+
+    /// Shows whether the app is currently in Free mode, 7-day PRO trial, or unlocked PRO inside the Profile sheet (대표 2026-12-25).
+    static func planSummary(for access: Access) -> (badge: String, detail: String, isPro: Bool) {
+        switch access {
+        case .unlocked:
+            return ("PRO", "BOKKI Filter PRO", true)
+        case .trial(let endsAt):
+            return ("PRO Trial", "Free trial until \(endsAt.formatted(date: .abbreviated, time: .omitted))", true)
+        case .notStarted, .expired:
+            return ("Free", "Free mode · Watermark on single photos", false)
+        case .unknown:
+            return ("Checking…", "Checking App Store access…", false)
+        }
+    }
 }
 
 /// The profile button's sheet (top right of the editor): the nickname, the points there are now, and the history of the points
@@ -54,6 +68,7 @@ struct PointsView: View {
         NavigationStack {
             List {
                 header
+                planSection
                 if let me = model.market.me {
                     let history = PointsHistory.split(me.history ?? [])
                     Section {
@@ -128,11 +143,51 @@ struct PointsView: View {
                 if let country = model.market.me?.country {
                     Text(CityNames.flag(for: country)).font(.title3).accessibilityHidden(true)
                 }
+                let plan = PointsHistory.planSummary(for: model.store.access)
+                Text(plan.badge)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(plan.isPro ? .white : Style.ink)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(plan.isPro ? Style.ink : Style.ink.opacity(0.08)))
+                    .accessibilityIdentifier("bokki.filter.points.planBadge")
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
         }
         .listRowBackground(Color.clear)
+    }
+
+    private var planSection: some View {
+        let plan = PointsHistory.planSummary(for: model.store.access)
+        return Section("Plan") {
+            Button {
+                dismiss()
+                model.showsPurchases = true
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: plan.isPro ? "checkmark.seal.fill" : "bag")
+                        .foregroundStyle(plan.isPro ? Style.rose : Style.ink)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(plan.badge)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Style.ink)
+                        Text(plan.detail)
+                            .font(.footnote)
+                            .foregroundStyle(Style.faded)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Style.faded)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("bokki.filter.points.plan")
+        }
     }
 
     /// The profile photo: tap to choose one; with one set, Choose Photo or Remove Photo. A spinner while it goes up.

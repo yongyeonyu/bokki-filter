@@ -127,6 +127,7 @@ private struct DecorTouches: View {
             .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named(Self.space))
                 .onChanged { value in
                     if moveStart?.id != item.id {
+                        desk.interacting = true
                         desk.pick(item.id)
                         moveStart = (item.id, item.center)
                     }
@@ -135,7 +136,7 @@ private struct DecorTouches: View {
                                         y: start.center.y + value.translation.height / photo.height)
                     desk.update(item.id) { $0.center = DecorGeometry.clampedCenter(moved) }
                 }
-                .onEnded { _ in moveStart = nil })
+                .onEnded { _ in moveStart = nil; desk.endInteraction() })
             .accessibilityElement()
             .accessibilityLabel(item.spokenName)
             .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
@@ -174,7 +175,10 @@ private struct DecorTouches: View {
                 .position(handleAt)
                 .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.space))
                     .onChanged { value in
-                        if handleStart?.id != item.id { handleStart = (item.id, item.size, item.rotation, value.startLocation) }
+                        if handleStart?.id != item.id {
+                            desk.interacting = true
+                            handleStart = (item.id, item.size, item.rotation, value.startLocation)
+                        }
                         guard let start = handleStart else { return }
                         let center = DecorGeometry.point(item.center, in: photo)
                         let change = DecorGeometry.handleChange(center: center, start: start.point, now: value.location)
@@ -183,7 +187,7 @@ private struct DecorTouches: View {
                             $0.rotation = start.rotation + change.rotation
                         }
                     }
-                    .onEnded { _ in handleStart = nil })
+                    .onEnded { _ in handleStart = nil; desk.endInteraction() })
                 .accessibilityLabel("Resize and rotate")
                 .accessibilityIdentifier("bokki.filter.decor.handle")
         }
@@ -193,7 +197,10 @@ private struct DecorTouches: View {
         MagnifyGesture().simultaneously(with: RotateGesture())
             .onChanged { value in
                 guard let item = desk.selectedItem else { return }
-                if pinchStart?.id != item.id { pinchStart = (item.id, item.size, item.rotation) }
+                if pinchStart?.id != item.id {
+                    desk.interacting = true
+                    pinchStart = (item.id, item.size, item.rotation)
+                }
                 guard let start = pinchStart else { return }
                 let scale = value.first?.magnification ?? 1
                 let turn = value.second?.rotation.radians ?? 0
@@ -202,7 +209,7 @@ private struct DecorTouches: View {
                     $0.rotation = start.rotation + turn
                 }
             }
-            .onEnded { _ in pinchStart = nil }
+            .onEnded { _ in pinchStart = nil; desk.endInteraction() }
     }
 
     // MARK: Drawing

@@ -387,9 +387,44 @@ enum VisionCutout {
             throw Failure.nothingFound
         }
         let buffer = try found.generateScaledMaskForImage(forInstances: chosen, from: handler)
-        let mask = CIImage(cvPixelBuffer: buffer)
-        guard let output = MaskEdges.context.createCGImage(mask, from: mask.extent, format: .L8, colorSpace: nil) else { throw Failure.nothingFound }
+        guard let output = greyMask(from: buffer) else { throw Failure.nothingFound }
         return output
+    }
+
+    /// Converts a Vision mask buffer (`OneComponent32Float` or `OneComponent8`, or Core Image `.L8` fallback) into an 8-bit
+    /// grey `CGImage` without failing when Core Image `.L8` rejects `Float32` buffers or a nil colour space.
+    static func greyMask(from buffer: CVPixelBuffer) -> CGImage? {
+        let w = CVPixelBufferGetWidth(buffer), h = CVPixelBufferGetHeight(buffer)
+        guard w > 0, h > 0 else { return nil }
+        let format = CVPixelBufferGetPixelFormatType(buffer)
+        if format == kCVPixelFormatType_OneComponent32Float || format == kCVPixelFormatType_OneComponent8 {
+            CVPixelBufferLockBaseAddress(buffer, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            if let raw = CVPixelBufferGetBaseAddress(buffer) {
+                let stride = CVPixelBufferGetBytesPerRow(buffer)
+                var out = [UInt8](repeating: 0, count: w * h)
+                if format == kCVPixelFormatType_OneComponent32Float {
+                    for y in 0..<h {
+                        let row = (raw + y * stride).assumingMemoryBound(to: Float.self)
+                        let base = y * w
+                        for x in 0..<w {
+                            let v = row[x]
+                            let clamped = v.isFinite ? min(max(v, 0), 1) : 0
+                            out[base + x] = UInt8((clamped * 255).rounded())
+                        }
+                    }
+                } else {
+                    for y in 0..<h {
+                        let row = (raw + y * stride).assumingMemoryBound(to: UInt8.self)
+                        let base = y * w
+                        for x in 0..<w { out[base + x] = row[x] }
+                    }
+                }
+                if let image = SplitLook.image(grey: out, width: w, height: h) { return image }
+            }
+        }
+        let mask = CIImage(cvPixelBuffer: buffer)
+        return MaskEdges.context.createCGImage(mask, from: mask.extent, format: .L8, colorSpace: CGColorSpaceCreateDeviceGray())
     }
 
     /// The box round the photo's most eye-catching thing (0...1, top left first), from Apple's objectness saliency; nil when

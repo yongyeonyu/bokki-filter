@@ -130,6 +130,8 @@ struct ExportOptionsView: View {
                     Text("The long edge. Only Upscale ×2 makes a photo larger: it doubles each side on this iPhone, sharpening edges as it goes.")
                 }
                 Section {
+                    // [MARKET_DISABLED] Temporarily disabled until user base grows (대표 2026-12-25). Uncomment to re-enable Market Profile row:
+                    /*
                     NavigationLink { ProfileView(model: model) } label: {
                         HStack {
                             Text("Profile")
@@ -142,6 +144,7 @@ struct ExportOptionsView: View {
                         }
                     }
                     .accessibilityIdentifier("bokki.filter.options.profile")
+                    */
                 } footer: {
                     Text(CityNames.attribution)
                 }

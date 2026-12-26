@@ -72,8 +72,8 @@ struct MovieTools: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 2)
-        .background(Color.white.opacity(0.7), in: RoundedRectangle(cornerRadius: Style.Radius.large, style: .continuous))
-        .hairline(RoundedRectangle(cornerRadius: Style.Radius.large, style: .continuous))
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .hairline(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
@@ -164,6 +164,7 @@ struct TrimEditor: View {
         .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("trimStrip"))
             .onChanged { value in
                 guard duration > 0, width > 0 else { return }
+                if !model.trimmingNow { model.trimmingNow = true }
                 held = which
                 let seconds = MovieTrim.time(at: Double(value.location.x / width), duration: duration)
                 model.movieTrim = MovieTrim.moving(which, to: seconds, from: model.movieTrim, duration: duration)
@@ -172,6 +173,7 @@ struct TrimEditor: View {
             }
             .onEnded { _ in
                 held = nil
+                model.trimmingNow = false
                 model.playTrimmed()
             })
         .accessibilityElement()

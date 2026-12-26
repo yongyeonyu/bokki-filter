@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 extension EditorModel {
     /// The RAW slider was let go: the open DNG / RAW is developed again with the new boost, and the look is drawn on it. Only the
     /// picture changes; the look, strength, faces and light stay. Nothing happens for a photo that is not RAW.
-    func commitRawBoost() {
+    func commitRawBoost(recordsHistory: Bool = true) {
         rawTask?.cancel()
         guard let current = photo, var params = current.rawDevelop else { return }
         params.boostAmount = rawBoostDraft
@@ -22,6 +22,11 @@ extension EditorModel {
             self.original = plain
             self.thumbnails = [:]
             self.rawRevision += 1
+            if recordsHistory {
+                self.recordEditStep()
+            } else {
+                self.rebaseEditHistoryPreservingClean()
+            }
             await self.makeThumbnails(again)
         }
     }

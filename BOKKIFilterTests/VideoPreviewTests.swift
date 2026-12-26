@@ -487,3 +487,301 @@ struct SavedLookComparisonTests {
         }
     }
 }
+
+/// Chart 34 style 33³ sRGB `.cube` import, reload, SDR photo/video round-trip, D-Log separation and HDR metadata preservation.
+@Suite(.serialized)
+struct ChartLUTVideoTests {
+    private static func makeWarmChartCube(size: Int = 33, redShift: Double = 0.18, blueShift: Double = -0.15) -> String {
+        var lines: [String] = []
+        lines.reserveCapacity(size * size * size + 12)
+        lines.append("# BOKKI Photo Look v1")
+        lines.append("# Purpose: creative look / photo pair")
+        lines.append("# Input: sRGB · BOKKI Filter / normalized full-range code values")
+        lines.append("# Output: sRGB / normalized full range")
+        lines.append("# Grid: \(size) / RGB red fastest")
+        lines.append("# Log conversion embedded: no")
+        lines.append("# Order: sRGB input -> creative look")
+        lines.append("TITLE \"BOKKI Photo Look v1\"")
+        lines.append("LUT_3D_SIZE \(size)")
+        lines.append("DOMAIN_MIN 0 0 0")
+        lines.append("DOMAIN_MAX 1 1 1")
+        let denom = Double(size - 1)
+        for b in 0..<size {
+            let bv = min(max(Double(b) / denom + blueShift, 0), 1)
+            for g in 0..<size {
+                let gv = Double(g) / denom
+                for r in 0..<size {
+                    let rv = min(max(Double(r) / denom + redShift, 0), 1)
+                    lines.append(String(format: "%.6f %.6f %.6f", rv, gv, bv))
+                }
+            }
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    private func withIsolatedLook(_ body: (FilterLook) async throws -> Void) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("chart-lut-video-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let suite = "bokki.filter.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let savedBase = UserLooks.baseDirectory, savedDefaults = UserLooks.defaults
+        UserLooks.baseDirectory = root
+        UserLooks.defaults = defaults
+        defer {
+            UserLooks.baseDirectory = savedBase
+            UserLooks.defaults = savedDefaults
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let cubeURL = root.appendingPathComponent("chart-warm.cube")
+        try Self.makeWarmChartCube().write(to: cubeURL, atomically: true, encoding: .utf8)
+        let imported = try UserLooks.importCube(from: cubeURL)
+        let reloaded = try #require(UserLooks.loadImported().first { $0.id == imported.id })
+        try await body(reloaded)
+    }
+
+    private func linearMean(_ url: URL, composition: AVVideoComposition?, at seconds: Double = 0.5,
+                            x: Double, width: Double) async throws -> SIMD3<Double> {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.videoComposition = composition
+        generator.dynamicRangePolicy = .matchSource
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let frame = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image
+        let box = CGRect(x: Double(frame.width) * x, y: Double(frame.height) * 0.25,
+                         width: Double(frame.width) * width, height: Double(frame.height) * 0.5).integral
+        let part = try #require(frame.cropping(to: box))
+        var pixel = [Float](repeating: 0, count: 4)
+        let context = try #require(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 32, bytesPerRow: 16,
+                                             space: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.floatComponents.rawValue
+                                                 | CGBitmapInfo.byteOrder32Little.rawValue))
+        context.interpolationQuality = .high
+        context.draw(part, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        func encode(_ v: Float) -> Double {
+            let l = Double(max(v, 0))
+            return 255 * (l <= 0.0031308 ? 12.92 * l : 1.055 * pow(l, 1 / 2.4) - 0.055)
+        }
+        return SIMD3(encode(pixel[0]), encode(pixel[1]), encode(pixel[2]))
+    }
+
+    private func ciMean(_ image: CIImage, x: Double, width: Double) -> SIMD3<Double> {
+        let e = image.extent
+        let box = CGRect(x: e.minX + e.width * x, y: e.minY + e.height * 0.25, width: e.width * width, height: e.height * 0.5).integral
+        let average = image.cropped(to: box).applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: box)])
+        var pixel = [Float](repeating: 0, count: 4)
+        CIContext().render(average, toBitmap: &pixel, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBAf,
+                           colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!)
+        func encode(_ v: Float) -> Double {
+            let l = Double(max(v, 0))
+            return 255 * (l <= 0.0031308 ? 12.92 * l : 1.055 * pow(l, 1 / 2.4) - 0.055)
+        }
+        return SIMD3(encode(pixel[0]), encode(pixel[1]), encode(pixel[2]))
+    }
+
+    private func distance(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double {
+        let d = a - b
+        return (d * d).sum().squareRoot()
+    }
+
+    @Test func importedChartSRGBCubePhotoAndSDRVideoRoundTrip() async throws {
+        try await withIsolatedLook { look in
+            var spec = TestClip.Spec()
+            spec.seconds = 1
+            spec.audio = true
+            spec.noise = 0
+            let url = try await TestClip.make(spec)
+            defer { try? FileManager.default.removeItem(at: url) }
+            let before = try await ClipFacts.read(url)
+
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            let frame = try await generator.image(at: CMTime(seconds: 0.5, preferredTimescale: 600)).image
+            let png = try #require(UIImage(cgImage: frame).pngData())
+            let engine = FilterEngine()
+            let loaded = await engine.load(png)
+            let photo = try #require(loaded)
+
+            // Strength 0: video stays original, photo/video preview & saved match.
+            let still0 = try #require(await engine.preview(photo, look: look, intensity: 0, usesFaces: false)?.cgImage)
+            let photoOut0 = try await engine.export(photo, look: look, intensity: 0, usesFaces: false)
+            defer { ExportFiles.discard(photoOut0) }
+            let decoded0 = try #require(CIImage(contentsOf: photoOut0))
+            let preview0 = try await VideoFilter.previewComposition(url, look: look, intensity: 0, usesFaces: false)
+            let videoOut0 = try await VideoFilter.export(url, look: look, intensity: 0, usesFaces: false)
+            defer { if !videoOut0.isOriginal { ExportFiles.discard(videoOut0.url) } }
+            #expect(videoOut0.isOriginal)
+
+            // Strength 10 (1.0): applied consistently across photo & SDR video with intact timing and audio.
+            let still1 = try #require(await engine.preview(photo, look: look, intensity: 1, usesFaces: false)?.cgImage)
+            let photoOut1 = try await engine.export(photo, look: look, intensity: 1, usesFaces: false)
+            defer { ExportFiles.discard(photoOut1) }
+            let decoded1 = try #require(CIImage(contentsOf: photoOut1))
+            let preview1 = try await VideoFilter.previewComposition(url, look: look, intensity: 1, usesFaces: false)
+            let videoOut1 = try await VideoFilter.export(url, look: look, intensity: 1, usesFaces: false)
+            defer { if !videoOut1.isOriginal { ExportFiles.discard(videoOut1.url) } }
+            #expect(!videoOut1.isOriginal)
+
+            for x in [0.15, 0.45, 0.75] {
+                let p0 = ciMean(CIImage(cgImage: still0), x: x, width: 0.08)
+                let f0 = ciMean(decoded0, x: x, width: 0.08)
+                let vp0 = try await linearMean(url, composition: preview0, x: x, width: 0.08)
+                let vf0 = try await linearMean(videoOut0.url, composition: nil, x: x, width: 0.08)
+                #expect(distance(p0, f0) < 12, "strength 0 photo \(x): \(p0) / \(f0)")
+                #expect(distance(vp0, vf0) < 12, "strength 0 video \(x): \(vp0) / \(vf0)")
+
+                let p1 = ciMean(CIImage(cgImage: still1), x: x, width: 0.08)
+                let f1 = ciMean(decoded1, x: x, width: 0.08)
+                let vp1 = try await linearMean(url, composition: preview1, x: x, width: 0.08)
+                let vf1 = try await linearMean(videoOut1.url, composition: nil, x: x, width: 0.08)
+                #expect(distance(p1, f1) < 12, "strength 10 photo \(x): \(p1) / \(f1)")
+                #expect(distance(vp1, vf1) < 12, "strength 10 video \(x): \(vp1) / \(vf1)")
+                #expect(distance(p1, vp1) < 12, "strength 10 cross \(x): \(p1) / \(vp1)")
+                #expect(distance(vf0, vf1) > 5, "strength 10 must visibly shift SDR color at \(x): \(vf0) / \(vf1)")
+            }
+
+            let after = try await ClipFacts.read(videoOut1.url)
+            #expect(after.size == before.size)
+            #expect(after.frames == before.frames)
+            #expect(after.times == before.times)
+            #expect(after.audioTracks == before.audioTracks)
+            #expect(!after.audioBytes.isEmpty && after.audioBytes == before.audioBytes)
+        }
+    }
+
+    @Test @MainActor func importedChartSRGBCubeDLogAndHDRPaths() async throws {
+        try await withIsolatedLook { look in
+            // 1. D-Log conversion stays off for plain SDR + imported sRGB cube, and explicit D-Log differs clearly.
+            var sdrSpec = TestClip.Spec()
+            sdrSpec.seconds = 1
+            sdrSpec.audio = false
+            sdrSpec.noise = 0
+            let sdrURL = try await TestClip.make(sdrSpec)
+            defer { try? FileManager.default.removeItem(at: sdrURL) }
+
+            let defaults = try #require(UserDefaults(suiteName: "chart-dlog-\(UUID().uuidString)"))
+            let model = EditorModel(defaults: defaults)
+            model.looks = FilterEngine.loadLooks() + [look]
+            #expect(await model.open(video: sdrURL) == .opened)
+            defer { model.closeVideo() }
+            model.selected = look.id
+            #expect(model.convertsLog == false)
+            #expect(model.logConversion == nil)
+
+            let plain = try await VideoFilter.export(sdrURL, look: look, intensity: 1, usesFaces: false, conversion: nil)
+            defer { if !plain.isOriginal { ExportFiles.discard(plain.url) } }
+            let withDLog = try await VideoFilter.export(sdrURL, look: look, intensity: 1, usesFaces: false,
+                                                        conversion: try #require(DLogConversion.action6))
+            defer { if !withDLog.isOriginal { ExportFiles.discard(withDLog.url) } }
+            let plainMid = try await linearMean(plain.url, composition: nil, x: 0.45, width: 0.1)
+            let dlogMid = try await linearMean(withDLog.url, composition: nil, x: 0.45, width: 0.1)
+            #expect(distance(plainMid, dlogMid) > 10, "plain sRGB cube vs explicit D-Log must differ: \(plainMid) / \(dlogMid)")
+
+            // 2. HDR (HLG 10-bit) export preserves 10-bit depth, frame count, transfer function and primaries.
+            var hdrSpec = TestClip.Spec()
+            hdrSpec.codec = .hevc
+            hdrSpec.tenBit = true
+            hdrSpec.hdr = true
+            hdrSpec.audio = false
+            hdrSpec.seconds = 1
+            hdrSpec.noise = 0
+            let hdrURL = try await TestClip.make(hdrSpec)
+            defer { try? FileManager.default.removeItem(at: hdrURL) }
+            let hdrBefore = try await ClipFacts.read(hdrURL)
+            let hdrOut = try await VideoFilter.export(hdrURL, look: look, intensity: 1, usesFaces: false)
+            defer { if !hdrOut.isOriginal { ExportFiles.discard(hdrOut.url) } }
+            let hdrAfter = try await ClipFacts.read(hdrOut.url)
+            #expect(hdrAfter.bitDepth == 10)
+            #expect(hdrAfter.frames == hdrBefore.frames)
+            let transfer = kCMFormatDescriptionExtension_TransferFunction as String
+            let primaries = kCMFormatDescriptionExtension_ColorPrimaries as String
+            #expect(hdrAfter.extensions[transfer] as? String == hdrBefore.extensions[transfer] as? String)
+            #expect(hdrAfter.extensions[primaries] as? String == hdrBefore.extensions[primaries] as? String)
+        }
+    }
+
+    @Test @MainActor func openingAVideoPopulatesFirstFrameThumbnailsAndOriginal() async throws {
+        var spec = TestClip.Spec()
+        spec.seconds = 1
+        spec.audio = false
+        spec.noise = 0
+        let url = try await TestClip.make(spec)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let defaults = try #require(UserDefaults(suiteName: "video-thumbs-\(UUID().uuidString)"))
+        let model = EditorModel(defaults: defaults)
+        model.looks = FilterEngine.loadLooks()
+        #expect(await model.open(video: url) == .opened)
+        defer { model.closeVideo() }
+
+        #expect(model.original != nil)
+        #expect(model.photo?.isPoster == true)
+        let plainThumb = try #require(model.thumbnails[plainLook.id])
+        #expect(max(plainThumb.size.width, plainThumb.size.height) > 0)
+        #expect(max(plainThumb.size.width, plainThumb.size.height) <= FilterEngine.thumbnailSide)
+
+        let videoLooks = model.visibleLooks.filter { $0.cube != nil }
+        #expect(videoLooks.count > 10)
+        for city in videoLooks.prefix(8) {
+            #expect(model.thumbnails[city.id] != nil, "missing first-frame thumbnail for \(city.id)")
+        }
+        let plainData = try #require(plainThumb.pngData())
+        let seoulThumb = try #require(model.thumbnails[FilterLook.seoulID]?.pngData())
+        #expect(seoulThumb != plainData, "graded look thumbnail should differ from plain first frame")
+    }
+
+    @Test @MainActor func strengthAndFacesSlidersUpdateVideoPreviewWithoutRebuildingComposition() async throws {
+        var spec = TestClip.Spec()
+        spec.seconds = 1
+        spec.audio = false
+        spec.noise = 0
+        let url = try await TestClip.make(spec)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let defaults = try #require(UserDefaults(suiteName: "video-slider-\(UUID().uuidString)"))
+        let model = EditorModel(defaults: defaults)
+        model.looks = FilterEngine.loadLooks()
+        #expect(await model.open(video: url) == .opened)
+        defer { model.closeVideo() }
+
+        let look = try #require(model.looks.first { $0.id == "shotguide-tokyo_street" && !$0.isPhotoOnly })
+        model.selected = look.id
+        model.usesFaces = false
+        model.strength = 10
+        await model.renderSelected()
+
+        let initialKey = try #require(model.shownComposition)
+        let initialComposition = try #require(model.compositions[initialKey])
+        let initialID = ObjectIdentifier(initialComposition)
+        let fullGrade = try await linearMean(url, composition: initialComposition, x: 0.2, width: 0.6)
+
+        model.strength = 4
+        await model.renderSelected()
+        #expect(model.shownComposition == initialKey)
+        #expect(model.compositions[initialKey].map(ObjectIdentifier.init) == initialID,
+                "changing filter strength must reuse the active AVVideoComposition without rebuilding")
+        let partialGrade = try await linearMean(url, composition: initialComposition, x: 0.2, width: 0.6)
+
+        model.usesFaces = true
+        await model.renderSelected()
+        #expect(model.shownComposition == initialKey)
+        #expect(model.compositions[initialKey].map(ObjectIdentifier.init) == initialID,
+                "toggling usesFaces must reuse the active AVVideoComposition without rebuilding")
+
+        model.strength = 0
+        await model.renderSelected()
+        #expect(model.shownComposition == initialKey)
+        #expect(model.compositions[initialKey].map(ObjectIdentifier.init) == initialID)
+        let zeroGrade = try await linearMean(url, composition: initialComposition, x: 0.2, width: 0.6)
+
+        let plain = try await VideoFilter.previewComposition(url, look: plainLook)
+        let ungraded = try await linearMean(url, composition: plain, x: 0.2, width: 0.6)
+
+        #expect(distance(zeroGrade, ungraded) < 1.5, "strength 0 must render ungraded frame through live controls")
+        #expect(distance(fullGrade, zeroGrade) > 8, "strength 10 must visibly grade the frame")
+        #expect(distance(partialGrade, zeroGrade) > 2 && distance(partialGrade, fullGrade) > 2,
+                "strength 4 must render intermediate grade on the same cached composition")
+    }
+}

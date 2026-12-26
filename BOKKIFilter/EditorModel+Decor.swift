@@ -17,6 +17,10 @@ final class DecorDesk {
             if decoration.poster != poster { poster = decoration.poster }
         }
     }
+    /// Reports committed decoration changes to `EditorModel` for Undo / Redo / Reset.
+    @ObservationIgnored var onHistoryChange: ((EditorHistory.CoalesceKey?) -> Void)?
+    /// True while a finger is actively dragging, resizing, or rotating a decoration item on the photo.
+    var interacting = false
     /// Changes with every change of `decoration` (the automatic project's key).
     private(set) var revision = 0
     /// `decoration.poster`, kept apart so the picture (which the engine draws with it) is drawn again only when the poster
@@ -57,7 +61,19 @@ final class DecorDesk {
         decoration = Decoration()
         selected = nil
         liveStroke = nil
+        interacting = false
         tab = .text
+    }
+
+    func endInteraction() {
+        guard interacting else { return }
+        interacting = false
+        onHistoryChange?(nil)
+    }
+
+    private func notifyHistory(_ coalesce: EditorHistory.CoalesceKey? = nil) {
+        guard !interacting, liveStroke == nil else { return }
+        onHistoryChange?(coalesce)
     }
 
     // MARK: Words and stickers
@@ -77,6 +93,7 @@ final class DecorDesk {
         let item = DecorItem(content: .sticker(shape), center: freeSpot(), size: DecorItem.stickerStartSize, colour: shape.startColour)
         decoration.items.append(item)
         selected = item.id
+        notifyHistory()
     }
 
     /// The middle, or a step down and right of the last thing added, so two new things never hide each other.
@@ -102,18 +119,21 @@ final class DecorDesk {
         update(id) { item in
             if case .text(_, let font, let style) = item.content { item.content = .text(String(text.prefix(DecorItem.textLimit)), font: font, style: style) }
         }
+        notifyHistory(.decorItem(id))
     }
 
     func setFont(_ font: DecorFont) {
         textFont = font
         guard let id = selected else { return }
         update(id) { item in if case .text(let s, _, let style) = item.content { item.content = .text(s, font: font, style: style) } }
+        notifyHistory()
     }
 
     func setStyle(_ style: TextStyle) {
         textStyle = style
         guard let id = selected else { return }
         update(id) { item in if case .text(let s, let font, _) = item.content { item.content = .text(s, font: font, style: style) } }
+        notifyHistory()
     }
 
     /// The colour for the picked item; on the Text tab it is also the colour of the next words.
@@ -122,6 +142,7 @@ final class DecorDesk {
         if tab == .draw { brushColour = colour; return }
         guard let id = selected else { return }
         update(id) { $0.colour = colour }
+        notifyHistory()
     }
 
     /// Brings the picked item to the front (a tap on it).
@@ -129,17 +150,20 @@ final class DecorDesk {
         selected = id
         guard let index = decoration.items.firstIndex(where: { $0.id == id }), index != decoration.items.count - 1 else { return }
         decoration.items.append(decoration.items.remove(at: index))
+        notifyHistory()
     }
 
     func delete(_ id: UUID) {
         decoration.items.removeAll { $0.id == id }
         if selected == id { selected = nil }
+        notifyHistory()
     }
 
     /// Words left empty when the keyboard goes are taken away.
     func dropEmptyText() {
         decoration.items.removeAll { $0.text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true }
         if let selected, !decoration.items.contains(where: { $0.id == selected }) { self.selected = nil }
+        notifyHistory()
     }
 
     // MARK: Drawing
@@ -157,9 +181,15 @@ final class DecorDesk {
     func endStroke() {
         if let liveStroke, decoration.strokes.count < Decoration.strokeLimit { decoration.strokes.append(liveStroke) }
         liveStroke = nil
+        notifyHistory()
     }
 
-    func undoStroke() { if !decoration.strokes.isEmpty { decoration.strokes.removeLast() } }
+    func undoStroke() {
+        if !decoration.strokes.isEmpty {
+            decoration.strokes.removeLast()
+            notifyHistory()
+        }
+    }
 
     // MARK: Frame
 
@@ -167,19 +197,24 @@ final class DecorDesk {
     func chooseFrame(_ style: FrameStyle?) {
         decoration.frame = style
         decoration.poster = nil
+        notifyHistory()
     }
 
     /// The "Frosted" tile: the poster with its fixed values and the word in the field.
     func chooseFrosted() {
         decoration.frame = nil
         decoration.poster = FrostedPoster(word: posterWord)
+        notifyHistory()
     }
 
     /// The word field under the tile: one line, at most 24 characters.
     func setPosterWord(_ text: String) {
         let word = Self.posterWord(text)
         posterWord = word
-        if decoration.poster != nil, decoration.poster?.word != word { decoration.poster?.word = word }
+        if decoration.poster != nil, decoration.poster?.word != word {
+            decoration.poster?.word = word
+            notifyHistory(.posterWord)
+        }
     }
 
     nonisolated static func posterWord(_ text: String) -> String {
@@ -194,9 +229,12 @@ final class DecorDesk {
         case .text: decoration.items.removeAll(where: \.isText)
         case .stickers: decoration.items.removeAll { !$0.isText }
         case .draw: decoration.strokes = []
-        case .frame: chooseFrame(nil)
+        case .frame:
+            decoration.frame = nil
+            decoration.poster = nil
         }
         if let selected, !decoration.items.contains(where: { $0.id == selected }) { self.selected = nil }
+        notifyHistory()
     }
 
     var tabIsEmpty: Bool {
@@ -221,6 +259,7 @@ extension EditorModel {
     }
 
     func closeDecor() {
+        decorDesk.endInteraction()
         decorDesk.dropEmptyText()
         decorDesk.selected = nil
         decorDesk.liveStroke = nil

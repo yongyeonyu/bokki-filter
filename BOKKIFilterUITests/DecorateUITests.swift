@@ -10,6 +10,7 @@ final class DecorateUITests: XCTestCase {
     }
 
     private func openDecorate(_ app: XCUIApplication) {
+        app.openToolsDeck()
         let decorate = app.buttons["bokki.filter.decorate"]
         XCTAssertTrue(decorate.waitForExistence(timeout: 60))
         sleep(2)
@@ -88,6 +89,7 @@ final class DecorateUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoDecor", "-BokkiDemoFrame", "polaroid"]
         app.launch()
+        app.openToolsDeck()
         XCTAssertTrue(app.buttons["bokki.filter.decorate"].waitForExistence(timeout: 60))
         sleep(3)
         attach(app, "decor-sample-polaroid")
@@ -143,6 +145,7 @@ final class DecorateUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "notStarted", "-BokkiDemoPhoto"]
         app.launch()
+        app.openToolsDeck()
         let decorate = app.buttons["bokki.filter.decorate"]
         XCTAssertTrue(decorate.waitForExistence(timeout: 60))
         decorate.tap()

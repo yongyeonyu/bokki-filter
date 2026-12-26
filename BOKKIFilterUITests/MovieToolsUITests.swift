@@ -55,6 +55,7 @@ final class MovieToolsUITests: XCTestCase {
             wait(for: [turned], timeout: 60)
         }
         Thread.sleep(forTimeInterval: 2)
+        app.openToolsDeck()
         let light = app.buttons["bokki.filter.light"]
         XCTAssertTrue(light.waitForExistence(timeout: 30))
         light.tap()
@@ -117,6 +118,7 @@ final class MovieToolsUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto"]
         app.launch()
+        app.openToolsDeck()
         let light = app.buttons["bokki.filter.light"]
         XCTAssertTrue(light.waitForExistence(timeout: 60))
         Thread.sleep(forTimeInterval: 2)

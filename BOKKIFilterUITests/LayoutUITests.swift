@@ -135,38 +135,56 @@ final class LayoutUITests: XCTestCase {
         }
     }
 
-    /// The arrow at the start of the tool row folds the graphs and the look's name away in both orientations, and brings
-    /// them back with the look still chosen. The tools, the strength and the looks stay.
+    /// Graphs start folded in Gallery Light; Tools -> Scopes toggles them open and closed in both orientations
+    /// while keeping the look name, strength slider, and favorite button reachable.
     func testTheGraphsAndTheNameFoldAway() {
         let app = launchEditor()
         let name = selectSecondLook(app)
         let picture = app.images["bokki.filter.picture"]
         let fold = app.buttons["bokki.filter.panels"]
-        // The graphs stand for the folded part: the look's name is also under its picture in the list, so it stays findable.
         let graph = app.descendants(matching: .any)["Histogram of the picture with this look"]
+        XCTAssertFalse(graph.exists, "graphs start folded for a cleaner gallery canvas")
+        XCTAssertTrue(app.staticTexts[name].firstMatch.exists)
+        XCTAssertTrue(app.sliders["Filter strength"].isHittable)
+        XCTAssertTrue(app.buttons["bokki.filter.favorite"].isHittable)
+        attach(app, "looks-default-portrait")
+
         for (orientation, label) in [(UIDeviceOrientation.portrait, "portrait"), (.landscapeLeft, "landscape")] {
             XCUIDevice.shared.orientation = orientation
-            XCTAssertTrue(graph.waitForExistence(timeout: 10), label)
+            let looksFrame = picture.frame
+            app.openToolsDeck()
+            XCTAssertTrue(fold.waitForExistence(timeout: 10), label)
             XCTAssertTrue(fold.isHittable, label)
-            let before = picture.frame
-            attach(app, "open-\(label)")
+            XCTAssertFalse(graph.exists, "graphs stay folded in \(label)")
+            XCTAssertEqual(fold.label, "Show graphs", label)
+            let foldedFrame = picture.frame
+            if label == "portrait" {
+                XCTAssertEqual(foldedFrame.minX, looksFrame.minX, accuracy: 0.5, "Looks -> Tools keeps picture minX")
+                XCTAssertEqual(foldedFrame.minY, looksFrame.minY, accuracy: 0.5, "Looks -> Tools keeps picture minY")
+                XCTAssertEqual(foldedFrame.width, looksFrame.width, accuracy: 0.5, "Looks -> Tools keeps picture width")
+                XCTAssertEqual(foldedFrame.height, looksFrame.height, accuracy: 0.5, "Looks -> Tools keeps picture height")
+            }
+            attach(app, "tools-grid-\(label)")
+
+            fold.tap()
+            XCTAssertTrue(graph.waitForExistence(timeout: 10), label)
+            XCTAssertEqual(fold.label, "Hide graphs", label)
+            sleep(1)
+            if label == "portrait" {
+                let openFrame = picture.frame
+                XCTAssertGreaterThan(foldedFrame.width * foldedFrame.height, openFrame.width * openFrame.height * 1.08, label)
+            }
+            XCTAssertTrue(app.sliders["Filter strength"].isHittable, "strength stays, \(label)")
+            XCTAssertTrue(app.buttons["bokki.filter.favorite"].exists, "favorite stays, \(label)")
+            XCTAssertTrue(app.staticTexts[name].firstMatch.exists, "look name stays, \(label)")
+            attach(app, "scopes-open-\(label)")
+
             fold.tap()
             XCTAssertTrue(graph.waitForNonExistence(timeout: 10), label)
             XCTAssertEqual(fold.label, "Show graphs", label)
-            sleep(1)
-            // The sample photo is tall: in one column it grows into the freed room. On its side the picture has its own
-            // column, so there it only keeps its size.
-            let growth = label == "portrait" ? 1.1 : 0.99
-            XCTAssertGreaterThan(picture.frame.width * picture.frame.height, before.width * before.height * growth, label)
-            XCTAssertTrue(app.sliders["Filter strength"].isHittable, "strength stays, \(label)")
-            // The tools stay; a narrow column slides them sideways (대표 2026-12-09), so the last ones may be out of sight.
-            XCTAssertTrue(fold.isHittable, "the tools stay, \(label)")
-            XCTAssertTrue(app.buttons["bokki.filter.favorite"].exists, "the tools stay, \(label)")
-            attach(app, "folded-\(label)")
-            fold.tap()
-            XCTAssertTrue(graph.waitForExistence(timeout: 10), label)
-            XCTAssertTrue(app.staticTexts[name].firstMatch.exists, label)
         }
+        app.openLooksDeck()
+        XCTAssertTrue(looks(app).element(boundBy: 0).waitForExistence(timeout: 10))
     }
 
     private func attach(_ app: XCUIApplication, _ name: String) {
@@ -230,5 +248,79 @@ final class LayoutUITests: XCTestCase {
         shot.name = "korea-chip-scene-tags"
         shot.lifetime = .keepAlways
         add(shot)
+    }
+
+    /// Bottom-right Undo, Redo, and Reset controls sit beside `Looks | Tools` with >= 44pt targets in portrait and landscape,
+    /// keeping the photo still and allowing Reset to be recovered with Undo.
+    func testUndoRedoAndResetOnTheBottomBar() {
+        let app = launchEditor()
+        let looksTab = app.buttons["bokki.filter.deck.looks"]
+        let toolsTab = app.buttons["bokki.filter.deck.tools"]
+        let undo = app.buttons["bokki.filter.undo"]
+        let redo = app.buttons["bokki.filter.redo"]
+        let reset = app.buttons["bokki.filter.reset"]
+        let picture = app.images["bokki.filter.picture"]
+
+        XCTAssertTrue(undo.waitForExistence(timeout: 10))
+        XCTAssertTrue(redo.exists)
+        XCTAssertTrue(reset.exists)
+        XCTAssertFalse(undo.isEnabled, "Undo starts disabled on an untouched photo")
+        XCTAssertFalse(redo.isEnabled, "Redo starts disabled on an untouched photo")
+        XCTAssertFalse(reset.isEnabled, "Reset starts disabled on an untouched photo")
+        XCTAssertFalse(app.buttons["bokki.filter.market"].exists, "Filter Market chip is hidden while disabled")
+        XCTAssertFalse(app.buttons["bokki.filter.points.open"].exists, "Profile & points button is hidden while disabled")
+        let bag = app.buttons["bokki.filter.purchases.open"]
+        let save = app.buttons["bokki.filter.share"]
+        XCTAssertTrue(bag.isHittable, "Purchases icon is reachable")
+        XCTAssertGreaterThan(bag.frame.minX, save.frame.maxX - 1, "Purchases icon sits on the top-right to the right of Save")
+
+        // Trailing bottom-right placement & >= 44pt non-overlapping hit targets.
+        for control in [undo, redo, reset] {
+            XCTAssertGreaterThanOrEqual(control.frame.width, 43.5)
+            XCTAssertGreaterThanOrEqual(control.frame.height, 43.5)
+        }
+        XCTAssertGreaterThan(undo.frame.minX, toolsTab.frame.maxX - 1, "Undo sits to the right of Looks | Tools")
+        XCTAssertGreaterThanOrEqual(redo.frame.minX, undo.frame.maxX - 1)
+        XCTAssertGreaterThanOrEqual(reset.frame.minX, redo.frame.maxX - 1)
+        XCTAssertEqual(undo.frame.midY, looksTab.frame.midY, accuracy: 2.0, "same bottom bar row")
+
+        let beforeFrame = picture.frame
+        let name = selectSecondLook(app)
+        XCTAssertTrue(undo.isEnabled)
+        XCTAssertFalse(redo.isEnabled)
+        XCTAssertTrue(reset.isEnabled)
+        XCTAssertEqual(picture.frame.height, beforeFrame.height, accuracy: 0.5, "bottom bar keeps picture height fixed")
+        attach(app, "bottom-bar-edited-portrait")
+
+        // Undo -> Original, Redo -> Look, Reset -> Original, Undo -> Look!
+        undo.tap()
+        XCTAssertTrue(app.staticTexts["Original"].waitForExistence(timeout: 10))
+        XCTAssertFalse(undo.isEnabled)
+        XCTAssertTrue(redo.isEnabled)
+        XCTAssertFalse(reset.isEnabled)
+
+        redo.tap()
+        XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 10))
+        XCTAssertTrue(undo.isEnabled)
+        XCTAssertFalse(redo.isEnabled)
+        XCTAssertTrue(reset.isEnabled)
+
+        reset.tap()
+        XCTAssertTrue(app.staticTexts["Original"].waitForExistence(timeout: 10))
+        XCTAssertTrue(undo.isEnabled, "Reset is undoable")
+        XCTAssertFalse(redo.isEnabled)
+        XCTAssertFalse(reset.isEnabled)
+
+        undo.tap()
+        XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 10))
+        XCTAssertTrue(reset.isEnabled)
+
+        // Landscape keeps the same bottom-right controls reachable inside the side column.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(undo.waitForExistence(timeout: 10))
+        XCTAssertTrue(undo.isHittable)
+        XCTAssertTrue(reset.isHittable)
+        XCTAssertGreaterThan(undo.frame.minX, toolsTab.frame.maxX - 1)
+        attach(app, "bottom-bar-edited-landscape")
     }
 }

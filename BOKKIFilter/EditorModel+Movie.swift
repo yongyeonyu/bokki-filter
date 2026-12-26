@@ -13,6 +13,9 @@ struct MovieDesk {
     /// The open movie's length in seconds and where its picture starts (the player loops back there without a trim).
     var duration: Double = 0
     var sourceStart = CMTime.zero
+    /// Coalesces frame-accurate trim handle drags so at most one GOP seek runs at a time (QA1820 chase-time pattern).
+    var isSeekingTrim = false
+    var pendingTrimSeek: CMTime?
 }
 
 extension EditorModel {
@@ -24,8 +27,10 @@ extension EditorModel {
         get { trimKey.flatMap { movieDesk.trims[$0] } }
         set {
             guard let key = trimKey else { return }
+            let changed = movieDesk.trims[key] != newValue
             movieDesk.trims[key] = newValue
             applyTrimToPlayer()
+            if changed { recordEditStep() }
         }
     }
 
@@ -42,22 +47,49 @@ extension EditorModel {
         let trim = movieTrim
         firstFrame = trim.map { CMTime(seconds: $0.start, preferredTimescale: 600) } ?? movieDesk.sourceStart
         item.forwardPlaybackEndTime = trim.map { CMTime(seconds: $0.end, preferredTimescale: 600) } ?? .invalid
+        guard !trimmingNow else { return }
         let now = player.currentTime().seconds
         if let trim, !(trim.start...trim.end).contains(now) {
             player.seek(to: firstFrame, toleranceBefore: .zero, toleranceAfter: .zero)
         }
     }
 
-    /// A handle is being dragged: the movie stops on the frame under it, as in iMovie and CapCut.
+    /// A handle is being dragged: the movie stops on the frame under it, coalescing rapid drags so seeks never backlog.
     func showTrimFrame(at seconds: Double) {
         guard let player else { return }
         player.pause()
-        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        let target = CMTime(seconds: seconds, preferredTimescale: 600)
+        movieDesk.pendingTrimSeek = target
+        guard !movieDesk.isSeekingTrim else { return }
+        chaseTrimFrame(on: player)
+    }
+
+    private func chaseTrimFrame(on player: AVPlayer) {
+        guard player === self.player, let target = movieDesk.pendingTrimSeek else {
+            movieDesk.isSeekingTrim = false
+            movieDesk.pendingTrimSeek = nil
+            return
+        }
+        movieDesk.isSeekingTrim = true
+        movieDesk.pendingTrimSeek = nil
+        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                if self.movieDesk.pendingTrimSeek != nil, player === self.player, player.timeControlStatus != .playing {
+                    self.chaseTrimFrame(on: player)
+                } else {
+                    self.movieDesk.isSeekingTrim = false
+                    self.movieDesk.pendingTrimSeek = nil
+                }
+            }
+        }
     }
 
     /// The handle is let go: the kept part plays from its start.
     func playTrimmed() {
         guard let player else { return }
+        movieDesk.pendingTrimSeek = nil
+        movieDesk.isSeekingTrim = false
         player.seek(to: firstFrame, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
             Task { @MainActor in player.play() }
         }

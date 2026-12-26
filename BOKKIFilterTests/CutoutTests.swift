@@ -1197,6 +1197,45 @@ struct CutoutSpeedTests {
         #expect(PictureSurface.layerValue(.background) == "Background layer picked")
     }
 
+    @Test func visionFloat32AndUInt8MaskBuffersConvertToGreyImages() throws {
+        var floatBuffer: CVPixelBuffer?
+        #expect(CVPixelBufferCreate(nil, 16, 12, kCVPixelFormatType_OneComponent32Float, nil, &floatBuffer) == kCVReturnSuccess)
+        let fb = try #require(floatBuffer)
+        CVPixelBufferLockBaseAddress(fb, [])
+        if let raw = CVPixelBufferGetBaseAddress(fb) {
+            let stride = CVPixelBufferGetBytesPerRow(fb)
+            for y in 0..<12 {
+                let row = (raw + y * stride).assumingMemoryBound(to: Float.self)
+                for x in 0..<16 {
+                    row[x] = y < 6 ? 1.0 : (x < 8 ? 0.5 : -0.2)
+                }
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(fb, [])
+        let floatMask = try #require(VisionCutout.greyMask(from: fb))
+        let floatBytes = try #require(SplitLook.grey(floatMask))
+        #expect(floatBytes.count == 16 * 12)
+        #expect(floatBytes[0] == 255)
+        #expect(abs(Int(floatBytes[6 * 16]) - 128) <= 1)
+        #expect(floatBytes[6 * 16 + 10] == 0)
+
+        var byteBuffer: CVPixelBuffer?
+        #expect(CVPixelBufferCreate(nil, 10, 8, kCVPixelFormatType_OneComponent8, nil, &byteBuffer) == kCVReturnSuccess)
+        let bb = try #require(byteBuffer)
+        CVPixelBufferLockBaseAddress(bb, [])
+        if let raw = CVPixelBufferGetBaseAddress(bb) {
+            let stride = CVPixelBufferGetBytesPerRow(bb)
+            for y in 0..<8 {
+                let row = (raw + y * stride).assumingMemoryBound(to: UInt8.self)
+                for x in 0..<10 { row[x] = x < 5 ? 200 : 10 }
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(bb, [])
+        let byteMask = try #require(VisionCutout.greyMask(from: bb))
+        let byteOut = try #require(SplitLook.grey(byteMask))
+        #expect(byteOut[0] == 200 && byteOut[9] == 10)
+    }
+
     /// A 64×48 grey mask of one value; `blackRows` rows at the top are left black.
     private static func uniform(grey: UInt8, blackRows: Int = 0) throws -> CGImage {
         var bytes = [UInt8](repeating: grey, count: 64 * 48)

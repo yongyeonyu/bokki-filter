@@ -30,6 +30,48 @@ final class SwipeUITests: XCTestCase {
         swipe(left: false, expecting: "Item 2 of 3", "2-again")
     }
 
+    /// Tapping the bottom-right and bottom-left neighbour thumbnails turns forward and backward through a batch.
+    func testTappingTheCornerThumbnailsTurnsThroughABatch() throws {
+        let app = XCUIApplication.bokki()
+        app.launchArguments = ["-BokkiAccess", "trial"]
+        app.launch()
+        XCTAssertTrue(app.trySample(), "the plus and its Sample")
+        let counter = app.descendants(matching: .any)["bokki.filter.itemCounter"]
+        XCTAssertTrue(counter.waitForExistence(timeout: 90))
+
+        let previous = app.buttons["bokki.filter.batch.previous"]
+        let next = app.buttons["bokki.filter.batch.next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 30))
+        XCTAssertTrue(next.wait(for: \.isEnabled, toEqual: true, timeout: 30))
+        XCTAssertFalse(previous.exists, "item 1 has no previous thumbnail button")
+        XCTAssertTrue(next.isHittable)
+        XCTAssertGreaterThanOrEqual(next.frame.width, 43.5)
+        XCTAssertGreaterThanOrEqual(next.frame.height, 43.5)
+
+        // Item 1 -> Item 2 via bottom-right thumbnail tap.
+        next.tap()
+        XCTAssertTrue(counter.wait(for: \.label, toEqual: "Item 2 of 3", timeout: 60))
+        XCTAssertTrue(previous.waitForExistence(timeout: 10))
+        XCTAssertTrue(previous.wait(for: \.isEnabled, toEqual: true, timeout: 30))
+        XCTAssertTrue(previous.isHittable)
+        XCTAssertTrue(next.isHittable)
+        XCTAssertFalse(app.staticTexts["bokki.filter.as-it-came"].exists, "tap does not latch As it came")
+        attach(app, "batch-peek-item2")
+
+        // Item 2 -> Item 3 via bottom-right thumbnail tap.
+        next.tap()
+        XCTAssertTrue(counter.wait(for: \.label, toEqual: "Item 3 of 3", timeout: 60))
+        XCTAssertTrue(previous.wait(for: \.isEnabled, toEqual: true, timeout: 30))
+        XCTAssertFalse(next.exists, "last item has no next thumbnail button")
+
+        // Item 3 -> Item 2 -> Item 1 via bottom-left thumbnail tap.
+        previous.tap()
+        XCTAssertTrue(counter.wait(for: \.label, toEqual: "Item 2 of 3", timeout: 60))
+        XCTAssertTrue(previous.wait(for: \.isEnabled, toEqual: true, timeout: 30))
+        previous.tap()
+        XCTAssertTrue(counter.wait(for: \.label, toEqual: "Item 1 of 3", timeout: 60))
+    }
+
     /// A touch on the split line that was dragged to the side must not leave the
     /// page-turning swipe switched off: a moment later a swipe turns the item.
     func testSwipingStillTurnsAfterTheLineWasDraggedAway() throws {

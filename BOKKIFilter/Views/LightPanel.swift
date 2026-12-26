@@ -24,16 +24,23 @@ struct LightPanel: View {
     private var isMovie: Bool { model.video != nil }
 
     var body: some View {
+        let resetDisabled = isMovie ? movieTabIsEmpty : group == .cutout ? model.shownCutoutStyleIsEmpty : model.shownLayerIsEmpty
         VStack(spacing: 6) {
+            Rectangle()
+                .fill(Style.hairline)
+                .frame(height: 1)
+                .padding(.horizontal, 20)
             // One low line: Reset, the tabs, Done.
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Button("Reset") {
                     // The shown layer's effects only. A movie resets the shown tab: the rest belongs to a photo and stays.
                     if isMovie { resetMovieTab() } else if group == .cutout { model.resetCutoutStyle() } else { model.resetShownLayer() }
                     open = nil
                 }
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(resetDisabled ? Style.faded.opacity(0.45) : Style.faded)
                     .frame(minHeight: 44).contentShape(Rectangle())
-                    .disabled(isMovie ? movieTabIsEmpty : group == .cutout ? model.shownCutoutStyleIsEmpty : model.shownLayerIsEmpty)
+                    .disabled(resetDisabled)
                     .accessibilityIdentifier("bokki.filter.light.reset")
                 if isMovie {
                     Picker("Movie tools", selection: $movieTab) {
@@ -51,16 +58,22 @@ struct LightPanel: View {
                     .dynamicTypeSize(...DynamicTypeSize.large)
                     .accessibilityIdentifier("bokki.filter.light.group")
                 }
-                Button("Done") { model.showsLight = false }
-                    .frame(minHeight: 44).contentShape(Rectangle())
-                    .fontWeight(.semibold)
+                Button { model.showsLight = false } label: {
+                    Text("Done")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(Capsule().fill(Style.ink))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
                     .accessibilityIdentifier("bokki.filter.light.done")
             }
             // The header line keeps its size: the five tabs need all of its width.
-            .font(.system(size: 15, design: .rounded))
             .buttonStyle(.plain)
-            .foregroundStyle(Style.rose)
-            .padding(.horizontal, 20)
+            .foregroundStyle(Style.ink)
+            .padding(.horizontal, isMovie ? 20 : 16)
             if isMovie {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
@@ -645,8 +658,8 @@ struct LightPanel: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 2)
-        .background(Color.white.opacity(0.7), in: RoundedRectangle(cornerRadius: Style.Radius.large, style: .continuous))
-        .hairline(RoundedRectangle(cornerRadius: Style.Radius.large, style: .continuous))
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .hairline(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     /// One number on one row: the name, the slider, the value. The name column has one width so the sliders line up.

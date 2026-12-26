@@ -75,6 +75,7 @@ final class StoreShotsUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "unlocked", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]
         app.launch()
+        app.openToolsDeck(timeout: 90)
         let cutout = app.buttons["bokki.filter.cutout"]
         XCTAssertTrue(cutout.waitForExistence(timeout: 90))
         XCTAssertTrue(app.buttons["bokki.filter.favorite"].waitForExistence(timeout: 60), "the look is chosen")

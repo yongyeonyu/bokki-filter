@@ -20,15 +20,17 @@ struct LayerLooks: View {
                         ForEach(looks) { look in
                             let isOn = look.id == current
                             Button { choose(look, layer: layer) } label: {
-                                VStack(spacing: 6) {
+                                VStack(spacing: 5) {
+                                    let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     ZStack {
-                                        Style.sky.opacity(0.18)
+                                        Color(white: 0.90)
                                         if let image = model.thumbnails[look.id] ?? (look.id == plainLook.id ? model.original : nil) {
                                             Image(uiImage: image).resizable().scaledToFill()
                                         }
                                     }
-                                    .frame(width: 60, height: 60).clipShape(Circle())
-                                    .overlay(Circle().stroke(isOn ? Style.rose : .white, lineWidth: isOn ? 3 : 2))
+                                    .frame(width: 52, height: 64)
+                                    .clipShape(shape)
+                                    .overlay(shape.strokeBorder(isOn ? Style.ink : Style.hairline, lineWidth: isOn ? 1.75 : 1))
                                     HStack(spacing: 2) {
                                         if let flag = UserLooks.flag(forLook: look.id) { Text(flag).font(PanelType.font(11, design: .default, typeSize)) }
                                         Text(look.name).font(PanelType.font(12, weight: isOn ? .semibold : .regular, typeSize))

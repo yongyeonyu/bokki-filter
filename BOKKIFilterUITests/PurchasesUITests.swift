@@ -32,10 +32,10 @@ final class PurchasesUITests: XCTestCase {
         app.buttons["bokki.filter.purchases.done"].tap()
         app.buttons["bokki.filter.options"].tap()
         XCTAssertTrue(app.buttons["bokki.filter.options.done"].waitForExistence(timeout: 10))
-        // The Profile row is at the bottom of the form.
-        let profile = app.buttons["bokki.filter.options.profile"]
-        for _ in 0..<6 where !profile.isHittable { app.swipeUp() }
-        XCTAssertTrue(profile.waitForExistence(timeout: 5))
+        // [MARKET_DISABLED] Temporarily disabled until user base grows (대표 2026-12-25). Uncomment when Market Profile row returns:
+        // let profile = app.buttons["bokki.filter.options.profile"]
+        // for _ in 0..<6 where !profile.isHittable { app.swipeUp() }
+        // XCTAssertTrue(profile.waitForExistence(timeout: 5))
         sleep(1)
         attach(app, "options")
     }
@@ -47,7 +47,8 @@ final class PurchasesUITests: XCTestCase {
         app.launchArguments = ["-BokkiAccess", "notStarted", "-BokkiDemoPhoto", "-BokkiDemoFile", "no-such.jpg"]
         app.launch()
         // The picture is open (its tools are there), so the purchase screen shows it.
-        XCTAssertTrue(app.buttons["bokki.filter.color"].waitForExistence(timeout: 90))
+        app.openToolsDeck(timeout: 90)
+        XCTAssertTrue(app.buttons["bokki.filter.color"].waitForExistence(timeout: 30))
         app.buttons["bokki.filter.purchases.open"].tap()
         let unlock = app.buttons["bokki.filter.purchases.unlock"]
         XCTAssertTrue(unlock.waitForExistence(timeout: 15))

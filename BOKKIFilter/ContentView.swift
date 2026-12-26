@@ -50,15 +50,19 @@ struct ContentView: View {
         .modifier(FilterAnalyticsScreens(model: model))
         .task {
             FilterAnalytics.appOpened()
-            Task { await model.checkMarketNews() }
+            // [MARKET_DISABLED] Temporarily disabled until user base grows (대표 2026-12-25). Uncomment to re-enable launch points check:
+            // Task { await model.checkMarketNews() }
             await model.start()
         }
-        // A filter link (https://bokkiyaw.com/f/<id>): a universal link comes here too.
+        // Creator, Chart, and BYOA deep links come here (`FilterLink` market links are ignored while Market is disabled).
         .onOpenURL { model.openFilterLink($0) }
+        // [MARKET_DISABLED] Uncomment to re-enable Filter Market sheet:
+        /*
         .sheet(isPresented: $model.market.shows) {
             MarketView(model: model)
                 .presentationSizing(.form)
         }
+        */
         .onChange(of: model.pickerItems) { _, items in model.picked(items) }
         .alert("Name this project", isPresented: $model.namingProject) {
             TextField("Name", text: $model.projectName)
@@ -91,10 +95,13 @@ struct ContentView: View {
             PurchasesView(store: model.store, hero: model.graded ?? model.original ?? model.purchasesHero)
                 .presentationSizing(.form)
         }
+        // [MARKET_DISABLED] Uncomment to re-enable Profile & Points sheet:
+        /*
         .sheet(isPresented: $model.showsPoints) {
             PointsView(model: model)
                 .presentationSizing(.form)
         }
+        */
         .sheet(isPresented: $model.showsCutout) {
             CutoutSheet(model: model)
         }
@@ -201,6 +208,12 @@ private struct KeyboardShortcuts: View {
             shortcut("o", [.command], whileSaving: false) { model.showsPhotoPicker = true }
             shortcut("o", [.command, .shift], whileSaving: false) { model.importingFiles = true }
             shortcut("s", [.command], whileSaving: false) { if model.showsEditor, model.importProgress == nil { model.shareOrCancel(to: .photos) } }
+            shortcut("z", [.command], whileSaving: false) {
+                if !model.showsCutout, !model.showsRetouch, !model.showsDecor { model.undoEdit() }
+            }
+            shortcut("z", [.command, .shift], whileSaving: false) {
+                if !model.showsCutout, !model.showsRetouch, !model.showsDecor { model.redoEdit() }
+            }
             shortcut(.leftArrow, []) { if model.showsEditor { model.step(-1) } }
             shortcut(.rightArrow, []) { if model.showsEditor { model.step(1) } }
         }

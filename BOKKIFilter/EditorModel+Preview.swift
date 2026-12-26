@@ -2,11 +2,16 @@ import CameraLUTRender
 import SwiftUI
 
 extension EditorModel {
-    /// Swiping a batch: the next or the previous item opens in the editor. The batch itself is not changed, so saving still
-    /// goes through every item. The chosen look, strength and options stay; only the picture changes.
+    /// Swiping a batch or tapping a corner thumbnail: the next or the previous item opens in the editor. The batch itself is not
+    /// changed, so saving still goes through every item. The chosen look, strength and options stay; only the picture changes.
     func stepItem(_ by: Int) {
-        guard Self.canStep(position: batchPosition, by: by, count: batch.count), canPreviewNow else { return }
+        guard canStepItem(by) else { return }
         showItem(at: batchPosition + by)
+    }
+
+    /// True when a batch item exists at `batchPosition + by` and nothing else is opening or saving.
+    func canStepItem(_ by: Int) -> Bool {
+        Self.canStep(position: batchPosition, by: by, count: batch.count) && canPreviewNow
     }
 
     /// Nothing else is opening or saving, and no earlier swipe is still loading its item.

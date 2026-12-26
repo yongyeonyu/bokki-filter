@@ -20,6 +20,7 @@ final class RetouchUITests: XCTestCase {
         // The simulator finds no faces: the sample portrait's face box stands in.
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiRetouchFace", "0.37,0.53,0.18,0.16"]
         app.launch()
+        app.openToolsDeck()
         let retouch = app.buttons["bokki.filter.retouch"]
         XCTAssertTrue(retouch.waitForExistence(timeout: 60))
         sleep(2)

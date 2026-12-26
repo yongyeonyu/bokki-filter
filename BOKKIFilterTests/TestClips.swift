@@ -230,25 +230,39 @@ enum TestClip {
     private static func paint(_ buffer: CVPixelBuffer, frame: Int, flat: UInt8? = nil, noise amount: UInt8 = 15) {
         CVPixelBufferLockBaseAddress(buffer, [])
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
-        guard let base = CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: UInt8.self) else { return }
+        guard let rawBase = CVPixelBufferGetBaseAddress(buffer) else { return }
         let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer), stride = CVPixelBufferGetBytesPerRow(buffer)
         if let flat {
+            let packed = UInt32(flat) | (UInt32(flat) << 8) | (UInt32(flat) << 16) | (0xFF00_0000 as UInt32)
             for y in 0..<height {
-                let row = base + y * stride
-                for x in 0..<width { row[x * 4] = flat; row[x * 4 + 1] = flat; row[x * 4 + 2] = flat; row[x * 4 + 3] = 255 }
+                let px = (rawBase + y * stride).assumingMemoryBound(to: UInt32.self)
+                for x in 0..<width { px[x] = packed }
             }
             return
         }
+        // Pixel-identical to the naive per-pixel loop, without integer division or checked indexing inside the inner loop.
+        let xR = [UInt8](unsafeUninitializedCapacity: width) { buffer, count in
+            for x in 0..<width { buffer[x] = UInt8(truncatingIfNeeded: (x &* 255) / width &+ frame &* 4) }
+            count = width
+        }
         var seed = UInt32(truncatingIfNeeded: frame &* 2_654_435_761 &+ 12_345)
-        for y in 0..<height {
-            let row = base + y * stride
-            for x in 0..<width {
-                seed = seed &* 1_664_525 &+ 1_013_904_223
-                let noise = UInt8(truncatingIfNeeded: seed >> 28) & amount
-                row[x * 4] = UInt8(truncatingIfNeeded: (x * 255 / width + frame * 4)) &+ noise
-                row[x * 4 + 1] = UInt8(truncatingIfNeeded: y * 255 / height) &+ noise
-                row[x * 4 + 2] = UInt8(truncatingIfNeeded: (x + y + frame * 3) / 3) &+ noise
-                row[x * 4 + 3] = 255
+        xR.withUnsafeBufferPointer { xRP in
+            for y in 0..<height {
+                let gBase = UInt8(truncatingIfNeeded: (y &* 255) / height)
+                let rowSum = y &+ frame &* 3
+                var bQuot = UInt8(truncatingIfNeeded: rowSum / 3)
+                var bRem = rowSum % 3
+                let px = (rawBase + y * stride).assumingMemoryBound(to: UInt32.self)
+                for x in 0..<width {
+                    seed = seed &* 1_664_525 &+ 1_013_904_223
+                    let noise = UInt8(truncatingIfNeeded: seed >> 28) & amount
+                    let r = xRP[x] &+ noise
+                    let g = gBase &+ noise
+                    let b = bQuot &+ noise
+                    px[x] = UInt32(r) | (UInt32(g) << 8) | (UInt32(b) << 16) | (0xFF00_0000 as UInt32)
+                    bRem &+= 1
+                    if bRem == 3 { bRem = 0; bQuot &+= 1 }
+                }
             }
         }
     }

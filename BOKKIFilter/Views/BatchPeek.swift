@@ -5,8 +5,8 @@ import Photos
 import PhotosUI
 import SwiftUI
 
-/// When several pictures were brought in, small previews of the ones before and after the open one sit in the empty space
-/// beside the picture, so it shows at once that there are more. They only show; the swipe on the picture turns the pages.
+/// When several pictures were brought in, small previews of the ones before and after the open one sit in the bottom-left and
+/// bottom-right corners around the picture: tapping the left stack steps to the previous item, tapping the right stack steps to the next.
 struct BatchPeek: View {
     let model: EditorModel
     /// The picture's own rectangle inside the surface.
@@ -43,35 +43,103 @@ struct BatchPeek: View {
         return (before, after)
     }
 
+    private struct StackEntry: Identifiable {
+        let rank: Int
+        let item: ImportedItem
+        var id: String { "\(rank)-\(item.id)" }
+    }
+
     var body: some View {
-        let sides = Self.neighbours(position: model.batchPosition, count: model.batch.count)
+        let batch = model.batch
+        let sides = Self.neighbours(position: model.batchPosition, count: batch.count)
+        let beforeEntries = sides.before.enumerated().reversed().compactMap { rank, index in
+            batch.indices.contains(index) ? StackEntry(rank: rank, item: batch[index]) : nil
+        }
+        let afterEntries = sides.after.enumerated().reversed().compactMap { rank, index in
+            batch.indices.contains(index) ? StackEntry(rank: rank, item: batch[index]) : nil
+        }
         let placement = Self.placement(rect: rect, bounds: bounds)
         let size = placement == .over ? Self.smallCard : Self.card
+        let touchSize = CGSize(width: max(44, size.width + 8), height: max(44, size.height))
+        let extraX = (touchSize.width - size.width) / 2
+        let extraY = (touchSize.height - size.height) / 2
         let inset: CGFloat = switch placement {
-        case .beside: max(0, (rect.minX - size.width) / 2)
-        case .below: 8
-        case .over: rect.minX + 8
+        case .beside: max(0, (rect.minX - touchSize.width) / 2)
+        case .below: max(4, 8 - extraX)
+        case .over: max(0, rect.minX + 8 - extraX)
+        }
+        let bottomInset: CGFloat = switch placement {
+        case .beside: 28
+        case .below: max(4, (bounds.height - rect.maxY - touchSize.height) / 2)
+        case .over: max(0, bounds.height - rect.maxY + 8 - extraY)
         }
         HStack(alignment: .bottom) {
-            stack(sides.before, towardEdge: -1, size: size)
+            peekButton(
+                beforeEntries,
+                towardEdge: -1,
+                step: -1,
+                label: "Previous item",
+                id: "bokki.filter.batch.previous",
+                size: size,
+                touchSize: touchSize
+            )
             Spacer(minLength: 0)
-            stack(sides.after, towardEdge: 1, size: size)
+            peekButton(
+                afterEntries,
+                towardEdge: 1,
+                step: 1,
+                label: "Next item",
+                id: "bokki.filter.batch.next",
+                size: size,
+                touchSize: touchSize
+            )
         }
         .padding(.horizontal, inset)
-        .padding(.bottom, placement == .beside ? 28 : placement == .below ? max(4, (bounds.height - rect.maxY - size.height) / 2) : bounds.height - rect.maxY + 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        .padding(.bottom, bottomInset)
+        .frame(maxWidth: .infinity, alignment: .bottom)
+    }
+
+    @ViewBuilder
+    private func peekButton(
+        _ entries: [StackEntry],
+        towardEdge side: CGFloat,
+        step: Int,
+        label: String,
+        id: String,
+        size: CGSize,
+        touchSize: CGSize
+    ) -> some View {
+        if entries.isEmpty {
+            Color.clear
+                .frame(width: touchSize.width, height: touchSize.height)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        } else {
+            let enabled = model.canStepItem(step)
+            Button {
+                model.pressChanged(false)
+                model.stepItem(step)
+            } label: {
+                stack(entries, towardEdge: side, size: size)
+                    .frame(width: touchSize.width, height: touchSize.height)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .hoverEffect(.highlight)
+            .disabled(!enabled)
+            .accessibilityLabel(label)
+            .accessibilityIdentifier(id)
+        }
     }
 
     /// The nearest card is the front one; the farther ones peek out behind it, toward the screen's edge.
-    private func stack(_ indices: [Int], towardEdge side: CGFloat, size: CGSize) -> some View {
+    private func stack(_ entries: [StackEntry], towardEdge side: CGFloat, size: CGSize) -> some View {
         ZStack {
-            ForEach(Array(indices.enumerated().reversed()), id: \.element) { rank, index in
-                Peek(item: model.batch[index])
+            ForEach(entries) { entry in
+                Peek(item: entry.item)
                     .frame(width: size.width, height: size.height)
-                    .offset(x: side * CGFloat(rank) * 5, y: -CGFloat(rank) * 3)
-                    .opacity(1 - Double(rank) * 0.25)
+                    .offset(x: side * CGFloat(entry.rank) * 5, y: -CGFloat(entry.rank) * 3)
+                    .opacity(1 - Double(entry.rank) * 0.25)
             }
         }
         .frame(width: size.width, height: size.height)

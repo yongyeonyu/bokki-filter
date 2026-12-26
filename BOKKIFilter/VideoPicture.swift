@@ -16,6 +16,31 @@ final class VideoPicture: @unchecked Sendable {
     var isEmpty: Bool { adjust.isEmpty }
 }
 
+/// The open movie's live look strength and face protection switch, read by `VideoFilter.previewComposition` on every frame
+/// so dragging the strength slider or toggling face protection updates the playing preview immediately without rebuilding
+/// `AVVideoComposition` or restarting `AVPlayerItem`'s pipeline.
+final class VideoLookControls: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storedIntensity = 1.0
+    private var storedUsesFaces = true
+
+    init(intensity: Double = 1.0, usesFaces: Bool = true) {
+        storedIntensity = intensity
+        storedUsesFaces = usesFaces
+    }
+
+    var values: (intensity: Double, usesFaces: Bool) {
+        lock.withLock { (storedIntensity, storedUsesFaces) }
+    }
+
+    func set(intensity: Double, usesFaces: Bool) {
+        lock.withLock {
+            storedIntensity = intensity
+            storedUsesFaces = usesFaces
+        }
+    }
+}
+
 extension VideoBlur {
     /// A frame as the file stores it, turned upright by the track's `transform` and moved to (0, 0): the way it is seen, which
     /// is the way it is framed. Unchanged when the track is not turned.

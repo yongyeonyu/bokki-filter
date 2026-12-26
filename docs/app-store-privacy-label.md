@@ -74,6 +74,6 @@ Network: the app talks to https://market.bokkiyaw.com only when the Filter Marke
 4. `ASC_*` 비밀값을 넣고(등록 요청용) 실기기에서 [todo.md](todo.md) 3.6의 마켓 항목 확인.
 5. 심사 메모(위 3)를 붙여 제출.
 
-## BYOA 연결 개발본 (2026-12-19)
+## BYOA 연결 개발본 (2026-12-23 갱신)
 
-기본 빌드 호스트는 공란이고 판매판·TestFlight 39에는 BYOA가 없다. 개발용 본 앱에 운영 호스트와 production App Attest를 주입한 11 Pro 시험에서 기기 인증과 `preview_look` 단일 권한을 확인했다. 공개 빌드 활성화 전 BYOA 담당의 기기 증명·설치별 익명 계정 및 세션·후보 UUID·접속 권한 보존과 회수 정책을 확인해서 기존 Device ID, User ID, Product Interaction 등 해당 분류와 웹 개인정보 방침을 함께 갱신한다. 실제 사진·영상, 경로, PIN, 생체정보는 BYOA 연결 경로에 포함하지 않는다.
+기본 빌드 호스트는 공란이고 판매판·TestFlight 39에는 BYOA가 없다. 개발용 본 앱에 운영 호스트와 production App Attest를 주입한 11 Pro 시험에서 기기 인증과 `preview_look` 단일 권한을 확인했다. 공용 BYOA 허브는 2026-12-21 운영 버전 `ab968d8a-e55f-4382-9ff4-1db8589861e4`에서 보관·해제 정책(`COMMON-DATA-RETENTION.md`: 결과 파일 1시간 만료 정리, 개별 앱 해제 시 해당 데이터 정리)을 적용했고, `ASC-PRIVACY-20261221.md` 대조 기준 Filter 공개 1.0.3(35)은 마켓 5종만 게시 상태다(1.0.4 분석 3종은 심사 전 대표 직접 게시 필요). 2026-12-23 웹 방침 4개 경로(`privacy/filter`, `ko/privacy/filter`, `privacy/byoa`, `ko/privacy/byoa`) 모두 HTTP 200을 확인했다. 공개 빌드 활성화 전 BYOA 담당의 기기 증명·설치별 익명 계정 및 세션·후보 UUID·접속 권한 보존과 회수 정책을 확인해서 기존 Device ID, User ID, Product Interaction 등 해당 분류와 웹 개인정보 방침을 함께 갱신한다. 실제 사진·영상, 경로, PIN, 생체정보는 BYOA 연결 경로에 포함하지 않는다.

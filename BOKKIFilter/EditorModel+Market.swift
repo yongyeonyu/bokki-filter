@@ -133,9 +133,12 @@ extension EditorModel {
     #endif
 
     func openMarket() {
+        // [MARKET_DISABLED] Temporarily disabled until user base grows (대표 2026-12-25). Uncomment to re-enable Filter Market:
+        /*
         market.shows = true
         FilterAnalytics.feature("market", "open")
         Task { await reloadMarket() }
+        */
     }
 
     nonisolated static let linkGoneMessage = "This look is no longer on the Filter Market."
@@ -172,6 +175,10 @@ extension EditorModel {
             return true
         }
         guard let id = FilterLink.filterID(from: url) else { return false }
+        // [MARKET_DISABLED] Temporarily disabled until user base grows (대표 2026-12-25). Uncomment to re-enable Market filter links:
+        _ = id
+        return false
+        /*
         creatorRetry = nil
         creatorPending = nil
         chartPickerPending = false
@@ -179,6 +186,7 @@ extension EditorModel {
         openMarket()
         Task { await showLinkedFilter(id) }
         return true
+        */
     }
 
     /// A manager link may open existing settings, but must never interrupt another operation or authorize a connection.
@@ -289,10 +297,13 @@ extension EditorModel {
 
     /// At launch: whether points came in while the market was closed. Quiet when there is no account or no network.
     func checkMarketNews() async {
+        // [MARKET_DISABLED] Temporarily disabled until user base grows (대표 2026-12-25). Uncomment to re-enable launch points check:
+        /*
         guard await marketClient.isOpen, await marketClient.hasAccount, let me = try? await marketClient.me() else { return }
         MarketUnlocks.set(me.unlocks)
         market.me = me
         market.hasNews = me.points.available + me.points.pending > defaults.integer(forKey: Self.seenPointsKey)
+        */
     }
 
     /// The person has seen their points as they are now.

@@ -51,15 +51,36 @@ struct EditorView: View {
     }
 
     private func stackedControls(_ metrics: EditorMetrics) -> some View {
-        VStack(spacing: 0) {
+        let deckHeight = metrics.carouselHeight + 35
+        return VStack(spacing: 0) {
             if metrics.showsScopes, !model.hidesGraphs {
-                ScopesPanel(model: model).padding(.horizontal, 20).padding(.bottom, 10)
+                ScopesPanel(model: model).padding(.horizontal, 20).padding(.bottom, 8)
             }
-            LookSign(model: model).padding(.horizontal, 20).padding(.bottom, 2)
-            StrengthControl(model: model).padding(.horizontal, 20)
-            RawControl(model: model).padding(.horizontal, 20)
-            GroupChips(model: model).padding(.bottom, 6)
-            LookCarousel(model: model, metrics: metrics).padding(.bottom, 6)
+            LookSign(model: model).padding(.horizontal, 20).padding(.bottom, 4)
+            RawControl(model: model).padding(.horizontal, 20).padding(.bottom, 2)
+            Rectangle()
+                .fill(Style.hairline)
+                .frame(height: 1)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 4)
+            // Explicit shared height keeps the picture fixed across Looks <-> Tools without leaving a hidden ScrollView underneath.
+            Group {
+                if model.deckTab == .looks {
+                    VStack(spacing: 0) {
+                        GroupChips(model: model)
+                            .padding(.bottom, 3)
+                        LookCarousel(model: model, metrics: metrics)
+                    }
+                } else {
+                    ToolsGrid(model: model, columnsCount: 4)
+                        .padding(.horizontal, 20)
+                        .frame(maxHeight: .infinity, alignment: .center)
+                }
+            }
+            .frame(height: deckHeight)
+            EditorDeckPicker(model: model, horizontalMargin: 20)
+                .padding(.top, 4)
+                .padding(.bottom, 2)
         }
     }
 
@@ -68,7 +89,7 @@ struct EditorView: View {
     private func sideBySide(_ metrics: EditorMetrics) -> some View {
         HStack(spacing: 0) {
             picture.padding(10)
-            Divider().opacity(0.4)
+            Divider().opacity(0.35)
             VStack(spacing: 0) {
                 EditorToolbar(model: model).padding(.horizontal, Self.toolbarMargin).padding(.top, 6)
                 // A real container for the same reason as in `stacked`.
@@ -76,18 +97,37 @@ struct EditorView: View {
                     if metrics.pinsControls {
                         VStack(spacing: 0) {
                             sideControls(metrics)
-                            ScrollView { LookGrid(model: model, metrics: metrics).padding(.top, 4) }
+                            if model.deckTab == .looks {
+                                GroupChips(model: model, horizontalMargin: 16).padding(.bottom, 4)
+                                ScrollView { LookGrid(model: model, metrics: metrics).padding(.top, 4) }
+                                    .scrollBounceBehavior(.basedOnSize)
+                            } else {
+                                ScrollView {
+                                    ToolsGrid(model: model, columnsCount: 4)
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 8)
+                                }
                                 .scrollBounceBehavior(.basedOnSize)
+                            }
                         }
                     } else {
                         ScrollView {
                             VStack(spacing: 0) {
                                 sideControls(metrics)
-                                LookGrid(model: model, metrics: metrics, scrollsToSelection: false).padding(.top, 4)
+                                if model.deckTab == .looks {
+                                    GroupChips(model: model, horizontalMargin: 16).padding(.bottom, 4)
+                                    LookGrid(model: model, metrics: metrics, scrollsToSelection: false).padding(.top, 4)
+                                } else {
+                                    ToolsGrid(model: model, columnsCount: 4)
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 8)
+                                }
                             }
                         }
                         .scrollBounceBehavior(.basedOnSize)
                     }
+                    EditorDeckPicker(model: model, horizontalMargin: 14)
+                        .padding(.vertical, 4)
                 }
                 .lightPanelOver(model)
             }
@@ -95,17 +135,21 @@ struct EditorView: View {
         }
     }
 
-    /// Facts and chips, graphs, strength and the group words.
+    /// Look header, inline strength, optional graphs and RAW row.
     private func sideControls(_ metrics: EditorMetrics) -> some View {
         VStack(spacing: 0) {
-            LookSign(model: model).padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 2)
+            LookSign(model: model, inlineStrengthWidth: 136)
+                .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 4)
             if !model.hidesGraphs {
                 ScopesPanel(model: model, compact: metrics.mode == .landscape)
-                    .padding(.horizontal, 20).padding(.vertical, metrics.mode == .landscape ? 2 : 8)
+                    .padding(.horizontal, 16).padding(.vertical, metrics.mode == .landscape ? 2 : 8)
             }
-            StrengthControl(model: model).padding(.horizontal, 20)
-            RawControl(model: model).padding(.horizontal, 20)
-            GroupChips(model: model).padding(.bottom, 4)
+            RawControl(model: model).padding(.horizontal, 16)
+            Rectangle()
+                .fill(Style.hairline)
+                .frame(height: 1)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 2)
         }
     }
 

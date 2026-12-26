@@ -12,6 +12,7 @@ final class ProToolsUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]
         app.launch()
+        app.openToolsDeck()
         let cutout = app.buttons["bokki.filter.cutout"]
         XCTAssertTrue(cutout.waitForExistence(timeout: 60))
         XCTAssertTrue(app.buttons["bokki.filter.project.save"].exists)
@@ -94,6 +95,7 @@ final class ProToolsUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]
         app.launch()
+        app.openToolsDeck()
         let light = app.buttons["bokki.filter.light"]
         XCTAssertTrue(light.waitForExistence(timeout: 60))
         XCTAssertTrue(app.buttons["bokki.filter.favorite"].waitForExistence(timeout: 60), "the look is chosen")
@@ -122,11 +124,11 @@ final class ProToolsUITests: XCTestCase {
         XCTAssertTrue(background.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["bokki.filter.layer.whole"].exists, "no preview of the two together")
         XCTAssertFalse(selected.isSelected || background.isSelected, "the whole picture first")
-        // The previews sit side by side in the tool row, right of the light button and off the picture.
+        // The layer previews sit side by side in the pinned look header above the Tools grid, off the picture.
         let lightButton = app.buttons["bokki.filter.light"]
         XCTAssertLessThan(selected.frame.midX, background.frame.midX)
-        XCTAssertGreaterThan(selected.frame.midX, lightButton.frame.midX)
-        XCTAssertEqual(selected.frame.midY, lightButton.frame.midY, accuracy: 12)
+        XCTAssertEqual(selected.frame.midY, background.frame.midY, accuracy: 4)
+        XCTAssertLessThanOrEqual(selected.frame.maxY, lightButton.frame.minY + 4)
         XCTAssertGreaterThan(selected.frame.minY, app.descendants(matching: .any)["bokki.filter.picture"].frame.maxY - 1)
         // Close is on the left beside Save project.
         let close = app.buttons["bokki.filter.close"], saveProject = app.buttons["bokki.filter.project.save"]
@@ -236,6 +238,7 @@ final class ProToolsUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]
         app.launch()
+        app.openToolsDeck()
         let cutout = app.buttons["bokki.filter.cutout"]
         XCTAssertTrue(cutout.waitForExistence(timeout: 60))
         cutout.tap()

@@ -3,21 +3,19 @@ import CameraLUTRender
 import SwiftUI
 
 extension EditorModel {
-    /// Plays first; the still that the thumbnails and graphs read comes after, behind the moving picture.
+    /// Plays first; the first-frame still and look thumbnails appear immediately without waiting on HDR `.matchSource`
+    /// readback or multi-frame QR slate scans.
     @discardableResult
     func open(video url: URL, reportsFailure: Bool = true, waitsForRow: Bool = true) async -> OpenOutcome {
         openingSerial += 1
         let token = openingSerial
         let readsSlate = handover?.readsLookSlate == true
+        thumbnailTask?.cancel()
         leaveForHandover()
         closeVideo()
         video = url
         // A group of photo-only looks has nothing to show for a movie.
         if group != nil, !looks.isEmpty, visibleLooks.isEmpty { group = nil }
-        // Asked for before the player starts: left until it is playing, the request did not come back on the phone.
-        let still = Task { try? await VideoFilter.poster(url) }
-        let storedStill = Task { await VideoFilter.storedStill(url) }
-        defer { still.cancel(); storedStill.cancel() }
         /// Something newer was opened meanwhile. If it did not take this movie's place (it is still the open one, as when the
         /// newer picture could not be read), the half-opened movie goes: it has no player and nothing to show.
         func supersededOutcome() -> OpenOutcome {
@@ -29,14 +27,19 @@ extension EditorModel {
         func isCurrent(_ sameOpen: Bool) -> Bool {
             video == url && (!sameOpen || token == openingSerial) && !Task.isCancelled
         }
-        let player = AVPlayer(playerItem: AVPlayerItem(url: url))
+        let item = AVPlayerItem(url: url)
+        item.preferredForwardBufferDuration = 0.1
+        let player = AVPlayer(playerItem: item)
+        player.automaticallyWaitsToMinimizeStalling = false
         player.isMuted = true
         player.actionAtItemEnd = .none
         let start = await VideoFilter.firstFrameTime(AVURLAsset(url: url))
         guard isCurrent(true) else { return supersededOutcome() }
         firstFrame = start
-        // Decode during startup. Swipes, projects and batches keep their existing choices.
-        async let sourceLook = readVideoLook(url, start: start, enabled: readsSlate)
+        // Start decoding the first frame immediately alongside player seek and metadata checks.
+        let still = Task { try? await VideoFilter.posterFrame(url, start: start, side: 960) }
+        defer { still.cancel() }
+        let cameraLook = readsSlate ? await CaptureLook.movie(url) : nil
         await player.seek(to: start, toleranceBefore: .zero, toleranceAfter: .zero)
         guard isCurrent(true) else { return supersededOutcome() }
         self.player = player
@@ -63,7 +66,10 @@ extension EditorModel {
         let kind = await LogDetection.kind(of: AVURLAsset(url: url))
         guard isCurrent(false) else { return supersededOutcome() }
         detectedLog = kind
-        await apply(lookID: plainLook.id)
+        if let cameraLook, isCurrent(true), selected == plainLook.id, !convertsLog {
+            acceptCapture(cameraLook)
+        }
+        await apply(lookID: selected)
         guard isCurrent(false), self.player === player else { return .superseded }
         player.play()
         #if DEBUG
@@ -87,10 +93,8 @@ extension EditorModel {
         facts = Self.videoFacts(url, size: info.size)
         videoSize = info.size
         movieOpened(duration: info.duration, start: start)
-        // "Opening" stays until the still is in place (`show` ends it): until then there is no photo, and a save would
-        // stop without a word.
-        let stored = await storedStill.value
-        guard let poster = await still.value, let loaded = await engine.load(poster), isCurrent(false) else {
+        // Put the first-frame poster and bottom look thumbnails on screen immediately.
+        guard let posterFrame = await still.value, isCurrent(false) else {
             guard isCurrent(false) else { return supersededOutcome() }
             closeVideo()
             importProgress = nil
@@ -98,70 +102,83 @@ extension EditorModel {
             return .failed
         }
         #if DEBUG
+        FilterBench.importMark("poster")
+        #endif
+        let loaded = await engine.loadPoster(posterFrame)
+        guard isCurrent(false) else { return supersededOutcome() }
+        #if DEBUG
         FilterBench.importMark("engine_load")
         #endif
-        let (cameraLook, card) = await sourceLook
+        await show(loaded, token: token, waitsForRow: false, posterImage: UIImage(cgImage: posterFrame))
         guard isCurrent(false) else { return supersededOutcome() }
-        if let cameraLook, isCurrent(true), selected == plainLook.id, !convertsLog {
-            acceptCapture(cameraLook)
-            if selected != plainLook.id { await apply(lookID: selected) }
-        } else if let card, kind == nil, isCurrent(true), selected == plainLook.id {
-            let input = card.isLog ? await Task.detached(priority: .userInitiated) {
-                UserLooks.input(for: card.camera)
-            }.value : nil
-            guard isCurrent(true) else { return supersededOutcome() }
-            if selected == plainLook.id, !convertsLog {
-                // Reset the previous edit before setting strength. Do not update a saved favourite.
-                arriveFromHandover()
-                strengthBeforeCapture = strength
-                configureScenes(card.adaptive ? .fiveCities : .legacy)
-                lookSlate = card
-                if card.isLog {
-                    slateInput = input
-                    convertsLog = input != nil
-                    if input == nil { message = missingInputText(card.camera) }
+
+        // Non-Rec.709 sources (HLG, PQ, Apple Log) load their raw stored still after the first-frame thumbnails are already up.
+        if let stored = await VideoFilter.storedStill(url, start: start, side: 960), isCurrent(false) {
+            videoStoredStill = stored
+            if logConversion != nil, let currentPhoto = photo {
+                thumbnails = [:]
+                _ = startThumbnails(currentPhoto, followsCancellation: false)
+            }
+        }
+
+        // Only non-CAM, non-Apple-Log single videos check for an Osmo QR slate in the opening frames.
+        if readsSlate, cameraLook == nil, kind == nil {
+            let card = await readOsmoSlate(url, start: start)
+            guard isCurrent(false) else { return supersededOutcome() }
+            if let card, isCurrent(true), selected == plainLook.id, !convertsLog {
+                let input = card.isLog ? await Task.detached(priority: .userInitiated) {
+                    UserLooks.input(for: card.camera)
+                }.value : nil
+                guard isCurrent(true) else { return supersededOutcome() }
+                if selected == plainLook.id, !convertsLog {
+                    strengthBeforeCapture = strength
+                    configureScenes(card.adaptive ? .fiveCities : .legacy)
+                    lookSlate = card
+                    if card.isLog {
+                        slateInput = input
+                        convertsLog = input != nil
+                        if input == nil { message = missingInputText(card.camera) }
+                    }
+                    if let city = looks.first(where: { $0.id == card.city && !$0.isPhotoOnly && $0.cube != nil }) {
+                        // Import is available in All and Yours, not in a city group.
+                        group = card.isLog && input == nil ? nil : city.group
+                        usesFaces = !card.adaptive
+                        strength = Double(card.strength)
+                        selected = city.id
+                    } else {
+                        let note = "This BOKKI Look is unavailable for video. Choose another look."
+                        message = card.isLog && input == nil ? note + " " + missingInputText(card.camera) : note
+                    }
+                    rebaseEditHistoryPreservingClean()
+                    await apply(lookID: selected)
                 }
-                if let city = looks.first(where: { $0.id == card.city && !$0.isPhotoOnly && $0.cube != nil }) {
-                    // Import is available in All and Yours, not in a city group.
-                    group = card.isLog && input == nil ? nil : city.group
-                    usesFaces = !card.adaptive
-                    strength = Double(card.strength)
-                    selected = city.id
-                } else {
-                    let note = "This BOKKI Look is unavailable for video. Choose another look."
-                    message = card.isLog && input == nil ? note + " " + missingInputText(card.camera) : note
-                }
-                await apply(lookID: selected)
             }
         }
         guard isCurrent(false) else { return supersededOutcome() }
-        videoStoredStill = stored
-        var shown = loaded
-        shown.isPoster = true
-        await show(shown, waitsForRow: waitsForRow)
+        if waitsForRow {
+            await thumbnailTask?.value
+        }
         #if DEBUG
         FilterBench.importMark("thumbnails")
         #endif
         return video == url ? .opened : .superseded
     }
 
-    private nonisolated func readVideoLook(_ url: URL, start: CMTime, enabled: Bool) async -> (CaptureLook?, OsmoSlate?) {
-        guard enabled else { return (nil, nil) }
+    private nonisolated func readOsmoSlate(_ url: URL, start: CMTime) async -> OsmoSlate? {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-BokkiDemoSlate"), url.lastPathComponent == "demo-slate.mp4" {
-            return (nil, OsmoSlate("BOKKI:1:P3:N:8:shotguide-golden_years_film"))
+            return OsmoSlate("BOKKI:1:P3:N:8:shotguide-golden_years_film")
         }
         #endif
-        if let capture = await CaptureLook.movie(url) { return (capture, nil) }
-        guard !Task.isCancelled else { return (nil, nil) }
+        guard !Task.isCancelled else { return nil }
         let card = await OsmoSlate.read(url, start: start)
         if card?.adaptive == true {
             guard let track = try? await VideoFilter.mainVideoTrack(AVURLAsset(url: url)),
-                  let format = try? await track.load(.formatDescriptions).first else { return (nil, nil) }
+                  let format = try? await track.load(.formatDescriptions).first else { return nil }
             let source = VideoFilter.SourceColor(format)
-            guard !source.isHDR, !source.isDolbyVision else { return (nil, nil) }
+            guard !source.isHDR, !source.isDolbyVision else { return nil }
         }
-        return (nil, card)
+        return card
     }
 
     /// The line under the picture for a movie: its container (the file's extension, MOV when it has none) and stored size.
@@ -220,6 +237,7 @@ extension EditorModel {
         guard stillRequested() else { return }
         syncVideoBlur()
         syncVideoPicture()
+        syncVideoLookControls()
         let key = compositionKey(lookID, corrected: corrected)
         func stillCurrent() -> Bool {
             stillRequested() && key == compositionKey(lookID, corrected: corrected)
@@ -229,6 +247,8 @@ extension EditorModel {
             let built: AVVideoComposition
             do {
                 built = try await VideoFilter.previewComposition(video, look: look, intensity: intensity, usesFaces: usesFaces,
+                                                                         lookControls: corrected ? videoLookControls : nil,
+                                                                         realtimeFaces: true,
                                                                          conversion: logConversion,
                                                                          preCorrection: corrected ? correction : nil,
                                                                          match: corrected ? matchAdjustment : nil,
@@ -288,7 +308,8 @@ extension EditorModel {
         detectedLog.flatMap { LogDetection.conversion(for: $0) } ?? manualLogConversion
     }
 
-    /// What a composition depends on: the look and its settings, the log conversion, and the colour correction.
+    /// What a composition depends on: the look, the log conversion, the colour correction, and the framing size.
+    /// Live slider controls (`strength` and `usesFaces`) are read per-frame through `videoLookControls` without rebuilding.
     func compositionKey(_ lookID: String, corrected: Bool = true) -> String {
         let reference = corrected ? referenceKey : "ref-off"
         let match = corrected ? matchKey : "match-off"
@@ -297,7 +318,7 @@ extension EditorModel {
         // A framed movie has a composition of its own size; the held one is framed the same, so the two line up.
         let framed = shownVideoGeometry.map { "|g" + $0.key } ?? ""
         return lookID == plainLook.id && logKey == "off" && reference == "ref-off" && match == "match-off" && framed.isEmpty
-            ? lookID + held : "\(lookID)|\(strength)|\(usesFaces)|\(logKey)|\(reference)|\(match)\(held)\(framed)"
+            ? lookID + held : "\(lookID)|\(logKey)|\(reference)|\(match)\(held)\(framed)"
     }
 
     func showComparison() async {

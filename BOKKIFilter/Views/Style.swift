@@ -1,21 +1,20 @@
 import CameraLUTRender
 import SwiftUI
 
-/// Sky, pink and yellow pastels, with a soft ink for reading. Each look is a station on a line.
+/// Gallery Light palette: warm neutral canvas behind the picture, deep charcoal ink, subtle hairline edges, and one rose accent.
 enum Style {
-    static let ink = Color(red: 0.17, green: 0.22, blue: 0.35)
-    static let faded = ink.opacity(0.74)
-    static let track = ink.opacity(0.16)
-    static let sky = Color(red: 0.74, green: 0.89, blue: 0.98)
-    static let pink = Color(red: 0.99, green: 0.82, blue: 0.87)
-    static let yellow = Color(red: 1, green: 0.94, blue: 0.70)
-    static let rose = Color(red: 0.96, green: 0.60, blue: 0.72)
-    /// The first screen, in full colour.
-    static let dawn = LinearGradient(colors: [sky, pink, yellow], startPoint: .top, endPoint: .bottom)
-    /// Behind a picture, too pale to pull on the colours being judged. The picture leads and the room around it recedes
-    /// (DESIGN.md, 2026-12-01): the pastels are only a breath over white.
-    static let paper = LinearGradient(colors: [sky.opacity(0.16), pink.opacity(0.1), yellow.opacity(0.16)],
-                                      startPoint: .top, endPoint: .bottom)
+    static let canvas = Color(red: 0.965, green: 0.965, blue: 0.957)
+    static let ink = Color(red: 0.08, green: 0.08, blue: 0.075)
+    static let faded = Color(red: 0.45, green: 0.45, blue: 0.43)
+    static let track = ink.opacity(0.12)
+    static let sky = Color(red: 0.89, green: 0.90, blue: 0.91)
+    static let pink = Color(red: 0.95, green: 0.89, blue: 0.90)
+    static let yellow = Color(red: 0.92, green: 0.91, blue: 0.88)
+    static let rose = Color(red: 0.85, green: 0.31, blue: 0.44)
+    /// The first screen, clean editorial gallery surface.
+    static let dawn = LinearGradient(colors: [Color.white, canvas], startPoint: .top, endPoint: .bottom)
+    /// Neutral warm gallery paper behind a picture so it never pulls on the colours being judged.
+    static let paper = LinearGradient(colors: [canvas, canvas], startPoint: .top, endPoint: .bottom)
     /// A one-point line around white surfaces, in place of a drop shadow.
     static let hairline = ink.opacity(0.08)
     static func mono(_ size: CGFloat) -> Font { .system(size: size, design: .monospaced) }
@@ -39,7 +38,7 @@ enum Style {
     }
 
     /// The one soft shadow, kept for things that float over a picture (badges, cards); panels use a hairline instead.
-    static let floatShadow = ink.opacity(0.08)
+    static let floatShadow = Color.black.opacity(0.07)
 }
 
 /// A white surface that floats over the picture: a badge, a project card. A hairline gives the edge and a small soft
@@ -92,7 +91,7 @@ enum PanelType {
     /// A column or row measure at this text size, grown at most by `columnCap`.
     nonisolated static func column(_ base: CGFloat, _ size: DynamicTypeSize) -> CGFloat { (base * min(scale(size), columnCap)).rounded() }
 
-    static func font(_ base: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .rounded, _ size: DynamicTypeSize) -> Font {
+    static func font(_ base: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default, _ size: DynamicTypeSize) -> Font {
         .system(size: (base * scale(size)).rounded(), weight: weight, design: design)
     }
 

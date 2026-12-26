@@ -135,7 +135,7 @@ extension EditorModel {
         matchAdjustment = found
         videoSession.resetCompositions()
         thumbnails = [:]
-        if let photo { Task { await makeThumbnails(photo) } }
+        if let photo { _ = startThumbnails(photo, followsCancellation: false) }
     }
 
     var matchKey: String {

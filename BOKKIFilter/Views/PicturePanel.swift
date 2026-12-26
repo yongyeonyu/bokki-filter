@@ -10,9 +10,15 @@ struct PicturePanel: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
+            Rectangle()
+                .fill(Style.hairline)
+                .frame(height: 1)
+                .padding(.horizontal, 20)
             HStack(spacing: 10) {
                 Button("Reset") { model.resetPictureTab() }
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(model.pictureTabIsEmpty ? Style.faded.opacity(0.45) : Style.faded)
                     .frame(minHeight: 44).contentShape(Rectangle())
                     .disabled(model.pictureTabIsEmpty)
                     .accessibilityIdentifier("bokki.filter.picture.reset")
@@ -22,14 +28,20 @@ struct PicturePanel: View {
                 .pickerStyle(.segmented)
                 .dynamicTypeSize(...DynamicTypeSize.large)
                 .accessibilityIdentifier("bokki.filter.picture.tab")
-                Button("Done") { model.closePicture() }
-                    .frame(minHeight: 44).contentShape(Rectangle())
-                    .fontWeight(.semibold)
-                    .accessibilityIdentifier("bokki.filter.picture.done")
+                Button { model.closePicture() } label: {
+                    Text("Done")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .frame(height: 28)
+                        .background(Capsule().fill(Style.ink))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("bokki.filter.picture.done")
             }
-            .font(.system(size: 15, design: .rounded))
             .buttonStyle(.plain)
-            .foregroundStyle(Style.rose)
+            .foregroundStyle(Style.ink)
             .padding(.horizontal, 20)
             ScrollView {
                 Group {
@@ -62,11 +74,12 @@ private struct CropControls: View {
                         let on = geometry.ratio == ratio
                         Button { model.chooseRatio(ratio) } label: {
                             Text(ratio.title)
-                                .font(PanelType.font(14, weight: on ? .semibold : .regular, typeSize))
+                                .font(PanelType.font(13.5, weight: on ? .semibold : .medium, typeSize))
                                 .foregroundStyle(on ? .white : Style.ink)
-                                .padding(.horizontal, 12)
-                                .frame(minHeight: 32)
-                                .background(Capsule().fill(on ? Style.rose : Style.track))
+                                .padding(.horizontal, 13)
+                                .frame(minHeight: 30)
+                                .background(Capsule().fill(on ? Style.ink : Color.white))
+                                .overlay(Capsule().strokeBorder(on ? Color.clear : Style.hairline, lineWidth: 1))
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                         }

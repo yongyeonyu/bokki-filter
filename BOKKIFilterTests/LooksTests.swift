@@ -144,6 +144,76 @@ struct UserLooksTests {
         #expect(UserLooks.ImportError.couldNotKeep.errorDescription?.contains("storage") == true)
         #expect(UserLooks.loadImported().isEmpty)
     }
+
+    /// Chart 34 exports 33³ sRGB `.cube` files with the same TITLE ("BOKKI Photo Look v1"). Both must survive a restart with
+    /// distinct IDs and their own tables, and removing one must leave the other intact.
+    @Test func chartStyleDuplicateTitlesSurviveRestartWithDistinctIDs() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("chart-looks-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let suite = "bokki.filter.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let savedBase = UserLooks.baseDirectory, savedDefaults = UserLooks.defaults
+        UserLooks.baseDirectory = root
+        UserLooks.defaults = defaults
+        defer {
+            UserLooks.baseDirectory = savedBase
+            UserLooks.defaults = savedDefaults
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        func makeChartCube(size: Int = 33, redShift: Double, blueShift: Double) -> String {
+            var lines: [String] = []
+            lines.reserveCapacity(size * size * size + 12)
+            lines.append("# BOKKI Photo Look v1")
+            lines.append("# Input: sRGB · BOKKI Filter / normalized full-range code values")
+            lines.append("# Output: sRGB / normalized full range")
+            lines.append("# Grid: \(size) / RGB red fastest")
+            lines.append("TITLE \"BOKKI Photo Look v1\"")
+            lines.append("LUT_3D_SIZE \(size)")
+            lines.append("DOMAIN_MIN 0 0 0")
+            lines.append("DOMAIN_MAX 1 1 1")
+            let denom = Double(size - 1)
+            for b in 0..<size {
+                let bv = min(max(Double(b) / denom + blueShift, 0), 1)
+                for g in 0..<size {
+                    let gv = Double(g) / denom
+                    for r in 0..<size {
+                        let rv = min(max(Double(r) / denom + redShift, 0), 1)
+                        lines.append(String(format: "%.6f %.6f %.6f", rv, gv, bv))
+                    }
+                }
+            }
+            return lines.joined(separator: "\n") + "\n"
+        }
+
+        let sunsetURL = root.appendingPathComponent("sunset.cube")
+        let portraitURL = root.appendingPathComponent("portrait.cube")
+        try makeChartCube(redShift: 0.18, blueShift: -0.15).write(to: sunsetURL, atomically: true, encoding: .utf8)
+        try makeChartCube(redShift: -0.12, blueShift: 0.16).write(to: portraitURL, atomically: true, encoding: .utf8)
+
+        let first = try UserLooks.importCube(from: sunsetURL)
+        let second = try UserLooks.importCube(from: portraitURL)
+        #expect(first.id != second.id)
+        #expect(first.id.hasPrefix("user-") && second.id.hasPrefix("user-"))
+        #expect(first.group == UserLooks.groupName && second.group == UserLooks.groupName)
+        // Current policy uses TITLE for display name, so both show the same name in Yours.
+        #expect(first.name == "BOKKI Photo Look v1" && second.name == "BOKKI Photo Look v1")
+
+        let reloaded = UserLooks.loadImported()
+        #expect(reloaded.count == 2)
+        let reloadedFirst = try #require(reloaded.first { $0.id == first.id })
+        let reloadedSecond = try #require(reloaded.first { $0.id == second.id })
+        #expect(reloadedFirst.cube?.descriptor.size == 33 && reloadedSecond.cube?.descriptor.size == 33)
+        #expect(reloadedFirst.cube?.values.first?.red != reloadedSecond.cube?.values.first?.red)
+        #expect(reloadedFirst.cube?.values == first.cube?.values)
+        #expect(reloadedSecond.cube?.values == second.cube?.values)
+
+        UserLooks.remove(first.id)
+        let afterRemovingFirst = UserLooks.loadImported()
+        #expect(afterRemovingFirst.map(\.id) == [second.id])
+        UserLooks.remove(second.id)
+        #expect(UserLooks.loadImported().isEmpty)
+    }
 }
 
 struct DecodedDefaultsTests {

@@ -426,6 +426,7 @@ extension EditorModel {
         rawRevision += 1
         showsRetouch = false
         desk.reset()
+        recordEditStep()
         showStatus("Retouched.")
         await makeThumbnails(again)
     }

@@ -18,10 +18,11 @@ settings:
   configs:
     Release:
       BOKKI_MARKET_URL: "https://market.bokkiyaw.com"
+      BOKKI_BYOA_HOST: "bokki-byoa.axony99.workers.dev"
 packages:
   BOKKIBYOA:
     url: https://github.com/yongyeonyu/bokki-byoa-swift.git
-    exactVersion: 1.0.0-rc.6
+    exactVersion: 1.0.0
   CameraLUTKit:
     path: ../BOKKI Cam/Packages/CameraLUTKit
   CameraQualityKit:

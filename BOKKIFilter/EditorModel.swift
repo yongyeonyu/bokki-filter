@@ -31,6 +31,12 @@ enum ImportedItem: Identifiable {
     }
 }
 
+/// The two modes of the simplified editor deck under the picture.
+enum EditorDeckTab: String, CaseIterable {
+    case looks = "Looks"
+    case tools = "Tools"
+}
+
 /// The untouched picture; there is one before the cube files have been read.
 let plainLook = FilterLook(id: "original", name: "Original", group: nil, cube: nil)
 
@@ -127,7 +133,9 @@ final class EditorModel {
     var original: UIImage?
     var graded: UIImage?
     var thumbnails: [String: UIImage] = [:]
-    var selected = "original"
+    var selected = "original" {
+        didSet { if oldValue != selected { recordEditStep() } }
+    }
     var group: String?
     var comparing = false
     // MARK: - Split compare
@@ -203,7 +211,9 @@ final class EditorModel {
     // Colour reference: the state lives in `ReferenceSession`, forwarded here.
     @ObservationIgnored let referenceSession = ReferenceSession()
     /// The correction is on; true again whenever something new is opened that has a reference.
-    var usesColorReference = true
+    var usesColorReference = true {
+        didSet { if oldValue != usesColorReference { recordEditStep() } }
+    }
     /// The reference in effect for the open item: the one in its own file, else the batch's reference shot.
     var activeReference: ActiveColorReference? {
         get { referenceSession.active }
@@ -241,7 +251,16 @@ final class EditorModel {
         set { videoSession.size = newValue }
     }
     var tuning: FilterLook? {
-        didSet { if tuning != nil { scheduleScopes() } }
+        didSet {
+            if tuning != nil {
+                scheduleScopes()
+            } else if oldValue != nil {
+                recipeSettle?.cancel()
+                recipeDraft = false
+                dragging = false
+                recordEditStep()
+            }
+        }
     }
     /// The save button by the look's name: the city picker is up for this look.
     var savingAs: FilterLook?
@@ -259,17 +278,27 @@ final class EditorModel {
     /// The adjustment the Adjust tab's slider moves.
     var adjustSlider = PictureAdjust.Slider.exposure
     /// The crop box is being dragged: the thirds grid shows.
-    var croppingNow = false
+    var croppingNow = false {
+        didSet { if oldValue, !croppingNow { recordEditStep() } }
+    }
+    /// A movie trim handle is being dragged: history commits once when released.
+    var trimmingNow = false {
+        didSet { if oldValue, !trimmingNow { recordEditStep() } }
+    }
     /// The before picture framed like the picture (nil when the picture on screen is not framed), so the split line and the
     /// hold compare the same part.
     var framedOriginal: UIImage?
     @ObservationIgnored var framedOriginalKey = ""
     /// The open movie's adjustments, read by its preview on every frame.
     @ObservationIgnored let videoPicture = VideoPicture()
+    /// The open movie's look strength and face protection switch, read by its preview on every frame.
+    @ObservationIgnored let videoLookControls = VideoLookControls()
     /// The effect whose light the photo places now: its controls are open on the Light tab (`lightPoint`).
     var placingLight: PlacedLight?
-    /// The person folded the graphs and the look's name away to see the picture larger (`hidesGraphs` says whether they are).
-    var foldsGraphs = false
+    /// Active bottom deck tab (`Looks` carousel vs `Tools` grid).
+    var deckTab: EditorDeckTab = .looks
+    /// The person folded the graphs away to see the picture larger (`hidesGraphs` says whether they are).
+    var foldsGraphs = true
     /// The project-name question is up.
     var namingProject = false
     var projectName = ""
@@ -324,6 +353,7 @@ final class EditorModel {
     /// Light trails and stars (PRO), photos only.
     var light = LightEffects.off {
         didSet {
+            defer { if light != oldValue { recordEditStep() } }
             guard video != nil else { return }
             // The movie's adjustments are read on every frame, like its blur: a paused movie is drawn again.
             if light.picture?.adjust != oldValue.picture?.adjust { syncVideoPicture() }
@@ -334,7 +364,9 @@ final class EditorModel {
         }
     }
     /// The part of the open photo that takes the look (PRO); nil: the whole picture.
-    var cutout: Cutout?
+    var cutout: Cutout? {
+        didSet { recordEditStep() }
+    }
     @ObservationIgnored var cutoutCanvas: MaskCanvas?
     /// What MobileSAM made of the open photo, so each tap after the first is quick.
     @ObservationIgnored var samCache: (key: ObjectIdentifier, embedding: MobileSAM.Embedding)?
@@ -347,7 +379,9 @@ final class EditorModel {
     @ObservationIgnored var layerEdgeCache: (coverage: CGImage, path: Path)?
     /// Undo and redo in the cut-out.
     var cutoutHistory = MaskHistory()
-    var showsCutout = false
+    var showsCutout = false {
+        didSet { if oldValue, !showsCutout { recordEditStep() } }
+    }
     /// The tool in hand and the finger's marks in the cut-out sheet.
     let cutoutDesk = CutoutDesk()
     /// Words, stickers, a drawing and a frame on the open photo, and the Decorate panel's state (`EditorModel+Decor`).
@@ -367,8 +401,15 @@ final class EditorModel {
         didSet {
             // A batch photo that gets layers takes its own choice from here on; the others keep what was chosen until now.
             if cutoutHasPixels, !oldValue, !restoringEdit, batch.count > 1, sharedChoice == nil { sharedChoice = currentChoice }
+            if oldValue != cutoutHasPixels { recordEditStep() }
         }
     }
+    /// Per-item main editor Undo / Redo / Reset history (`EditorHistory.swift`).
+    var editHistory = EditorHistory()
+    @ObservationIgnored var restoringHistory = false
+    @ObservationIgnored var combiningHistoryDepth = 0
+    @ObservationIgnored var initialItemPhoto: FilterEngine.Photo?
+    @ObservationIgnored var initialItemOriginal: UIImage?
     /// The own edits of the batch's separated photos, by `ImportedItem.id` (the open one's is on screen).
     @ObservationIgnored var photoEdits: [String: PhotoEdit] = [:]
     /// While the open photo of a batch has its own choice: what the rest of the batch shares.
@@ -386,7 +427,12 @@ final class EditorModel {
     @ObservationIgnored var cutoutStroking = false
     /// A slider is being dragged: the picture is drawn smaller until the finger lifts, so it keeps up (`draftSide`).
     var dragging = false {
-        didSet { if oldValue, !dragging { syncFavorite() } }
+        didSet {
+            if oldValue, !dragging {
+                syncFavorite()
+                recordEditStep()
+            }
+        }
     }
     nonisolated static let draftSide: CGFloat = 1024
     /// The colour editor changed the recipe: the picture is drawn at `draftSide` while edits keep coming, and once at full
@@ -441,10 +487,28 @@ final class EditorModel {
     /// What the RAW handover of the running import has to say (side files refused), shown once it has opened.
     @ObservationIgnored var pendingRawNote: String?
     var strength = 10.0 {
-        didSet { if oldValue != strength { syncFavorite() } }
+        didSet {
+            if oldValue != strength {
+                syncVideoLookControls()
+                if video != nil { refreshVideoFrame() }
+                syncFavorite()
+                recordEditStep()
+            }
+        }
     }
     var usesFaces = true {
-        didSet { if oldValue != usesFaces { syncFavorite() } }
+        didSet {
+            if oldValue != usesFaces {
+                syncVideoLookControls()
+                if video != nil { refreshVideoFrame() }
+                syncFavorite()
+                recordEditStep()
+            }
+        }
+    }
+
+    func syncVideoLookControls() {
+        videoLookControls.set(intensity: intensity, usesFaces: usesFaces)
     }
     /// The LOG button: D-Log footage converted by hand. Apple Log is found by itself (`detectedLog`).
     var lookSlate: OsmoSlate?
@@ -453,7 +517,12 @@ final class EditorModel {
     var installingInput = false
     var slateInput: DLogConversion?
     var convertsLog = false {
-        didSet { if oldValue != convertsLog { logChanged() } }
+        didSet {
+            if oldValue != convertsLog {
+                logChanged()
+                recordEditStep()
+            }
+        }
     }
     /// The Log flavour the open movie's file declares, if any. Such a movie is always converted, and the button shows it.
     var detectedLog: LogKind?
@@ -475,6 +544,9 @@ final class EditorModel {
         self.marketClient = marketClient
         exportSettings = Self.loadSettings(from: defaults)
         favorites = Favorites.load(from: defaults)
+        decorDesk.onHistoryChange = { [weak self] coalesce in
+            self?.recordEditStep(coalesce: coalesce)
+        }
         installDebugLibrary()
     }
 
@@ -537,7 +609,7 @@ final class EditorModel {
         guard video != nil else { return }
         videoSession.resetCompositions()
         thumbnails = [:]
-        if let photo { Task { await makeThumbnails(photo) } }
+        if let photo { _ = startThumbnails(photo, followsCancellation: false) }
     }
 
     /// Part of every key that stands for rendered pictures: changes with the reference and with the switch.
@@ -563,7 +635,7 @@ final class EditorModel {
         refreshMatch()
         videoSession.resetCompositions()
         thumbnails = [:]
-        if let photo { Task { await makeThumbnails(photo) } }
+        if let photo { _ = startThumbnails(photo, followsCancellation: false) }
     }
 
     /// "Use as reference": the chart found in the batch corrects every item that has no reference of its own.
@@ -615,8 +687,13 @@ final class EditorModel {
 
     var showsEditor: Bool { photo != nil || player != nil }
 
-    /// Whether the graphs and the look's name are folded away now.
-    var hidesGraphs: Bool { Self.hidesGraphs(folded: foldsGraphs, light: showsLight || showsPicture) }
+    /// Whether the graphs are folded away now.
+    var hidesGraphs: Bool { Self.hidesGraphs(folded: foldsGraphs, light: showsLight || showsPicture || showsDecor) }
+
+    /// Whether any editing tool or scopes panel is currently active (shown as a subtle rose dot on the `Tools` tab).
+    var hasActiveTools: Bool {
+        !foldsGraphs || !lightIsEmpty || activeCutout != nil || !decorDesk.decoration.isEmpty || framingIsSet || adjustIsSet
+    }
 
     /// Never under the light panel: it takes the room of the controls, so they keep their full height while it is open.
     nonisolated static func hidesGraphs(folded: Bool, light: Bool) -> Bool { folded && !light }
@@ -720,7 +797,8 @@ final class EditorModel {
         #if DEBUG
         if !early { await openDebugPhoto() }
         await openDebugAlbum()
-        openDebugMarket()
+        // [MARKET_DISABLED] Temporarily disabled until user base grows (대표 2026-12-25):
+        // openDebugMarket()
         #endif
     }
 
@@ -801,6 +879,7 @@ final class EditorModel {
     func open(_ data: Data, fileDate: Date? = nil, reportsFailure: Bool = true, waitsForRow: Bool = true) async -> OpenOutcome {
         openingSerial += 1
         let token = openingSerial
+        thumbnailTask?.cancel()
         // A developed result carries its recipe: kept, so its RAW opens the same way when it comes.
         let developedLook = learnRawRecipe(from: data)
         let loaded = await engine.load(data, fileDate: fileDate)
@@ -867,8 +946,8 @@ final class EditorModel {
 
     /// `token` is the `openingSerial` of the open that produced `loaded`; when something newer was opened meanwhile, nothing is written.
     /// `waitsForRow` false: returns as soon as the picture is on screen and draws the row of looks on its own (a swiped
-    /// item, so Save and the next swipe do not wait for the row).
-    func show(_ loaded: FilterEngine.Photo, token: Int? = nil, waitsForRow: Bool = true) async {
+    /// item or a movie's first frame, so Save, playback and the next swipe do not wait for the row).
+    func show(_ loaded: FilterEngine.Photo, token: Int? = nil, waitsForRow: Bool = true, posterImage: UIImage? = nil) async {
         let token = token ?? openingSerial
         guard token == openingSerial else { return }
         photo = loaded
@@ -888,53 +967,65 @@ final class EditorModel {
         // fetched, which may yet fail) does not leave it half drawn: the picture and the row are finished; only a newer open
         // (`token`) stops them.
         let engine = engine
-        let first = await Task { await engine.preview(loaded, look: plainLook) }.value
+        let first: UIImage? = if let posterImage {
+            posterImage
+        } else {
+            await Task { await engine.preview(loaded, look: plainLook) }.value
+        }
         guard token == openingSerial else { return }
         original = first
+        initialItemPhoto = loaded
+        initialItemOriginal = first
+        resetEditHistory()
         // The picture is on screen: "Opening" is over, and saving is possible, while the row of thumbnails is still being drawn
         // (it used to stay up until the last one was done). A cancelled import's bar belongs to the newer pick.
         if !Task.isCancelled { importProgress = nil }
         startChartScan()
-        guard waitsForRow else {
-            Task { [weak self] in
-                // A newer picture opened meanwhile draws its own row, which this one must not stop.
-                guard let self, token == self.openingSerial else { return }
-                await self.makeThumbnails(loaded, followsCancellation: false)
-            }
-            return
-        }
-        await makeThumbnails(loaded, followsCancellation: false)
+        let task = startThumbnails(loaded, followsCancellation: false)
+        if waitsForRow { await task.value }
     }
 
-    /// Thumbnails of the looks that have none yet. One task at a time: a new call stops the one before it. They are
-    /// written a few at a time, because every write redraws the stations. `followsCancellation`: false when the caller's
-    /// cancellation must not stop the row (`show`); the next call still does.
-    func makeThumbnails(_ loaded: FilterEngine.Photo, followsCancellation: Bool = true) async {
-        // The picture the row is drawn from: the open one, or (nothing open) the bundled sample.
+    /// Launches thumbnail generation immediately on `@MainActor`, cancelling any earlier task and assigning `thumbnailTask`
+    /// synchronously so callers can either fire-and-forget or await `task.value`.
+    @discardableResult
+    func startThumbnails(_ loaded: FilterEngine.Photo, followsCancellation: Bool = true) -> Task<Void, Never> {
         let isCurrent: @MainActor () -> Bool = { [weak self] in
             guard let self else { return false }
             return self.photo.map { $0.source === loaded.source } ?? (self.placeholderPhoto?.source === loaded.source)
         }
         thumbnailTask?.cancel()
         let key = thumbnailKey, correction = previewCorrection
-        let list = Self.thumbnailOrder(looks, selected: selected, visible: visibleLooks)
+        let pool = loaded.isPoster ? looks.filter { !$0.isPhotoOnly } : looks
+        let list = Self.thumbnailOrder(pool, selected: selected, visible: visibleLooks)
         let task = Task { @MainActor [weak self] in
             var pending: [String: UIImage] = [:]
+            var flushedFirstBatch = false
             @MainActor func flush() {
                 guard let self, !pending.isEmpty, isCurrent(), key == self.thumbnailKey else { pending = [:]; return }
                 self.thumbnails.merge(pending) { _, new in new }
                 pending = [:]
+                flushedFirstBatch = true
             }
             for look in list {
                 guard let self, !Task.isCancelled, self.thumbnails[look.id] == nil else { continue }
                 let image = await self.engine.thumbnail(loaded, look: look, preCorrection: correction)
                 guard isCurrent(), key == self.thumbnailKey else { return }
                 pending[look.id] = image
-                if pending.count >= Self.thumbnailBatch { flush() }
+                // Show the first visible strip promptly, then batch subsequent redraws.
+                let batchSize = flushedFirstBatch ? Self.thumbnailBatch : min(Self.thumbnailBatch, 2)
+                if pending.count >= batchSize { flush() }
             }
             flush()
         }
         thumbnailTask = task
+        return task
+    }
+
+    /// Thumbnails of the looks that have none yet. One task at a time: a new call stops the one before it. They are
+    /// written a few at a time, because every write redraws the stations. `followsCancellation`: false when the caller's
+    /// cancellation must not stop the row (`show`); the next call still does.
+    func makeThumbnails(_ loaded: FilterEngine.Photo, followsCancellation: Bool = true) async {
+        let task = startThumbnails(loaded, followsCancellation: followsCancellation)
         if followsCancellation {
             await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
         } else {
@@ -972,9 +1063,18 @@ final class EditorModel {
         let revision = renderKey
         guard let look = selectedLook else { return }
         if video != nil {
-            // Swapping restarts the movie's pipeline, so a dragged slider swaps only where it comes to rest.
-            do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
-            await apply(lookID: look.id)
+            syncVideoLookControls()
+            let targetID = comparing ? plainLook.id : look.id
+            let targetKey = compositionKey(targetID, corrected: !comparing)
+            if shownComposition == targetKey, compositions[targetKey] != nil {
+                refreshVideoFrame()
+                return
+            }
+            if dragging {
+                // Only framing (such as Crop Straighten) alters `compositionKey` mid-drag; debounce pipeline swaps while dragging.
+                do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+            }
+            await apply(lookID: targetID, corrected: !comparing)
             return
         }
         guard let photo else { return }

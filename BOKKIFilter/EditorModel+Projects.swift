@@ -365,7 +365,10 @@ extension EditorModel {
                            partMask: CGImage? = nil, removedLook: Bool = false, input: DLogConversion? = nil) async {
         applyingProject = true
         configureScenes(file.sceneEdition)
-        defer { applyingProject = false }
+        defer {
+            applyingProject = false
+            rebaseEditHistoryPreservingClean()
+        }
         var notes: [String] = []
         if let movie = file.movie, file.items.count == 1, video != nil, batch.count <= 1 {
             movieTrim = movie.trim.flatMap { MovieTrim.clamped(start: $0.start, end: $0.end, duration: movieDesk.duration) }
@@ -403,7 +406,7 @@ extension EditorModel {
         light = file.light
         if let boost = file.rawBoost, batch.count <= 1, video == nil {
             rawBoostDraft = boost
-            commitRawBoost()
+            commitRawBoost(recordsHistory: false)
         }
         photoEdits = edits
         // The first item is open already: it takes its own edit before any move, or the move would drop it.

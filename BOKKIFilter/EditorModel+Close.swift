@@ -35,7 +35,8 @@ extension EditorModel {
         showsDecor = false
         decorDesk.reset()
         showsPicture = false
-        foldsGraphs = false
+        foldsGraphs = true
+        deckTab = .looks
         // Files of the batch and the one kept from the library.
         let leftovers = batch
         batch = []
@@ -55,6 +56,9 @@ extension EditorModel {
         if !store.hasPro { clearLockedLight() }
         photo = nil
         original = nil
+        initialItemPhoto = nil
+        initialItemOriginal = nil
+        editHistory.clear()
         framedOriginal = nil
         graded = nil
         scopes = nil

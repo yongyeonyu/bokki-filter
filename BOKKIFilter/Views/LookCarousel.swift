@@ -20,44 +20,55 @@ enum LookKind {
     }
 }
 
-/// The group words above the looks: All, the city groups, User filters (when the app has some), Yours.
+/// Minimal editorial group tabs above the looks: Market, All, Favorites, Korea, and the city groups.
 struct GroupChips: View {
     @Bindable var model: EditorModel
-    @ScaledMetric(relativeTo: .subheadline) private var size = 14.0
+    var horizontalMargin: CGFloat = 20
+    @ScaledMetric(relativeTo: .subheadline) private var size = 13.0
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                // Not a group of looks here: the Filter Market opens over the editor. It is first, before All.
-                word("Market", isOn: false, symbol: "storefront", badge: model.market.hasNews) { model.openMarket() }
-                    .accessibilityIdentifier("bokki.filter.market")
+            HStack(spacing: 16) {
+                // [MARKET_DISABLED] Temporarily disabled until user base grows (대표 2026-12-25). Uncomment to re-enable Filter Market chip:
+                // word("Market", isOn: false, symbol: "storefront", badge: model.market.hasNews) { model.openMarket() }
+                //     .accessibilityIdentifier("bokki.filter.market")
                 word("All", isOn: model.group == nil) { model.group = nil }
                 word(Favorites.groupName, isOn: model.group == Favorites.groupName, symbol: "heart.fill") { model.group = Favorites.groupName }
                 ForEach(model.groupNames, id: \.self) { name in
                     word(name, isOn: model.group == name) { model.group = name }
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, horizontalMargin)
         }
+        .frame(height: 32)
     }
 
     private func word(_ title: String, isOn: Bool, symbol: String? = nil, badge: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                if let symbol { Image(systemName: symbol).font(.system(size: size * 0.85)).foregroundStyle(Style.rose) }
+            HStack(spacing: 3.5) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: size * 0.78))
+                        .foregroundStyle(isOn ? Style.rose : Style.faded.opacity(0.75))
+                }
                 Text(title)
             }
-                .font(.system(size: size, weight: .medium))
-                .foregroundStyle(isOn ? Style.ink : Style.faded)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 30)
-                .background { Capsule().fill(isOn ? Style.yellow : Style.ink.opacity(0.045)) }
-                // Points came in since the market was last open.
-                .overlay(alignment: .topTrailing) {
-                    if badge { Circle().fill(Style.rose).frame(width: 9, height: 9).offset(x: -4, y: 6).accessibilityHidden(true) }
+            .font(.system(size: size, weight: isOn ? .semibold : .regular))
+            .foregroundStyle(isOn ? Style.ink : Style.faded)
+            .padding(.vertical, 5)
+            .overlay(alignment: .bottom) {
+                if isOn {
+                    Capsule()
+                        .fill(Style.ink)
+                        .frame(width: 16, height: 1.75)
                 }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            }
+            // Points came in since the market was last open.
+            .overlay(alignment: .topTrailing) {
+                if badge { Circle().fill(Style.rose).frame(width: 7, height: 7).offset(x: 6, y: 2).accessibilityHidden(true) }
+            }
+            .frame(minHeight: 32)
+            .contentShape(MinimumHitShape())
         }
         .hoverEffect(.highlight)
         .accessibilityValue(badge ? "New points" : "")
@@ -75,7 +86,7 @@ private struct EmptyLooks: View {
         } else {
             Text(model.group == Favorites.groupName ? "No favorites yet. Tap the heart on a look."
                  : model.video == nil ? "No looks in this group." : "No looks in this group for videos.")
-                .font(.system(.footnote, design: .rounded))
+                .font(.footnote)
                 .foregroundStyle(Style.faded)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 20)
@@ -83,63 +94,53 @@ private struct EmptyLooks: View {
     }
 }
 
-/// One look: its thumbnail, name and marks. Reads the thumbnails itself, so a new thumbnail redraws the list and no more.
+/// One look: a 4:5 editorial film tile and its name. Reads the thumbnails itself, so a new thumbnail redraws the list and no more.
 private struct LookStation: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: EditorModel
     let look: FilterLook
     let metrics: EditorMetrics
-    /// The line between stations: the carousel draws it, the grid does not.
+    /// Kept for call-site compatibility; Gallery Light tiles omit the connecting line.
     var line: (first: Bool, last: Bool)?
-    @ScaledMetric(relativeTo: .caption) private var labelSize = 12.0
+    @ScaledMetric(relativeTo: .caption) private var labelSize = 11.5
 
     var body: some View {
         let isOn = look.id == model.shownLookID
         let thumbnail = metrics.thumbnail
-        VStack(spacing: 6) {
+        let tileWidth = (thumbnail * 0.96).rounded()
+        let tileHeight = (thumbnail * 1.19).rounded()
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        VStack(spacing: 5) {
             ZStack {
-                if let line {
-                    // The line stops at the first and last stations.
-                    HStack(spacing: 0) {
-                        Rectangle().fill(line.first ? .clear : Style.track)
-                        Rectangle().fill(line.last ? .clear : Style.track)
-                    }
-                    .frame(height: 2)
-                }
                 ZStack {
-                    Style.sky.opacity(0.18)
-                    if let image = model.thumbnails[look.id] {
+                    Color(white: 0.90)
+                    if let image = model.thumbnails[look.id] ?? (look.id == plainLook.id ? model.original : nil) {
                         Image(uiImage: image).resizable().scaledToFill()
                     }
                 }
-                .frame(width: thumbnail, height: thumbnail)
-                .clipShape(Circle())
-                .overlay { Circle().stroke(isOn ? Style.rose : .white, lineWidth: isOn ? 4 : 3) }
-                // PRO sits on the thumbnail's top right, so the name below keeps its room.
+                .frame(width: tileWidth, height: tileHeight)
+                .clipShape(shape)
+                .overlay { shape.strokeBorder(isOn ? Style.ink : Style.hairline, lineWidth: isOn ? 1.85 : 1) }
+                .shadow(color: isOn ? Style.floatShadow : .clear, radius: 4, y: 2)
                 .overlay(alignment: .topTrailing) {
-                    if ProLooks.isPro(look) { ProBadge(size: labelSize * 0.55).shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
-                        .offset(x: thumbnail * 0.08, y: -thumbnail * 0.02) }
+                    if ProLooks.isPro(look) {
+                        ProBadge(size: max(6.5, labelSize * 0.52))
+                            .padding(4)
+                    }
                 }
-                .scaleEffect(isOn && !reduceMotion ? 1.08 : 1)
+                .scaleEffect(isOn && !reduceMotion ? 1.02 : 1)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isOn)
             }
             .frame(height: thumbnail * 78 / 62)
-            HStack(spacing: 2) {
+            HStack(spacing: 3) {
                 if let flag = UserLooks.flag(forLook: look.id) {
-                    Text(flag).font(.system(size: labelSize * 0.9))
+                    Text(flag).font(.system(size: labelSize * 0.85))
                 }
                 Text(look.name)
                     .font(.system(size: labelSize, weight: isOn ? .semibold : .regular))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.72)
                     .foregroundStyle(isOn ? Style.ink : Style.faded)
-                if isOn, let kind = LookKind.symbol(for: look) {
-                    Image(systemName: kind.symbol)
-                        .font(.system(size: labelSize * 0.8))
-                        .foregroundStyle(Style.rose)
-                        .accessibilityLabel(kind.title)
-                }
-                LookIcons(look: look, size: labelSize * 0.75)
             }
         }
         .frame(width: metrics.stationWidth)
@@ -147,23 +148,29 @@ private struct LookStation: View {
     }
 }
 
-/// The last place on the line: bring in a `.cube` file.
+/// The last place in the strip: bring in a `.cube` file.
 private struct ImportStation: View {
     let model: EditorModel
     let metrics: EditorMetrics
-    @ScaledMetric(relativeTo: .caption) private var labelSize = 12.0
+    @ScaledMetric(relativeTo: .caption) private var labelSize = 11.5
 
     var body: some View {
+        let tileWidth = (metrics.thumbnail * 0.96).rounded()
+        let tileHeight = (metrics.thumbnail * 1.19).rounded()
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         Button { model.importingCube = true } label: {
-            VStack(spacing: 6) {
+            VStack(spacing: 5) {
                 ZStack {
-                    Circle().fill(Style.sky.opacity(0.18))
-                    Circle().stroke(Style.track, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
-                    Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundStyle(Style.ink)
+                    shape.fill(Color.white.opacity(0.75))
+                    shape.stroke(Style.ink.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    Image(systemName: "plus").font(.system(size: 16, weight: .regular)).foregroundStyle(Style.faded)
                 }
-                .frame(width: metrics.thumbnail, height: metrics.thumbnail)
+                .frame(width: tileWidth, height: tileHeight)
                 .frame(height: metrics.thumbnail * 78 / 62)
-                Text("Import").font(.system(size: labelSize)).foregroundStyle(Style.faded)
+                Text("Import")
+                    .font(.system(size: labelSize))
+                    .foregroundStyle(Style.faded)
+                    .lineLimit(1)
             }
             .frame(width: metrics.stationWidth)
             .contentShape(Rectangle())
@@ -182,6 +189,8 @@ struct LookCarousel: View {
 
     var body: some View {
         let list = model.visibleLooks
+        let tileWidth = (metrics.thumbnail * 0.96).rounded()
+        let leadingPad = max(8, 20 - ((metrics.stationWidth - tileWidth) / 2).rounded())
         ScrollViewReader { reader in
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 0) {
@@ -200,7 +209,7 @@ struct LookCarousel: View {
                         ImportStation(model: model, metrics: metrics)
                     }
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, leadingPad)
             }
             // A new group is a new list: without this the scroll position of the old, longer one can leave a short list out of sight.
             .id(model.group ?? "all")

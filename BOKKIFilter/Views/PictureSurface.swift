@@ -3,7 +3,7 @@ import Photos
 import SwiftUI
 
 /// The line's dimming while nobody holds it.
-extension PictureSurface { static let idleOpacity = 0.3 }
+extension PictureSurface { static let idleOpacity = 0.42 }
 
 extension PictureSurface {
     /// The layer the big picture sets off: none while it is held to show the original.
@@ -78,9 +78,6 @@ struct PictureSurface: View {
                 if model.showsCropBox, !model.comparing {
                     CropOverlay(model: model, rect: rect)
                 }
-                if model.batch.count > 1 {
-                    BatchPeek(model: model, rect: rect, bounds: proxy.size)
-                }
                 // The counter is beside the tools; on the picture only while the light panel covers those.
                 if model.batch.count > 1, model.showsLight {
                     Text(verbatim: EditorModel.itemCounterText(position: model.batchPosition, count: model.batch.count))
@@ -104,10 +101,12 @@ struct PictureSurface: View {
                     HStack(spacing: 0) {
                         Button { model.projectName = ""; model.namingProject = true } label: {
                             Image(systemName: "folder.badge.plus")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(.white)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Style.ink)
                                 .frame(width: 30, height: 30)
-                                .background(Circle().fill(.black.opacity(0.45)))
+                                .background(Circle().fill(Color.white.opacity(0.86)))
+                                .overlay(Circle().strokeBorder(Style.hairline, lineWidth: 1))
+                                .shadow(color: Style.floatShadow, radius: 4, y: 1)
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
@@ -116,10 +115,12 @@ struct PictureSurface: View {
                         .accessibilityIdentifier("bokki.filter.project.save")
                         Button { model.closeAll() } label: {
                             Image(systemName: "xmark")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(.white)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Style.ink)
                                 .frame(width: 30, height: 30)
-                                .background(Circle().fill(.black.opacity(0.45)))
+                                .background(Circle().fill(Color.white.opacity(0.86)))
+                                .overlay(Circle().strokeBorder(Style.hairline, lineWidth: 1))
+                                .shadow(color: Style.floatShadow, radius: 4, y: 1)
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
@@ -135,6 +136,12 @@ struct PictureSurface: View {
                 if model.showsEditor, model.showsLight, model.video == nil, model.activeCutout != nil {
                     LayerThumbnails(model: model, height: proxy.size.height - 12)
                         .padding(.top, 6).padding(.trailing, 6)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if model.batch.count > 1 {
+                    BatchPeek(model: model, rect: rect, bounds: proxy.size)
+                        .allowsHitTesting(!model.showsCropBox && model.lightPoint == nil)
                 }
             }
         }
@@ -224,17 +231,18 @@ struct PictureSurface: View {
         // At the very edge the line stays where it is and the handle stops short of the side (SplitCompare.handleX).
         let handleX = SplitCompare.handleX(lineX: x, width: bounds.width)
         return ZStack {
-            captions(in: rect, bounds: bounds)
+            if dragStart != nil { captions(in: rect, bounds: bounds) }
             ZStack {
-                Rectangle().fill(.white).frame(width: 2)
-                    .shadow(color: .black.opacity(0.45), radius: 2)
+                Rectangle().fill(.white).frame(width: 1.5)
+                    .shadow(color: .black.opacity(0.35), radius: 2)
                     .offset(x: x - handleX)
                 Image(systemName: "arrow.left.and.right")
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Style.ink)
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(.white))
-                    .shadow(color: .black.opacity(0.3), radius: 3)
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(Color.white.opacity(0.95)))
+                    .overlay(Circle().strokeBorder(Style.hairline, lineWidth: 1))
+                    .shadow(color: .black.opacity(0.22), radius: 3, y: 1)
             }
             .frame(width: 44, height: rect.height)
             // 30 % while nobody holds it, 100 % under the finger.
@@ -292,10 +300,11 @@ struct PictureSurface: View {
 
     private func caption(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 11, weight: .bold, design: .rounded))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(Capsule().fill(.black.opacity(0.45)))
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(Style.ink)
+            .padding(.horizontal, 9).padding(.vertical, 4)
+            .background(Capsule().fill(Color.white.opacity(0.88)))
+            .overlay(Capsule().strokeBorder(Style.hairline, lineWidth: 1))
     }
 }
 
@@ -358,13 +367,27 @@ struct AddPictureButton: View {
             Button { model.trySample() } label: { Label("Sample", systemImage: "sparkles") }
                 .accessibilityIdentifier("bokki.filter.sample")
         } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 44, weight: .light))
-                .foregroundStyle(Style.ink)
-                .frame(width: 140, height: 140)
-                .background(Circle().fill(Style.sky.opacity(0.25)))
-                .overlay(Circle().stroke(Style.track, style: StrokeStyle(lineWidth: 2, dash: [6, 5])))
-                .contentShape(Circle())
+            VStack(spacing: 12) {
+                Image(systemName: "plus")
+                    .font(.system(size: 28, weight: .light))
+                    .foregroundStyle(Style.ink)
+                    .frame(width: 88, height: 88)
+                    .background(Circle().fill(Color.white))
+                    .overlay(Circle().strokeBorder(Style.hairline, lineWidth: 1))
+                    .shadow(color: Style.floatShadow, radius: 8, y: 2)
+                VStack(spacing: 3) {
+                    Text("Open Photo or Video")
+                        .font(.system(size: 14, weight: .semibold))
+                        .tracking(-0.15)
+                        .foregroundStyle(Style.ink)
+                    Text("Photos · Files · Sample")
+                        .font(.system(size: 11.5, weight: .regular))
+                        .foregroundStyle(Style.faded)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
         }
         .disabled(model.exporting)
         .accessibilityLabel("Add photos or videos")
@@ -407,9 +430,9 @@ struct RecentProjects: View {
             HStack(spacing: 10) {
                 ProjectThumbnail(project: project)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(project.name).font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(Style.ink).lineLimit(1)
+                    Text(project.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Style.ink).lineLimit(1)
                     Text(Projects.cardDetail(count: project.count, savedAt: project.savedAt, isAuto: project.isAuto))
-                        .font(.system(size: 10, design: .rounded)).foregroundStyle(Style.faded).lineLimit(1)
+                        .font(.system(size: 10)).foregroundStyle(Style.faded).lineLimit(1)
                 }
             }
             .padding(.leading, 6).padding(.trailing, 12).padding(.vertical, 6)

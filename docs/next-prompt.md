@@ -1,18 +1,64 @@
 # 다음 세션 프롬프트
 
-2026-12-23 갱신 · [개발 및 시험 목록](todo.md) · [구조](architecture.md) · [출시](release.md)
+2026-12-26 갱신 · [개발 및 시험 목록](todo.md) · [구조](architecture.md) · [출시](release.md)
 
 ## 새 채팅에 붙여 넣기
 
 ```text
-BOKKI Filter main 개발을 이어서 진행해줘. AGENTS.md, docs/next-prompt.md, docs/todo.md, docs/architecture.md를 읽고 git status와 origin/main을 확인해. 9cc4f65는 마지막 앱 코드 기준이야. 기존 작업과 사용자 데이터를 보존해.
+BOKKI Filter main 개발을 이어서 진행해줘. AGENTS.md, docs/next-prompt.md, docs/todo.md, docs/architecture.md를 읽고 git status와 origin/main을 확인해. main HEAD는 6896b69이며 2026-12-23~25 변경(Chart 34 테스트, Gallery Light + A1 단순화 레이아웃, 하단 우측 Undo·Redo·Reset, 좌우 하단 썸네일 탭 이동, Filter Market `[MARKET_DISABLED]` 주석 비활성화 및 구매 아이콘 우상단 이동, 동영상 첫 프레임 하단 필터 썸네일 즉시 표시 및 재생 중 슬라이더 실시간 반영, BOKKIBYOA 1.0.0 정식 전환, VisionCutout Float32 실기기 수정, FilterBench poster/chart34)이 미커밋 상태로 있을 수 있어. 기존 작업과 사용자 데이터를 보존해.
 
-먼저 외장 HDD와 /Volumes/BOKKIFilterWork의 실제 마운트·여유, 공용 작업 일정을 확인해. 빌드에는 공용 lockf -k /tmp/bokki-build.lock과 Filter 전용 잠금, -jobs 1을 사용하고 컴파일 후 공용 잠금을 반환해. 지정 시뮬레이터만 사용해.
+먼저 외장 HDD와 /Volumes/BOKKIFilterWork의 실제 마운트·여유, 공용 작업 일정을 확인해. 빌드에는 공용 lockf -k /tmp/bokki-build.lock과 Filter 전용 잠금, -jobs 1을 사용하고 컴파일 후 공용 잠금을 반환해. 지정 시뮬레이터(BOKKI-Filter-Test)만 사용해.
 
-todo.md의 다음 시험 순서대로 RC6 중단 영상 시험과 전체 회귀, BYOA 관리 등록과 실제 preview_look 수신, Chart 34 LUT 재열기와 SDR 영상, 기존 편집·앱 연동을 검증해. 11 Pro는 사용 전 알리고 일정·잠금을 확인해. 합성 자료만 쓰고 PIN·Face ID·외부 서비스 승인은 내가 직접 처리해. 개인 미디어 전송과 유료 호출은 하지 마.
+시뮬레이터 전체 회귀(단위 1,302/0/16, UI 62/0/10 기준)와 iPhone 11 Pro(iOS 27.2.1) 제자리 업데이트 및 자동 하드웨어 검증(하단 우측 Undo·Redo·Reset 포함 빌드 설치, Chart 34 실파일 사진·SDR·HLG10 10비트, 프로스티드 포스터 Float32 Vision 분리 수정·+31.5ms 미리보기·12MP 저장, MobileSAM CPU, 하드웨어 인코더 3종, 영상 verify 15/15·cancel, bokki-byoa-filter://connect 및 BYOA 설치 표식 보존)은 완료됐어.
 
-실패하면 재현 근거에 따라 수정하고 다시 확인해. Chart AI01은 보류야. 출시 전 개인정보와 남은 실기기 항목을 정리하고 통과·실패·건너뜀·미실행을 구분해 문서를 갱신해. 커밋·푸시·배포·심사 제출은 별도 지시가 있을 때만 해.
+남은 우선순위는 ① 11 Pro에서 대표가 BOKKI BYOA를 구형 0.1.0(7) → App Store 1.0(26)으로 업데이트한 뒤 관리 코드 Paste 등록 → 승인된 외부 AI preview_look 단회 수신 → 취소·수동 저장 확인(Filter는 이미 11 Pro에 최신 빌드가 깔려 있음) ② Release/TestFlight 아카이브의 BOKKI_BYOA_HOST 주입 여부 및 BYOA 세션의 FILTER_AUTHORITY 일일 자동 갱신(renews: true, ~2027-01-18 만료 전) 조율 ③ 11 Pro에서 Gallery Light + A1 레이아웃·프로스티드 포스터 사진 앱 결과 및 todo.md 3절 대화형 회귀 확인 ④ 1.0.4 심사 전 ASC PostHog 분석 3항목 대표 직접 게시와 실기기 이벤트 확인이야. 개인 미디어 전송과 유료 호출은 하지 마.
+
+커밋·푸시·배포·심사 제출은 별도 지시가 있을 때만 해.
 ```
+
+## 2026-12-25 `BOKKIBYOA 1.0.0` 전환 · `VisionCutout` `Float32` 수정 · 하단 우측 `Undo · Redo · Reset` · `iPhone 11 Pro` 실기기 종합 검증
+
+- **하단 5단 적층 여백/계층 정리 및 하단 바 통합 세그먼트 캡슐 마감(2026-12-26 대표 지시, `iPhone 18 Pro Max` 업데이트 완료)**:
+  - 하단 `LookSign`·`1pt` 구획 헤어라인·`GroupChips`·`LookCarousel` 첫 타일·`ToolsGrid`·`EditorDeckPicker`를 단일 `20pt` 좌우 정렬선으로 맞추고, `[Looks | Tools]` 흰 활성 필 넘침을 수정(34pt 트랙 내부 3pt 인셋 28pt 필 + 44pt 터치 영역)하며 우측 `[Undo | Redo | Reset]`도 같은 34pt 화이트 글래스 세그먼트 캡슐(`1×14pt` 내부 구분선)로 통일했다(`EditorLayoutTests`·`EditorHistoryTests` 18/18, `LayoutUITests` 3/3 통과 및 세로/가로 스크린샷 육안 확인).
+- **동영상 첫 프레임 하단 필터 썸네일 즉시 표시 및 재생 중 슬라이더 지연 제거(2026-12-25 대표 지시, `iPhone 18 Pro Max` 업데이트 완료)**:
+  - `iPhone 18 Pro Max`(`00008160-000E195A1140000A`) 실기기 `Documents/import-timing.json`에서 영상 재생(`+37.7ms`)·포스터(`+39.0ms`) 직후 `.matchSource` `storedStill` 및 액터 큐 대기에서 멈춰 하단 썸네일이 생성되지 않던 원인을 확인해, `VideoFilter.posterFrame`(960px `CGImage`) + `FilterEngine.loadPoster`(JPEG 왕복·동기 Vision 얼굴 검출 생략, 240px `thumbnail` 1회 베이크, 사진 전용 룩 제외)로 첫 프레임 `Original`·필터 썸네일을 즉시 띄우고 Rec.709 SDR의 불필요한 `.matchSource` 생성기를 제거(HDR/Log는 1.5초 타임아웃 후속 로드)했다.
+  - 재생 중 강도 슬라이더·얼굴 토글(`VideoLookControls` 프레임 단위 읽기, `compositionKey` 분리로 80ms 대기 및 `AVVideoComposition` 재생성 0회), 비동기 축소 Vision 얼굴 추적(`CameraFaceRegionTracker.latestFaces`), 공유 비캐시 Metal `CIContext` + `preferredForwardBufferDuration = 0.1`, `TrimEditor` chase-time 탐색 병합을 적용해 시뮬레이터 단위 7스위트 **81/81**·영상 UI **6/6** 통과 후 `iPhone 18 Pro Max`(`databaseSequenceNumber: 3604`)에 설치·실행했다.
+- **Filter Market·프로필 임시 주석 비활성화(`[MARKET_DISABLED]`) 및 구매 아이콘 우상단 이동(2026-12-25 대표 지시)**:
+  - 좌상단 가방(구매, `bokki.filter.purchases.open`) 버튼을 우상단 프로필 버튼 바로 왼쪽(`Save` 오른쪽)으로 이동해, 프로필이 주석 비활성화된 지금 우상단이 `+ · ⚙ · Save · 🛍(구매)` 순서로 끝나고 좌상단은 로고·`BOKKI`만 남도록 정리했다.
+  - 프로필 시트(`PointsView`) 안에는 무료/유료 모드(`Free` / `PRO Trial` / `PRO`, `PointsHistory.planSummary`) 배지와 `Plan` 행(탭 시 구매 창 이동)을 구현해 두었고, 그룹 탭 `"Market"` 칩·우상단 프로필 버튼·설정 `"Profile"` 행(GeoNames 각주 유지)·마켓/포인트 시트·`checkMarketNews()`·마켓 링크 열기는 모두 `[MARKET_DISABLED]` 주석으로 비활성화했다(코드·단위 시험·기존 받은 룩 보존, `MarketUITests` 5건 `XCTSkip`).
+- **하단 바 우측 `Undo · Redo · Reset`(`EditorHistory.swift`) 및 여러 장 좌우 하단 썸네일(`BatchPeek.swift`) 탭 이동**:
+  - 대표 요청·승인(`docs/approvals.md` 2026-12-25): 하단 데크 줄 왼쪽 `[Looks | Tools]` 옆 오른쪽 끝에 `Undo`(`bokki.filter.undo`)·`Redo`(`bokki.filter.redo`)·`Reset`(`bokki.filter.reset`)을 배치했고(각 ≥44pt 터치 영역, 사진 높이 변화 0pt, `Reset` 후 `Undo` 복구), 여러 장을 불러왔을 때 좌하단·우하단 작은 썸네일(`bokki.filter.batch.previous`·`bokki.filter.batch.next`, ≥44pt)을 탭하면 이전·다음 항목으로 넘어가도록 구현했다(`EditorHistoryTests`·`EditorLayoutTests`·`BatchPeekTests` 및 `LayoutUITests`·`SwipeUITests` 통과, 11 Pro 업데이트 완료).
+- **`BOKKIBYOA 1.0.0` 정식 전환 및 BYOA 연동 점검**:
+  - `project.yml`을 `exactVersion: 1.0.0`(`7e39d4d2a1ab7150f10613b46e47fa7ef4755a0b`)으로 올리고 `BOKKI-Filter-Test`에서 BYOA·레이아웃 단위/UI **38 통과 · 0 실패 · 0 건너뜀** 확인(`HubKeychain.load` 유지: BYOA 서버 `GET /v1/app/session`이 현재 `chart`·`plan`만 허용).
+  - 라이브 `https://bokki-byoa.axony99.workers.dev`(`/.well-known/oauth-authorization-server`, `/browser`), 개인정보 방침 4경로(`filter`/`byoa` 영·한), 마켓 공개 목록 모두 HTTP `200`, `check_bokki_looks.py` CAM 64 / 영상 57 / Filter 64 / Color 57 차이 0 확인.
+  - **연동 점검 핵심 발견 3건**: ① 11 Pro에 설치된 `BOKKI BYOA`(`com.bokki.byoa.manager`)가 아직 12월 19일 개발판 `0.1.0(7)`이므로, 관리 코드 Paste와 외부 AI `preview_look` 시험 전에 App Store 출시판 `1.0(26)`으로 업데이트해야 함 ② `project.yml` Release의 `BOKKI_BYOA_HOST`가 `""`여서 TestFlight/App Store 배포판에도 AI Agents 연결을 노출하려면 주입 결정 필요 ③ BYOA Worker(`DeviceServer/cam.mjs`)에서 `FILTER_AUTHORITY`만 `renews: true`가 빠져 있어 30일 발급자가 약 **2027-01-18** 만료되기 전 BYOA 세션 조율 필요.
+- **실기기 `VisionCutout` `Float32` 버그 발견 및 즉시 수정(`Cutout.swift`, `CutoutTests.swift`)**:
+  - 11 Pro(iOS 27.2.1) 1차 측정에서 `VNInstanceMaskObservation` 마스크 픽셀 버퍼(`OneComponent32Float`)가 `CIContext.createCGImage(..., format: .L8, colorSpace: nil)`에서 `nil`이 되어 `Cutout → Subject`·`Sokcho`·`FrostedPoster`가 밝기 `autoMask`(91.79%)로 떨어지고 포스터 하단 블루 배경이 0.06%만 남던 문제를 잡았다.
+  - `VisionCutout.greyMask(from:)`로 `OneComponent32Float`·`OneComponent8` 직접 변환 및 DeviceGray `.L8` 폴백을 구현하고 단위 테스트(`visionFloat32AndUInt8MaskBuffersConvertToGreyImages`, 시뮬레이터 43/43 통과, 전체 단위 **1,297 통과 · 0 실패 · 16 건너뜀** / 총 1,313개)를 추가한 뒤 11 Pro에 재설치·검증했다.
+- **`iPhone 11 Pro`(`00008030-001628201AD2802E`, iOS 27.2.1) 제자리 업데이트 및 하드웨어 검증 결과**:
+  - `appattest-environment=production` + `BOKKI_BYOA_HOST=bokki-byoa.axony99.workers.dev` 서명 본 앱을 기존 컨테이너 위에 업데이트 설치해 `BokkiBYOA.install.bokki-byoa.axony99.workers.dev` 표식과 `Documents/creator-probe.txt`(`folderRequired`) 보존, `bokki-byoa-filter://connect` 딥링크 기동 및 일반 홈/편집기 기동을 모두 확인했다(현재 폰에 최신 빌드가 열린 상태로 준비됨).
+  - **Chart 34 실파일(`phone.cube`·`pad.cube`, 각 1,186,312B 33³ sRGB)**: 격리 가져오기 `243.52ms`, 동일 제목 2개 별도 ID 복원(`distinct_ids = true`), 사진 `s0 ↔ s10` `mean_dE = 12.29`·HEIC 저장 `3,678,671B`, SDR 영상 `4.042s → 4.041s`·오디오 1트랙 보존, HLG 10비트 HDR 영상(`1920×1080`) `hlg10_out_hdr = true`·`10-bit`·`ITU_R_2020` / `ITU_R_2100_HLG` 보존 통과.
+  - **프로스티드 포스터(`Float32` 수정 후)**: 인물 마스크 `1347×1800`(`coverage = 22.85%`), 하단 블루 배경 **54.04%**·피사체/타이포 **45.96%**, 1800px 미리보기 `29.68ms → 61.16ms`(**`+31.48ms` ≤ +40ms 통과**), 12MP(`4032×3024`) 콜드 저장 `0.568s → 1.182s`(추가 피크 메모리 `+71.06MB`, `5,513,806B` HEIC 정상).
+  - **엔진·영상 하드웨어 회귀**: MobileSAM CPU `load 426.7ms / embed 744.3ms / mask 327.3ms`(`20.95%`, `185.1MB`); 룩 파싱 `95.9ms`, 63썸네일 `597.2ms`, 12MP HEIC 저장 `286.2ms`; 하드웨어 인코더 `h264_8`·`hevc_8`·`hevc_10` 전부 `using_hardware = true`; 영상 `verify` 유효 15/15(`4.09×~9.23×`) 및 `cancel` 5지점 + 후속 내보내기 4건(`4.67×~5.76×`) 전원 통과.
+
+## 2026-12-24 Gallery Light + `A1` 단순화 레이아웃
+
+- 대표 승인(`docs/approvals.md` 2026-12-24): 기존 메뉴와 `bokki.filter.*` 식별자를 100% 유지하면서 **Gallery Light** 시각 톤(`#F6F6F4` 중립 배경, `#141413` 잉크, 시스템 산세리프, `"Save"` 캡슐 저장 버튼, 화이트 글래스 프로젝트/닫기 버튼, 드래그 중에만 보이는 Before/After 배지, 연결선 없는 4:5 필름 타일, 밑줄 그룹 탭)과 **`A1` 2모드 분리 레이아웃**(2줄 고정 헤더 + 인라인 강도 슬라이더, Scopes 기본 접힘 `foldsGraphs = true`, 고정 높이 `Looks ↔ Tools` 전환 `bokki.filter.deck.looks`·`bokki.filter.deck.tools`, 4×2 `Tools` 카드 격자)을 적용했다.
+- 시뮬레이터 전체 회귀(`BOKKI-Filter-Test`, 미커밋):
+  - 단위(`BOKKIFilterTests`): **1,296 통과 · 0 실패 · 16 건너뜀**(1,312개, 동적 파라미터 포함 1,386회 실행, `AlbumBatchTests` 기존 QoS 경고 1건).
+  - UI(`BOKKIFilterUITests`): **61 통과 · 0 실패 · 10 건너뜀**(71개: 전체 실행 60/1/10 → `AlbumUITests`에서 기본 접힌 `facts` 확인 시 `Tools → Scopes`를 열도록 보완 후 2/2 통과). 세로·가로·`AccessibilityXXXL`·`qr-trim-hint` 스크린샷 육안 검수 완료.
+  - 수정 중 발견한 `ToolsGrid` 2열째 `isHittable == false`(숨겨진 `LookCarousel`의 `UIScrollView` 잔존 + `ViewThatFits`) 및 가로 모드 `Scopes` 스크롤 넘침을 `EditorView.swift` 고정 높이 분기(`columnsCount: 4`)와 `typeSize >= .xxxLarge` 조건 분기로 해결했다.
+
+## 2026-12-23 검증 및 대조 요약
+
+- **RC6 전체 회귀** (`BOKKI-Filter-Test`, `BOKKIBYOA 1.0.0-rc.6` / `fe08c2fc8e790b39c65397a39771f3d3676061f7`):
+  - 전체 단위: **1,295 통과 · 0 실패 · 16 건너뜀**(1,311개/150스위트, 360.1초, `xcresulttool` 기준). `TestClip.paint()` 픽셀 동일 최적화 후 중단됐던 `aSizePresetHoldsTheRateOfAVeryNoisyMovie()` 통과(`noisy mid wanted 4665600.0 out 4705188.0`).
+  - 전체 UI: **61 통과 · 0 실패 · 10 건너뜀**(71개, 1,412.2초, 첫 실행 통과).
+  - 신규 Chart 34 단위 검증: `UserLooksTests.chartStyleDuplicateTitlesSurviveRestartWithDistinctIDs` 및 `ChartLUTVideoTests` 2/2 통과(강도 0/10 SDR 사진·영상 색차/타이밍/오디오, D-Log 미중복·분리, HLG 10비트 HDR 태그 보존). 동일 `TITLE "BOKKI Photo Look v1"` 파일 2개는 내부 ID와 표가 분리되지만 표시명은 같다(구분 방식 대표 결정 대기).
+- **BYOA 1.0.0 대조**: RC6 vs 로컬 `../BOKKI BYOA/Sources/BOKKIBYOA`(정식 `1.0.0` 소스 기준) 읽기 전용 diff에서 Filter 호출 API 깨짐 없음(추가 API만 존재). SDK `1.0.0` 전환 여부와 11 Pro 실기기 등록·실제 `preview_look` 수신은 미실행.
+- **정적 연동·공개 상태**: `check_bokki_looks.py` CAM 64/영상 57/Filter 64/Color 57 차이 0, `bokki_bridge_status.py` 보류 AI01만 존재, 웹 방침 4개 경로 및 마켓 목록 HTTP 200. `server/` 테스트는 순수 단위 28 통과, `api.test.js`·`attest.test.js` 2건은 `workerd` 바이너리 부재로 실패(소스 변경 없음).
+- **형제 저장소 기준**: CAM `ef792f0`, Color `601d6ba`, Editor `ae32a5f`, Encoder `d024b16`, `bokki-encoder-kit` `4a0c764`, BYOA `1.0(26)` / 공용 Worker `ab968d8a-e55f-4382-9ff4-1db8589861e4`.
+- **기기·디스크(2026-12-23)**: 작업 종료 시 `/Volumes/외장형HDD` 약 37Gi 여유(97% 사용), `/Volumes/BOKKIFilterWork` 여유 37Gi(정상 분리). 공용 11 Pro·18 Pro Max 잠금은 타 세션 보유로 건드리지 않았으며, `Config/PostHog.local.xcconfig`(67B, 내용 비출력) 존재 확인.
 
 ## Chart → Filter 실기기 기록
 

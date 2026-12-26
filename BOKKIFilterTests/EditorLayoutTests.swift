@@ -58,6 +58,24 @@ struct EditorLayoutTests {
         #expect(!EditorModel.hidesGraphs(folded: true, light: true))
     }
 
+    @Test @MainActor func deckDefaultsToLooksWithGraphsFoldedAndResetsOnClose() {
+        let model = EditorModel()
+        #expect(model.deckTab == .looks)
+        #expect(model.foldsGraphs)
+        #expect(model.hidesGraphs)
+        #expect(!model.hasActiveTools)
+
+        model.deckTab = .tools
+        model.foldsGraphs = false
+        #expect(!model.hidesGraphs)
+        #expect(model.hasActiveTools)
+
+        model.closeAll()
+        #expect(model.deckTab == .looks)
+        #expect(model.foldsGraphs)
+        #expect(model.hidesGraphs)
+    }
+
     @Test func aDegenerateSizeIsStacked() {
         #expect(mode(0, 0) == .stacked)
         #expect(mode(-1, 100) == .stacked)
@@ -138,6 +156,31 @@ struct EditorLayoutTests {
         #expect(BatchPeek.neighbours(position: 0, count: 1).before.isEmpty)
         #expect(BatchPeek.neighbours(position: 0, count: 1).after.isEmpty)
         #expect(BatchPeek.neighbours(position: 4, count: 3).after.isEmpty)
+    }
+
+    @Test @MainActor func cornerThumbnailStepAvailabilityRespectsBoundariesAndBusyStates() {
+        let model = EditorModel()
+        let urlA = URL(fileURLWithPath: "/tmp/a.jpg")
+        let urlB = URL(fileURLWithPath: "/tmp/b.jpg")
+        let urlC = URL(fileURLWithPath: "/tmp/c.jpg")
+        model.batch = [.file(urlA), .file(urlB), .file(urlC)]
+
+        model.batchPosition = 0
+        #expect(!model.canStepItem(-1))
+        #expect(model.canStepItem(1))
+
+        model.batchPosition = 1
+        #expect(model.canStepItem(-1))
+        #expect(model.canStepItem(1))
+
+        model.exporting = true
+        #expect(!model.canStepItem(-1))
+        #expect(!model.canStepItem(1))
+        model.exporting = false
+
+        model.batchPosition = 2
+        #expect(model.canStepItem(-1))
+        #expect(!model.canStepItem(1))
     }
 
     @Test func thePreviewsGoBesideATallPictureBelowAWideOneAndOverOneThatFillsTheSpace() {

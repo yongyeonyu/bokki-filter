@@ -13,6 +13,7 @@ final class PictureEditUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto", "-BokkiDemoLook", "shotguide-kyoto_film"]
         app.launch()
+        app.openToolsDeck()
         let crop = app.buttons["bokki.filter.crop"]
         XCTAssertTrue(crop.waitForExistence(timeout: 60))
         XCTAssertTrue(app.buttons["bokki.filter.adjust"].exists)
@@ -87,6 +88,7 @@ final class PictureEditUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "expired", "-BokkiDemoPhoto"]
         app.launch()
+        app.openToolsDeck()
         let crop = app.buttons["bokki.filter.crop"]
         XCTAssertTrue(crop.waitForExistence(timeout: 60))
         crop.tap()

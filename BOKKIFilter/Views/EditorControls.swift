@@ -14,42 +14,48 @@ struct ScopesPanel: View {
     }
 }
 
-/// The station sign: where you are, and the picture's facts.
+/// The simplified 2-line look header: title + inline strength on line 1, scene tags/chart chips + look actions + counter on line 2.
 struct LookSign: View {
     @Bindable var model: EditorModel
+    /// Maximum horizontal width given to the inline strength slider.
+    var inlineStrengthWidth: CGFloat = 164
     /// The trash button was tapped: the look waiting for "Delete".
     @State private var deleting: FilterLook?
     @ScaledMetric(relativeTo: .title) private var nameSize = 30.0
-    @ScaledMetric(relativeTo: .caption) private var factsSize = 12.0
-    @ScaledMetric(relativeTo: .caption) private var chipSize = 12.0
-    @ScaledMetric(relativeTo: .caption) private var chipHeight = 26.0
+    @ScaledMetric(relativeTo: .caption) private var factsSize = 11.5
+    @ScaledMetric(relativeTo: .caption) private var chipSize = 11.5
+    @ScaledMetric(relativeTo: .caption) private var chipHeight = 24.0
 
     var body: some View {
         // Holding the picture shows it as it came. The sign keeps its whole layout underneath (hidden), so nothing around
         // the picture moves and the picture keeps its frame.
-        VStack(alignment: .trailing, spacing: 0) {
-            sign
-            chips
-        }
-        .opacity(model.comparing ? 0 : 1)
-        .allowsHitTesting(!model.comparing)
-        .accessibilityHidden(model.comparing)
-        .overlay(alignment: .topLeading) {
-            if model.comparing {
-                Text("As it came")
-                    .font(.system(size: nameSize, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Style.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                    .accessibilityIdentifier("bokki.filter.as-it-came")
+        sign
+            .opacity(model.comparing ? 0 : 1)
+            .allowsHitTesting(!model.comparing)
+            .accessibilityHidden(model.comparing)
+            .overlay(alignment: .topLeading) {
+                if model.comparing {
+                    Text("As it came")
+                        .font(.system(size: min(nameSize, 22), weight: .semibold))
+                        .tracking(-0.3)
+                        .foregroundStyle(Style.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                        .padding(.top, showsFacts ? 16 : 8)
+                        .accessibilityIdentifier("bokki.filter.as-it-came")
+                }
             }
-        }
     }
 
-    /// Next to the facts: the correction's switch, and the offer to take a chart in the picture as the reference.
+    private var showsFacts: Bool {
+        if model.slateStatus != nil || model.captureStatus != nil { return true }
+        return !model.hidesGraphs && !factsText.isEmpty
+    }
+
+    /// Compact chips beside the scene tags when a colour chart is offered or active.
     @ViewBuilder private var chips: some View {
         if model.canCorrect || model.chartCandidate != nil {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 if model.chartCandidate != nil {
                     chip("Use as reference", isOn: true, id: "bokki.filter.chart.use") { model.useChartAsReference() }
                 }
@@ -61,18 +67,17 @@ struct LookSign: View {
                     .accessibilityHint(model.allows(.chart) ? "" : "Part of PRO")
                 }
             }
-            .padding(.top, 2)
         }
     }
 
     private func chip(_ title: String, isOn: Bool, id: String, value: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: chipSize, weight: .semibold, design: .rounded))
-                .foregroundStyle(isOn ? Style.ink : Style.faded)
-                .padding(.horizontal, 10)
+                .font(.system(size: chipSize, weight: .semibold))
+                .foregroundStyle(isOn ? .white : Style.faded)
+                .padding(.horizontal, 9)
                 .frame(minHeight: chipHeight)
-                .background { Capsule().fill(isOn ? Style.yellow : Color.clear) }
+                .background { Capsule().fill(isOn ? Style.ink : Color.white) }
                 .overlay { Capsule().stroke(isOn ? Color.clear : Style.track, lineWidth: 1) }
                 .contentShape(MinimumHitShape())
         }
@@ -83,9 +88,30 @@ struct LookSign: View {
     }
 
     private var sign: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if !model.hidesGraphs { nameAndFacts }
-            toolsAndCounter
+        let selectedLook = model.selectedLook
+        let sceneTags = LookSceneTags.tags(forIdentifier: selectedLook?.id)
+        return VStack(alignment: .leading, spacing: 0) {
+            if showsFacts { facts.padding(.bottom, 2) }
+            nameRow(selectedLook)
+            // Fixed-height row 2 so Original <-> Seoul and Looks <-> Tools never shift the picture or batch counter.
+            HStack(spacing: 4) {
+                Text("Ag")
+                    .font(.system(size: factsSize))
+                    .hidden()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(alignment: .leading) {
+                        if model.canCorrect || model.chartCandidate != nil {
+                            chips
+                        } else if !sceneTags.isEmpty {
+                            SceneTagsLine(tags: sceneTags, size: factsSize * 0.96)
+                                .opacity(0.88)
+                                .accessibilityIdentifier("bokki.filter.sceneTags")
+                        }
+                    }
+                lookActionRow(selectedLook)
+                if !model.batch.isEmpty { counter.padding(.leading, 4) }
+            }
+            .frame(height: 28)
         }
         .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible) {
@@ -98,29 +124,6 @@ struct LookSign: View {
         }
     }
 
-    private var nameAndFacts: some View {
-        let selectedLook = model.selectedLook
-        let sceneTags = LookSceneTags.tags(forIdentifier: selectedLook?.id)
-        // The facts always sit on their own line under the name (대표 2026-11-20), so the row does not jump between layouts.
-        return VStack(alignment: .leading, spacing: 2) {
-            nameRow(selectedLook)
-            if !factsText.isEmpty { facts }
-            // Let the font measure the slot, even for Original and untagged looks.
-            // The real tags are an overlay so a fallback font cannot resize the preview.
-            Text("Ag")
-                .font(.system(size: factsSize, design: .rounded))
-                .hidden()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(alignment: .leading) {
-                    if !sceneTags.isEmpty {
-                        SceneTagsLine(tags: sceneTags, size: factsSize)
-                            .accessibilityIdentifier("bokki.filter.sceneTags")
-                    }
-                }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     private var factsText: String {
         if !model.batch.isEmpty { return EditorModel.batchFactsLine(groupTitle: model.batchGroupTitle) }
         if let status = model.slateStatus, let hint = model.slateTrimHint {
@@ -130,47 +133,12 @@ struct LookSign: View {
         return model.facts
     }
 
-    /// Every tool takes a full 44 pt, side by side, so no two touch areas overlap.
+    /// Every standalone tool takes 44 pt where room allows.
     static let toolWidth: CGFloat = 44
-
-    /// Keep both ends pinned. Adding a favourite or layer tool must never
-    /// move the batch counter onto another line and shrink the image.
-    private var toolsAndCounter: some View {
-        HStack(spacing: 0) {
-            foldButton(width: Self.toolWidth)
-            ScrollView(.horizontal) {
-                toolRow(model.selectedLook, width: Self.toolWidth)
-                    .padding(.vertical, 8)
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .padding(.vertical, -8)
-            if !model.batch.isEmpty { counter.padding(.leading, 8) }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// Hides the graphs and the look's name so the picture is larger, and brings them back.
-    private func foldButton(width: CGFloat) -> some View {
-        let folded = model.hidesGraphs
-        return Button {
-            withAnimation(.easeInOut(duration: 0.2)) { model.foldsGraphs.toggle() }
-        } label: {
-            Image(systemName: folded ? "chevron.up" : "chevron.down")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Style.ink)
-                .frame(minWidth: width, minHeight: 28)
-                .contentShape(MinimumHitShape())
-        }
-        .hoverEffect(.highlight)
-        .accessibilityLabel(folded ? "Show graphs" : "Hide graphs")
-        .accessibilityAddTraits(folded ? .isSelected : [])
-        .accessibilityIdentifier("bokki.filter.panels")
-    }
 
     private var counter: some View {
         Text(verbatim: EditorModel.itemCounterText(position: model.batchPosition, count: model.batch.count))
-            .font(Style.mono(factsSize * 1.25))
+            .font(Style.mono(factsSize * 1.15))
             .foregroundStyle(Style.faded)
             .lineLimit(1)
             .fixedSize()
@@ -181,17 +149,21 @@ struct LookSign: View {
     private var facts: some View {
         Text(verbatim: factsText)
             .font(Style.mono(factsSize))
-            .foregroundStyle(Style.ink.opacity(0.76))
+            .foregroundStyle(Style.faded)
             .lineLimit(model.captureStatus != nil || model.slateStatus != nil ? 3 : 1)
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// The name of the picked layer's look (the layers are picked with the previews on the picture).
+    /// Line 1: active look title (with flag / PRO / face guard) on the left and inline strength slider on the right.
     private func nameRow(_ mainLook: FilterLook?) -> some View {
         let selectedLook = model.shownLightLayer.part == nil ? mainLook : model.shownLook
-        return HStack(alignment: .firstTextBaseline, spacing: 8) { singleName(selectedLook) }
-            // One height whatever the look offers, so the picture above never changes size when the look changes (대표 2026-11-22).
-            .frame(minHeight: Self.nameRowHeight(nameSize: nameSize, chipSize: chipSize), alignment: .leading)
+        return HStack(alignment: .center, spacing: 10) {
+            singleName(selectedLook)
+            Spacer(minLength: 6)
+            StrengthControl(model: model, inline: true)
+                .frame(maxWidth: inlineStrengthWidth)
+        }
+        .frame(minHeight: 38, alignment: .leading)
     }
 
     static func nameRowHeight(nameSize: Double, chipSize: Double) -> Double {
@@ -199,122 +171,40 @@ struct LookSign: View {
     }
 
     private func singleName(_ selectedLook: FilterLook?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(selectedLook?.name ?? "")
-                .font(.system(size: nameSize, weight: .semibold, design: .rounded))
+                .font(.system(size: min(nameSize, 20.5), weight: .semibold))
+                .tracking(-0.35)
                 .foregroundStyle(Style.ink)
                 .lineLimit(1)
-                .minimumScaleFactor(0.5)
+                .minimumScaleFactor(0.55)
             if let flag = selectedLook.flatMap({ UserLooks.flag(forLook: $0.id) }) {
-                Text(flag).font(.system(size: nameSize * 2 / 3))
+                Text(flag).font(.system(size: 13.5))
             }
-            if let selectedLook, ProLooks.isPro(selectedLook) { ProBadge(size: 10) }
+            if let selectedLook, ProLooks.isPro(selectedLook) { ProBadge(size: 8.5) }
             if let selectedLook { signIcons(selectedLook) }
         }
     }
 
-    /// Under the name, so a long name is never cut short by them: the tools for the look and the picture.
-    private func toolRow(_ mainLook: FilterLook?, width: CGFloat) -> some View {
+    /// Compact per-look actions pinned on the trailing side of line 2 (order: layers, favorite, save-look, tune, delete-look).
+    private func lookActionRow(_ mainLook: FilterLook?) -> some View {
         let wholeLayer = model.shownLightLayer == .whole
         let selectedLook = wholeLayer ? mainLook : model.shownLook
-        // Without PRO the tools are dimmed; a tap says why in one line. The colour editor and the save button stay open while the
-        // free version still has its one look to make (CustomAllowance).
-        let locked = !model.store.hasPro
-        let colourLocked = !model.allows(.colour)
         let saveLocked = !model.allows(.saveLook)
+        let actionWidth: CGFloat = 32
         return HStack(spacing: 0) {
-            // The palette, like the heart, the save button and the trash, acts on the whole picture's look (대표 2026-11-28).
-            if wholeLayer, model.photo != nil, model.selectedLook.map({ !model.isColorEditable($0) }) ?? true {
-                Button { if model.proTool(.colour) { model.openColorEditor() } } label: {
-                    Image(systemName: "paintpalette")
-                        .font(.system(size: 17))
-                        .foregroundStyle(Style.ink)
-                        .frame(minWidth: width, minHeight: 28)
-                        .contentShape(MinimumHitShape())
-                }
-                .hoverEffect(.highlight)
-                .opacity(colourLocked ? 0.35 : 1)
-                .accessibilityLabel("Edit colours")
-                .accessibilityHint(colourLocked ? "Part of PRO" : "")
-                .accessibilityIdentifier("bokki.filter.color")
-            }
-            if model.video == nil, model.photo != nil {
-                Button { if model.proTool(.cutout) { model.openCutout() } } label: {
-                    Image(systemName: "lasso")
-                        .font(.system(size: 17))
-                        .foregroundStyle(model.activeCutout == nil ? Style.ink : Style.rose)
-                        .frame(minWidth: width, minHeight: 28)
-                        .contentShape(MinimumHitShape())
-                }
-                .hoverEffect(.highlight)
-                .opacity(locked ? 0.35 : 1)
-                .accessibilityLabel("Cut out")
-                .accessibilityHint(locked ? "Part of PRO" : "")
-                .accessibilityIdentifier("bokki.filter.cutout")
-            }
-            // Retouch (2026-12-01): beauty, spots, the eraser and old photo repair, for one photo at a time.
-            if model.canRetouch {
-                Button { if model.proTool(.retouch) { model.openRetouch() } } label: {
-                    Image(systemName: "wand.and.stars")
-                        .font(.system(size: 17))
-                        .foregroundStyle(Style.ink)
-                        .frame(minWidth: width, minHeight: 28)
-                        .contentShape(MinimumHitShape())
-                }
-                .hoverEffect(.highlight)
-                .opacity(locked ? 0.35 : 1)
-                .accessibilityLabel("Retouch")
-                .accessibilityHint(locked ? "Part of PRO" : "")
-                .accessibilityIdentifier("bokki.filter.retouch")
-            }
-            // A photo has all the light effects; a movie has the blur alone.
-            if model.photo != nil || model.video != nil {
-                Button { if model.proTool(.light) { model.openLight() } } label: {
-                    Image(systemName: model.lightIsEmpty ? "sparkle" : "sparkles")
-                        .font(.system(size: 17))
-                        .foregroundStyle(model.lightIsEmpty ? Style.ink : Style.rose)
-                        .frame(minWidth: width, minHeight: 28)
-                        .contentShape(MinimumHitShape())
-                }
-                .hoverEffect(.highlight)
-                .opacity(locked ? 0.35 : 1)
-                .accessibilityLabel(model.video != nil ? "Blur" : "Light effects")
-                .accessibilityHint(locked ? "Part of PRO" : "")
-                .accessibilityIdentifier("bokki.filter.light")
-            }
-            // The two layers, small, right of the light button: the picture stays clear (대표 2026-12-01).
-            // While the light panel covers this row, they are on the picture instead (one place at a time).
             if model.video == nil, model.photo != nil, model.activeCutout != nil, !model.showsLight {
-                LayerThumbnails(model: model, rowSide: 30)
-                    .padding(.horizontal, 6)
-            }
-            // Words, stickers, a drawing and a frame (one photo at a time).
-            if model.canDecorate {
-                Button { if model.proTool(.decorate) { model.openDecor() } } label: {
-                    Image(systemName: "textformat")
-                        .font(.system(size: 17))
-                        .foregroundStyle(model.decorDesk.decoration.isEmpty ? Style.ink : Style.rose)
-                        .frame(minWidth: width, minHeight: 28)
-                        .contentShape(MinimumHitShape())
-                }
-                .hoverEffect(.highlight)
-                .opacity(locked ? 0.35 : 1)
-                .accessibilityLabel("Decorate")
-                .accessibilityHint(locked ? "Part of PRO" : "Text, stickers, drawing and frames")
-                .accessibilityIdentifier("bokki.filter.decorate")
-            }
-            // Crop and Adjust (2026-12-01): photos and movies, on the whole picture.
-            if wholeLayer, model.photo != nil || model.video != nil {
-                PictureToolButtons(model: model, width: width, locked: locked)
+                LayerThumbnails(model: model, rowSide: 24)
+                    .padding(.trailing, 4)
             }
             if wholeLayer, selectedLook != nil, selectedLook?.id != plainLook.id {
                 let kept = model.selectedFavorite != nil
                 Button { model.toggleFavorite() } label: {
                     Image(systemName: kept ? "heart.fill" : "heart")
-                        .font(.system(size: 17))
-                        .foregroundStyle(kept ? Style.rose : Style.ink)
-                        .frame(minWidth: width, minHeight: 28)
-                        .contentShape(MinimumHitShape())
+                        .font(.system(size: 14, weight: kept ? .semibold : .regular))
+                        .foregroundStyle(kept ? Style.rose : Style.faded)
+                        .frame(width: actionWidth, height: 28)
+                        .contentShape(Rectangle())
                 }
                 .hoverEffect(.highlight)
                 .accessibilityLabel(kept ? "Remove from favorites" : "Add to favorites")
@@ -324,10 +214,10 @@ struct LookSign: View {
             if wholeLayer, let selectedLook, model.canSaveAs(selectedLook) {
                 Button { if model.proTool(.saveLook) { model.startSaveAs() } } label: {
                     Image(systemName: "square.and.arrow.down")
-                        .font(.system(size: 17))
-                        .foregroundStyle(Style.ink)
-                        .frame(minWidth: width, minHeight: 28)
-                        .contentShape(MinimumHitShape())
+                        .font(.system(size: 14))
+                        .foregroundStyle(Style.faded)
+                        .frame(width: actionWidth, height: 28)
+                        .contentShape(Rectangle())
                 }
                 .hoverEffect(.highlight)
                 .opacity(saveLocked ? 0.35 : 1)
@@ -335,31 +225,31 @@ struct LookSign: View {
                 .accessibilityHint(saveLocked ? "Part of PRO" : "")
                 .accessibilityIdentifier("bokki.filter.save-look")
             }
-            if wholeLayer, let selectedLook, model.canDelete(selectedLook) {
-                Button { deleting = selectedLook } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 17))
-                        .foregroundStyle(Style.ink)
-                        .frame(minWidth: width, minHeight: 28)
-                        .contentShape(MinimumHitShape())
-                }
-                .hoverEffect(.highlight)
-                .accessibilityLabel("Delete \(selectedLook.name)")
-                .accessibilityIdentifier("bokki.filter.delete-look")
-            }
             if let selectedLook, CameraLUTRecipe.isUserEditable(selectedLook.id) {
                 Button { model.openTune(selectedLook) } label: {
                     Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 17))
+                        .font(.system(size: 14))
                         .foregroundStyle(Style.ink)
                         .opacity(model.allows(.colour) ? 1 : 0.35)
-                        .frame(minWidth: width, minHeight: 28)
-                        .contentShape(MinimumHitShape())
+                        .frame(width: actionWidth, height: 28)
+                        .contentShape(Rectangle())
                 }
                 .hoverEffect(.highlight)
                 .accessibilityLabel("Tune \(selectedLook.name)")
                 .accessibilityHint(model.allows(.colour) ? "" : "Part of PRO")
                 .accessibilityIdentifier("bokki.filter.tune")
+            }
+            if wholeLayer, let selectedLook, model.canDelete(selectedLook) {
+                Button { deleting = selectedLook } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Style.faded)
+                        .frame(width: actionWidth, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .hoverEffect(.highlight)
+                .accessibilityLabel("Delete \(selectedLook.name)")
+                .accessibilityIdentifier("bokki.filter.delete-look")
             }
         }
     }
@@ -394,9 +284,10 @@ struct LookSign: View {
 /// QR videos also accept 0 for input conversion without a creative look.
 struct StrengthControl: View {
     @Bindable var model: EditorModel
+    var inline = false
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: inline ? 6 : 10) {
             let value: Binding<Double> = switch model.shownLightLayer {
             case .whole: $model.strength
             case .selected: $model.insideStrength
@@ -412,15 +303,15 @@ struct StrengthControl: View {
                                              "value_bucket": FilterAnalytics.strengthBucket(value.wrappedValue)])
                 }
             })
-                .tint(Style.rose)
+                .tint(Style.ink)
                 .accessibilityLabel(model.shownLightLayer == .whole ? "Filter strength" : "\(model.shownLightLayer.title) filter strength")
             Text(verbatim: value.wrappedValue.formatted(.number.precision(.fractionLength(0...1)).locale(Locale(identifier: "en_US"))))
-                .font(Style.mono(14))
+                .font(Style.mono(inline ? 12 : 14))
                 .foregroundStyle(Style.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                .frame(width: 42, height: 26)
-                .background(Style.rose.opacity(0.16), in: Capsule())
+                .frame(width: inline ? 30 : 42, height: inline ? 22 : 26)
+                .background(Style.ink.opacity(0.06), in: Capsule())
         }
         .frame(height: 32)
         .opacity(model.shownLook?.cube == nil ? 0 : 1)
@@ -428,6 +319,330 @@ struct StrengthControl: View {
         // Invisible when the look has nothing to strengthen: not there for VoiceOver either.
         .accessibilityHidden(model.shownLook?.cube == nil)
         .sensoryFeedback(.selection, trigger: model.strength)
+    }
+}
+
+/// The 8 editing tools arranged as clean labeled Gallery Light cards inside the `Tools` mode of the bottom deck.
+struct ToolsGrid: View {
+    @Bindable var model: EditorModel
+    var columnsCount: Int = 4
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 7), count: columnsCount)
+        let grid = LazyVGrid(columns: columns, spacing: 7) {
+            cards
+        }
+        .padding(.vertical, 4)
+        if typeSize >= .xxxLarge {
+            ScrollView(.vertical, showsIndicators: false) {
+                grid
+            }
+        } else {
+            grid
+        }
+    }
+
+    @ViewBuilder private var cards: some View {
+        let wholeLayer = model.shownLightLayer == .whole
+        let locked = !model.store.hasPro
+        let colourLocked = !model.allows(.colour)
+
+        if wholeLayer, model.photo != nil, model.selectedLook.map({ !model.isColorEditable($0) }) ?? true {
+            toolCard(
+                title: "Color",
+                symbol: "paintpalette",
+                id: "bokki.filter.color",
+                label: "Edit colours",
+                hint: colourLocked ? "Part of PRO" : "",
+                dimmed: colourLocked,
+                active: false
+            ) {
+                if model.proTool(.colour) { model.openColorEditor() }
+            }
+        }
+        if model.video == nil, model.photo != nil {
+            toolCard(
+                title: "Cutout",
+                symbol: "lasso",
+                id: "bokki.filter.cutout",
+                label: "Cut out",
+                hint: locked ? "Part of PRO" : "",
+                dimmed: locked,
+                active: model.activeCutout != nil
+            ) {
+                if model.proTool(.cutout) { model.openCutout() }
+            }
+        }
+        if model.canRetouch {
+            toolCard(
+                title: "Retouch",
+                symbol: "wand.and.stars",
+                id: "bokki.filter.retouch",
+                label: "Retouch",
+                hint: locked ? "Part of PRO" : "",
+                dimmed: locked,
+                active: false
+            ) {
+                if model.proTool(.retouch) { model.openRetouch() }
+            }
+        }
+        if model.photo != nil || model.video != nil {
+            toolCard(
+                title: model.video != nil ? "Video" : "Light",
+                symbol: model.lightIsEmpty ? "sparkle" : "sparkles",
+                id: "bokki.filter.light",
+                label: model.video != nil ? "Blur" : "Light effects",
+                hint: locked ? "Part of PRO" : "",
+                dimmed: locked,
+                active: !model.lightIsEmpty
+            ) {
+                if model.proTool(.light) { model.openLight() }
+            }
+        }
+        if model.canDecorate {
+            toolCard(
+                title: "Decorate",
+                symbol: "textformat",
+                id: "bokki.filter.decorate",
+                label: "Decorate",
+                hint: locked ? "Part of PRO" : "Text, stickers, drawing and frames",
+                dimmed: locked,
+                active: !model.decorDesk.decoration.isEmpty
+            ) {
+                if model.proTool(.decorate) { model.openDecor() }
+            }
+        }
+        if wholeLayer, model.photo != nil || model.video != nil {
+            toolCard(
+                title: "Crop",
+                symbol: "crop.rotate",
+                id: "bokki.filter.crop",
+                label: "Crop and rotate",
+                hint: locked ? "Part of PRO" : "",
+                dimmed: locked,
+                active: model.framingIsSet
+            ) {
+                model.openPicture(.crop)
+            }
+            toolCard(
+                title: "Adjust",
+                symbol: "dial.low",
+                id: "bokki.filter.adjust",
+                label: "Adjust",
+                hint: locked ? "Part of PRO" : "",
+                dimmed: locked,
+                active: model.adjustIsSet
+            ) {
+                model.openPicture(.adjust)
+            }
+        }
+        let folded = model.hidesGraphs
+        toolCard(
+            title: "Scopes",
+            symbol: "chart.bar.xaxis",
+            id: "bokki.filter.panels",
+            label: folded ? "Show graphs" : "Hide graphs",
+            hint: "",
+            dimmed: false,
+            active: !folded,
+            traits: folded ? .isSelected : []
+        ) {
+            withAnimation(.easeInOut(duration: 0.2)) { model.foldsGraphs.toggle() }
+        }
+    }
+
+    private func toolCard(
+        title: String,
+        symbol: String,
+        id: String,
+        label: String,
+        hint: String,
+        dimmed: Bool,
+        active: Bool,
+        traits: AccessibilityTraits = [],
+        action: @escaping () -> Void
+    ) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return Button(action: action) {
+            VStack(spacing: 4) {
+                ZStack {
+                    Circle()
+                        .fill(active ? Style.rose.opacity(0.12) : Style.ink.opacity(0.045))
+                        .frame(width: 26, height: 26)
+                    Image(systemName: symbol)
+                        .font(.system(size: 14, weight: active ? .semibold : .medium))
+                        .foregroundStyle(active ? Style.rose : Style.ink)
+                }
+                Text(title)
+                    .font(PanelType.font(11, weight: active ? .semibold : .medium, typeSize))
+                    .foregroundStyle(active ? Style.ink : Style.faded)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 54)
+            .padding(.horizontal, 4)
+            .background(Color.white, in: shape)
+            .overlay(shape.strokeBorder(active ? Style.rose.opacity(0.32) : Style.hairline, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .opacity(dimmed ? 0.35 : 1)
+        .accessibilityLabel(label)
+        .accessibilityHint(hint)
+        .accessibilityAddTraits(traits)
+        .accessibilityIdentifier(id)
+    }
+}
+
+/// Bottom bar of the deck: `Looks | Tools` segmented capsule on the leading side and a matching `Undo · Redo · Reset`
+/// segmented capsule on the trailing side, both 34pt tall visually with full 44pt non-overlapping hit targets.
+struct EditorDeckPicker: View {
+    @Bindable var model: EditorModel
+    var horizontalMargin: CGFloat = 20
+
+    private static let visualHeight: CGFloat = 34
+    private static let pillInset: CGFloat = 3
+
+    var body: some View {
+        let hasHistoryAction = model.canUndoEdit || model.canRedoEdit || model.canResetEdit
+        HStack(spacing: 6) {
+            ZStack {
+                Capsule()
+                    .fill(Style.ink.opacity(0.06))
+                    .overlay(Capsule().strokeBorder(Style.hairline.opacity(0.65), lineWidth: 0.5))
+                    .frame(height: Self.visualHeight)
+                HStack(spacing: 2) {
+                    segment(.looks)
+                    segment(.tools, showsDot: model.hasActiveTools)
+                }
+                .padding(.horizontal, Self.pillInset)
+            }
+            .frame(minWidth: 122, idealWidth: 148, maxWidth: 156, minHeight: 44, maxHeight: 44)
+
+            Spacer(minLength: 6)
+
+            ZStack {
+                Capsule()
+                    .fill(hasHistoryAction ? Color.white : Style.ink.opacity(0.04))
+                    .overlay(Capsule().strokeBorder(hasHistoryAction ? Style.hairline : Style.hairline.opacity(0.55), lineWidth: 1))
+                    .shadow(color: hasHistoryAction ? Style.floatShadow.opacity(0.5) : .clear, radius: 2, y: 1)
+                    .frame(height: Self.visualHeight)
+                HStack(spacing: 0) {
+                    historyIconButton(
+                        symbol: "arrow.uturn.backward",
+                        label: "Undo",
+                        id: "bokki.filter.undo",
+                        enabled: model.canUndoEdit,
+                        action: model.undoEdit
+                    )
+                    .overlay(alignment: .trailing) { capsuleDivider }
+                    historyIconButton(
+                        symbol: "arrow.uturn.forward",
+                        label: "Redo",
+                        id: "bokki.filter.redo",
+                        enabled: model.canRedoEdit,
+                        action: model.redoEdit
+                    )
+                    .overlay(alignment: .trailing) { capsuleDivider }
+                    resetButton
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(height: 44)
+        }
+        .padding(.horizontal, horizontalMargin)
+        .frame(height: 44)
+    }
+
+    private var capsuleDivider: some View {
+        Rectangle()
+            .fill(Style.hairline)
+            .frame(width: 1, height: 14)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private func segment(_ tab: EditorDeckTab, showsDot: Bool = false) -> some View {
+        let isOn = model.deckTab == tab
+        let pillHeight = Self.visualHeight - Self.pillInset * 2
+        return Button {
+            withAnimation(.easeInOut(duration: 0.16)) { model.deckTab = tab }
+        } label: {
+            HStack(spacing: 4) {
+                Text(tab.rawValue)
+                    .font(.system(size: 12.5, weight: isOn ? .semibold : .medium))
+                    .foregroundStyle(isOn ? Style.ink : Style.faded)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                if showsDot {
+                    Circle()
+                        .fill(Style.rose)
+                        .frame(width: 5, height: 5)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: pillHeight)
+            .background {
+                if isOn {
+                    Capsule()
+                        .fill(Color.white)
+                        .overlay(Capsule().strokeBorder(Style.hairline, lineWidth: 1))
+                        .shadow(color: Style.floatShadow, radius: 2, y: 1)
+                }
+            }
+            .frame(height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityLabel(tab.rawValue)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityIdentifier("bokki.filter.deck.\(tab == .looks ? "looks" : "tools")")
+    }
+
+    private func historyIconButton(
+        symbol: String,
+        label: String,
+        id: String,
+        enabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(enabled ? Style.ink : Style.faded)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.42)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
+
+    private var resetButton: some View {
+        let enabled = model.canResetEdit
+        return Button(action: model.resetAllEdits) {
+            Text("Reset")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(enabled ? Style.ink : Style.faded)
+                .lineLimit(1)
+                .padding(.horizontal, 11)
+                .frame(minWidth: 50, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.42)
+        .accessibilityLabel("Reset")
+        .accessibilityIdentifier("bokki.filter.reset")
     }
 }
 
@@ -559,12 +774,12 @@ struct SceneTagsLine: View {
             let compact = LookSceneTags.line(for: tags, maxTags: 2) ?? full
             ViewThatFits(in: .horizontal) {
                 Text(verbatim: full)
-                    .font(.system(size: size, weight: .regular, design: .rounded))
+                    .font(.system(size: size, weight: .regular))
                     .foregroundStyle(Style.faded)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                 Text(verbatim: compact)
-                    .font(.system(size: size, weight: .regular, design: .rounded))
+                    .font(.system(size: size, weight: .regular))
                     .foregroundStyle(Style.faded)
                     .lineLimit(1)
                     .truncationMode(.tail)
