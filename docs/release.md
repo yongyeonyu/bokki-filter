@@ -1,6 +1,6 @@
 # BOKKI Filter 출시와 운영
 
-> 2026-12-27 · 마지막 조회 기준 공개판은 1.0.3(35), 내부 TestFlight는 1.0.4(42)이다(`BOKKIBYOA 1.0.0`·운영 호스트·백그라운드 후보 유지·App Attest 키 회전 복구 포함). [개인정보 응답](app-store-privacy-label.md)과 [출시 전 검증](todo.md)을 버전별로 확인한다.
+> 2026-12-27 · 마지막 조회 기준 공개판은 1.0.3(35), 심사 후보는 1.0.4(43)이다(`BOKKIBYOA 1.0.0`·운영 호스트·백그라운드 후보 유지·App Attest 키 회전 복구 포함). [개인정보 응답](app-store-privacy-label.md)과 [출시 전 검증](todo.md)을 버전별로 확인한다.
 
 ## App Store Connect
 
@@ -96,6 +96,9 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 
 ## 스토어 소재
 
+- 2026-12-27 1.0.4 설명·홍보 문구·새로운 기능 18개 언어 및 심사 메모 수정. 비활성 마켓 안내를 삭제하고 iPhone 8번 마켓 이미지만 언어별로 백업 후 제외했다. iPhone 8장, iPad 8장, Duo 3장 기준이다. 기존 스크린샷 묶음을 그대로 재업로드하지 않는다. 백업은 외장 StorePreview1227/before104에 있다.
+- 2026-12-27 대표 시안 승인 후 1.0.4에 21초 미리보기 등록. iPhone 886×1920, iPad 1200×1600, iPhone Duo 1920×886 각각 18개 언어(ko 한국어, 나머지 영어)와 iPhone 6.1형 ko·en-US 추가분까지 총 56건. 첫 순서·기존 영상 보존·크기·체크섬 확인. 파일·영상 모두 COMPLETE 56/56. Apple 변환본 504프레임씩 확인, macOS AVPlayer에서 한국어·영어 4규격 8건 모두 스트리밍 종료 확인. 심사 미제출. 원본과 검증 기록은 /Volumes/BOKKIFilterWork/StorePreview1227/에 보관.
+
 - `store/source/`: ElevenLabs로 만든 원본 사진·영상(소재만, git 제외). 스크린샷과 미리보기 영상은 반드시 실제 앱 화면으로 만듭니다.
 - `store/qa-layout/`: 레이아웃 점검 캡처(git 제외).
 - 스크린샷: iPhone 6.7" 9장(이야기형·언어별 자막)을 18개 언어에, iPad(13") 8장은 18개 언어에, iPhone Duo 3장(자막 없는 화면 캡처, 2848×2007 안팎)은 18개 언어에 올렸다(2026-11-23). Duo는 시뮬레이터 BOKKI-Filter-Duo(iOS 27.1)로 `simctl launch`+화면 캡처, iPad는 `BOKKI_SIM=<udid> Scripts/dev.sh ui`와 `STORE_CANVAS=2064x2752 python3 Scripts/store_shots.py`. 화면은 `StoreShotsUITests`가 PRO(unlocked)·상태 표시줄 9:41로 캡처하고 `Scripts/store_shots.py`가 합성한다. 새로 올리기 전에 대표에게 보여 주고 확인받습니다.
@@ -137,6 +140,7 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 
 | 빌드 | 날짜 | 커밋 | Delivery | 주요 변경 |
 |---|---|---|---|---|
+| 1.0.4(43) | 2026-12-27 | dc968f9 | 6c3787f3-b44d-45d4-b070-542262d917a6 | APP_STORE_ELIGIBLE·VALID, BOKKI Filter Team 확인, 영수증 20261227T082630Z. 1.0.4에 연결. 단위 1341/0/6, UI 60/0/15. 개인정보 라벨 게시 확인 전 심사 미제출. |
 | 1.0.4(42) | 2026-12-27 | dfc50c9 | 7313e6d9-3587-4006-972c-a6b3b866b001 | 내부 시험 전용 내보내기. 승인·거절 상태만 전송, 로컬 기한 최대 120초, 서버 확인 후 복원, Decorate 변경 포함. 단위 1332/0/6, UI 56/4/15, 재시험 2건 통과 및 2건 미해결. 영수증 `20261226T175807Z`. |
 | 1.0.4(41) | 2026-12-26 | dde7ac9 | bf329232-0850-4e9d-9900-c5c48b762698 | BYOA 연결·수신 복구 4건: ① 같은 iPhone에서 `BOKKI BYOA`·외부 AI 앱 전환(`scenePhase != .active`) 시 서버 `preview_look` 후보를 빈 배열로 지우지 않고 5분 유효 기간 유지·복귀 시 동일 `command` UUID로 즉시 `inbox` 수신 ② `Debug`→`TestFlight` 제자리 업데이트 또는 최초 증명 중단으로 기존 App Attest `keyID`가 거부(`401`, `DCError.invalidKey`, `DCError.invalidInput`)될 때 1회 자동 하드웨어 키 회전 및 미확립 키 정리 ③ 일시적 `.inactive` 전환 시 `hub`·연결 태스크 유지 ④ 서버 회수(`401`) 세션 자동 정리(`validatedManagementHub()`) 및 원인별 영어 안내 문구. 단위 1327 중 1311 통과·0 실패·16 건너뜀(첫 실행), UI 73 중 58 통과·0 실패·15 건너뜀(첫 실행), 서버 무변경. VALID 및 BOKKI Filter Team 확인. 영수증 `/Volumes/BOKKIFilterWork/testflight/20261226T073325Z/verification.json` |
 | 1.0.4(40) | 2026-12-26 | d577257 | 63157cd7-82fc-40be-9218-6a41aaacac88 | Gallery Light + `A1`(`Looks \| Tools`) 전체 UI 개편·마감 통일, 하단 우측 `Undo · Redo · Reset`, 여러 장 좌우 하단 `BatchPeek` 탭 이동(배치 닫기 크래시 수정 포함), Filter Market·프로필 임시 주석 비활성화(`[MARKET_DISABLED]`) 및 구매 아이콘 우상단 이동, 동영상 첫 프레임 썸네일 즉시 표시 및 재생 중 슬라이더(`VideoLookControls`·비동기 Vision·트림 탐색 병합) 무지연 반영, `VisionCutout` `Float32` 실기기 마스크 수정, `BOKKIBYOA 1.0.0` 정식 전환 및 Release `BOKKI_BYOA_HOST` 주입. 단위 1322 중 1306 통과·0 실패·16 건너뜀, UI 73 중 58 통과·0 실패·15 건너뜀(1차 56/2/15 → `BatchPeek` 수정 후 9/9 통과), 서버 무변경(공개 목록 HTTP 200). VALID 및 BOKKI Filter Team 확인. 영수증 `/Volumes/BOKKIFilterWork/testflight/20261226T043133Z/verification.json` |
