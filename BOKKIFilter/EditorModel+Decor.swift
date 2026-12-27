@@ -114,6 +114,7 @@ final class DecorDesk {
     /// A new word box in the middle, picked, with the keyboard up (Instagram's habit: type first, place after).
     func addText(defaultTimeRange: DecorTimeRange? = nil) {
         dropEmptyText()
+        guard decoration.items.count < Decoration.itemLimit else { return }
         let item = DecorItem(
             content: .text("", font: textFont, style: textStyle),
             center: freeSpot(),
@@ -128,6 +129,7 @@ final class DecorDesk {
     }
 
     func addEmoji(_ symbol: String, defaultTimeRange: DecorTimeRange? = nil) {
+        guard decoration.items.count < Decoration.itemLimit else { return }
         let clean = EmojiCatalog.sanitized(symbol)
         let item = DecorItem(
             content: .emoji(clean),
@@ -143,6 +145,7 @@ final class DecorDesk {
     }
 
     func addSticker(_ shape: StickerShape, defaultTimeRange: DecorTimeRange? = nil) {
+        guard decoration.items.count < Decoration.itemLimit else { return }
         let item = DecorItem(
             content: .sticker(shape),
             center: freeSpot(),

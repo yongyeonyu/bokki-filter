@@ -11,7 +11,12 @@ enum Upscale {
         guard wanted > 1, size.width > 0, size.height > 0 else { return 1 }
         let limit = deep ? FilterEngine.maxPixelsDeep : FilterEngine.maxPixels8Bit
         let most = (limit / (size.width * size.height)).squareRoot()
-        let factor = min(wanted, most)
+        var factor = min(wanted, most)
+        let output = self.size(of: size, factor: factor)
+        if output.width * output.height > limit {
+            // Rounding both edges up can exceed the budget even when the continuous area fits.
+            factor = min(factor, floor(size.width * factor) / size.width, floor(size.height * factor) / size.height)
+        }
         // Less than 5% larger is not worth a second pass over the picture.
         return factor >= 1.05 ? factor : 1
     }

@@ -388,11 +388,9 @@ extension VideoFilter {
         /// Reads and writes only `trim`: the length, the room it needs and the end of the written movie follow it.
         mutating func keep(_ trim: MovieTrim) {
             let range = trim.timeRange(timescale: movieTimeScale)
-            let whole = duration
             timeRange = range
             duration = trim.length
             sourceEnd = range.end
-            if whole > 0 { estimatedBytes = Int64(Double(estimatedBytes) * min(1, trim.length / whole)) }
         }
 
         /// The framing (2026-12-01): frames are written upright, framed, at `outputSize`, with no turn on the track.
@@ -447,7 +445,7 @@ extension VideoFilter {
         }
 
         /// `convertsToRec709`: a Log conversion is on the picture, so it comes out as SDR Rec.709 (`SourceColor.convertedToRec709`).
-        static func make(asset: AVURLAsset, settings: ExportSettings, convertsToRec709: Bool = false, picture: PictureEdit? = nil) async throws -> Plan {
+        static func make(asset: AVURLAsset, settings: ExportSettings, convertsToRec709: Bool = false, picture: PictureEdit? = nil, trim: MovieTrim? = nil) async throws -> Plan {
             let tracks = try await asset.load(.tracks)
             let videos = tracks.filter { $0.mediaType == .video }
             guard let track = await mainVideoTrack(among: videos) else { throw CocoaError(.fileReadCorruptFile) }
@@ -460,7 +458,7 @@ extension VideoFilter {
             let color = convertsToRec709 ? sourceColor.convertedToRec709 : sourceColor
             let firstFrame = segments.first { !$0.isEmpty }?.timeMapping.target.start ?? .zero
             let assetDuration = try await asset.load(.duration)
-            let duration = finiteSeconds(assetDuration.seconds)
+            let duration = trim?.length ?? finiteSeconds(assetDuration.seconds)
 
             var others: [TrackSource] = []
             for other in tracks where Self.carriedTypes.contains(other.mediaType) {
@@ -479,7 +477,7 @@ extension VideoFilter {
                 warnings.append("The target size is too small for this video's sound; the file will be larger.")
             }
             let creationDate = try? await asset.load(.creationDate)?.load(.dateValue)
-            let frames = frameCount(frameRate: Double(frameRate), seconds: range.duration.seconds)
+            let frames = frameCount(frameRate: Double(frameRate), seconds: trim?.length ?? range.duration.seconds)
             let bytes = estimatedBytes(bitRate: bitRate, audioRate: audioRate, duration: duration)
             var plan = Plan(asset: asset, video: try await TrackSource(track), others: others,
                         trackGroups: try await asset.load(.trackGroups).map { $0.trackIDs.map(\.int32Value) },
@@ -491,6 +489,7 @@ extension VideoFilter {
                         creationDate: creationDate ?? nil,
                         sourceEnd: sourceEnd(videoEnd: range.end, movieLength: assetDuration),
                         frameDuration: frameDuration(minimum: minFrameDuration, frameRate: frameRate, timescale: timescale))
+            if let trim { plan.keep(trim) }
             plan.framing = framing
             plan.finishing = picture.flatMap { $0.adjust.finishIsEmpty ? nil : $0.adjust }
             return plan

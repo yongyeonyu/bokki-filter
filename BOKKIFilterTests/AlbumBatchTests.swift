@@ -130,6 +130,7 @@ struct AlbumBatchTests {
         #expect(model.batch.count == 2)
         #expect(model.keptAsset == nil)
         #expect(!FileManager.default.fileExists(atPath: kept.url.path), "the album's file goes with its batch")
+        #expect(model.matchStats.count == 0)
         [other, another].forEach { try? FileManager.default.removeItem(at: $0) }
         model.batch.forEach(model.removeCopy)
     }

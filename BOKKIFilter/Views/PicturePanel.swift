@@ -212,39 +212,3 @@ private struct AdjustControls: View {
         .contentShape(Rectangle())
     }
 }
-
-// MARK: - Tool buttons
-
-/// The Crop and Adjust buttons in the tool row under the look's name. In use: rose. Without PRO: dimmed, a tap says why.
-struct PictureToolButtons: View {
-    let model: EditorModel
-    let width: CGFloat
-    let locked: Bool
-
-    var body: some View {
-        Button { model.openPicture(.crop) } label: {
-            Image(systemName: "crop.rotate")
-                .font(.system(size: 17))
-                .foregroundStyle(model.framingIsSet ? Style.rose : Style.ink)
-                .frame(minWidth: width, minHeight: 28)
-                .contentShape(MinimumHitShape())
-        }
-        .hoverEffect(.highlight)
-        .opacity(locked ? 0.35 : 1)
-        .accessibilityLabel("Crop and rotate")
-        .accessibilityHint(locked ? "Part of PRO" : "")
-        .accessibilityIdentifier("bokki.filter.crop")
-        Button { model.openPicture(.adjust) } label: {
-            Image(systemName: "dial.low")
-                .font(.system(size: 17))
-                .foregroundStyle(model.adjustIsSet ? Style.rose : Style.ink)
-                .frame(minWidth: width, minHeight: 28)
-                .contentShape(MinimumHitShape())
-        }
-        .hoverEffect(.highlight)
-        .opacity(locked ? 0.35 : 1)
-        .accessibilityLabel("Adjust")
-        .accessibilityHint(locked ? "Part of PRO" : "")
-        .accessibilityIdentifier("bokki.filter.adjust")
-    }
-}

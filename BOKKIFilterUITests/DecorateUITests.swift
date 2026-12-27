@@ -161,6 +161,10 @@ final class DecorateUITests: XCTestCase {
         let app = XCUIApplication.bokki()
         app.launchArguments = ["-BokkiAccess", "trial", "-BokkiDemoPhoto"]
         app.launch()
+        let save = app.buttons["bokki.filter.share"]
+        guard save.waitForExistence(timeout: 60), save.wait(for: \.isEnabled, toEqual: true, timeout: 90) else {
+            return XCTFail("The demo photo did not open")
+        }
         openDecorate(app)
 
         // Emoji tab: add first preset emoji, duplicate, flip, center.

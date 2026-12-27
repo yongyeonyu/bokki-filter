@@ -665,12 +665,20 @@ struct MarketKeychain: Sendable {
     }
 }
 
-/// Market photos kept on the phone between launches, in Caches (the system may clear it), up to `budget` bytes. A file that
-/// is not a JPEG is thrown away when read. When a new photo would pass the budget the shelf is emptied and starts again:
-/// simpler than tracking use, and the photos are only a download away.
-struct PhotoShelf: Sendable {
+/// The standard shelf shares a locked index across clients. Seed it once from disk, then
+/// account for replacements by their size difference. Only evict enough old files to fit.
+final class PhotoShelf: @unchecked Sendable {
     let folder: URL
     let budget: Int
+    private let lock = NSLock()
+    private var indexed = false
+    private var entries: [String: (size: Int, used: Date)] = [:]
+    private var bytes = 0
+
+    init(folder: URL, budget: Int) {
+        self.folder = folder
+        self.budget = budget
+    }
 
     static let standard: PhotoShelf? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
         .map { PhotoShelf(folder: $0.appending(path: "MarketPhotos", directoryHint: .isDirectory), budget: 80_000_000) }
@@ -680,27 +688,71 @@ struct PhotoShelf: Sendable {
         return folder.appending(path: digest + ".jpg", directoryHint: .notDirectory)
     }
 
+    private func indexIfNeeded() {
+        guard !indexed else { return }
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
+        guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys)) else { return }
+        for url in files where url.pathExtension == "jpg" {
+            guard let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true,
+                  let size = values.fileSize else { continue }
+            entries[url.lastPathComponent] = (size, values.contentModificationDate ?? .distantPast)
+            bytes += size
+        }
+        indexed = true
+    }
+
+    private func forget(_ name: String) {
+        bytes -= entries.removeValue(forKey: name)?.size ?? 0
+    }
+
     func read(_ key: String) -> Data? {
         let url = file(for: key)
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        guard Self.looksLikeJPEG(data) else {
-            try? FileManager.default.removeItem(at: url)
-            return nil
+        return lock.withLock {
+            indexIfNeeded()
+            guard let data = try? Data(contentsOf: url), Self.looksLikeJPEG(data) else {
+                try? FileManager.default.removeItem(at: url)
+                forget(url.lastPathComponent)
+                return nil
+            }
+            entries[url.lastPathComponent]?.used = Date()
+            return data
         }
-        return data
     }
 
     func write(_ data: Data, for key: String) {
         guard Self.looksLikeJPEG(data), data.count <= budget else { return }
         let files = FileManager.default
-        if storedBytes() + data.count > budget { try? files.removeItem(at: folder) }
-        try? files.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: file(for: key), options: .atomic)
+        let url = file(for: key)
+        lock.withLock {
+            do {
+                try files.createDirectory(at: folder, withIntermediateDirectories: true)
+                indexIfNeeded()
+                guard indexed else { return }
+                let name = url.lastPathComponent
+                let old = entries[name]?.size ?? 0
+                if bytes - old + data.count > budget {
+                    let victims = entries.filter { $0.key != name }.sorted { $0.value.used < $1.value.used }
+                    for victim in victims {
+                        let path = folder.appendingPathComponent(victim.key)
+                        if files.fileExists(atPath: path.path) { try files.removeItem(at: path) }
+                        forget(victim.key)
+                        if bytes - old + data.count <= budget { break }
+                    }
+                }
+                try data.write(to: url, options: .atomic)
+                bytes += data.count - old
+                entries[name] = (data.count, Date())
+            } catch {
+                // The system may purge Caches between operations. Reconcile on the next access.
+                indexed = false
+                entries.removeAll()
+                bytes = 0
+            }
+        }
     }
 
     func storedBytes() -> Int {
-        let names = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []
-        return names.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        lock.withLock { indexIfNeeded(); return bytes }
     }
 
     nonisolated static func looksLikeJPEG(_ data: Data) -> Bool {

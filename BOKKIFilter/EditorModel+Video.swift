@@ -3,30 +3,12 @@ import CameraLUTRender
 import SwiftUI
 
 extension EditorModel {
-    /// Plays first; the first-frame still and look thumbnails appear immediately without waiting on HDR `.matchSource`
-    /// readback or multi-frame QR slate scans.
+    /// Validate the replacement before closing the current video or discarding an edited photo.
     @discardableResult
     func open(video url: URL, reportsFailure: Bool = true, waitsForRow: Bool = true) async -> OpenOutcome {
         openingSerial += 1
         let token = openingSerial
         let readsSlate = handover?.readsLookSlate == true
-        thumbnailTask?.cancel()
-        leaveForHandover()
-        closeVideo()
-        video = url
-        // A group of photo-only looks has nothing to show for a movie.
-        if group != nil, !looks.isEmpty, visibleLooks.isEmpty { group = nil }
-        /// Something newer was opened meanwhile. If it did not take this movie's place (it is still the open one, as when the
-        /// newer picture could not be read), the half-opened movie goes: it has no player and nothing to show.
-        func supersededOutcome() -> OpenOutcome {
-            if video == url { closeVideo() }
-            return .superseded
-        }
-        /// Still this movie's open: nothing newer took its place and nobody cancelled it. Checked after every wait and
-        /// before anything read during it is written, so a slower first movie never writes over the one opened after it.
-        func isCurrent(_ sameOpen: Bool) -> Bool {
-            video == url && (!sameOpen || token == openingSerial) && !Task.isCancelled
-        }
         let item = AVPlayerItem(url: url)
         item.preferredForwardBufferDuration = 0.1
         let player = AVPlayer(playerItem: item)
@@ -34,14 +16,43 @@ extension EditorModel {
         player.isMuted = true
         player.actionAtItemEnd = .none
         let start = await VideoFilter.firstFrameTime(AVURLAsset(url: url))
-        guard isCurrent(true) else { return supersededOutcome() }
-        firstFrame = start
-        // Start decoding the first frame immediately alongside player seek and metadata checks.
-        let still = Task { try? await VideoFilter.posterFrame(url, start: start, side: 960) }
-        defer { still.cancel() }
+        // Validate a replacement while the previous editor and its owned file are still intact.
+        async let measured = VideoFilter.info(url)
+        async let poster = VideoFilter.posterFrame(url, start: start, side: 960)
+        let prepared = try? await (measured, poster)
+        guard token == openingSerial, !Task.isCancelled else {
+            if video != url { try? FileManager.default.removeItem(at: url) }
+            return .superseded
+        }
+        guard let (info, posterFrame) = prepared else {
+            if video != url { try? FileManager.default.removeItem(at: url) }
+            importProgress = nil
+            if reportsFailure { message = "This video could not be read." }
+            return .failed
+        }
         let cameraLook = readsSlate ? await CaptureLook.movie(url) : nil
         await player.seek(to: start, toleranceBefore: .zero, toleranceAfter: .zero)
-        guard isCurrent(true) else { return supersededOutcome() }
+        guard token == openingSerial, !Task.isCancelled else {
+            if video != url { try? FileManager.default.removeItem(at: url) }
+            return .superseded
+        }
+        thumbnailTask?.cancel()
+        leaveForHandover()
+        if video != url { closeVideo() }
+        video = url
+        // A group of photo-only looks has nothing to show for a movie.
+        if group != nil, !looks.isEmpty, visibleLooks.isEmpty { group = nil }
+        /// Only close the cancelled load if it still owns this editor.
+        func supersededOutcome() -> OpenOutcome {
+            if video == url && token == openingSerial { closeVideo() }
+            return .superseded
+        }
+        /// Still this movie's open: nothing newer took its place and nobody cancelled it. Checked after every wait and
+        /// before anything read during it is written, so a slower first movie never writes over the one opened after it.
+        func isCurrent(_ sameOpen: Bool) -> Bool {
+            video == url && (!sameOpen || token == openingSerial) && !Task.isCancelled
+        }
+        firstFrame = start
         self.player = player
         photo = nil
         // The movie takes the photo's place. The photo has stored its own edit (with its cut-out) in `leaveForHandover`;
@@ -73,20 +84,17 @@ extension EditorModel {
         guard isCurrent(false), self.player === player else { return .superseded }
         player.play()
         #if DEBUG
-        Task {
-            while player.timeControlStatus != .playing { try? await Task.sleep(for: .milliseconds(10)) }
-            FilterBench.importMark("playing")
+        Task { [weak player] in
+            for _ in 0..<500 {
+                guard let player, player.status != .failed, !Task.isCancelled else { return }
+                if player.timeControlStatus == .playing {
+                    FilterBench.importMark("playing")
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
         }
         #endif
-        let measured = try? await VideoFilter.info(url)
-        guard isCurrent(false) else { return supersededOutcome() }
-        guard let info = measured else {
-            // It plays but its size cannot be read: not a movie this app can work with.
-            closeVideo()
-            importProgress = nil
-            if reportsFailure { message = "This video could not be read." }
-            return .failed
-        }
         #if DEBUG
         FilterBench.importMark("info")
         #endif
@@ -94,13 +102,6 @@ extension EditorModel {
         videoSize = info.size
         movieOpened(duration: info.duration, start: start)
         // Put the first-frame poster and bottom look thumbnails on screen immediately.
-        guard let posterFrame = await still.value, isCurrent(false) else {
-            guard isCurrent(false) else { return supersededOutcome() }
-            closeVideo()
-            importProgress = nil
-            if reportsFailure { message = "This video could not be read." }
-            return .failed
-        }
         #if DEBUG
         FilterBench.importMark("poster")
         #endif

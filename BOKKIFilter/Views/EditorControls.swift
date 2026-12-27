@@ -133,9 +133,6 @@ struct LookSign: View {
         return model.facts
     }
 
-    /// Every standalone tool takes 44 pt where room allows.
-    static let toolWidth: CGFloat = 44
-
     private var counter: some View {
         Text(verbatim: EditorModel.itemCounterText(position: model.batchPosition, count: model.batch.count))
             .font(Style.mono(factsSize * 1.15))
@@ -707,36 +704,6 @@ struct LookIcons: View {
                 .foregroundStyle(Style.rose)
                 .accessibilityLabel("Soft glow on faces")
         }
-    }
-}
-
-/// A floppy disk, for the button that saves the picture (SF Symbols has none).
-struct FloppyIcon: View {
-    var body: some View {
-        Canvas { context, size in
-            let w = size.width, h = size.height, line = max(1.6, w * 0.09)
-            let r = w * 0.12
-            var body = Path()
-            body.move(to: CGPoint(x: r, y: 0))
-            body.addLine(to: CGPoint(x: w * 0.78, y: 0))
-            body.addLine(to: CGPoint(x: w, y: h * 0.22))
-            body.addLine(to: CGPoint(x: w, y: h - r))
-            body.addQuadCurve(to: CGPoint(x: w - r, y: h), control: CGPoint(x: w, y: h))
-            body.addLine(to: CGPoint(x: r, y: h))
-            body.addQuadCurve(to: CGPoint(x: 0, y: h - r), control: CGPoint(x: 0, y: h))
-            body.addLine(to: CGPoint(x: 0, y: r))
-            body.addQuadCurve(to: CGPoint(x: r, y: 0), control: .zero)
-            body.closeSubpath()
-            let inset = line / 2
-            let shape = body.applying(CGAffineTransform(translationX: inset, y: inset)
-                .scaledBy(x: (w - line) / w, y: (h - line) / h))
-            context.stroke(shape, with: .foreground, style: StrokeStyle(lineWidth: line, lineJoin: .round))
-            // The shutter at the top and the label at the bottom.
-            context.fill(Path(CGRect(x: w * 0.28, y: inset, width: w * 0.38, height: h * 0.28)), with: .foreground)
-            context.stroke(Path(roundedRect: CGRect(x: w * 0.22, y: h * 0.56, width: w * 0.56, height: h * 0.44 - inset),
-                                cornerRadius: w * 0.04), with: .foreground, lineWidth: line)
-        }
-        .accessibilityHidden(true)
     }
 }
 

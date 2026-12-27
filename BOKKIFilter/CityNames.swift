@@ -33,9 +33,6 @@ enum CityNames {
         }
     }
 
-    static func city(id: Int) -> City? { byID[id] }
-    private static let byID: [Int: City] = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-
     /// The countries that have at least one city, by their English names.
     static var countries: [String] {
         Array(Set(all.map(\.country))).sorted { countryName($0) < countryName($1) }

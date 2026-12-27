@@ -55,6 +55,7 @@ extension VideoFilter {
         let resize: Resize, grade: (@Sendable (CIImage, Double) -> CIImage)?, inFlight: Int
         let flag: CancelFlag, pipes: Pipes, progress: @Sendable (Double) -> Void, failures: GradeFailures?
         let context = CIContext(options: [.cacheIntermediates: false])
+        private lazy var decor = plan.decor
         var pending: [Pending] = []
         var frames = 0
         /// The time of the last frame appended; invalid before the first.
@@ -147,20 +148,21 @@ extension VideoFilter {
                 // from how the destination writes it, and shadows come out lifted.
                 let frame = plan.color.isHDR || space == nil ? CIImage(cvPixelBuffer: buffer)
                     : CIImage(cvPixelBuffer: buffer, options: [.colorSpace: space as Any])
+                let overlay = try decor?.overlay(at: time.seconds)
                 let image: CIImage
                 if let framing = plan.framing {
                     // Graded as stored, turned upright, framed, finished, decorated, then resized (2026-12-01).
                     let graded = grade?(frame, time.seconds) ?? frame
                     let framed = framing.apply(to: VideoBlur.uprightFrame(graded, turned: plan.transform), even: true)
                     let finished = plan.finishing?.finish(framed, time: time.seconds) ?? framed
-                    let decorated = plan.decor?.apply(to: finished, at: time.seconds) ?? finished
+                    let decorated = overlay.map { VideoDecorCompositor.apply($0, to: finished) } ?? finished
                     image = resize.finish(resize.scaled(decorated))
                 } else {
                     let sized = resize.scaled(frame)
                     let graded = grade?(sized, time.seconds) ?? sized
                     let finished = plan.finishing?.finish(graded, time: time.seconds) ?? graded
-                    let decorated = plan.decor.map { compositor in
-                        VideoBlur.upright(finished, turned: plan.transform) { compositor.apply(to: $0, at: time.seconds) }
+                    let decorated = overlay.map { layer in
+                        VideoBlur.upright(finished, turned: plan.transform) { VideoDecorCompositor.apply(layer, to: $0) }
                     } ?? finished
                     image = resize.finish(decorated)
                 }

@@ -407,13 +407,23 @@ struct RecentProjects: View {
     var maxHeight: CGFloat = .infinity
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            column
-            ScrollView(.vertical) { column.padding(.bottom, 6) }
+        Group {
+            // Each card is 40 pt plus 12 pt of padding, with 8 pt between cards
+            // and 4 pt at either end. Avoid measuring every thumbnail to detect overflow.
+            if CGFloat(model.projects.count) * 60 <= maxHeight {
+                VStack(alignment: .leading, spacing: 8) { cards }
+                    .padding(.horizontal, 2).padding(.vertical, 4)
+            } else {
+                ScrollView(.vertical) {
+                    LazyVStack(alignment: .leading, spacing: 8) { cards }
+                        .padding(.horizontal, 2).padding(.top, 4).padding(.bottom, 10)
+                }
+                .frame(width: 214)
                 .scrollIndicators(.visible)
                 .scrollBounceBehavior(.basedOnSize)
                 .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.9),
                                              .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+            }
         }
         .frame(maxHeight: maxHeight, alignment: .top)
         .fixedSize(horizontal: true, vertical: false)
@@ -422,11 +432,8 @@ struct RecentProjects: View {
         .accessibilityIdentifier("bokki.filter.projects.list")
     }
 
-    private var column: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(model.projects) { project in card(project) }
-        }
-        .padding(.horizontal, 2).padding(.vertical, 4)
+    private var cards: some View {
+        ForEach(model.projects) { project in card(project) }
     }
 
     private func card(_ project: Projects.Summary) -> some View {
@@ -472,11 +479,17 @@ private struct ProjectThumbnail: View {
         .accessibilityHidden(true)
         .task(id: "\(project.id)|\(project.savedAt.timeIntervalSince1970)") {
             let id = project.id
+            guard !Task.isCancelled else { return }
+            let thumbnail: UIImage?
             if let made = await Projects.loadThumbnail(of: id) {
-                image = UIImage(cgImage: made)
-            } else if let asset = Projects.libraryThumbID(of: id) {
-                image = await Self.libraryImage(asset)
+                thumbnail = UIImage(cgImage: made)
+            } else if !Task.isCancelled, let asset = Projects.libraryThumbID(of: id) {
+                thumbnail = await Self.libraryImage(asset)
+            } else {
+                thumbnail = nil
             }
+            guard !Task.isCancelled else { return }
+            image = thumbnail
         }
     }
 

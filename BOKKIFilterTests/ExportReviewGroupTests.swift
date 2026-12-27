@@ -89,6 +89,25 @@ struct ExportReviewGroupTests {
         for file in calls.made { #expect(!FileManager.default.fileExists(atPath: file.path)) }
     }
 
+    @Test func permissionLossAfterPartialFallbackCountsTheSavedPhoto() async throws {
+        let calls = Calls()
+        var saver = PhotoLibrarySaver()
+        saver.perform = { urls, _ in
+            calls.add(urls)
+            if urls.count > 1 { throw PHPhotosError(.invalidResource) }
+            if calls.all.count > 2 { throw PHPhotosError(.accessUserDenied) }
+        }
+        let library = saver
+        let count = DeliveredCount()
+        let items = photos(3, calls: Calls())
+        await #expect(throws: PhotoLibrarySaver.Failure.denied) {
+            _ = try await BatchExport.run(items: items, look: Self.look, intensity: 1, usesFaces: false, engine: FilterEngine(),
+                                          groupSink: { try await library.addEach($0, album: nil) },
+                                          deliveredSoFar: count, progress: { _ in })
+        }
+        #expect(count.value == 1)
+    }
+
     @Test func accessTakenAwayStopsTheBatchAndLeavesNothing() async throws {
         let calls = Calls()
         let before = batchFolders()

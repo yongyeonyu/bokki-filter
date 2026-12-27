@@ -319,10 +319,17 @@ final class ProToolsUITests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 90))
         XCTAssertTrue(app.waitForBatch(of: 3, timeout: 10))
         save.tap()
-        let field = app.textFields["Name"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.typeText("UI trip")
-        app.alerts.buttons["Save"].tap()
+        let alert = app.alerts["Name this project"]
+        let field = alert.textFields["Name"]
+        guard field.waitForExistence(timeout: 15) else { return XCTFail("Missing project name field") }
+        field.tap()
+        let name = "UI trip " + String(UUID().uuidString.prefix(6))
+        field.typeText(name)
+        let confirm = alert.buttons["Save"]
+        guard confirm.wait(for: \.isHittable, toEqual: true, timeout: 15) else {
+            return XCTFail("Project save confirmation is unavailable")
+        }
+        confirm.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let close = app.buttons["bokki.filter.close"]
         XCTAssertTrue(app.staticTexts["Project saved"].waitForExistence(timeout: 30))
         close.tap()
@@ -332,7 +339,7 @@ final class ProToolsUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-BokkiAccess", "trial"]
         app.launch()
-        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bokki.filter.project.' AND identifier != 'bokki.filter.project.save'")).firstMatch
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bokki.filter.project.' AND label CONTAINS %@", name)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20), "the project is listed")
         sleep(1)
         attach(app, "start")

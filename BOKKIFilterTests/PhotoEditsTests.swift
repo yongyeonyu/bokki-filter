@@ -173,6 +173,16 @@ struct PhotoEditsTests {
         await model.autosaveTask?.value
         let saved = try #require(Projects.list().first)
         #expect(saved.isAuto && saved.count == 1)
+        let reopened = await self.model()
+        reopened.openProject(saved.id)
+        #expect(reopened.isOpeningItem && !reopened.canSaveProject)
+        await reopened.importTask?.value
+        for _ in 0..<100 where reopened.autosave == nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(reopened.autosave?.id == saved.id)
+        #expect(reopened.autosave?.sources == reopened.autosaveSources)
+        reopened.autosaveNow()
+        await reopened.autosaveTask?.value
+        #expect(Projects.list().map(\.id) == [saved.id])
         #expect(Projects.read(saved.id)?.cutout != nil && Projects.maskImage(in: saved.id) != nil)
     }
 

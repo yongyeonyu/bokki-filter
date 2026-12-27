@@ -33,6 +33,9 @@ import Testing
         let big = Upscale.factor(for: CGSize(width: 8000, height: 6000), wanted: 2)
         #expect(big > 1.5 && big < 1.6)
         #expect(8000 * big * 6000 * big <= FilterEngine.maxPixels8Bit + 1)
+        let framed = CGSize(width: 6480, height: 5280)
+        let output = Upscale.size(of: framed, factor: Upscale.factor(for: framed, wanted: 2))
+        #expect(output.width * output.height <= FilterEngine.maxPixels8Bit)
         // A deep photo has a lower limit.
         let deep = Upscale.factor(for: CGSize(width: 8000, height: 6000), wanted: 2, deep: true)
         #expect(deep > 1.05 && deep < 1.2)

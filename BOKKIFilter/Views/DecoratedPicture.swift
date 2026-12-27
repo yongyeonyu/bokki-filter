@@ -10,6 +10,7 @@ private final class DecorSpriteCache: @unchecked Sendable {
     private struct Key: Hashable {
         let content: DecorContent
         let colour: DecorColor
+        let displayScale: CGFloat
         let quantizedShortPixels: Int
         let quantizedSize: Int
     }
@@ -22,20 +23,21 @@ private final class DecorSpriteCache: @unchecked Sendable {
     private let cache: NSCache<AnyObject, Box> = {
         let c = NSCache<AnyObject, Box>()
         c.countLimit = 96
+        c.totalCostLimit = 48 * 1024 * 1024
         return c
     }()
 
     func sprite(for item: DecorItem, shortSidePoints: CGFloat, displayScale: CGFloat) -> DecorRenderer.ItemSprite? {
         let shortPx = max(8, Int((shortSidePoints * displayScale).rounded()))
         let sizeStep = max(1, Int((item.size * 1000).rounded()))
-        let key = Key(content: item.content, colour: item.colour, quantizedShortPixels: shortPx, quantizedSize: sizeStep) as AnyObject
+        let key = Key(content: item.content, colour: item.colour, displayScale: displayScale, quantizedShortPixels: shortPx, quantizedSize: sizeStep) as AnyObject
         if let hit = cache.object(forKey: key) {
             return hit.sprite
         }
         guard let rendered = DecorRenderer.itemSprite(item, shortSidePoints: shortSidePoints, displayScale: displayScale) else {
             return nil
         }
-        cache.setObject(Box(rendered), forKey: key)
+        cache.setObject(Box(rendered), forKey: key, cost: rendered.image.bytesPerRow * rendered.image.height)
         return rendered
     }
 }
@@ -167,21 +169,6 @@ private struct DecorBackdropImage: View, Equatable {
 
     var body: some View {
         if let drawn = DecorRenderer.staticBackdropOverlay(frame: frame, legacyStrokes: legacyStrokes, layout: layout, info: info) {
-            Image(decorative: drawn, scale: 1).resizable()
-        } else {
-            Color.clear
-        }
-    }
-}
-
-/// Legacy full-overlay view preserved for any caller needing a single bitmap snapshot.
-struct DecorOverlayImage: View, Equatable {
-    let decoration: Decoration
-    let layout: FrameLayout
-    let info: ShotInfo
-
-    var body: some View {
-        if let drawn = DecorRenderer.overlay(decoration, layout: layout, info: info) {
             Image(decorative: drawn, scale: 1).resizable()
         } else {
             Color.clear

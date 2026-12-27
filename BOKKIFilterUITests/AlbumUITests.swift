@@ -43,8 +43,8 @@ final class AlbumUITests: XCTestCase {
 
     func testTheEditorMenuOffersAlbumOrDayToo() {
         let app = launch(["-BokkiDemoOpenAlbum"])
-        XCTAssertTrue(app.buttons["bokki.filter.share"].waitForExistence(timeout: 90), "the album opened by itself")
-        XCTAssertTrue(app.waitForBatch(of: 5, timeout: 10))
+        XCTAssertTrue(app.waitForBatch(of: 5, timeout: 90), "the album opened by itself")
+        XCTAssertTrue(app.buttons["bokki.filter.share"].wait(for: \.isEnabled, toEqual: true, timeout: 60))
         let more = app.buttons["bokki.filter.choose.more"]
         XCTAssertTrue(more.isHittable)
         more.tap()

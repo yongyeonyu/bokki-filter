@@ -137,6 +137,7 @@ extension EditorModel {
         projectTask?.cancel()
         projectTask = nil
         importTask?.cancel()
+        restoringProjectState = restoringProject
         previewTask?.cancel()
         previewTask = nil
         handover = nil

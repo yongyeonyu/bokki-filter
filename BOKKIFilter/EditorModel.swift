@@ -180,10 +180,11 @@ final class EditorModel {
     /// Counts the imports that reached `open(items:)`; an older one that wakes up after a newer began only cleans up after itself.
     @ObservationIgnored var importGeneration = 0
     /// How many `open(items:)` calls are running.
-    @ObservationIgnored var importsInFlight = 0
+    var importsInFlight = 0
     /// The batch state of the picture that is open, kept while an import is running (its state is swapped in before the
     /// picture is); nil when no import runs. A failed or superseded import puts this back.
     @ObservationIgnored var committedBatch: BatchState?
+    var restoringProjectState = false
     var importProgress: Double?
     var opened = 0
     var shared: SharedFiles?
@@ -792,11 +793,21 @@ final class EditorModel {
         #endif
         // In the background: the row of thumbnails does not wait for it.
         Task { [engine] in await engine.warmUp() }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-BokkiDemoOpenAlbum") {
+            await openDebugAlbum()
+            return
+        }
+        // A requested demo builds its own thumbnail row. Do not render a placeholder row first.
+        if !early, ProcessInfo.processInfo.arguments.contains("-BokkiDemoPhoto") {
+            await openDebugPhoto()
+            return
+        }
+        #endif
         // A picture opened before the looks were ready has no thumbnails yet; with none open, the sample's.
         if let photo { await makeThumbnails(photo) } else { await showPlaceholderThumbnails() }
         #if DEBUG
         if !early { await openDebugPhoto() }
-        await openDebugAlbum()
         // [MARKET_DISABLED] Temporarily disabled until user base grows (대표 2026-12-25):
         // openDebugMarket()
         #endif

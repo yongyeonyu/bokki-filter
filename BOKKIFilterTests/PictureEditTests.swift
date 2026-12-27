@@ -188,6 +188,15 @@ struct PictureGeometryTests {
         #expect(corner.r > 150 || corner.b > 150)
     }
 
+    @Test func polaroidMarginDoesNotStretchTheGainMap() throws {
+        let map = CameraLUTAuxiliaryImage(type: kCGImageAuxiliaryDataTypeHDRGainMap, info: PhotoFixture.gainMapInfo())
+        let framed = try #require(PictureGeometry().framedGainMap(map, source: CGSize(width: 64, height: 32), border: .polaroid))
+        let bytes = try #require((framed.info as NSDictionary)[kCGImageAuxiliaryDataInfoData as String] as? Data)
+        #expect(bytes.count == 9 * 5)
+        #expect(bytes.prefix(9).contains(255))
+        #expect(bytes.suffix(9).allSatisfy { $0 == 0 })
+    }
+
     @Test func theGainMapIsFramedLikeThePicture() throws {
         let map = CameraLUTAuxiliaryImage(type: kCGImageAuxiliaryDataTypeHDRGainMap, info: PhotoFixture.gainMapInfo())
         var g = PictureGeometry()

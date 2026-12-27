@@ -21,7 +21,7 @@ extension EditorModel {
 
     /// Changes whenever there may be something new to keep.
     var autosaveKey: String {
-        let busy = importProgress != nil || previewTask != nil
+        let busy = isOpeningItem || importsInFlight > 0
         return "\(opened)|\(batchPosition)|\(selected)|\(strength)|\(usesFaces)|\(light.key)|\(activeCutout?.key ?? "-")|\(decorDesk.revision)|\(busy)|\(store.hasPro)|\(logKey)|\(movieTrim?.start ?? -1)|\(movieTrim?.end ?? -1)"
     }
 
@@ -31,14 +31,14 @@ extension EditorModel {
         return edits.own.values.contains { $0.cutout != nil }
     }
 
-    private var autosaveSources: [String] { batch.isEmpty ? ["open-\(opened)"] : batch.prefix(ProjectFile.itemLimit).map(\.id) }
+    var autosaveSources: [String] { batch.isEmpty ? ["open-\(opened)"] : batch.prefix(ProjectFile.itemLimit).map(\.id) }
 
     /// Writes the automatic project now. Files the work was opened from are kept at once (a link, or a copy on another disk), so
     /// it can be called just before they are closed. What is held in memory (an open photo's bytes, the masks, the project file)
     /// and items picked from the library without a file are written in the background. Writes run one after another: a newer
     /// write of the same work replaces one still waiting, and another work's write (the one closing) is let finish first.
     func autosaveNow() {
-        guard creatorSource == nil, store.hasPro, !applyingProject, showsEditor, importProgress == nil, previewTask == nil, importsInFlight == 0, handover?.left != true else { return }
+        guard creatorSource == nil, store.hasPro, !restoringProjectState, !applyingProject, showsEditor, importProgress == nil, previewTask == nil, importsInFlight == 0, handover?.left != true else { return }
         let edits = batchEdits()
         let keys = autosaveSources
         let running = autosave.flatMap { $0.sources == keys ? $0 : nil }

@@ -44,6 +44,32 @@ struct VideoPreviewTests {
         #expect(look.adaptsScene(intensity: 1, isHDR: false))
         #expect(!look.adaptsScene(intensity: 1, isHDR: true))
         #expect(!look.adaptsScene(intensity: 0, isHDR: false))
+        try await compareOutputs(look, city: city, strength: strength)
+    }
+
+    @Test @MainActor func retroSymbols() throws {
+        let looks = FilterEngine.loadLooks().filter { FilterRetroBadge($0.id) != nil }
+        let badges = looks.compactMap { FilterRetroBadge($0.id) }
+        for look in looks {
+            let cube = try #require(look.cube)
+            #expect(cube.descriptor.identifier == look.id)
+            #expect(CameraLUTFinish.finish(forIdentifier: look.id) != nil)
+        }
+        #expect(badges.filter { $0 == .film }.count == 12)
+        #expect(badges.filter { $0 == .digi }.count == 4)
+        for badge in badges {
+            #expect(UIImage(systemName: badge.symbol) != nil)
+        }
+        #expect(FilterRetroBadge("user-porto_film") == nil)
+    }
+
+    @Test(arguments: ["porto_film", "manila_digicam"], [0.0, 1.0])
+    func retroRoundTrip(city: String, strength: Double) async throws {
+        let look = try #require(FilterEngine.loadLooks().first { $0.id == "shotguide-" + city })
+        try await compareOutputs(look, city: city, strength: strength)
+    }
+
+    private func compareOutputs(_ look: FilterLook, city: String, strength: Double) async throws {
         let url = try await clip()
         defer { try? FileManager.default.removeItem(at: url) }
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))

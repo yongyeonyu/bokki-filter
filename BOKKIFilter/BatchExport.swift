@@ -36,6 +36,7 @@ struct BatchItem: Sendable {
     var own: BatchOwn? = nil
     /// The part of this movie that is kept (2026-12-01); nil keeps all of it.
     var trim: MovieTrim? = nil
+    var keptSeconds: Double { trim?.length ?? weight }
 }
 
 /// A batch photo's own look, strength, face work, effects and layers.
@@ -144,6 +145,9 @@ enum BatchExport {
                 // In a task of its own: a cancel that arrives while the library takes the files does not cut the change short.
                 let urls = group.map(\.url)
                 results = try await Task { try await groupSink(urls) }.value
+            } catch let interrupted as PhotoLibrarySaver.InterruptedGroup {
+                deliveredSoFar?.add(interrupted.saved)
+                throw interrupted.failure
             } catch {
                 if error is CancellationError { throw error }
                 if error is PhotoLibrarySaver.Failure { throw error }
@@ -206,7 +210,7 @@ enum BatchExport {
                     source = fetched
                     try Task.checkCancellation()
                     var itemOptions = options
-                    if item.isMovie { itemOptions.settings = settings.sharingTarget(duration: item.weight, totalDuration: movieSeconds) }
+                    if item.isMovie { itemOptions.settings = settings.sharingTarget(duration: item.keptSeconds, totalDuration: movieSeconds) }
                     if !item.isMovie, let own = item.own { itemOptions.take(own) }
                     if item.isMovie { itemOptions.trim = item.trim }
                     let output = try await make(fetched, isMovie: item.isMovie, options: itemOptions, engine: engine, fallback: fallbackReference,
@@ -304,7 +308,7 @@ enum BatchExport {
     /// The seconds of the movies that share a total target size: every movie but those at the `own` item numbers.
     static func movieSeconds(of items: [BatchItem], leavingOut own: Set<Int> = []) -> Double {
         items.enumerated().reduce(0.0) { sum, entry in
-            entry.element.isMovie && !own.contains(entry.offset) ? sum + entry.element.weight : sum
+            entry.element.isMovie && !own.contains(entry.offset) ? sum + entry.element.keptSeconds : sum
         }
     }
 

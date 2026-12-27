@@ -7,7 +7,7 @@ import Foundation
 /// One drawing contract powers:
 /// 1) Tight per-item GPU sprites (`itemSprite`) so live 120Hz drag/scale/rotate on screen uses zero CPU rasterization per frame,
 /// 2) Full-resolution saved photos (`applied`),
-/// 3) Pre-baked GPU `CIImage` layers for hardware video transcoding (`VideoDecorCompositor`).
+/// 3) Visibility-cached GPU `CIImage` layers for hardware video transcoding (`VideoDecorCompositor`).
 enum DecorRenderer {
     /// Tightly cropped upright sprite for a single `DecorItem` (unrotated, unflipped, full opacity) so the view or Metal
     /// compositor can move, rotate, flip, scale, and fade it purely on the GPU at 120Hz.
@@ -58,7 +58,7 @@ enum DecorRenderer {
 
     /// A transparent picture of everything but the photo: the frame's card (with the photo's place left clear), legacy strokes,
     /// and all items visible at `videoTime` (nil draws every item, for photos).
-    static func overlay(_ deco: Decoration, layout: FrameLayout, info: ShotInfo, selected: UUID? = nil, videoTime: Double? = nil) -> CGImage? {
+    static func overlay(_ deco: Decoration, layout: FrameLayout, info: ShotInfo, videoTime: Double? = nil) -> CGImage? {
         let w = Int(layout.canvas.width.rounded()), h = Int(layout.canvas.height.rounded())
         guard w > 0, h > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
               let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
@@ -549,67 +549,48 @@ enum DecorRenderer {
     }
 }
 
-/// Pre-bakes each video overlay segment once into a `CIImage` layer so hardware video transcoding composites timed NLE
-/// overlays on the Metal GPU (<0.15ms/frame) with zero per-frame CoreGraphics or CoreText CPU work.
+/// Owned by the serial frame loop. Retain one overlay, independent of the number of segments.
+/// A render already in flight retains its own input until Core Image is done with it.
 struct VideoDecorCompositor: Sendable {
-    private struct Layer: Sendable {
-        let image: CIImage
-        let timeRange: DecorTimeRange?
-    }
-
-    private let legacyBackdrop: CIImage?
-    private let layers: [Layer]
-    private let bakedSize: CGSize
+    private let decoration: Decoration
+    private let layout: FrameLayout
+    private var visible: UInt64?
+    private var cached: CIImage?
 
     init?(decoration: Decoration, uprightSize: CGSize) {
         guard let clean = decoration.forVideo, uprightSize.width > 1, uprightSize.height > 1 else { return nil }
         let pixels = uprightSize.width * uprightSize.height
-        let k = pixels > DecorRenderer.overlayPixelLimit ? sqrt(DecorRenderer.overlayPixelLimit / pixels) : 1
-        let targetSize = CGSize(width: max(2, (uprightSize.width * k).rounded()),
-                                height: max(2, (uprightSize.height * k).rounded()))
-        let layout = FrameLayout(canvas: targetSize, photo: CGRect(origin: .zero, size: targetSize))
-
-        if !clean.strokes.isEmpty,
-           let cg = DecorRenderer.staticBackdropOverlay(frame: nil, legacyStrokes: clean.strokes, layout: layout, info: .none) {
-            legacyBackdrop = CIImage(cgImage: cg)
-        } else {
-            legacyBackdrop = nil
-        }
-
-        var built: [Layer] = []
-        built.reserveCapacity(clean.items.count)
-        for item in clean.items {
-            var single = Decoration()
-            var alwaysOn = item
-            alwaysOn.timeRange = nil
-            single.items = [alwaysOn]
-            if let cg = DecorRenderer.overlay(single, layout: layout, info: .none) {
-                built.append(Layer(image: CIImage(cgImage: cg), timeRange: item.timeRange))
-            }
-        }
-        guard legacyBackdrop != nil || !built.isEmpty else { return nil }
-        layers = built
-        bakedSize = targetSize
+        let k = min(1, sqrt(DecorRenderer.overlayPixelLimit / pixels))
+        let size = CGSize(width: max(2, (uprightSize.width * k).rounded()),
+                          height: max(2, (uprightSize.height * k).rounded()))
+        self.decoration = clean
+        layout = FrameLayout(canvas: size, photo: CGRect(origin: .zero, size: size))
     }
 
-    func apply(to uprightFrame: CIImage, at seconds: Double) -> CIImage {
+    mutating func overlay(at seconds: Double) throws -> CIImage? {
+        // Decoration.sanitized caps this list at 60 items.
+        var mask: UInt64 = 0
+        for (index, item) in decoration.items.enumerated() where item.isVisible(at: seconds) {
+            mask |= 1 << index
+        }
+        if visible == mask { return cached }
+        cached = nil
+        visible = nil
+        if mask != 0 || !decoration.strokes.isEmpty {
+            guard let image = DecorRenderer.overlay(decoration, layout: layout, info: .none, videoTime: seconds)
+            else { throw VideoFilter.failure(nil) }
+            cached = CIImage(cgImage: image)
+        }
+        visible = mask
+        return cached
+    }
+
+    static func apply(_ overlay: CIImage, to uprightFrame: CIImage) -> CIImage {
         let extent = uprightFrame.extent
         guard !extent.isInfinite, extent.width > 0, extent.height > 0 else { return uprightFrame }
-        let sx = extent.width / bakedSize.width
-        let sy = extent.height / bakedSize.height
-        let needsTransform = abs(sx - 1) > 1e-4 || abs(sy - 1) > 1e-4 || extent.origin != .zero
-        let placement = CGAffineTransform(translationX: extent.minX, y: extent.minY).scaledBy(x: sx, y: sy)
-
-        var out = uprightFrame
-        if let legacyBackdrop {
-            let mapped = needsTransform ? legacyBackdrop.transformed(by: placement) : legacyBackdrop
-            out = mapped.composited(over: out)
-        }
-        for layer in layers {
-            if let range = layer.timeRange, !range.contains(seconds) { continue }
-            let mapped = needsTransform ? layer.image.transformed(by: placement) : layer.image
-            out = mapped.composited(over: out)
-        }
-        return out.cropped(to: extent)
+        let placement = CGAffineTransform(translationX: extent.minX, y: extent.minY)
+            .scaledBy(x: extent.width / overlay.extent.width, y: extent.height / overlay.extent.height)
+        let mapped = placement.isIdentity ? overlay : overlay.transformed(by: placement)
+        return mapped.composited(over: uprightFrame).cropped(to: extent)
     }
 }

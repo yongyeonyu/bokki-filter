@@ -133,6 +133,19 @@ struct VideoLimitsTests {
 
     // MARK: Pipes
 
+    @Test func normalCompletionReleasesCallbacksWithoutCancelling() {
+        let pipes = VideoFilter.Pipes()
+        weak var retained: Counter?
+        do {
+            let captured = Counter()
+            retained = captured
+            pipes.onStop { captured.bump() }
+        }
+        #expect(retained != nil)
+        pipes.releaseStops()
+        #expect(retained == nil)
+    }
+
     @Test func stoppingThePipesEndsEachOnceAndOnlyWhenTheWriterFailedOrWasCancelled() {
         let pipes = VideoFilter.Pipes()
         let ended = Counter()

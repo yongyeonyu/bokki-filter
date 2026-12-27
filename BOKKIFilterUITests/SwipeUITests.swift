@@ -9,20 +9,22 @@ final class SwipeUITests: XCTestCase {
         XCTAssertTrue(app.trySample(), "the plus and its Sample")
         let counter = app.descendants(matching: .any)["bokki.filter.itemCounter"]
         XCTAssertTrue(counter.waitForExistence(timeout: 90), "a batch shows where it is")
-        Thread.sleep(forTimeInterval: 3)
+        continueAfterFailure = false
         attach(app, "1-photo")
         func swipe(left: Bool, expecting text: String, _ name: String) {
             // Not while the item before is still opening.
-            let end = app.buttons["bokki.filter.share"]
-            _ = end.waitForExistence(timeout: 5)
+            let neighbor = app.buttons[left ? "bokki.filter.batch.next" : "bokki.filter.batch.previous"]
+            XCTAssertTrue(neighbor.waitForExistence(timeout: 30))
+            XCTAssertTrue(neighbor.wait(for: \.isEnabled, toEqual: true, timeout: 60))
             // Both start well away from the before/after line in the middle: a swipe that starts near it moves the line.
-            let from = left ? 0.85 : 0.15, to = left ? 0.5 : 0.5
-            app.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.3))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.3)))
+            let picture = app.descendants(matching: .any).matching(identifier: "bokki.filter.picture").firstMatch
+            XCTAssertTrue(picture.waitForExistence(timeout: 30))
+            let start = picture.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.82 : 0.18, dy: 0.4))
+            let end = picture.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.18 : 0.82, dy: 0.4))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
             let predicate = NSPredicate(format: "label == %@", text)
             let done = expectation(for: predicate, evaluatedWith: counter)
             wait(for: [done], timeout: 60)
-            Thread.sleep(forTimeInterval: 2)
             attach(app, name)
         }
         swipe(left: true, expecting: "Item 2 of 3", "2-photo")

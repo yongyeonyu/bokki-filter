@@ -9,6 +9,28 @@ import Testing
 
 /// Words, stickers, drawing and frames: the arithmetic that puts them on the screen and on the saved photo.
 struct DecorationTests {
+    @Test func movieReusesOnlyTheCurrentVisibleStack() throws {
+        #expect(Decoration.itemLimit <= UInt64.bitWidth)
+        var item = DecorItem(content: .sticker(.star), size: 0.3, colour: .white)
+        item.timeRange = DecorTimeRange(start: 1, end: 3)
+        var later = DecorItem(content: .sticker(.square), size: 0.4, colour: .white)
+        later.timeRange = DecorTimeRange(start: 2, end: 4)
+        var compositor = try #require(VideoDecorCompositor(decoration: Decoration(items: [item, later]),
+                                                            uprightSize: CGSize(width: 320, height: 180)))
+        let empty = try compositor.overlay(at: 0)
+        let firstImage = try compositor.overlay(at: 1)
+        let first = try #require(firstImage)
+        let same = try compositor.overlay(at: 1.5)
+        let bothImage = try compositor.overlay(at: 2.5)
+        let both = try #require(bothImage)
+        let lastImage = try compositor.overlay(at: 3.5)
+        let last = try #require(lastImage)
+        let after = try compositor.overlay(at: 5)
+        #expect(empty == nil && after == nil)
+        #expect(first === same)
+        #expect(first !== both && both !== last)
+    }
+
     // MARK: Frames
 
     @Test func noFrameKeepsThePhotoAsItIs() {
@@ -349,6 +371,17 @@ struct DecorationTests {
     }
 
     // MARK: The desk
+
+    @MainActor @Test func newItemsNeverExceedTheProjectLimit() {
+        let desk = DecorDesk()
+        for _ in 0..<Decoration.itemLimit { desk.addSticker(.star) }
+        let full = desk.decoration
+        desk.addText()
+        desk.addEmoji("🙂")
+        desk.addSticker(.square)
+        #expect(full.items.count == Decoration.itemLimit)
+        #expect(desk.decoration == full)
+    }
 
     @MainActor @Test func emptyWordsGoWhenTheKeyboardDoes() {
         let desk = DecorDesk()

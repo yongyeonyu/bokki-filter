@@ -551,11 +551,6 @@ extension EditorModel {
         Set(defaults.stringArray(forKey: Self.blockedKey) ?? []).union(market.me?.blocked ?? [])
     }
 
-    func isBlocked(_ creator: MarketClient.Creator) -> Bool {
-        guard let id = creator.id else { return false }
-        return blockedCreators.contains(id)
-    }
-
     /// Hides the maker from every list at once, then tells the server so the block holds on other phones too.
     func block(_ creator: MarketClient.Creator) {
         guard let id = creator.id else { return }

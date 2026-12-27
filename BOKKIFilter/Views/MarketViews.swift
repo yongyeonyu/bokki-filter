@@ -314,11 +314,6 @@ struct MarketSharePicker: View {
     }
 }
 
-/// "🇰🇷 U_MO_C · Daegu"
-func marketTitle(_ filter: MarketClient.Filter) -> String {
-    "\(CityNames.flag(for: filter.creator.country)) \(filter.displayName)"
-}
-
 /// The reasons a look can be reported for, asked in the same way wherever a card is.
 private struct ReportDialog: ViewModifier {
     let model: EditorModel

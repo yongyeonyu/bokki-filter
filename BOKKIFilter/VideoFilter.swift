@@ -328,12 +328,12 @@ enum VideoFilter {
 
         let asset = AVURLAsset(url: source)
         // A converted Log picture is Rec.709 SDR: it is written and tagged as that, not with the source's Log tags.
-        var plan = try await Plan.make(asset: asset, settings: settings, convertsToRec709: conversion != nil, picture: picture)
-        // Only the kept part is read and written (대표 2026-12-01); a trim that keeps everything was already left out.
-        if let trim { plan.keep(trim) }
+        var plan = try await Plan.make(asset: asset, settings: settings, convertsToRec709: conversion != nil, picture: picture, trim: trim)
         if let videoDecor {
             let uprightOutput = ExportFacts.uprightSize(plan.outputSize, transform: plan.writtenTransform)
-            plan.decor = VideoDecorCompositor(decoration: videoDecor, uprightSize: uprightOutput)
+            guard let compositor = VideoDecorCompositor(decoration: videoDecor, uprightSize: uprightOutput)
+            else { throw failure(nil) }
+            plan.decor = compositor
         }
         try ExportFiles.requireRoom(forBytes: plan.estimatedBytes)
         let failures = GradeFailures()

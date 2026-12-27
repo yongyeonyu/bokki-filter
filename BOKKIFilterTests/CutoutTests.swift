@@ -1,3 +1,4 @@
+import CameraLUTCore
 import UIKit
 import CoreImage
 import Foundation
@@ -769,6 +770,22 @@ struct CutoutUndoModelTests {
 }
 
 struct CutoutLookTests {
+    // Compare the same color transform across renders. The city finishing pass
+    // uses a different grain seed each frame, even for the same source photo.
+    private func fixedLook(warm: Bool) throws -> FilterLook {
+        let id = warm ? "test-warm" : "test-cool"
+        let descriptor = LUTDescriptor(identifier: id, name: id, source: .userImported, dimension: .threeD, size: 2)
+        let values = try (0..<8).map { index in
+            let r = Float(index & 1), g = Float((index >> 1) & 1), b = Float(index >> 2)
+            return try LUTRGBFloat(red: warm ? 0.4 + 0.6 * r : 0.5 * r, green: g,
+                                   blue: warm ? 0.5 * b : 0.4 + 0.6 * b)
+        }
+        let cube = try CubeLUT(descriptor: descriptor, title: id,
+                               domainMinimum: LUTRGB(red: 0, green: 0, blue: 0),
+                               domainMaximum: LUTRGB(red: 1, green: 1, blue: 1), values: values)
+        return FilterLook(id: id, name: id, group: nil, cube: cube)
+    }
+
     private func pixel(_ image: UIImage, _ x: Double, _ y: Double) throws -> [Int] {
         let cg = try #require(image.cgImage)
         var data = [UInt8](repeating: 0, count: 4)
@@ -784,7 +801,7 @@ struct CutoutLookTests {
         let engine = FilterEngine()
         let url = try #require(Bundle.main.url(forResource: "sample-photo", withExtension: "heic"))
         let photo = try #require(await engine.load(try Data(contentsOf: url)))
-        let look = try #require(FilterEngine.loadLooks().first { $0.id == "shotguide-kyoto_film" })
+        let look = try fixedLook(warm: true)
         let canvas = try #require(MaskCanvas(shape: photo.preview.extent.size))
         canvas.fill(loop: [CGPoint(x: 0.3, y: 0.3), CGPoint(x: 0.7, y: 0.3), CGPoint(x: 0.7, y: 0.9), CGPoint(x: 0.3, y: 0.9)], grow: 0)
         let mask = try #require(canvas.image)
@@ -811,8 +828,7 @@ struct CutoutLookTests {
         #expect(outsideChanged > 5, "the look changes the picture outside the loop (\(outsideChanged) points)")
         #expect(insideChanged > 0, "and inside it (\(insideChanged) points)")
         // The background with a look of its own: outside the loop it is that look, inside still the picture's.
-        let other = try #require(FilterEngine.loadLooks().first { $0.cube != nil && $0.id != look.id && $0.id.contains("hanoi") }
-                                 ?? FilterEngine.loadLooks().first { $0.cube != nil && $0.id != look.id })
+        let other = try fixedLook(warm: false)
         var twoLooks = Cutout(mask: mask, feather: 0, outside: 1)
         twoLooks.outsideLook = other
         let mixed = try #require(await engine.preview(photo, look: look, intensity: 1, cutout: twoLooks))

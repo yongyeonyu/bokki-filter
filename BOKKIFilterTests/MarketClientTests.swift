@@ -642,13 +642,16 @@ struct PhotoShelfTests {
         try? FileManager.default.removeItem(at: s.folder)
     }
 
-    @Test func aFullShelfIsEmptiedBeforeTheNextPhoto() {
+    @Test func aFullShelfEvictsOnlyTheLeastRecentlyReadPhoto() {
         let s = shelf(budget: 250)
         s.write(jpeg(100, 1), for: "a")
         s.write(jpeg(100, 2), for: "b")
         #expect(s.storedBytes() == 200)
+        #expect(s.read("a") == jpeg(100, 1))
         s.write(jpeg(100, 3), for: "c")
-        #expect(s.read("a") == nil && s.read("b") == nil)
+        #expect(s.read("a") == jpeg(100, 1) && s.read("b") == nil)
+        s.write(jpeg(125, 4), for: "a")
+        #expect(s.storedBytes() == 225)
         #expect(s.read("c") == jpeg(100, 3))
         s.write(jpeg(300), for: "big")
         #expect(s.read("big") == nil, "bigger than the whole shelf")

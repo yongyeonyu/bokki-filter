@@ -173,6 +173,12 @@ struct EditorReviewTests {
         #expect(model.player != nil)
         #expect(await model.open(Data("not a picture".utf8), reportsFailure: false) == .failed)
         #expect(model.video == copy && model.player != nil, "a failed open changes nothing that was open")
+        let player = model.player
+        let broken = FileManager.default.temporaryDirectory.appendingPathComponent("broken-\(UUID()).mov")
+        try Data("broken".utf8).write(to: broken)
+        #expect(await model.open(video: broken, reportsFailure: false) == .failed)
+        #expect(model.player === player && model.video == copy)
+        #expect(FileManager.default.fileExists(atPath: copy.path))
         model.closeVideo()
     }
 

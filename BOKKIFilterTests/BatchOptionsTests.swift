@@ -5,6 +5,16 @@ import Testing
 
 /// The settings a batch adds (Match colors, a total target size), how they are kept, and the words of a batch's progress.
 struct BatchOptionsTests {
+    @Test func totalTargetUsesOnlyKeptMovieSeconds() {
+        let movie = BatchItem(name: "clip", weight: 60, isMovie: true, fetch: { _ in throw CancellationError() },
+                              discardSourceAfter: false)
+        var trimmed = movie
+        trimmed.trim = MovieTrim(start: 10, end: 16)
+        #expect(trimmed.keptSeconds == 6)
+        #expect(BatchExport.movieSeconds(of: [movie, trimmed]) == 66)
+        #expect(BatchExport.movieSeconds(of: [movie, trimmed], leavingOut: [0]) == 6)
+    }
+
     // MARK: Settings
 
     @Test func matchAndTotalSurviveARoundTrip() throws {

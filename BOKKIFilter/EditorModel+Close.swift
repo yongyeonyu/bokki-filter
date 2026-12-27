@@ -20,6 +20,7 @@ extension EditorModel {
         autosave = nil
         importTask?.cancel()
         importTask = nil
+        restoringProjectState = false
         previewTask?.cancel()
         previewTask = nil
         handover = nil
@@ -39,6 +40,7 @@ extension EditorModel {
         deckTab = .looks
         // Files of the batch and the one kept from the library.
         let leftovers = batch
+        matchStats.removeAll()
         batch = []
         batchPosition = 0
         leftovers.forEach(removeCopy)

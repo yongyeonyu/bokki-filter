@@ -326,7 +326,6 @@ struct DecorItem: Codable, Equatable, Identifiable, Sendable {
     }
 
     var text: String? { if case .text(let s, _, _) = content { s } else { nil } }
-    var emoji: String? { if case .emoji(let s) = content { s } else { nil } }
 
     var allowedSizeRange: ClosedRange<Double> {
         isDrawing ? Self.drawingScaleRange : Self.sizeRange

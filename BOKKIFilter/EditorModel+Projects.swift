@@ -3,7 +3,7 @@ import CameraLUTRender
 import SwiftUI
 
 extension EditorModel {
-    var canSaveProject: Bool { showsEditor && !exporting && importProgress == nil }
+    var canSaveProject: Bool { showsEditor && !exporting && !restoringProjectState && importProgress == nil }
 
     /// "Save project": the open item, or the whole batch, with the look and its settings, in the app's folder. PRO.
     func saveProject(named name: String) {
@@ -305,15 +305,17 @@ extension EditorModel {
             // Only this project's import, and only when it opened something: a newer pick, a close or a failed import
             // leaves the looks, the custom recipe and the picture of whatever is open alone.
             guard self.importTask == task else { return }
+            defer { if self.importTask == task { self.restoringProjectState = false } }
             let mine = self.importGeneration == generation + 1 && self.opened != openedBefore && self.showsEditor
             // What the import said (items it could not read) is kept, with what putting the state back says, in one message.
             let importSaid = self.message != messageBefore ? self.message : nil
             var notes: [String] = []
             if mine {
                 await self.applyProjectState(file, id: id, openID: openID, edits: edits, partMask: partMask, removedLook: removed, input: input)
+                guard self.importTask == task else { return }
                 // A temporary project opened again goes on in its own folder, under its own name, rather than a new one each time.
-                if file.auto == true, missing == 0, self.batch.count == file.items.count {
-                    var session = AutosaveSession(id: id, sources: self.batch.prefix(ProjectFile.itemLimit).map(\.id))
+                if file.auto == true, missing == 0, self.autosaveSources.count == file.items.count {
+                    var session = AutosaveSession(id: id, sources: self.autosaveSources)
                     session.stored = Dictionary(uniqueKeysWithValues: file.items.enumerated().map { entry in
                         var item = entry.element
                         item.edit = nil  // written again from the edits as they are now

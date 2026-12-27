@@ -91,11 +91,6 @@ enum RawDeveloper {
         return (image, report)
     }
 
-    /// Native pixel size of the file as `CIRAWFilter` sees it (before its orientation), or nil.
-    static func nativeSize(_ data: Data, identifierHint: String? = nil) -> CGSize? {
-        CIRAWFilter(imageData: data, identifierHint: identifierHint)?.nativeSize
-    }
-
     /// Sets each value only where this file's decoder supports it. The SDK has `is…Supported` only for noise reduction, sharpness,
     /// lens correction and the like; exposure, white balance, shadow bias, gamut mapping and boost are always available.
     @discardableResult

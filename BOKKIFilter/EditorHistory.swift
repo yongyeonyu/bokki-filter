@@ -111,10 +111,6 @@ struct EditorHistory {
         lastCoalesce = nil
     }
 
-    mutating func breakCoalescing() {
-        lastCoalesce = nil
-    }
-
     /// Records a committed edit if anything changed from `current`.
     mutating func record(_ next: EditorEditSnapshot, coalesce: CoalesceKey? = nil) {
         guard let existing = current else {

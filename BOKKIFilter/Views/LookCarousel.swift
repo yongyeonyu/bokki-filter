@@ -1,6 +1,28 @@
 import CameraLUTRender
 import SwiftUI
 
+// CAM RETRO12272. Only presentation lives here. CameraLUTRender owns the mix.
+enum FilterRetroBadge: String {
+    case film = "Film", digi = "Digi"
+
+    init?(_ id: String) {
+        switch id {
+        case "shotguide-porto_film", "shotguide-pirate_gold", "shotguide-faded_memories",
+             "shotguide-barcelona_kodachrome", "shotguide-hanoi_90s", "shotguide-kyoto_film",
+             "shotguide-gyeongju_film", "shotguide-gunsan_vintage", "shotguide-yeosu_youth",
+             "shotguide-istanbul_sepia", "shotguide-reykjavik_mono", "shotguide-suncheon_sunset":
+            self = .film
+        case "shotguide-manila_digicam", "shotguide-singapore_neon", "shotguide-dubai_cyber",
+             "shotguide-stockholm_night":
+            self = .digi
+        default: return nil
+        }
+    }
+
+    var symbol: String { self == .film ? "film" : "camera.fill" }
+    var spoken: String { self == .film ? "Film" : "Digital camera" }
+}
+
 /// The kind of a look is its group; the selected look shows that group's icon by its name.
 enum LookKind {
     static func symbol(for look: FilterLook) -> (symbol: String, title: String)? {
@@ -122,7 +144,24 @@ private struct LookStation: View {
                 .clipShape(shape)
                 .overlay { shape.strokeBorder(isOn ? Style.ink : Style.hairline, lineWidth: isOn ? 1.85 : 1) }
                 .shadow(color: isOn ? Style.floatShadow : .clear, radius: 4, y: 2)
-                .overlay(alignment: .topTrailing) {
+                .overlay(alignment: .topLeading) {
+                    if let badge = FilterRetroBadge(look.id) {
+                        HStack(spacing: 3) {
+                            Image(systemName: badge.symbol)
+                            Text(verbatim: badge.rawValue)
+                        }
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(badge == .film ? Color.yellow : Color.mint)
+                        .padding(.horizontal, 5).padding(.vertical, 3)
+                        .background(.black.opacity(0.82), in: Capsule())
+                        .fixedSize()
+                        .scaleEffect(min(1, (tileWidth - 6) / 53), anchor: .topLeading)
+                        .padding(3)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                }
+                .overlay(alignment: FilterRetroBadge(look.id) == nil ? .topTrailing : .bottomTrailing) {
                     if ProLooks.isPro(look) {
                         ProBadge(size: max(6.5, labelSize * 0.52))
                             .padding(4)
@@ -201,7 +240,7 @@ struct LookCarousel: View {
                         }
                         .hoverEffect(.highlight)
                         .id(look.id)
-                        .accessibilityLabel(look.name)
+                        .accessibilityLabel(look.name + (FilterRetroBadge(look.id).map { ", " + $0.spoken } ?? ""))
                         .accessibilityAddTraits(look.id == model.shownLookID ? .isSelected : [])
                         .accessibilityIdentifier("bokki.filter.look.\(look.id)")
                     }
@@ -243,7 +282,7 @@ struct LookGrid: View {
                     }
                     .hoverEffect(.highlight)
                     .id(look.id)
-                    .accessibilityLabel(look.name)
+                    .accessibilityLabel(look.name + (FilterRetroBadge(look.id).map { ", " + $0.spoken } ?? ""))
                     .accessibilityAddTraits(look.id == model.shownLookID ? .isSelected : [])
                     .accessibilityIdentifier("bokki.filter.look.\(look.id)")
                 }

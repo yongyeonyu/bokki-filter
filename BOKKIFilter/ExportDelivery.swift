@@ -123,6 +123,11 @@ struct PhotoLibrarySaver: PhotoSaving {
         return try await addEach(urls, album: album)
     }
 
+    struct InterruptedGroup: Error {
+        let saved: Int
+        let failure: Failure
+    }
+
     /// One change for all the files; when it fails, one change per file, so only the bad files are lost.
     func addEach(_ urls: [URL], album: String?) async throws -> [Bool] {
         guard !urls.isEmpty else { return [] }
@@ -141,7 +146,11 @@ struct PhotoLibrarySaver: PhotoSaving {
                     try await perform([url], album)
                     results.append(true)
                 } catch {
-                    if let lost = Self.failure(for: error) { throw lost }
+                    if let lost = Self.failure(for: error) {
+                        let saved = results.filter { $0 }.count
+                        if saved > 0 { throw InterruptedGroup(saved: saved, failure: lost) }
+                        throw lost
+                    }
                     if error is CancellationError || Task.isCancelled { throw CancellationError() }
                     results.append(false)
                 }

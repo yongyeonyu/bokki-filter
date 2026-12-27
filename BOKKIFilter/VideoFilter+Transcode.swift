@@ -163,6 +163,7 @@ extension VideoFilter {
             pipes.group.notify(queue: .global()) { done.resume() }
         }
         watch.cancel()
+        pipes.releaseStops()
 
         // Every pipe has stopped appending, so the writer can be told to stop.
         if flag.isCancelled || pipes.error != nil || reader.status != .completed {

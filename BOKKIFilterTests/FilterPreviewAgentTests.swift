@@ -55,7 +55,12 @@ struct FilterPreviewAgentTests {
     private actor FakeHub: FilterPreviewAgent.Service {
         var choices: [AgentProposal] = []
         var decisions: [Bool] = []
-        func respond(to job: AgentStatus, approve: Bool) { decisions.append(approve) }
+        var revoked = false
+        func revoke() { revoked = true }
+        func respond(to job: AgentStatus, approve: Bool) throws {
+            if revoked { throw BYOAHub.Failure.server(401) }
+            decisions.append(approve)
+        }
         var readyCount = 0
         var publishCount = 0
         var jobs: [AgentStatus] = []
@@ -257,6 +262,23 @@ struct FilterPreviewAgentTests {
             #expect(await service.decisions == [approved])
             #expect(await service.choices.first?.command != p.command)
         }
+    }
+
+    @Test func revocationDuringApprovalDropsThePendingCommand() async throws {
+        let service = FakeHub()
+        let agent = FilterPreviewAgent(testService: service)
+        try await agent.refresh(renderedKey: "one")
+        let p = try #require(await service.choices.first)
+        await service.enqueue(try status(p, phase: "pending"))
+        #expect(try await agent.receive(renderedKey: "one"))
+        await service.revoke()
+        await #expect(throws: BYOAHub.Failure.server(401)) {
+            try await agent.decide(renderedKey: "one", command: p.command, approve: true)
+        }
+        #expect(await agent.pendingCommand(for: "one") == nil)
+        #expect(await service.decisions.isEmpty)
+        try await agent.refresh(renderedKey: "one")
+        #expect(await service.choices.first?.command != p.command)
     }
 
     @Test func pendingRecoveryDoesNotReplyOrReacknowledge() async throws {

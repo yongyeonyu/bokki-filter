@@ -153,7 +153,7 @@ actor FilterPreviewAgent {
             } catch where Self.isSessionInvalidated(error) {
                 try checkSession(revision)
                 try device.forgetSession(account: identity.account)
-                sessionRevision += 1
+                resetSessionState()
             }
         }
         try Task.checkCancellation()
@@ -164,9 +164,7 @@ actor FilterPreviewAgent {
             // An App Attest key generated under a development build or left half-attested
             // cannot attest in production; rotate once to a fresh hardware key.
             try device.forgetIdentity(account: identity.account)
-            sessionRevision += 1
-            publishedProposal = nil
-            publishedAt = nil
+            resetSessionState()
             try Task.checkCancellation()
             identity = try await device.identity()
             do {
@@ -191,9 +189,7 @@ actor FilterPreviewAgent {
             let cached = try trial && store != nil ? FilterDeviceIdentityStore.capped(hub, now: Int(Date().timeIntervalSince1970)) : hub
             try device.saveSession(cached, account: identity.account)
             if trial, store != nil { trialNotice = FilterDeviceIdentityStore.notice(cached) }
-            sessionRevision += 1
-            publishedProposal = nil
-            publishedAt = nil
+            resetSessionState()
             return hub
         } catch {
             try? await hub.revoke()
@@ -217,7 +213,13 @@ actor FilterPreviewAgent {
         } else {
             clearInvalidSession?()
         }
+        resetSessionState()
+    }
+
+    // Never let a pending decision or its UUID follow a newly enrolled session.
+    private func resetSessionState() {
         sessionRevision += 1
+        offer.update(nil)
         publishedProposal = nil
         publishedAt = nil
         acknowledged = nil
@@ -290,6 +292,7 @@ actor FilterPreviewAgent {
             while refreshRequested {
                 refreshRequested = false
                 guard let hub = try await restoredService() else {
+                    acknowledged = nil
                     publishedProposal = nil
                     publishedAt = nil
                     return
@@ -325,13 +328,18 @@ actor FilterPreviewAgent {
         }
         deciding = true
         defer { deciding = false }
-        guard let hub = try await restoredService(),
-              let job = try await hub.inbox().first(where: { $0.proposal == proposal && $0.phase == .pending && $0.progress == 0 && $0.result == nil })
-        else { throw BYOAHub.Failure.declined }
-        try checkSession(revision)
-        guard pendingCommand(for: key) == command else { throw BYOAHub.Failure.declined }
-        try await hub.respond(to: job, approve: approve)
-        try checkSession(revision)
+        do {
+            guard let hub = try await restoredService(),
+                  let job = try await hub.inbox().first(where: { $0.proposal == proposal && $0.phase == .pending && $0.progress == 0 && $0.result == nil })
+            else { throw BYOAHub.Failure.declined }
+            try checkSession(revision)
+            guard pendingCommand(for: key) == command else { throw BYOAHub.Failure.declined }
+            try await hub.respond(to: job, approve: approve)
+            try checkSession(revision)
+        } catch where Self.isSessionInvalidated(error) {
+            try await invalidateSession(revision)
+            throw error
+        }
         guard pendingCommand(for: key) == command else { return }
         acknowledged = nil
         // A finished command cannot be submitted a second time.

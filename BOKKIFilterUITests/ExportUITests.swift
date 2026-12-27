@@ -11,7 +11,10 @@ final class ExportUITests: XCTestCase {
     func testAgentReviewCancelAndApply() {
         let app = launch()
         let options = app.buttons["bokki.filter.options"]
-        XCTAssertTrue(app.buttons["bokki.filter.share"].waitForExistence(timeout: 90))
+        let save = app.buttons["bokki.filter.share"]
+        guard save.waitForExistence(timeout: 60), save.wait(for: \.isEnabled, toEqual: true, timeout: 90) else {
+            return XCTFail("The demo photo did not open")
+        }
         options.tap()
         for action in ["cancel", "apply"] {
             let link = app.buttons["bokki.filter.options.agents"]

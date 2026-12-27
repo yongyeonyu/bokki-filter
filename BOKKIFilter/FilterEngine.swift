@@ -140,7 +140,6 @@ actor FilterEngine {
             return small
         }
 
-        var isHEIF: Bool { info.format == .heic }
         var formatLabel: String { info.format.label }
         /// The colour reference BOKKI CAM wrote into the file, if any.
         var colorReference: CameraColorReference? { info.colorReference }
@@ -702,8 +701,8 @@ actor FilterEngine {
         let info = photo.info
         let long = max(photo.source.extent.width, photo.source.extent.height)
         // "Upscale ×2" (2026-12-01): held to what a save may hold; it replaces the long-edge limit.
-        let enlarge = Upscale.factor(for: photo.source.extent.size, wanted: upscale, deep: info.isDeep || info.isHDR)
-        let resizes = enlarge > 1 || (maxLongEdge.map { $0 > 0 && CGFloat($0) < long } ?? false)
+        let sourceScale = Upscale.factor(for: photo.source.extent.size, wanted: upscale, deep: info.isDeep || info.isHDR)
+        let resizes = sourceScale > 1 || (maxLongEdge.map { $0 > 0 && CGFloat($0) < long } ?? false)
         let isOriginal = (look.cube == nil || intensity <= 0) && cutout == nil
         let url: URL
         let data: Data
@@ -731,6 +730,9 @@ actor FilterEngine {
             // Words, stickers, a drawing and a frame, drawn at the photo's own size (`DecorRenderer`), before any resize.
             if let decor { whole = DecorRenderer.applied(decor, to: whole, info: ShotInfo.read(info.properties, date: info.stampDate)) }
             // "Upscale ×2" enlarges what is made; otherwise the long-edge limit.
+            let deep = info.isDeep || info.isHDR
+            guard !Self.isTooLarge(extent: whole.extent, deep: deep) else { throw PhotoError.tooLarge }
+            let enlarge = Upscale.factor(for: whole.extent.size, wanted: upscale, deep: deep)
             let resized = enlarge > 1 ? Upscale.apply(whole, factor: enlarge) : Self.resized(whole, maxLongEdge: maxLongEdge)
             // The mark goes on after the size is final, so it is the same share of every picture.
             // It keeps clear of a date stamp (same short-side share, so the box is found on the final size).
@@ -746,7 +748,7 @@ actor FilterEngine {
             data = try transparent
                 ? encodePNG(finished, info: withRecipe, preCorrected: preCorrection != nil, lookBaked: bakesColour, reference: used)
                 : encode(finished, info: withRecipe, preCorrected: preCorrection != nil, lookBaked: bakesColour, reference: used,
-                         framing: light.activePicture?.geometry, uprightSize: developed.extent.size)
+                         framing: light.activePicture?.geometry, uprightSize: developed.extent.size, border: decor?.frame)
             url = try ExportFiles.makeURL(look: look.name, extension: transparent ? "png" : info.format == .jpeg ? "jpg" : "heic")
             let written = transparent
                 ? (name: "PNG", bitDepth: info.isDeep && !info.isHDR ? 16 : 8, isHDR: false)
@@ -840,14 +842,14 @@ actor FilterEngine {
     }
 
     private func encode(_ image: CIImage, info: SourceInfo, preCorrected: Bool, lookBaked: Bool,
-                        reference: ActiveColorReference?, framing: PictureGeometry? = nil, uprightSize: CGSize = .zero) throws -> Data {
+                        reference: ActiveColorReference?, framing: PictureGeometry? = nil, uprightSize: CGSize = .zero, border: FrameStyle? = nil) throws -> Data {
         let size = image.extent.size
         let properties = Self.outputProperties(from: info.properties, width: Int(size.width), height: Int(size.height))
         let metadata = Self.outputMetadata(info.metadata, width: Int(size.width), height: Int(size.height), properties: properties)
         let carried = Self.carriedMetadata(metadata, preCorrected: preCorrected, lookBaked: lookBaked, reference: reference)
         // A framed picture takes its gain map framed the same way (left out if it cannot be read).
         let auxiliary = info.gainMap.flatMap { Self.upright($0, orientation: info.orientation) }
-            .flatMap { map in framing.map { $0.isIdentity ? map : $0.framedGainMap(map, source: uprightSize) } ?? map }
+            .flatMap { (framing ?? PictureGeometry()).framedGainMap($0, source: uprightSize, border: border) }
             .map { [$0] } ?? []
         let contract = Self.outputContract(for: info)
         if info.format == .jpeg {
@@ -988,10 +990,10 @@ actor FilterEngine {
               let description = info[kCGImageAuxiliaryDataInfoDataDescription as String] as? [String: Any],
               let width = description["Width"] as? Int, let height = description["Height"] as? Int,
               let bytesPerRow = description["BytesPerRow"] as? Int, width > 0, height > 0, bytesPerRow >= width,
-              data.count >= bytesPerRow * height else { return nil }
+              height <= data.count / bytesPerRow else { return nil }
         // A map whose pixel size is not known is dropped rather than turned as garbage.
         guard let pixel = bytesPerPixel(pixelFormat: (description["PixelFormat"] as? NSNumber)?.intValue, width: width,
-                                        bytesPerRow: bytesPerRow), pixel * width <= bytesPerRow else { return nil }
+                                        bytesPerRow: bytesPerRow), width <= bytesPerRow / pixel else { return nil }
         let swaps = orientation >= 5
         let outWidth = swaps ? height : width, outHeight = swaps ? width : height
         var out = Data(count: outWidth * outHeight * pixel)

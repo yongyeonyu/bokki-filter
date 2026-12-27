@@ -43,6 +43,13 @@ struct MovieOutputTests {
         let url = try await TestClip.make(spec)
         defer { try? FileManager.default.removeItem(at: url) }
         let trim = MovieTrim(start: 1, end: 2.2)
+        let settings = ExportSettings(videoSize: .targetMegabytes(0.2))
+        let asset = AVURLAsset(url: url)
+        let original = try await VideoFilter.Plan.make(asset: asset, settings: settings)
+        let kept = try await VideoFilter.Plan.make(asset: asset, settings: settings, trim: trim)
+        #expect(kept.duration == trim.length)
+        #expect(kept.frameCount < original.frameCount)
+        #expect(kept.bitRate > original.bitRate)
         let made = try await VideoFilter.export(url, look: plainLook, trim: trim)
         defer { try? FileManager.default.removeItem(at: made.url) }
         #expect(!made.isOriginal, "a trim is a change")

@@ -16,6 +16,9 @@ extension VideoFilter {
         /// has room, and a writer that failed on its own (the GPU taken in the background, a full disk) never has room again.
         func onStop(_ stop: @escaping @Sendable () -> Void) { lock.withLock { stops.append(stop) } }
 
+        /// Stop closures retain the track readers and frame loop until the last track finishes.
+        func releaseStops() { lock.withLock { stops.removeAll() } }
+
         /// Ends every pipe that is still running; each one that already ended ignores it. Runs them once.
         func stopAll() {
             let all = lock.withLock { () -> [@Sendable () -> Void] in

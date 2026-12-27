@@ -12,6 +12,7 @@ struct ContentView: View {
             Color.white.ignoresSafeArea()
             Style.paper.ignoresSafeArea()
             EditorView(model: model)
+                .disabled(model.restoringProjectState)
             if let progress = model.importProgress { OpeningBadge(progress: progress) }
             if let text = model.progressText, model.status == nil {
                 VStack {

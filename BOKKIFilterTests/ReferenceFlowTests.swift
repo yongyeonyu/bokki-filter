@@ -325,10 +325,11 @@ struct SavingTests {
         let small = await VideoFilter.estimatedBytes(source, settings: model.exportSettings)
         #expect(try #require(small) < #require(full))
         await model.save(to: .photos)
-        #expect(saver.copies.count == 1)
+        // Read the transient confirmation before suspending for media inspection.
+        #expect(model.status?.hasPrefix("Saved to Photos") == true)
+        try #require(saver.copies.count == 1)
         let facts = try await ClipFacts.read(saver.copies[0])
         #expect(facts.size == CGSize(width: 1280, height: 720))
-        #expect(model.status?.hasPrefix("Saved to Photos") == true)
         model.video = nil
     }
 

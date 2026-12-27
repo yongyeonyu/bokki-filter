@@ -217,14 +217,6 @@ enum ChartReference {
         return true
     }
 
-    /// A video's poster frame, read the same way. The model comes from the movie's own metadata when it has one.
-    static func fit(videoAt url: URL) async throws -> Fit {
-        let poster: Data
-        do { poster = try await VideoFilter.poster(url, side: analysisSide) } catch { throw Failure.unreadable }
-        guard let image = CIImage(data: poster) else { throw Failure.unreadable }
-        return try await fit(frame: image, ofVideoAt: url)
-    }
-
     /// A frame of the movie that is already decoded (the open movie's poster), with the model from the movie's metadata.
     static func fit(frame image: CIImage, ofVideoAt url: URL) async throws -> Fit {
         var properties: [String: Any] = [:]

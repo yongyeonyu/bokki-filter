@@ -32,6 +32,7 @@ extension EditorModel {
 
     /// A new import's picture is on screen: the edits, and the automatic project, of the one before are let go.
     func startNewWork() {
+        matchStats.removeAll()
         creatorSource = nil
         forgetPhotoEdits()
         autosave = nil
