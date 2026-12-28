@@ -287,6 +287,26 @@ struct FreeShareTests {
 
 @MainActor
 struct KoreanPackAndGroupTests {
+    @Test func formulaGroupFollowsRendererAndMedia() throws {
+        let model = EditorModel(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!)
+        let catalog = FilterEngine.loadLooks()
+        model.looks = catalog
+        model.group = EditorModel.formulaGroupName
+        let photos = model.visibleLooks
+        let featured = ["Kanazawa", "Bergen", "Lecce", "Oaxaca", "Busan", "Detroit",
+                        "Tangier", "Turku", "Cairns", "Arles", "Jaipur", "Valparaiso"]
+        #expect(Set(photos.prefix(12).map(\.name)) == Set(featured))
+        #expect(photos.prefix(12).allSatisfy { !$0.isPhotoOnly && ProLooks.isPro($0) })
+        #expect(photos.contains { $0.name == "Kyoto" })
+        #expect(photos.contains { $0.name == "Naples" })
+        #expect(!photos.contains { $0.name == "Tokyo" || $0.id == plainLook.id })
+        #expect(Set(photos.map(\.id)) == Set(catalog.filter(\.usesColorFormula).map(\.id)))
+        #expect(Set(photos.map(\.id)).count == photos.count)
+        model.video = URL(fileURLWithPath: "/sample.mov")
+        #expect(model.visibleLooks == photos.filter { !$0.isPhotoOnly })
+        #expect(model.looks == catalog)
+    }
+
     @Test func koreanTenLooksFreeAndProSplit() {
         let looks = FilterEngine.loadLooks()
         let freeIDs = [
@@ -319,7 +339,7 @@ struct KoreanPackAndGroupTests {
             "Seoul", "Jeju", "Sokcho",
             "Jeonju", "Gangneung", "Geoje", "Suncheon",
             "Mokpo", "Gyeongju", "Yeosu", "Gunsan",
-            "Chuncheon", "Pohang",
+            "Chuncheon", "Pohang", "Busan",
         ]
         #expect(koreaNames == expected)
         #expect(model.visibleLooks.allSatisfy { CameraLUTPresets.flag(forIdentifier: $0.id) == "🇰🇷" })

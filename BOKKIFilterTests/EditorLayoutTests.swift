@@ -2,6 +2,7 @@ import CoreGraphics
 import CoreTransferable
 import Foundation
 import SwiftUI
+import UIKit
 import Testing
 @testable import BOKKIFilter
 
@@ -24,6 +25,38 @@ struct EditorLayoutTests {
         #expect(mode(678, 466) == .landscape)  // folded on its side
         #expect(mode(626, 890) == .stacked)    // unfolded, portrait: one column at a readable width
         #expect(mode(890, 626) == .wide)       // unfolded on its side: picture and panel
+    }
+
+    /// Render the actual badge modifier at iPad portrait, landscape and layer picker widths.
+    /// A white tile makes the dark PRO capsule measurable without relying on photo content.
+    @Test @MainActor func proStaysInTheLowerRightAcrossTabletTiles() throws {
+        let looks = FilterEngine.loadLooks()
+        let examples = try ["Tokyo", "Kyoto", "Manila", "Porto"].map { name in
+            try #require(looks.first { $0.name == name })
+        }
+        let portrait = EditorMetrics.make(size: CGSize(width: 1024, height: 1366), typeScale: 1)
+        let landscape = EditorMetrics.make(size: CGSize(width: 1366, height: 1024), typeScale: 1)
+        let widths = [(portrait.thumbnail * 0.96).rounded(), (landscape.thumbnail * 0.96).rounded(), 52]
+        for width in widths {
+            for look in examples {
+                let tile = Color.white.frame(width: width, height: (width * 1.24).rounded())
+                    .modifier(LookBadges(look: look, tileWidth: width))
+                let renderer = ImageRenderer(content: tile)
+                renderer.scale = 2
+                let image = try #require(renderer.cgImage)
+                // Sample the last 24pt, below the type badge and clear of the function mark.
+                let region = CGRect(x: image.width - 48, y: image.height - 32, width: 48, height: 32)
+                let crop = try #require(image.cropping(to: region))
+                var grey = [UInt8](repeating: 255, count: 48 * 32)
+                grey.withUnsafeMutableBytes { bytes in
+                    let context = CGContext(data: bytes.baseAddress, width: 48, height: 32,
+                                            bitsPerComponent: 8, bytesPerRow: 48,
+                                            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)
+                    context?.draw(crop, in: CGRect(x: 0, y: 0, width: 48, height: 32))
+                }
+                #expect((grey.filter { $0 < 150 }.count > 100) == ProLooks.isPro(look), "Badge on \(look.name) at \(width)")
+            }
+        }
     }
 
     @Test func iPadsAndTheirWindows() {

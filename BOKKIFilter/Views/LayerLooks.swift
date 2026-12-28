@@ -31,6 +31,7 @@ struct LayerLooks: View {
                                     .frame(width: 52, height: 64)
                                     .clipShape(shape)
                                     .overlay(shape.strokeBorder(isOn ? Style.ink : Style.hairline, lineWidth: isOn ? 1.75 : 1))
+                                    .modifier(LookBadges(look: look, tileWidth: 52))
                                     HStack(spacing: 2) {
                                         if let flag = UserLooks.flag(forLook: look.id) { Text(flag).font(PanelType.font(11, design: .default, typeSize)) }
                                         Text(look.name).font(PanelType.font(12, weight: isOn ? .semibold : .regular, typeSize))
@@ -43,7 +44,7 @@ struct LayerLooks: View {
                             }
                             .buttonStyle(.plain)
                             .id(look.id)
-                            .accessibilityLabel(look.name)
+                            .accessibilityLabel(look.stationLabel)
                             .accessibilityAddTraits(isOn ? .isSelected : [])
                             .accessibilityIdentifier("bokki.filter.light.look.\(look.id)")
                         }

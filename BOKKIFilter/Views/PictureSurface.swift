@@ -134,6 +134,24 @@ struct PictureSurface: View {
                     }
                 }
             }
+            .overlay(alignment: .top) {
+                if let label = spotlitLayer.editingLabel, !model.showsCropBox {
+                    HStack(spacing: 5) {
+                        Image(systemName: "square.3.layers.3d").foregroundStyle(Style.rose)
+                        Text(verbatim: label).lineLimit(1).minimumScaleFactor(0.75)
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(.black.opacity(0.82), in: Capsule())
+                    .padding(.top, 8)
+                    .padding(.leading, 92).padding(.trailing, 68)
+                    .allowsHitTesting(false)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: label))
+                    .accessibilityIdentifier("bokki.filter.editingLayer")
+                }
+            }
             // The layers the Lasso separated sit in the tool row; on the picture (top right) only while the light panel covers
             // that row.
             .overlay(alignment: .topTrailing) {

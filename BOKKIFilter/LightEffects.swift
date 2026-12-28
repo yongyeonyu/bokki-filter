@@ -17,6 +17,8 @@ struct LightEffects: Equatable, Codable, Sendable {
     var bokeh: CameraBokeh?
     var leak: CameraLightLeak?
     var prism: CameraPrism?
+    // New film texture starts with dust only. Preserve explicitly chosen marks in saved edits.
+    static let filmTexture = CameraFilmDamage(scratches: 0, hairs: 0)
     var damage: CameraFilmDamage?
     var dateStamp: CameraDateStamp?
     var glow: CameraGlow?

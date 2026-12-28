@@ -551,8 +551,8 @@ struct MarketLooksTests {
         model.looks = FilterEngine.loadLooks() + [UserLooks.customLook]
         let seoul = try #require(model.looks.first { $0.name == "Seoul" })
         let made = try #require(model.forkLook(seoul, recipe: CameraLUTRecipe(warmth: 0.02)))
-        #expect(made.name == "Busan")
-        #expect(model.shareCity(for: made)?.id == 1838524)
+        #expect(made.name == "Incheon")
+        #expect(model.shareCity(for: made)?.id == 1843564)
         #expect(model.canShare(made))
         UserLooks.remove(made.id)
     }

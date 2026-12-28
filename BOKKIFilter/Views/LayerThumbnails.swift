@@ -47,7 +47,26 @@ struct LayerThumbnails: View {
             .frame(width: side, height: side)
             .clipShape(shape)
             .overlay(alignment: .bottomLeading) { if let look { badge(look, small: rowSide != nil) } }
-            .overlay(shape.stroke(on ? Style.rose : (rowSide == nil ? Color.white : Style.ink.opacity(0.2)), lineWidth: on ? (rowSide == nil ? 3 : 2) : 1))
+            .overlay {
+                if on {
+                    shape.strokeBorder(.white, lineWidth: 2)
+                    shape.stroke(Style.rose, lineWidth: 3)
+                } else {
+                    shape.stroke(rowSide == nil ? Color.white : Style.ink.opacity(0.2), lineWidth: 1)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if on {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: rowSide == nil ? 11 : 8, weight: .black))
+                        .foregroundStyle(.white)
+                        .padding(3)
+                        .background(Style.rose, in: Circle())
+                        .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                        .offset(x: 3, y: -3)
+                        .accessibilityHidden(true)
+                }
+            }
             .shadow(color: .black.opacity(rowSide == nil ? 0.3 : 0), radius: 3)
             // A small one in the row still takes a finger: 44 points round it.
             .contentShape(MinimumHitShape())

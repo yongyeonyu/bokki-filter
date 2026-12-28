@@ -202,6 +202,9 @@ struct CutoutModelTests {
 
     /// Two previews only; the picked one lets go back to the whole picture (대표 2026-11-26).
     @Test func tappingThePickedLayerAgainShowsTheWholePicture() {
+        #expect(LightLayer.whole.editingLabel == nil)
+        #expect(LightLayer.selected.editingLabel == "Editing selection")
+        #expect(LightLayer.background.editingLabel == "Editing background")
         #expect(LayerThumbnails.shown == [.selected, .background])
         #expect(LayerThumbnails.tapped(.selected, shown: .whole) == .selected)
         #expect(LayerThumbnails.tapped(.background, shown: .selected) == .background)

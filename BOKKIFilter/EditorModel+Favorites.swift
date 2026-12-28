@@ -121,7 +121,7 @@ extension EditorModel {
 
     /// The colour editor (대표 2026-11-22): the free version makes one look with it, PRO as many as they like. A custom look of
     /// the person's own is edited as it is. A bundled one, or one from the Filter Market, is opened as it is, and the first
-    /// change makes a custom look of it named after a city ("Busan" from Seoul), so the original stays as it was.
+    /// change makes a custom look of it named after a city ("Incheon" from Seoul), so the original stays as it was.
     func openColorEditor() {
         guard proTool(.colour) else { return }
         if let look = selectedLook, look.id != plainLook.id, look.id != CameraLUTRecipe.customIdentifier {

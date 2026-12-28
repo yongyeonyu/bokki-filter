@@ -9,6 +9,14 @@ enum LightLayer: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
+    var editingLabel: String? {
+        switch self {
+        case .whole: nil
+        case .selected: "Editing selection"
+        case .background: "Editing background"
+        }
+    }
+
     var title: String {
         switch self {
         case .whole: "Whole"

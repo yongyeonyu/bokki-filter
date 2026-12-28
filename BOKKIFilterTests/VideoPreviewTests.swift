@@ -47,6 +47,89 @@ struct VideoPreviewTests {
         try await compareOutputs(look, city: city, strength: strength)
     }
 
+    @Test @MainActor func filmTextureAndFormulaIndicators() throws {
+        let texture = LightEffects.filmTexture
+        #expect(texture.dust > 0)
+        #expect(texture.scratches == 0)
+        #expect(texture.hairs == 0)
+        #expect(!plainLook.usesColorFormula)
+        let kyoto = try #require(FilterEngine.loadLooks().first { $0.id == "shotguide-kyoto_film" })
+        #expect(kyoto.usesColorFormula)
+        #expect(kyoto.stationLabel.contains("Film, Algorithmic color"))
+        #expect(UIImage(systemName: "function") != nil)
+    }
+
+    /// Make review sheets from the same capture, exposure and intensity across the twelve new looks.
+    @Test @MainActor func formulaPhotoProofs() async throws {
+        let looks = Array(EditorModel.formulaLooks(from: FilterEngine.loadLooks()).prefix(12))
+        try #require(looks.count == 12)
+        let engine = FilterEngine()
+        for sample in ["sample-photo", "sample-night"] {
+            let url = try #require(Bundle.main.url(forResource: sample, withExtension: "heic"))
+            let data = try Data(contentsOf: url)
+            let loaded = await engine.load(data)
+            let photo = try #require(loaded)
+            var cells: [UIImage] = []
+            for look in looks {
+                let preview = await engine.preview(photo, look: look, intensity: 0.8, usesFaces: false, side: 480)
+                cells.append(try #require(preview))
+            }
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let sheet = UIGraphicsImageRenderer(size: CGSize(width: 1296, height: 1290), format: format).image { context in
+                UIColor.white.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 1296, height: 1290))
+                for (index, image) in cells.enumerated() {
+                    let box = CGRect(x: 324 * (index % 4) + 8, y: 430 * (index / 4) + 8, width: 308, height: 382)
+                    let size = image.size
+                    let scale = max(box.width / size.width, box.height / size.height)
+                    let w = size.width * scale, h = size.height * scale
+                    context.cgContext.saveGState()
+                    context.cgContext.clip(to: box)
+                    image.draw(in: CGRect(x: box.midX - w / 2, y: box.midY - h / 2, width: w, height: h))
+                    context.cgContext.restoreGState()
+                    (looks[index].name as NSString).draw(at: CGPoint(x: box.minX, y: box.maxY + 6),
+                        withAttributes: [.font: UIFont.systemFont(ofSize: 20, weight: .semibold), .foregroundColor: UIColor.black])
+                }
+            }
+            Attachment.record(Array(try #require(sheet.jpegData(compressionQuality: 0.94))), named: "FX1228-\(sample).jpg")
+        }
+    }
+
+    /// Decode actual QR frames. The patches here measure the look in sRGB after input conversion.
+    @Test @MainActor func formulaIntensityKeepsTheOriginalAtZero() async throws {
+        let looks = Array(EditorModel.formulaLooks(from: FilterEngine.loadLooks()).prefix(12))
+        try #require(looks.count == 12)
+        let patches: [SIMD3<Double>] = [SIMD3(180, 125, 92), SIMD3(12, 22, 50), SIMD3(20, 170, 220)]
+        var rows = ["payload,input_r,input_g,input_b,output_r,output_g,output_b"]
+        for look in looks {
+            for level in [0, 8, 10] {
+                var spec = TestClip.Spec()
+                spec.metadata = false
+                spec.audio = false
+                spec.noise = 0
+                spec.seconds = 1
+                spec.fps = 10
+                spec.slateQR = "BOKKI:1:P3:M:\(level):\(look.id)"
+                let clip = try await TestClip.make(spec)
+                defer { ExportFiles.discard(clip) }
+                let decoded = await OsmoSlate.read(clip, start: .zero)
+                let card = try #require(decoded)
+                try #require(card.payload == spec.slateQR)
+                let recipe = try #require(CameraLUTRecipe.recipe(forIdentifier: card.city))
+                for patch in patches {
+                    let rgb = patch / 255.0
+                    let output = recipe.evaluate(sRGB: rgb, amount: Double(card.strength) / 10)
+                    #expect(output.x.isFinite && output.y.isFinite && output.z.isFinite)
+                    if level == 0 { #expect(distance(output, rgb) < 0.001) }
+                    let values = [patch.x, patch.y, patch.z, output.x * 255, output.y * 255, output.z * 255]
+                    rows.append(card.payload + "," + values.map { String($0) }.joined(separator: ","))
+                }
+            }
+        }
+        Attachment.record(Array(rows.joined(separator: "\n").utf8), named: "FX1228-QR.csv")
+    }
+
     @Test @MainActor func retroSymbols() throws {
         let looks = FilterEngine.loadLooks().filter { FilterRetroBadge($0.id) != nil }
         let badges = looks.compactMap { FilterRetroBadge($0.id) }

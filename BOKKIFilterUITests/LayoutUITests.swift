@@ -232,7 +232,30 @@ final class LayoutUITests: XCTestCase {
         XCTAssertLessThan(share.frame.midY, app.images["bokki.filter.picture"].frame.midY, "one column in portrait")
     }
 
-    /// Korea chip sits right after Favorites, shows the Korean looks, and picking one shows its scene tags line.
+    func testFormulaGroupInStripAndGrid() {
+        let app = launchEditor()
+        let tab = app.buttons["bokki.filter.group.formula"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 30))
+        XCTAssertGreaterThan(tab.frame.midX, app.buttons["Favorites"].frame.midX)
+        XCTAssertLessThan(tab.frame.midX, app.buttons["Korea"].frame.midX)
+        tab.tap()
+        let first = looks(app).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 30))
+        XCTAssertTrue(tab.isSelected)
+        XCTAssertTrue(first.label.contains("Algorithmic color"))
+        XCTAssertFalse(app.buttons["bokki.filter.look.original"].exists)
+        let id = first.identifier
+        first.tap()
+        let chosen = app.buttons[id]
+        XCTAssertTrue(chosen.wait(for: \.isSelected, toEqual: true, timeout: 10))
+        attach(app, "formula-strip")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(chosen.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        XCTAssertTrue(chosen.isSelected)
+        attach(app, "formula-grid")
+    }
+
+    /// Korea chip sits after the formula group, shows the Korean looks, and picking one shows its scene tags line.
     func testKoreaChipAndSceneTags() {
         let app = launchEditor()
         let korea = app.buttons["Korea"]

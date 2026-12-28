@@ -46,6 +46,12 @@ struct FilterLook: Identifiable, Hashable, Sendable {
     /// cannot be divided frame by frame, and the subject's table alone would flatten its background.
     var isPhotoOnly: Bool { back != nil || CameraLUTPresets.isPhotoOnly(id) }
 
+    /// Follow the identifier used by the renderer, including frozen recipes.
+    var usesColorFormula: Bool {
+        guard let cube, let recipe = CameraLUTRecipe.recipe(forIdentifier: cube.descriptor.identifier) else { return false }
+        return recipe.replacesCube && !recipe.isIdentity
+    }
+
     static func == (a: FilterLook, b: FilterLook) -> Bool { a.id == b.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }

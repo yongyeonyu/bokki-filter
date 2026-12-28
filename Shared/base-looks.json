@@ -62,6 +62,18 @@
    "pro": false
   },
   {
+   "id": "shotguide-kanazawa_silk",
+   "name": "Kanazawa",
+   "country": "JP",
+   "pro": true
+  },
+  {
+   "id": "shotguide-bergen_glass",
+   "name": "Bergen",
+   "country": "NO",
+   "pro": true
+  },
+  {
    "id": "shotguide-golden_years_film",
    "name": "Rome",
    "country": "IT",
@@ -96,6 +108,18 @@
    "name": "Suncheon",
    "country": "KR",
    "pro": false
+  },
+  {
+   "id": "shotguide-lecce_honey",
+   "name": "Lecce",
+   "country": "IT",
+   "pro": true
+  },
+  {
+   "id": "shotguide-oaxaca_clay",
+   "name": "Oaxaca",
+   "country": "MX",
+   "pro": true
   },
   {
    "id": "shotguide-hero_cinema",
@@ -188,6 +212,24 @@
    "pro": true
   },
   {
+   "id": "shotguide-busan_ferry",
+   "name": "Busan",
+   "country": "KR",
+   "pro": true
+  },
+  {
+   "id": "shotguide-detroit_steel",
+   "name": "Detroit",
+   "country": "US",
+   "pro": true
+  },
+  {
+   "id": "shotguide-tangier_dusk",
+   "name": "Tangier",
+   "country": "MA",
+   "pro": true
+  },
+  {
    "id": "shotguide-maldives_vivid",
    "name": "Maldives",
    "country": "MV",
@@ -234,6 +276,18 @@
    "name": "Pohang",
    "country": "KR",
    "pro": false
+  },
+  {
+   "id": "shotguide-turku_mist",
+   "name": "Turku",
+   "country": "FI",
+   "pro": true
+  },
+  {
+   "id": "shotguide-cairns_reef",
+   "name": "Cairns",
+   "country": "AU",
+   "pro": true
   },
   {
    "id": "shotguide-berlin_gray",
@@ -284,6 +338,12 @@
    "pro": true
   },
   {
+   "id": "shotguide-arles_silver",
+   "name": "Arles",
+   "country": "FR",
+   "pro": true
+  },
+  {
    "id": "shotguide-singapore_neon",
    "name": "Singapore",
    "country": "SG",
@@ -317,6 +377,18 @@
    "id": "shotguide-marseille_fold",
    "name": "Marseille",
    "country": "FR",
+   "pro": true
+  },
+  {
+   "id": "shotguide-jaipur_rose",
+   "name": "Jaipur",
+   "country": "IN",
+   "pro": true
+  },
+  {
+   "id": "shotguide-valparaiso_ink",
+   "name": "Valparaiso",
+   "country": "CL",
    "pro": true
   },
   {

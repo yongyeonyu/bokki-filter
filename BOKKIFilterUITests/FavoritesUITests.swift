@@ -7,6 +7,13 @@ final class FavoritesUITests: XCTestCase {
         app.launch()
         let heart = app.buttons["bokki.filter.favorite"]
         XCTAssertTrue(heart.waitForExistence(timeout: 60))
+        let kyoto = app.buttons["bokki.filter.look.shotguide-kyoto_film"]
+        XCTAssertTrue(kyoto.waitForExistence(timeout: 60))
+        XCTAssertTrue(kyoto.label.contains("Film, Algorithmic color"))
+        let badges = XCTAttachment(screenshot: app.screenshot())
+        badges.name = "Look badges"
+        badges.lifetime = .keepAlways
+        add(badges)
         XCTAssertEqual(heart.label, "Add to favorites")
         heart.tap()
         XCTAssertEqual(heart.label, "Remove from favorites")

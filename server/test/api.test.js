@@ -62,7 +62,7 @@ function jpeg(w = 1080, h = 810, { exif = false } = {}) {
   return new Uint8Array(parts);
 }
 
-const DAEGU = 1835329, BUSAN = 1838524, PARIS_LOOK = "shotguide-pirate_gold", SEOUL_LOOK = "shotguide-summer_platform";
+const DAEGU = 1835329, INCHEON = 1843564, PARIS_LOOK = "shotguide-pirate_gold", SEOUL_LOOK = "shotguide-summer_platform";
 
 function uploadForm({ cityId = DAEGU, baseId = SEOUL_LOOK, recipe = { warmth: 0.03, contrast: 0.1 }, after = jpeg(), before = jpeg() } = {}) {
   const form = new FormData();
@@ -121,6 +121,7 @@ test("uploading: a city of the base look's country with no look in the app, once
   assert.equal((await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ baseId: PARIS_LOOK }) })).data.error, "city", "Daegu is not in France");
   const seoulCity = 1835848;
   assert.equal((await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ cityId: seoulCity }) })).data.error, "city", "Seoul has a look");
+  assert.equal((await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ cityId: 1838524 }) })).data.error, "city", "Busan has a look");
   assert.equal((await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ recipe: {} }) })).data.error, "recipe");
   assert.equal((await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ after: jpeg(1080, 810, { exif: true }) }) })).data.error, "photo");
   assert.equal((await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ after: jpeg(2000, 1500) }) })).data.error, "photo");
@@ -185,7 +186,7 @@ test("the website's link card may read one shown filter from the browser, and no
 test("likes and downloads pay the maker once each, held a day for a new account, never for their own", async () => {
   const maker = await newAccount();
   await staff(maker.id);
-  const f = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: BUSAN }) })).data;
+  const f = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: INCHEON }) })).data;
   const fan = await newAccount();
   await age(fan.id, 2);
   const fresh = await newAccount();
@@ -509,7 +510,7 @@ test("a look by the BOKKI team is free to get; anyone else's costs 200 points on
   const maker = await newAccount();
   const buyer = await newAccount();
   const ours = (await call("POST", "/v1/filters", { token: staff.token, form: uploadForm({ cityId: DAEGU }) })).data;
-  const theirs = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: BUSAN }) })).data;
+  const theirs = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: INCHEON }) })).data;
   assert.equal(ours.price, 0);
   assert.equal(theirs.price, 200);
   const listed = (await call("GET", "/v1/filters?sort=new", { token: buyer.token })).data.filters;
@@ -529,7 +530,7 @@ test("a look by the BOKKI team is free to get; anyone else's costs 200 points on
   assert.equal((await call("POST", `/v1/filters/${theirs.id}/use`, { token: buyer.token })).status, 200, "a second Get is free");
   const buyerMe = (await call("GET", "/v1/me", { token: buyer.token })).data;
   assert.equal(buyerMe.points.available, 50, "paid once");
-  assert.deepEqual(buyerMe.history.filter((h) => h.kind === "purchase").map((h) => [h.points, h.name]), [[-200, "Busan"]]);
+  assert.deepEqual(buyerMe.history.filter((h) => h.kind === "purchase").map((h) => [h.points, h.name]), [[-200, "Incheon"]]);
   const makerMe = (await call("GET", "/v1/me", { token: maker.token })).data;
   assert.equal(makerMe.points.available, 100);
   assert.equal(makerMe.history[0].kind, "sale");
@@ -540,7 +541,7 @@ test("a look by the BOKKI team is free to get; anyone else's costs 200 points on
 test("two registrations of one filter at once: one request, 200 points taken once", async () => {
   const a = await newAccount();
   await db.prepare("UPDATE accounts SET paid = 1 WHERE id = ?").bind(a.id).run();
-  const f = (await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ cityId: 1838524, recipe: { warmth: 0.02 } }) })).data;
+  const f = (await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ cityId: INCHEON, recipe: { warmth: 0.02 } }) })).data;
   await give(a.id, 1000);
   const sent = await Promise.all([0, 1, 2].map((i) => call("POST", "/v1/registrations", { token: a.token, body: { filterId: f.id, name: `Twin Name ${"abc"[i]}`, country: "KR" } })));
   assert.equal(sent.filter((r) => r.status === 201).length, 1, JSON.stringify(sent.map((r) => r.data)));
@@ -752,7 +753,7 @@ test("registering a look as it is deleted takes no points without a request, and
   await db.prepare("UPDATE accounts SET paid = 1, paid_transaction = '2000000777' WHERE id = ?").bind(a.id).run();
   await give(a.id, 400);
   // Whichever gets there first (the property tests walk every order): the points are taken only with a request that is there.
-  for (const cityId of [1838524, 1835553, 1833747]) {
+  for (const cityId of [INCHEON, 1835553, 1833747]) {
     const f = (await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ cityId, recipe: { warmth: 0.017 } }) })).data;
     const [asked, gone] = await Promise.all([
       call("POST", "/v1/registrations", { token: a.token, body: { filterId: f.id, name: "Passing By", country: "KR" } }),
@@ -814,7 +815,7 @@ test("a look or photo someone reported stays gone for them after a reload, and o
 
 test("a deleted account's id is gone from other people's points, which stay once each", async () => {
   const maker = await newAccount();
-  const look = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: BUSAN, recipe: { warmth: 0.014 } }) })).data;
+  const look = (await call("POST", "/v1/filters", { token: maker.token, form: uploadForm({ cityId: INCHEON, recipe: { warmth: 0.014 } }) })).data;
   const fan = await grownAccount();
   await give(fan.id, 200);
   await call("PUT", `/v1/filters/${look.id}/like`, { token: fan.token });
@@ -831,7 +832,7 @@ test("a deleted account's id is gone from other people's points, which stay once
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM points WHERE ref LIKE ?").bind(`%${fanLook.id}%`).first()).n, 0, "nor the fan's filter");
   const makerMe = (await call("GET", "/v1/me", { token: maker.token })).data;
   assert.equal(makerMe.points.available + makerMe.points.pending, 110, "the maker keeps the like and the sale");
-  assert.equal(makerMe.history.find((h) => h.kind === "sale").name, "Busan", "a sale still names the look");
+  assert.equal(makerMe.history.find((h) => h.kind === "sale").name, "Incheon", "a sale still names the look");
   const refs = (await db.prepare("SELECT ref FROM points WHERE account_id IN (?, ?)").bind(maker.id, buyer.id).all()).results.map((r) => r.ref);
   assert.equal(new Set(refs).size, refs.length);
   assert.ok(refs.filter((x) => x.includes("deleted-")).length >= 3);

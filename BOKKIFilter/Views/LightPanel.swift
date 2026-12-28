@@ -482,7 +482,7 @@ struct LightPanel: View {
     // MARK: Dust and scratches
 
     private var damage: some View {
-        section("Dust and scratches", isOn: toggle(\.damage, CameraFilmDamage.default), id: "damage") {
+        section("Dust and scratches", isOn: toggle(\.damage, LightEffects.filmTexture), id: "damage") {
             if model.layerLight.damage != nil {
                 field(\.damage, \.dust, "Dust", CameraFilmDamage.ranges["dust"], id: "damage.dust")
                 field(\.damage, \.scratches, "Scratches", CameraFilmDamage.ranges["scratches"], id: "damage.scratches")

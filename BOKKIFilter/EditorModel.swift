@@ -653,7 +653,27 @@ final class EditorModel {
 
     var selectedLook: FilterLook? { looks.first { $0.id == selected } ?? (selected == plainLook.id ? plainLook : nil) }
 
-    /// Virtual group chip right after Favorites collecting every bundled Korean city look (대표 2026-12-14).
+    static let formulaGroupName = "ƒ(x)"
+
+    /// FX1228 is a display priority only. CAM owns availability, names, groups and colour.
+    private static let featuredFormulas: Set<String> = [
+        "shotguide-kanazawa_silk", "shotguide-bergen_glass", "shotguide-lecce_honey",
+        "shotguide-oaxaca_clay", "shotguide-busan_ferry", "shotguide-detroit_steel",
+        "shotguide-tangier_dusk", "shotguide-turku_mist", "shotguide-cairns_reef",
+        "shotguide-arles_silver", "shotguide-jaipur_rose", "shotguide-valparaiso_ink"
+    ]
+
+    static func formulaLooks(from usable: [FilterLook]) -> [FilterLook] {
+        var featured: [FilterLook] = []
+        var other: [FilterLook] = []
+        for look in usable where look.usesColorFormula {
+            if featuredFormulas.contains(look.id) { featured.append(look) }
+            else { other.append(look) }
+        }
+        return featured + other
+    }
+
+    /// Virtual group chip collecting every bundled Korean city look (대표 2026-12-14).
     static let koreaGroupName = "Korea"
 
     /// Bundled Korean city looks in the order they appear in `looks` (original groups keep them too).
@@ -661,7 +681,7 @@ final class EditorModel {
         looks.filter { $0.id.hasPrefix("shotguide-") && CameraLUTPresets.flag(forIdentifier: $0.id) == "🇰🇷" }
     }
 
-    /// The groups after All and Favorites: Korea, the city groups, User filters once the app ships some, the person's own.
+    /// The groups after All, Favorites and formulas: Korea, the city groups, User filters once the app ships some, the person's own.
     var groupNames: [String] {
         let community = looks.contains { $0.group == CommunityLooks.groupName } ? [CommunityLooks.groupName] : []
         return [Self.koreaGroupName] + CameraLUTPresets.groupNames + community + [UserLooks.groupName]
@@ -672,6 +692,7 @@ final class EditorModel {
         let usable = video == nil ? looks : looks.filter { !$0.isPhotoOnly }
         guard let group else { return usable }
         if group == Favorites.groupName { return Favorites.looks(usable, favorites: favorites) }
+        if group == Self.formulaGroupName { return Self.formulaLooks(from: usable) }
         if group == Self.koreaGroupName { return Self.koreaLooks(from: usable) }
         return usable.filter { $0.group == group }
     }

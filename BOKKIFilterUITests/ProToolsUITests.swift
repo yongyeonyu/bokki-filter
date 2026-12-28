@@ -142,9 +142,12 @@ final class ProToolsUITests: XCTestCase {
         background.tap()
         XCTAssertTrue(palette.waitForNonExistence(timeout: 5), "no palette on a layer")
         XCTAssertFalse(app.buttons["bokki.filter.favorite"].exists)
+        let editing = app.descendants(matching: .any)["bokki.filter.editingLayer"]
+        XCTAssertEqual(editing.label, "Editing background")
         attach(app, "layer-tools")
         background.tap()
         XCTAssertTrue(palette.waitForExistence(timeout: 5))
+        XCTAssertFalse(editing.exists)
         light.tap()
         XCTAssertTrue(tabs.waitForExistence(timeout: 10))
         tabs.buttons["Filter"].tap()
@@ -154,6 +157,8 @@ final class ProToolsUITests: XCTestCase {
         let shownPicture = app.descendants(matching: .any).matching(identifier: "bokki.filter.picture").firstMatch
         XCTAssertEqual(shownPicture.value as? String, "Background layer picked")
         sleep(1)
+        let kyotoTile = app.buttons["bokki.filter.light.look.shotguide-kyoto_film"]
+        XCTAssertTrue(kyotoTile.label.contains("Film, Algorithmic color, Pro look"))
         attach(app, "background-picked")
         let looks = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bokki.filter.light.look.shotguide' AND identifier != 'bokki.filter.light.look.shotguide-kyoto_film'"))
         XCTAssertTrue(looks.firstMatch.waitForExistence(timeout: 5))
@@ -172,6 +177,7 @@ final class ProToolsUITests: XCTestCase {
         selected.tap()
         XCTAssertTrue(selected.isSelected)
         XCTAssertEqual(shownPicture.value as? String, "Selected layer picked")
+        XCTAssertEqual(editing.label, "Editing selection")
         sleep(1)
         attach(app, "selected-picked")
         XCTAssertEqual(stars.value as? String, "0", "the Selected layer has its own effects")

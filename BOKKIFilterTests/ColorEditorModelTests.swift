@@ -63,7 +63,7 @@ struct ColorEditorModelTests {
         defer { restore() }
         let model = await proModel()
         let seoul = try #require(model.looks.first { $0.name == "Seoul" })
-        #expect(model.cityChoices(for: seoul).prefix(3).map(\.name) == ["Busan", "Incheon", "Daegu"])
+        #expect(model.cityChoices(for: seoul).prefix(3).map(\.name) == ["Incheon", "Daegu", "Daejeon"])
         model.defaults.set("FR", forKey: EditorModel.countryKey)
         #expect(model.cityChoices(for: nil).allSatisfy { $0.country == "FR" })
         #expect(!model.cityChoices(for: nil).contains { $0.name == "Paris" }, "Paris has a look")

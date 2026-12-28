@@ -1,6 +1,14 @@
 import CameraLUTRender
 import SwiftUI
 
+extension FilterLook {
+    var stationLabel: String {
+        name + (FilterRetroBadge(id).map { ", " + $0.spoken } ?? "")
+            + (usesColorFormula ? ", Algorithmic color" : "")
+            + (ProLooks.isPro(self) ? ", Pro look" : "")
+    }
+}
+
 // CAM RETRO12272. Only presentation lives here. CameraLUTRender owns the mix.
 enum FilterRetroBadge: String {
     case film = "Film", digi = "Digi"
@@ -42,7 +50,7 @@ enum LookKind {
     }
 }
 
-/// Minimal editorial group tabs above the looks: Market, All, Favorites, Korea, and the city groups.
+/// Minimal editorial group tabs above the looks: Market, All, Favorites, formulas, Korea, and the city groups.
 struct GroupChips: View {
     @Bindable var model: EditorModel
     var horizontalMargin: CGFloat = 20
@@ -56,6 +64,11 @@ struct GroupChips: View {
                 //     .accessibilityIdentifier("bokki.filter.market")
                 word("All", isOn: model.group == nil) { model.group = nil }
                 word(Favorites.groupName, isOn: model.group == Favorites.groupName, symbol: "heart.fill") { model.group = Favorites.groupName }
+                word(EditorModel.formulaGroupName, isOn: model.group == EditorModel.formulaGroupName) {
+                    model.group = EditorModel.formulaGroupName
+                }
+                .accessibilityLabel("Formula looks")
+                .accessibilityIdentifier("bokki.filter.group.formula")
                 ForEach(model.groupNames, id: \.self) { name in
                     word(name, isOn: model.group == name) { model.group = name }
                 }
@@ -89,7 +102,7 @@ struct GroupChips: View {
             .overlay(alignment: .topTrailing) {
                 if badge { Circle().fill(Style.rose).frame(width: 7, height: 7).offset(x: 6, y: 2).accessibilityHidden(true) }
             }
-            .frame(minHeight: 32)
+            .frame(minWidth: title == EditorModel.formulaGroupName ? 44 : nil, minHeight: 32)
             .contentShape(MinimumHitShape())
         }
         .hoverEffect(.highlight)
@@ -113,6 +126,52 @@ private struct EmptyLooks: View {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 20)
         }
+    }
+}
+
+/// Shared by the phone strip, iPad grid and the layer filter picker.
+struct LookBadges: ViewModifier {
+    let look: FilterLook
+    let tileWidth: CGFloat
+    @ScaledMetric(relativeTo: .caption) private var labelSize = 11.5
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .topLeading) {
+                if let badge = FilterRetroBadge(look.id) {
+                    HStack(spacing: 3) {
+                        Image(systemName: badge.symbol)
+                        Text(verbatim: badge.rawValue)
+                    }
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(badge == .film ? Color.yellow : Color.mint)
+                    .padding(.horizontal, 5).padding(.vertical, 3)
+                    .background(.black.opacity(0.82), in: Capsule())
+                    .fixedSize()
+                    .scaleEffect(min(1, (tileWidth - 6) / 53), anchor: .topLeading)
+                    .padding(3)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if look.usesColorFormula {
+                    Image(systemName: "function")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 15, height: 15)
+                        .background(.black.opacity(0.76), in: Circle())
+                        .padding(4)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if ProLooks.isPro(look) {
+                    ProBadge(size: min(tileWidth * 0.15, max(6.5, labelSize * 0.52)))
+                        .padding(4)
+                }
+            }
     }
 }
 
@@ -144,29 +203,7 @@ private struct LookStation: View {
                 .clipShape(shape)
                 .overlay { shape.strokeBorder(isOn ? Style.ink : Style.hairline, lineWidth: isOn ? 1.85 : 1) }
                 .shadow(color: isOn ? Style.floatShadow : .clear, radius: 4, y: 2)
-                .overlay(alignment: .topLeading) {
-                    if let badge = FilterRetroBadge(look.id) {
-                        HStack(spacing: 3) {
-                            Image(systemName: badge.symbol)
-                            Text(verbatim: badge.rawValue)
-                        }
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(badge == .film ? Color.yellow : Color.mint)
-                        .padding(.horizontal, 5).padding(.vertical, 3)
-                        .background(.black.opacity(0.82), in: Capsule())
-                        .fixedSize()
-                        .scaleEffect(min(1, (tileWidth - 6) / 53), anchor: .topLeading)
-                        .padding(3)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                    }
-                }
-                .overlay(alignment: FilterRetroBadge(look.id) == nil ? .topTrailing : .bottomTrailing) {
-                    if ProLooks.isPro(look) {
-                        ProBadge(size: max(6.5, labelSize * 0.52))
-                            .padding(4)
-                    }
-                }
+                .modifier(LookBadges(look: look, tileWidth: tileWidth))
                 .scaleEffect(isOn && !reduceMotion ? 1.02 : 1)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isOn)
             }
@@ -240,7 +277,7 @@ struct LookCarousel: View {
                         }
                         .hoverEffect(.highlight)
                         .id(look.id)
-                        .accessibilityLabel(look.name + (FilterRetroBadge(look.id).map { ", " + $0.spoken } ?? ""))
+                        .accessibilityLabel(look.stationLabel)
                         .accessibilityAddTraits(look.id == model.shownLookID ? .isSelected : [])
                         .accessibilityIdentifier("bokki.filter.look.\(look.id)")
                     }
@@ -254,7 +291,9 @@ struct LookCarousel: View {
             .id(model.group ?? "all")
             .frame(height: metrics.carouselHeight)
             .overlay { if list.isEmpty { EmptyLooks(model: model) } }
-            .onAppear { reader.scrollTo(model.shownLookID, anchor: .center) }
+            .onAppear {
+                if model.group != EditorModel.formulaGroupName { reader.scrollTo(model.shownLookID, anchor: .center) }
+            }
             .onChange(of: model.shownLookID) { _, id in
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { reader.scrollTo(id, anchor: .center) }
             }
@@ -282,7 +321,7 @@ struct LookGrid: View {
                     }
                     .hoverEffect(.highlight)
                     .id(look.id)
-                    .accessibilityLabel(look.name + (FilterRetroBadge(look.id).map { ", " + $0.spoken } ?? ""))
+                    .accessibilityLabel(look.stationLabel)
                     .accessibilityAddTraits(look.id == model.shownLookID ? .isSelected : [])
                     .accessibilityIdentifier("bokki.filter.look.\(look.id)")
                 }
@@ -293,7 +332,16 @@ struct LookGrid: View {
             .padding(.horizontal, 8)
             .padding(.bottom, 12)
             .overlay { if list.isEmpty { EmptyLooks(model: model) } }
-            .onAppear { if scrollsToSelection { reader.scrollTo(model.shownLookID, anchor: .center) } }
+            .onAppear {
+                if scrollsToSelection && model.group != EditorModel.formulaGroupName {
+                    reader.scrollTo(model.shownLookID, anchor: .center)
+                }
+            }
+            .onChange(of: model.group) { _, group in
+                if group == EditorModel.formulaGroupName, let first = list.first {
+                    reader.scrollTo(first.id, anchor: .top)
+                }
+            }
             .onChange(of: model.shownLookID) { _, id in
                 guard scrollsToSelection else { return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { reader.scrollTo(id, anchor: .center) }
