@@ -8,11 +8,13 @@
 
 ## 개발 현황 요약
 
-2026-12-27 · 43 후보 · 전용 시뮬레이터 전체 단위 1,341 통과 / 0 실패 / 6 건너뜀, 전체 UI 60 통과 / 0 실패 / 15 건너뜀. 앨범과 혼합 배치 포함. 입자 변화가 없는 테스트용 색상표로 누끼 경계를 비교하고 저장 메시지는 저장 직후 검사한다. 43 실기기 확인은 별도다.
+2026-12-28 · 1.0.5(44) 심사 대기. 전용 시뮬레이터 전체 단위 1,346 통과 / 0 실패 / 6 건너뜀, 전체 UI 61 통과 / 0 실패 / 15 건너뜀. 서버 로컬 85 통과 / 0 실패 / 0 건너뜀. 44 실기기 미검증.
+
+- [ ] 마켓 서버 배포는 별도 승인 후 진행한다. D1 0009 적용 후 서버의 76종 기준 목록과 미디어 삭제 재시도를 확인한다.
 
 ### 완료한 일
 
-- 2026-12-28 FX1228 개발본(43 이후) · CAM·Filter 76종 동기화, 함수 룩 62종 중 새 12종을 ƒ(x) 탭 앞에 표시. 아이패드 기본 사진 57종·영상 56종은 함수 룩 수 기준이다. 배지·그룹·도시명·QR 등 선택 단위 13/0/0, UI 2/0/0, 로컬 서버 85/0/0. 아이패드 2가지 크기·레이어 탭 배지 픽셀 검사, 시뮬레이터 세로·가로 캡처 확인. 내장 사진 2개 × 12종 강도 8, 합성 MOV P3:M QR 36개와 패치 계산 108건은 외장 `shots/FX1228`에 보관. 실기기 설치·배포 없음.
+- 2026-12-28 FX1228 빌드 44 · CAM·Filter 76종 동기화, 함수 룩 62종 중 새 12종을 ƒ(x) 탭 앞에 표시. 아이패드 기본 사진 57종·영상 56종은 함수 룩 수 기준이다. 배지·그룹·도시명·QR 등 선택 단위 13/0/0, UI 2/0/0, 로컬 서버 85/0/0. 아이패드 2가지 크기·레이어 탭 배지 픽셀 검사, 시뮬레이터 세로·가로 캡처 확인. 내장 사진 2개 × 12종 강도 8, 합성 MOV P3:M QR 36개와 패치 계산 108건은 외장 `shots/FX1228`에 보관. TestFlight 배포 완료.
 
 - **Decorate 120Hz GPU NLE 캔버스 · 손글씨 세그먼트 이동/크기/회전 · 이모티콘 · 동영상 세그먼트 타임라인 구현**(2026-12-26, 대표 승인):
   - **120Hz GPU 손끝 즉시 추적**: 기존 드래그 매 틱마다 전체 캔버스(`7.3MB` CPU `CGContext` + 그림자 블러)를 메인 스레드에서 다시 그리던 병목을 제거하고, 배경 프레임(`DecorBackdropImage`)·항목별 로컬 스프라이트 캐시(`DecorSpriteCache`·`DecorRenderer.itemSprite`)·제스처 중 순수 GPU 행렬 변환(`LiveItemTransform`)·실시간 한 획 전용 `LiveStrokeCanvas`로 분리해 제스처 중 CPU 재래스터화 0회로 전환했다(드래그 중 `ForEach` 배열 재정렬로 제스처가 끊기던 문제도 `zIndex` 우선 승격 + 제스처 종료 시 커밋으로 제거).
@@ -23,7 +25,7 @@
   - ② Xcode `Debug` 서명 설치본(`development` App Attest — 운영 허브 `allowDevelopmentEnvironment: false`가 401로 거부)에서 TestFlight/App Store 배포판(`production` App Attest)으로 제자리 업데이트하거나 최초 증명이 중단됐을 때 기존 `keyID`가 회전되지 않아 `Connect this app`이 영구 실패하던 문제를 `FilterPreviewAgent.connect` 1회 자동 키 회전(`401`·`DCError.invalidKey`·`DCError.invalidInput`) 및 미확립 키 정리로 수정했다.
   - ③ `AgentReviewView`에서 일시적 `.inactive` 전환 시 `hub = nil`·`connectionRequest = nil`로 초기화해 연결 중 태스크와 관리 코드 확인 시트를 끊던 문제 및 서버에서 해제된 세션(`401`)이 로컬에 남아 관리 코드 발급이 실패하던 문제를 `validatedManagementHub()`와 원인별 영어 안내 문구로 수정했다.
   - **1.0.4(41) 마무리 시뮬레이터 전체 회귀(`BOKKI-Filter-Test`)**: `BOKKIFilterTests` **1,327개 중 1,311 통과 · 0 실패 · 16 건너뜀**(151스위트, 첫 실행), `BOKKIFilterUITests` **73개 중 58 통과 · 0 실패 · 15 건너뜀**(첫 실행).
-- 공개 1.0.3(35), 내부 TestFlight **1.0.4(40)**(`2026-12-26`, 커밋 `d577257`, Delivery `63157cd7-82fc-40be-9218-6a41aaacac88`, `VALID` · `"BOKKI Filter Team"` 노출 확인)을 구분한다. 39에 장면 분석 5종과 QR v2가 들어갔고, 40에 Gallery Light + `A1` 전체 UI·동영상 즉시 썸네일/실시간 슬라이더·`Undo/Redo/Reset`·`BatchPeek` 탭 이동·마켓 임시 비활성화·`VisionCutout` `Float32` 수정·`BOKKIBYOA 1.0.0`(Release `BOKKI_BYOA_HOST` 포함)이 들어갔다. 2026-12-23 RC6 회귀 및 2026-12-26 1.0.4(40) 전체 시뮬레이터 회귀를 완료했다:
+- 당시 공개 1.0.3(35), 내부 TestFlight **1.0.4(40)**(`2026-12-26`, 커밋 `d577257`, Delivery `63157cd7-82fc-40be-9218-6a41aaacac88`, `VALID` · `"BOKKI Filter Team"` 노출 확인)을 구분한다. 39에 장면 분석 5종과 QR v2가 들어갔고, 40에 Gallery Light + `A1` 전체 UI·동영상 즉시 썸네일/실시간 슬라이더·`Undo/Redo/Reset`·`BatchPeek` 탭 이동·마켓 임시 비활성화·`VisionCutout` `Float32` 수정·`BOKKIBYOA 1.0.0`(Release `BOKKI_BYOA_HOST` 포함)이 들어갔다. 2026-12-23 RC6 회귀 및 2026-12-26 1.0.4(40) 전체 시뮬레이터 회귀를 완료했다:
   - `BOKKIFilterTests`: **1,295 통과 · 0 실패 · 16 건너뜀**(1,311개/150스위트, 360.1초). 중단됐던 `aSizePresetHoldsTheRateOfAVeryNoisyMovie()` 포함 통과(`wanted 4665600.0 out 4705188.0`). `TestClip.paint()` 내부 루프의 나눗셈·범위 검사를 제거해 픽셀 동일하게 최적화했다(앱 코드 무변경).
   - `BOKKIFilterUITests`: **61 통과 · 0 실패 · 10 건너뜀**(71개, 1,412.2초, 첫 실행 통과). AI Agents UI 3건 포함 `ExportUITests` 7/7 통과.
 - **Gallery Light 전체 UI 마감 통일 · `BatchPeek` 배치 닫기 크래시 수정 · Release `BOKKI_BYOA_HOST` 주입 · 전체 단위/UI 회귀 완료**(2026-12-26, 대표 승인):
@@ -61,7 +63,7 @@
 - [x] ~~RC6에서 중단된 영상 시험을 먼저 재현하고 전체 단위·UI를 실행한다.~~ (2026-12-23 완료: 단위 1,295/0/16, UI 61/0/10; 2026-12-24~25 Gallery Light + `A1` + SDK `1.0.0` + `Float32` 수정 반영 후 단위 1,297/0/16, UI 61/0/10)
 - [x] ~~실기기에서 Chart 34 sRGB 실파일 가져오기·재열기·강도 0/10 사진·SDR 영상·오디오·HLG 10비트 HDR 태그 보존을 자동 검증한다.~~ (2026-12-25 11 Pro `-BokkiBench chart34` 완료: 4.1·4.2절. `Yours` 동일 제목 UI 육안 확인과 D-Log 실물 짝 촬영은 별도)
 - [ ] 11 Pro에서 `BOKKI BYOA`를 App Store `1.0(26)`으로 업데이트한 뒤 관리 코드 등록(Paste) → 승인한 외부 AI `preview_look` 수신 → 미리보기 → 취소·수동 저장 경계를 확인한다(Filter는 이미 `1.0.0` SDK 운영 호스트 빌드가 설치되어 열려 있음).
-- [ ] 3절의 Gallery Light + `A1` 실기기 터치·육안 확인 및 사진·영상·QR·Creator·편집 실기기 회귀, 1절의 ASC PostHog 라벨 3항목 게시와 실기기 이벤트 확인을 마친다. 결과는 4절에 기록한다.
+- [ ] 3절의 Gallery Light + `A1` 실기기 터치·육안 확인 및 사진·영상·QR·Creator·편집 실기기 회귀, PostHog 실기기 이벤트 확인을 마친다. 결과는 4절에 기록한다.
 
 ## 1. 대표가 할 일 / 대표 결정 대기
 
@@ -70,7 +72,6 @@
 - [ ] **39 이후 AI Agents** — 연결 화면과 미리보기 승인·취소 승인 완료. 설치별 마켓 계정과 구분되는 BYOA 기기 인증 경로 개발. 2026-12-19 공용 BYOA가 Filter `preview_look` 전용 발급자 등록(30일 유효) 및 관리 기능 운영 활성화를 보고했다. 지정 호스트를 포함한 production App Attest 서명의 1.0.4(39) 개발본을 11 Pro에 업데이트 설치했다. 대표 직접 Connect this app 승인으로 운영 기기 인증 1·활성 Filter 세션 1·`preview_look` 단일 권한을 공용 BYOA가 확인했다. 관리 코드 등록·AI 계정 승인과 실제 도구 호출 대기. 키 회수·재접속·동시 요청·승인 후 변경·실기기 확인 및 배포 전 개인정보 문서 재검토 필요.
 - [ ] BYOA 실기기 관리 위임 수정(2026-12-19) — 대표 제공 11 Pro 화면 녹화에서 기기 인증 성공 후 관리 코드 확인 창 없이 관리 앱 전환·Paste 비활성·관리 앱 0개 확인. 서버 관리 코드 발급·등록 0. BYOA 공용 SDK에서 같은 행의 두 버튼 동작 분리, 사용자 확인→코드 발급 성공→붙여넣기 저장→관리 앱 자동 전환으로 보완. Filter는 AI Agents 전면 화면에서 현재 사진의 기존 `preview_look` 후보를 5초 간격·최대 12회 조회하고 수신된 미리보기를 표시하도록 보완. macOS actor 합성 8/8 및 최신 iOS Debug 서명 빌드 통과. 11 Pro 잠금 반환·수정본 업데이트 후 실제 관리 등록과 외부 AI 단회 요청 검증 필요.
 - [ ] BYOA 관리자→Filter 직접 열기(2026-12-20) — `bokki-byoa-filter://connect`의 신규 URL scheme을 등록했고 기존 AI Agents 설정 화면으로만 연결한다. 전용 iOS 27.0 시뮬레이터에서 FilterLinkTests 12/12, UI 수동 진입·취소/적용 및 링크 진입 2/2, 기존 사진과 선택한 Seoul 룩 유지 강화 UI 재검사 1/1 통과. 중복 주소를 받은 뒤 돌아와 같은 사진·룩 유지, 스크린샷 확인 완료. 실기기에서 운영 관리 앱의 Open 단계 및 승인 흐름을 확인한다. 시험 결과 외장 `tmp/byoa-connect-link/link-test.xcresult`, `warm-link.xcresult`.
-- [ ] iPhone 18 Pro Max · 내부 42에서 피클 Filter 전용 연결 후 로컬 120초 만료, 같은 세션 복원, 내장 사진 룩 미리보기 승인, 피클 상태와 서버 영수증 대조 및 미디어 미전송 확인.
 - [ ] BYOA 담당 세션이 운영 Worker `031052a2` 반영 및 Filter 발급자 425일 갱신을 보고했다. 공용 소스에서 전체 발급자 순회 및 Filter 세션 조회 허용을 확인했다. 실기기에서 기존 세션의 로컬 기한이 지난 뒤 서버 기한을 조회하여 복원하는지와 회수 시 복원되지 않는지 확인한다.
 - [ ] BYOA 외부 AI 실제 연동 후속(2026-12-20) — 공용 `Docs/MANAGER-01.md`에 일반 고객용 관리 앱의 제품 열기 및 원격 MCP 미지원 피클의 브라우저 연결 경로(다른 기기에서 10자리 요청→iPhone 관리 앱 승인→브라우저 승인 확인)가 준비됐다. Filter 기기 인증 성공과 관리 위임·외부 AI grant·실제 요청 수신은 별개다. BYOA 담당에게 최신 운영 배포/무료 D1 한도·실제 비식별 권한 집계를 재확인하고 최신 서명 관리 앱으로 업데이트한 뒤 대표가 직접 등록 및 서비스 권한 승인한다. 승인된 외부 에이전트의 `preview_look` 후보 요청을 합성 사진에서 확인하고 AI Agents 수신 표시/기존 룩 유지/수동 저장 경계를 대조한다. 실제 사용자 계정·미디어·비밀의 외부 전송 또는 유료 호출 없음. Talk 내부용 계정은 사용하지 않는다.
 
@@ -78,7 +79,6 @@
 
 **대표가 직접 할 일**
 - [ ] **실기기 확인**(아래 3): 먼저 3.1(TestFlight 1.0.3(35))의 민감 사진 검사·카카오톡 버튼, 그다음 3.2(다음 빌드 후보, main)의 꾸미기 글자·도구 줄. 결과를 날짜·기기·빌드와 함께 알려 주면 이 파일에서 지운다.
-- [ ] **PostHog 분석 켜기 마무리**(구현 끝 2026-12-10, 1.0.4(37)에 키 포함 2026-12-14, 미국 공개 라벨에 분석 3항목 미표시): ① (끝 2026-12-14) 맥 `Config/PostHog.local.xcconfig` 키 설정 ② **남음(대표 직접)** App Store Connect 앱 개인정보 라벨에 세 항목(Product Interaction·Performance Data·Other Diagnostic Data, 계정에 연결 안 됨, 추적 아님, 목적: 분석·앱 기능)을 더해 **게시**([app-store-privacy-label.md](app-store-privacy-label.md), Apple API 미지원) ③ (끝 2026-12-14) 웹 방침 `bokkiyaw.com/privacy/filter/` 수정·프로덕션 배포(`469ccc6`). ②는 **1.0.4 심사 제출 전에** 끝낸다.
 - [ ] **D-Log 짝 영상 촬영**(Osmo Action 6): 삼각대로 같은 위치·화각에서 D-Log와 일반 모드 짝을 찍어 카드 원본으로 준다. 촬영 조건은 [dlog-action6.md](dlog-action6.md) 끝. 받으면 3.7의 `dlog_fit.py`를 돌린다.
 - [ ] **1.0.3 출시 뒤 할 일**(1.0.3은 2026-12-10 App Store Connect 조회로 READY_FOR_SALE, 1.0.4 버전은 PREPARE_FOR_SUBMISSION으로 만들어져 있다): 6의 User filters 운영(`community_pull.py --shipped`는 승인 룩이 있을 때만), 아래 카카오 결정, App Attest 증명 비율 보기.
 
@@ -115,16 +115,21 @@
 - **끝난 기준**: 키 없는 빌드에서 네트워크 요청 0, 키 넣은 디버그 빌드에서 PostHog Live events에 `app: "bokki-filter"` 이벤트가 오고 금지 필드(사진·파일 이름·룩 이름·닉네임·토큰·UUID 꼴 문자열)가 없다.
 
 ### 2.3 그 밖의 코드
-- [ ] FX1228 후속 검증. Chart 57→69 발행 QR과 Filter 영상 결과 대조, Editor·Encoder 지원 확인, 실기기 사진·동영상 내보내기 색 비교. 서버 카탈로그 배포는 별도 지시 필요.
 
+- [ ] FX1228 · Chart 담당 보고상 QR 36/36 일치. 108개 색 비교 중 10개는 채널 오차 3 초과. Valparaiso 강도 10 청록의 R 차이부터 확인하고 실기기 사진·영상 저장 및 Editor·Encoder 지원을 대조한다.
 
 - [ ] **strict concurrency 남은 경고 하나**(2026-11-24부터 앱 대상 `SWIFT_STRICT_CONCURRENCY: complete`, 경고만): `VideoFilter.previewComposition`의 `AVMutableVideoComposition`(iOS 26 지원 중단). 새 `AVVideoComposition(applyingFiltersTo:)`는 만든 뒤 `renderSize`·색 태그를 바꿀 수 없어 작은 미리보기 크기와 HDR 태그를 못 준다. 맞는 대체 API가 생기면 바꾸고 HDR 영상 미리보기(3.5)를 다시 본다. `PictureSurface`의 `loop`·`firstFrame`은 `nonisolated(unsafe)`로 고쳤다: 실기기 영상 반복 재생은 3.5에서 본다.
 
 ## 3. 실기기 검증
+
 - [ ] CAM에 요청한 공용 oldPrint 세로선 제거 반영 후 Naples 사진 미리보기와 저장본을 비교한다.
 - [ ] 아이패드·아이폰에서 누끼 선택 영역과 배경 전환 시 썸네일 체크와 상단 편집 대상 표시, 재탭 시 해제, 비교·저장 시 안내 제외 확인.
-- [ ] 43 이후 변경에서 아이패드 세로·가로와 레이어 Filter 탭의 Film·Digi, 함수 기호와 PRO 오른쪽 아래 고정, Favorites 옆 ƒ(x) 그룹의 첫 항목과 영상 제외 조건, 새 먼지 효과의 선 제거 및 기존 편집 복원을 확인한다.
+- [ ] 44에서 아이패드 세로·가로와 레이어 Filter 탭의 Film·Digi, 함수 기호와 PRO 오른쪽 아래 고정, Favorites 옆 ƒ(x) 그룹의 첫 항목과 영상 제외 조건, 새 먼지 효과의 선 제거 및 기존 편집 복원을 확인한다.
 
+- [ ] 42 이후 개발본에서 손상된 동영상 가져오기 후 기존 편집 유지, 단일 Temp 재저장, 앨범·혼합 미디어 전환, 사진 권한 회수 시 실제 저장 수를 확인한다.
+- [ ] 4K 영상 장식 60개와 구간 전환, 연속 내보내기의 메모리 최고값·해제, Trim 목표 용량, 테두리 포함 HDR 사진의 밝기와 확대 크기를 실기기에서 대조한다.
+- [ ] BYOA 장기 자동 갱신과 재연결 유예 기간 경계에서 실기기 동작 확인.
+- [ ] BYOA 승인 중 회수·재등록 시 앞선 명령이 사라지는지 확인한다. 기존 42의 실기기 검증과 별도다.
 
 - [ ] **2026-12-26 Decorate 120Hz GPU NLE 캔버스 · 손글씨 세그먼트 · 이모티콘 · 동영상 세그먼트 타임라인** — 실기기(`iPhone 18 Pro Max` ProMotion 120Hz · `iPhone 11 Pro` 60Hz)에서 ① 텍스트·이모티콘·스티커·손글씨 세그먼트 드래그/두 손가락 핀치·회전/우하단 핸들(`↘`) 조작 시 지연 없이 손끝을 즉시 따라오는지 ② 좌상단 삭제(`×`)·우상단 복제(`+`)·좌하단 좌우반전(`⇄`) 코너 핸들과 인스펙터(`Duplicate`·`Flip`·`Center`·`Back`·`Front`·`Delete`, `Opacity` 10~100%), 가로/세로 정중앙 및 45° 각도 마그네틱 스냅 가이드라인·햅틱 ③ `Draw` 탭에서 여러 획 필기 후 `Move`로 전환해 손글씨 세그먼트를 비정방(16:9·4:3) 사진/영상 위에서 회전·확대해도 왜곡이 없는지 및 `+ New` 별도 세그먼트 분리 ④ 단일 동영상(SDR·HLG HDR)에서 `Decorate` 진입(4탭 `Text | Emoji | Stickers | Draw`), `Timeline` 시작~끝 핸들 드래그 시 실시간 프레임 스크러빙·재생 중 등장/퇴장·저장 영상의 구간별 오버레이 합성과 오디오/HDR 태그 보존을 확인한다.
 
@@ -258,6 +263,15 @@
 2026-12-19 18:47 · BYOA 관리 앱 연동 최신 개발본, 전용 시뮬레이터 단위 10/10 및 UI 2/2 통과. AI Agents의 Open BOKKI BYOA 버튼으로 관리 앱 전면 실행, 복귀 후 편집 유지와 추천 취소·적용 확인. iPhone 18 Pro Max 별도 Filter Lab 단위 10/10, 관리 앱 0.1.0(1) 개발 서명 설치, 공용 SDK URL 호출 성공·관리 앱 프로세스 확인·합성 사진 렌더 키 복귀 일치. XCUITest 실기기 초기화 시간 초과, 실기기 전환은 격리 디버그 검사로 확인. iPhone 11 Pro도 18:50 기준 단위 10/10, 관리 앱 설치·URL opened·프로세스 확인·복귀 편집 키 returned-unchanged 통과. 두 기기 반환. Filter 전용 발급자 개발판 서버 44/44(공용 세션 보고), 운영 등록·관리 서버 활성화 및 실제 기기 증명·PIN·AI 계정 연결은 당시 미확인.
 
 ### 4.1 최근 숫자
+
+2026-12-27 빌드 42 이후 코드 리뷰 · `BOKKI-Filter-Test` 선택 회귀. 아래 수치는 통과/실패/건너뜀이며 실행 간 중복이 있다.
+- 단위 1차 9스위트 187/0/0, 추가 14스위트 174/0/1(PhotoKit 생성 시험은 별도 설정 필요), BYOA 25/0/0. 서버 격리 설치 85/0/0. 전체 회귀 및 실기기 메모리 측정은 미실시.
+- UI 첫 실행 3/3/0. 앨범 5개·혼합 배치 넘기기·영상 타임라인 통과. 디버그 사진 열기 순서와 시험 준비 조건, 이름 입력 창 대상 지정을 고친 뒤 사진 장식·추천 취소 및 적용·프로젝트 재열기 재시험 3/0/0. 스크린샷 확인.
+- 마켓 변경을 운영에 반영할 때는 Worker보다 먼저 D1 마이그레이션 `0009_pending_media_deletes.sql`을 적용한다. 이번 작업에서는 운영 변경 없음.
+
+2026-12-28 BYOA 담당 실기기 보고 · iPhone 18 Pro Max, Filter 43 + BYOA 30. 피클 번호 승인, 실행 권한 조기 만료 후 번호 없이 재승인, 샘플 Seoul 미리보기 1건 완료. 파일 전송 없음. 42 전용 로컬 2분 만료와 Face ID는 제외.
+
+2026-12-27 BYOA 담당 실기기 기록 · iPhone 18 Pro Max, TestFlight Filter 1.0.4(42) + BYOA 1.0.1(27). 로컬 2분 만료 후 기존 서버 세션 복원, 피클 격리 HTTPS 연결, 내장 샘플 Seoul 100% `preview_look` 단회 승인 및 완료 영수증 확인. 사진·파일 전송 없음. 취소·수동 저장 및 장기 갱신은 미검증.
 
 2026-12-26 Decorate 120Hz GPU NLE 캔버스 · 손글씨 세그먼트 · 이모티콘 · 동영상 세그먼트 타임라인 시뮬레이터 검증(`BOKKI-Filter-Test`) · `DecorationTests`·`EditorHistoryTests`·`ProjectsTests`·`VideoPreviewTests` 4스위트 **63 통과 · 0 실패 · 0 건너뜀**(등방 손글씨 세그먼트 생성/병합/Undo, 중앙 X·Y 및 45° 자석 스냅, 이모지·복제·좌우반전·레이어 순서·불투명도·레거시 프로젝트 JSON 호환, `VideoFilter.export(decor:)` 구간별 `DecorTimeRange` 하드웨어 합성 픽셀 검증 포함), `DecorateUITests` **7 통과 · 0 실패 · 0 건너뜀**(`testEmojiHandwritingMoveAndNLEInspector`·`testVideoDecorateAndSegmentTimeline` 신규 2건 포함, 사진 5탭 무말줄임 및 동영상 타임라인 인스펙터 스크린샷 육안 검수 완료). 다음 TestFlight(`1.0.4(42)`) 업로드 전 전체 단위·UI 풀 스위트 회귀 1회 예정.
 

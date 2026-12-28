@@ -2,6 +2,8 @@
 
 2026-12-28 개발 안내 · [새 채팅 인계](docs/next-prompt.md) · [완료·개발·검증 구분](docs/todo.md) · [출시 기록](docs/release.md)
 
+2026-12-28 기준 한국·미국 공개판은 1.0.4(43)입니다. 신규 함수 필터 12종, PRO 배지 위치와 레이어 선택 표시 개선은 심사 대기 중인 1.0.5(44)에 포함됩니다.
+
 BOKKI Chart에서 사진용 프로필 **sRGB · BOKKI Filter**로 내보낸 파일은 사진을 연 뒤 룩 목록의 **All → Import**에서 선택합니다. 가져온 `.cube`는 **Yours**에 보관됩니다.
 
 이미 찍은 사진과 영상에 BOKKI CAM의 도시 필터를 입히는 iPhone·iPad 앱입니다. 원본 화질(해상도, 프레임 수, 비트레이트, 형식, 비트 심도, HDR, 메타데이터)을 그대로 지키고, BOKKI Chart 기준 컷이나 BOKKI CAM 색 정보가 있으면 필터 전에 색을 보정합니다.
@@ -90,7 +92,7 @@ Scripts/dev.sh unit
 Scripts/dev.sh ui
 ```
 
-`Scripts/dev.sh`가 외장 볼륨 확인, 한 번에 하나 잠금, 시뮬레이터 고정(`BOKKI-Filter-Test`)을 처리하고 통과/실패/건너뜀을 요약합니다. 스위트 하나만: `Scripts/dev.sh unit -only-testing:BOKKIFilterTests/<스위트>`. 다 쓰면 `Scripts/dev.sh clean`. 테스트 현황과 실기기 검증은 [docs/todo.md](docs/todo.md) 4.
+`Scripts/dev.sh`가 외장 볼륨 확인, 한 번에 하나 잠금, 시뮬레이터 고정(`BOKKI-Filter-Test`)을 처리하고 통과/실패/건너뜀을 요약합니다. 스위트 하나만: `Scripts/dev.sh unit -only-testing:BOKKIFilterTests/<스위트>`. `Scripts/dev.sh clean`은 빌드 중에는 정리를 거부하고 시험 기록·공용 임시 파일·배포 영수증을 보존합니다. `--scratch-only`를 붙이면 Filter 전용 임시 폴더만 정리합니다. 테스트 현황과 실기기 검증은 [docs/todo.md](docs/todo.md) 4.
 
 ## 남은 일과 시험
 
