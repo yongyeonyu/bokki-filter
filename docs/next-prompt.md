@@ -1,6 +1,6 @@
 # 다음 세션 프롬프트
 
-2026-12-27 갱신 · [개발 및 시험 목록](todo.md) · [구조](architecture.md) · [출시](release.md)
+2026-12-28 갱신 · [개발 및 시험 목록](todo.md) · [구조](architecture.md) · [출시](release.md)
 
 ## 새 채팅에 붙여 넣기
 
@@ -10,8 +10,8 @@
 BOKKI Filter main 개발을 이어서 진행해줘. AGENTS.md, docs/next-prompt.md, docs/todo.md, docs/architecture.md를 먼저 읽고 git status --short와 origin/main, 디자인 워크트리가 모두 Clean인지 확인해.
 
 현재 상태:
-- App Store 공개판: 1.0.3(35)
-- 심사 후보 1.0.4(43) VALID, APP_STORE_ELIGIBLE. 스토어 1.0.4에 연결, PREPARE_FOR_SUBMISSION. 대표가 PostHog 개인정보 라벨 3항목을 직접 게시한 뒤 확인하고 심사 제출한다. 자동 출시 설정. 단위 1341/0/6, UI 60/0/15. 43 실기기 미검증.
+- 한국·미국 App Store 공개판 1.0.4(43).
+- TestFlight 1.0.5(44) VALID · BOKKI Filter Team 노출 및 영수증 확인. ƒ(x) 신규 12종·PRO 우하단 통일·선택 레이어 표시 개선. 실기기 설치·심사 제출 전.
 - 이전 TestFlight 내부판 1.0.4(42) VALID · BOKKI Filter Team 노출 및 영수증 확인. 내부 전용. 로컬 2분 복원 시험과 명시적인 preview_look 승인·거절 추가. 서버·사진 저장 변경 없음.
 - 42에 포함된 41 이후 변경: Decorate 120Hz GPU NLE 캔버스 풀세트 및 동영상 세그먼트 타임라인 확장 — 항목별 CGImage 스프라이트 캐시(DecorSpriteCache) + 제스처 중 CPU 재래스터화 0회 순수 GPU 행렬 변환(LiveItemTransform) + 실시간 한 획 LiveStrokeCanvas, 등방 손글씨 세그먼트(.drawing, Draw | Move 전환·+ New), Emoji 탭(24종 2열 가로 그리드 + 자유 입력, 5탭 UISegmentedControl 무말줄임), 4모서리 NLE 핸들(삭제·복제·좌우반전·크기/회전) + 두 손가락 동시 핀치/회전 + 인스펙터(Duplicate·Flip·Center·Back·Front·Delete·Opacity 10~100%) + 중앙 X/Y 및 45° 마그네틱 스냅·햅틱, 단일 동영상 Decorate 활성화 + 세그먼트 등장 구간 Timeline(In/Out 핸들·실시간 프레임 탐색) + VideoDecorCompositor Metal GPU 하드웨어 내보내기 합성. (BOKKI-Filter-Test 단위 4스위트 63/63 통과, DecorateUITests 7/7 통과 및 스크린샷 육안 검수 완료)
 
@@ -21,7 +21,7 @@ BOKKI Filter main 개발을 이어서 진행해줘. AGENTS.md, docs/next-prompt.
 1. 신규 빌드 설치 확인과 BYOA 실기기 복원, Decorate 체감·저장 시험은 docs/todo.md를 기준으로 진행한다.
 2. iPhone 18 Pro Max에서 피클 Filter 단독 권한, 로컬 만료 후 동일 세션 복원, 승인 결과만 회신하는지 확인한다. 개인 미디어 사용 금지.
 3. 실기기에서 Gallery Light UI·동영상 미리보기·프로스티드 포스터 및 docs/todo.md 3절 대화형 회귀 마무리
-4. 1.0.4 심사 제출 전 App Store Connect 앱 개인정보 라벨 PostHog 분석 3항목(Product Interaction·Performance Data·Other Diagnostic Data) 대표 직접 게시 및 실기기 이벤트 확인
+4. 44에서 함수 룩·배지·선택 레이어와 PostHog 실기기 이벤트 확인.
 
 개인 미디어 외부 전송과 유료 호출은 하지 마. 커밋·푸시·배포·심사 제출은 별도 지시가 있을 때만 진행해.
 ```

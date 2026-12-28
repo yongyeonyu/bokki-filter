@@ -1,6 +1,6 @@
 # BOKKI Filter 출시와 운영
 
-> 2026-12-27 · 마지막 조회 기준 공개판은 1.0.3(35), 심사 후보는 1.0.4(43)이다(`BOKKIBYOA 1.0.0`·운영 호스트·백그라운드 후보 유지·App Attest 키 회전 복구 포함). [개인정보 응답](app-store-privacy-label.md)과 [출시 전 검증](todo.md)을 버전별로 확인한다.
+> 2026-12-28 · 한국·미국 공개판 1.0.4(43), TestFlight 1.0.5(44). [개인정보 응답](app-store-privacy-label.md)과 [출시 전 검증](todo.md)을 버전별로 확인한다.
 
 ## App Store Connect
 
@@ -140,6 +140,7 @@ BOKKI CAM의 파이프라인을 옮겨 왔습니다(`Scripts/testflight_release.
 
 | 빌드 | 날짜 | 커밋 | Delivery | 주요 변경 |
 |---|---|---|---|---|
+| 1.0.5(44) | 2026-12-28 | 912fbf0 | 39b7ee1d-07aa-4a28-a916-52b7a7d813c3 | VALID, BOKKI Filter Team 확인. 신규 함수 룩 12종·PRO 우하단·레이어 선택 표시. 단위 1346/0/6, UI 61/0/15. 영수증 20261228T001641Z |
 | 1.0.4(43) | 2026-12-27 | dc968f9 | 6c3787f3-b44d-45d4-b070-542262d917a6 | APP_STORE_ELIGIBLE·VALID, BOKKI Filter Team 확인, 영수증 20261227T082630Z. 1.0.4에 연결. 단위 1341/0/6, UI 60/0/15. 개인정보 라벨 게시 확인 전 심사 미제출. |
 | 1.0.4(42) | 2026-12-27 | dfc50c9 | 7313e6d9-3587-4006-972c-a6b3b866b001 | 내부 시험 전용 내보내기. 승인·거절 상태만 전송, 로컬 기한 최대 120초, 서버 확인 후 복원, Decorate 변경 포함. 단위 1332/0/6, UI 56/4/15, 재시험 2건 통과 및 2건 미해결. 영수증 `20261226T175807Z`. |
 | 1.0.4(41) | 2026-12-26 | dde7ac9 | bf329232-0850-4e9d-9900-c5c48b762698 | BYOA 연결·수신 복구 4건: ① 같은 iPhone에서 `BOKKI BYOA`·외부 AI 앱 전환(`scenePhase != .active`) 시 서버 `preview_look` 후보를 빈 배열로 지우지 않고 5분 유효 기간 유지·복귀 시 동일 `command` UUID로 즉시 `inbox` 수신 ② `Debug`→`TestFlight` 제자리 업데이트 또는 최초 증명 중단으로 기존 App Attest `keyID`가 거부(`401`, `DCError.invalidKey`, `DCError.invalidInput`)될 때 1회 자동 하드웨어 키 회전 및 미확립 키 정리 ③ 일시적 `.inactive` 전환 시 `hub`·연결 태스크 유지 ④ 서버 회수(`401`) 세션 자동 정리(`validatedManagementHub()`) 및 원인별 영어 안내 문구. 단위 1327 중 1311 통과·0 실패·16 건너뜀(첫 실행), UI 73 중 58 통과·0 실패·15 건너뜀(첫 실행), 서버 무변경. VALID 및 BOKKI Filter Team 확인. 영수증 `/Volumes/BOKKIFilterWork/testflight/20261226T073325Z/verification.json` |
