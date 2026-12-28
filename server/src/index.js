@@ -5,7 +5,7 @@ import baseFile from "../../Shared/base-looks.json" with { type: "json" };
 import adminPage from "./admin.html";
 import { MESSAGES, nicknameKey, nicknameProblem, registrationProblem, tidied } from "./names.js";
 import { cleanRecipe, isIdentity, needsHighPerformance } from "./recipe.js";
-import { MAX_BYTES as MAX_PHOTO_BYTES, photoProblem } from "./photo.js";
+import { MAX_BYTES as MAX_PHOTO_BYTES, drainMediaDeletes, photoProblem } from "./photo.js";
 import { checkTransaction, confirmUnlock } from "./apple.js";
 import { CHALLENGE_LIFE, TIME_SLACK, checkAssertion, checkAttestation, newChallenge, signedText } from "./attest.js";
 import { AVATAR_MAX_BYTES, avatarKey, avatarObject, avatarPath, avatarProblem, openAvatar, sealAvatar } from "./avatar.js";
@@ -416,8 +416,12 @@ async function updateMe(request, env) {
 
 async function deleteMe(request, env) {
   const a = await account(request, env);
-  const filters = await env.DB.prepare("SELECT id FROM filters WHERE account_id = ?").bind(a.id).all();
+  const batch = crypto.randomUUID();
   await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO pending_media_deletes (object_key, batch_id) VALUES (?, ?)").bind(avatarObject(a.id), batch),
+    ...["before", "after"].map((kind) => env.DB.prepare(
+      "INSERT OR IGNORE INTO pending_media_deletes (object_key, batch_id) SELECT 'photos/' || id || '/' || ? || '.jpg', ? FROM filters WHERE account_id = ?",
+    ).bind(kind, batch, a.id)),
     // Other people's points name this account in their ref (maker:actor for a like or a get, filter:buyer for a sale or a
     // purchase): the id is swapped for "deleted-" and a random part, which keeps each ref one of a kind (UNIQUE(kind, ref)).
     // A sale keeps its filter id, so the maker's history still names the look.
@@ -454,8 +458,7 @@ async function deleteMe(request, env) {
   // The records go first, then the stored photos: a failed batch leaves nothing half gone, and a photo with no record is
   // never served (every read checks D1 first).
   try {
-    for (const f of filters.results) await deletePhotos(env, f.id);
-    await env.PHOTOS.delete(avatarObject(a.id));
+    await drainMediaDeletes(env, batch);
   } catch (e) {
     console.log("photos of a deleted account not removed:", e.message);
   }
@@ -554,13 +557,18 @@ function summary(f, creator) {
   };
 }
 
-async function listFilters(request, env, url) {
-  const sort = url.searchParams.get("sort") === "new" ? "new" : "popular";
-  const offset = Math.min(Math.max(parseInt(url.searchParams.get("cursor") ?? "0", 10) || 0, 0), 2000);
+async function marketViewer(request, env) {
   const token = bearer(request);
-  const viewer = /^[0-9a-f]{64}$/.test(token)
+  return /^[0-9a-f]{64}$/.test(token)
     ? await env.DB.prepare("SELECT id FROM accounts WHERE token_hash = ?").bind(await sha256(token)).first()
     : null;
+}
+
+async function listFilters(request, env, url) {
+  const sort = url.searchParams.get("sort") === "new" ? "new" : "popular";
+  const offset = Math.max(parseInt(url.searchParams.get("cursor") ?? "0", 10) || 0, 0);
+  if (offset > 2000) return json({ filters: [], next: null });
+  const viewer = await marketViewer(request, env);
   // Popular: the kept score (`scoreSQL`): everything so far, and the last week three times over.
   const order = sort === "new" ? "f.created_at DESC, f.id" : "f.score DESC, f.created_at DESC, f.id";
   // A person's blocks hold on every list, whatever nickname the blocked account takes; a look they reported stays gone for
@@ -583,7 +591,7 @@ async function listFilters(request, env, url) {
   const unseen = await reportedAvatars(env, viewer, page.map((f) => f.account_id));
   return json({
     filters: page.map((f) => ({ ...summary(f, creatorFor(f, unseen)), liked: liked.has(f.id), owned: owned.has(f.id) })),
-    next: rows.results.length > RULES.pageSize ? String(offset + RULES.pageSize) : null,
+    next: rows.results.length > RULES.pageSize && offset + RULES.pageSize <= 2000 ? String(offset + RULES.pageSize) : null,
   });
 }
 
@@ -616,9 +624,7 @@ async function creatorPage(request, env, id) {
     `SELECT f.*, a.nickname, a.country AS creator_country, a.staff AS creator_staff, a.avatar_version AS creator_avatar, a.avatar_hidden AS creator_avatar_hidden FROM filters f JOIN accounts a ON a.id = f.account_id
      WHERE f.account_id = ? AND f.hidden = 0 ORDER BY f.created_at DESC LIMIT 60`,
   ).bind(id).all();
-  const token = bearer(request);
-  const viewer = /^[0-9a-f]{64}$/.test(token)
-    ? await env.DB.prepare("SELECT id FROM accounts WHERE token_hash = ?").bind(await sha256(token)).first() : null;
+  const viewer = await marketViewer(request, env);
   if (viewer && rows.results.length) {
     // As on the lists: the looks this viewer reported stay gone for them.
     const reported = await env.DB.prepare(`SELECT filter_id FROM reports WHERE account_id = ? AND filter_id IN (${rows.results.map(() => "?").join(",")})`)
@@ -663,9 +669,12 @@ async function shownFilter(env, id) {
 }
 
 /** One filter. The recipe comes only with a free look: a priced one is had through Get (`use`), which takes the points. */
-async function getFilter(env, id) {
+async function getFilter(request, env, id) {
   const f = await shownFilter(env, id);
-  const out = summary(f, creatorOf(f));
+  const viewer = await marketViewer(request, env);
+  const owned = await ownedOf(env, viewer, [f]);
+  const unseen = await reportedAvatars(env, viewer, [f.account_id]);
+  const out = { ...summary(f, creatorFor(f, unseen)), owned: owned.has(id) };
   return json(out.price > 0 ? out : { ...out, recipe: JSON.parse(f.recipe) });
 }
 
@@ -1297,7 +1306,7 @@ async function route(request, env, ctx) {
     if (method === "POST") return upload(request, env);
   }
   if (what === "filters" && id) {
-    if (!sub && method === "GET") return getFilter(env, id);
+    if (!sub && method === "GET") return getFilter(request, env, id);
     if (!sub && method === "DELETE") return deleteFilter(request, env, id);
     if (sub === "photo" && method === "GET") return photo(env, id, which, { request, ctx });
     if (sub === "like" && method === "PUT") return like(request, env, id, true);
@@ -1406,7 +1415,7 @@ export default {
   async scheduled(event, env, ctx) {
     // Logged as an error, so the dashboard's error alert sees a cron that failed.
     const run = (name, job) => job.catch((e) => console.error(`cron failed (${name}): ${e?.message ?? e}`));
-    ctx.waitUntil(Promise.all([run("rescore", rescore(env)), run("photo backup", syncPhotoBackup(env))]));
+    ctx.waitUntil(Promise.all([run("rescore", rescore(env)), run("photo backup", syncPhotoBackup(env)), run("media cleanup", drainMediaDeletes(withPhotoBackup(env)))]));
   },
 };
 

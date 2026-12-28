@@ -63,11 +63,6 @@ def collect(pairs, seconds, flat):
     return np.concatenate(logs), np.concatenate(normals), np.array(names)
 
 
-def curve_values(params):
-    """Rising by construction: a start plus positive steps."""
-    return params[0] + np.concatenate([[0], np.cumsum(np.exp(params[1:]))])
-
-
 def apply_model(log, curves, matrix):
     grid = np.linspace(0, 1, KNOTS)
     encoded = np.stack([np.interp(log[:, c], grid, curves[c]) for c in range(3)], axis=1)

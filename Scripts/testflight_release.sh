@@ -52,6 +52,19 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+# Protect project generation, build-number changes and the archive against dev.sh clean/test.
+WORK=/Volumes/BOKKIFilterWork
+if ! mount | grep -F " on $WORK (" >/dev/null || [ -L "$WORK/tmp" ]; then
+    echo "BOKKIFilterWork must be mounted." >&2
+    exit 2
+fi
+mkdir -p "$WORK/tmp"
+export TMPDIR="$WORK/tmp/"
+FILTER_LOCK=/tmp/bokki-filter-build.lock
+until mkdir "$FILTER_LOCK" 2>/dev/null; do sleep 20; done
+trap 'rmdir "$FILTER_LOCK"' EXIT
+mount | grep -F " on $WORK (" >/dev/null || exit 2
+
 # ---------------------------------------------------------- generate project
 if command -v xcodegen >/dev/null 2>&1; then xcodegen generate --quiet >/dev/null; fi
 
@@ -361,6 +374,8 @@ run lockf -k /tmp/bokki-build.lock xcodebuild archive -jobs 1 \
     -derivedDataPath "$DERIVED_DATA" \
     -allowProvisioningUpdates \
     OTHER_SWIFT_FLAGS='$(inherited) -disable-sandbox'
+rmdir "$FILTER_LOCK"
+trap - EXIT
 
 if [ "$DRY_RUN" -eq 0 ]; then
     if [ ! -d "$ARCHIVE_PATH" ]; then

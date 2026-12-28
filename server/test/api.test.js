@@ -7,6 +7,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { drainMediaDeletes } from "../src/photo.js";
 import { createTestHarness } from "wrangler";
 
 const ADMIN = "a".repeat(40);
@@ -120,8 +121,8 @@ test("uploading: a city of the base look's country with no look in the app, once
   assert.equal((await call("POST", "/v1/filters", { token: noTerms.token, form: uploadForm() })).data.error, "terms");
   assert.equal((await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ baseId: PARIS_LOOK }) })).data.error, "city", "Daegu is not in France");
   const seoulCity = 1835848;
-  assert.equal((await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ cityId: seoulCity }) })).data.error, "city", "Seoul has a look");
   assert.equal((await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ cityId: 1838524 }) })).data.error, "city", "Busan has a look");
+  assert.equal((await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ cityId: seoulCity }) })).data.error, "city", "Seoul has a look");
   assert.equal((await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ recipe: {} }) })).data.error, "recipe");
   assert.equal((await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ after: jpeg(1080, 810, { exif: true }) }) })).data.error, "photo");
   assert.equal((await call("POST", "/v1/filters", { token: a.token, form: uploadForm({ after: jpeg(2000, 1500) }) })).data.error, "photo");
@@ -515,6 +516,7 @@ test("a look by the BOKKI team is free to get; anyone else's costs 200 points on
   assert.equal(theirs.price, 200);
   const listed = (await call("GET", "/v1/filters?sort=new", { token: buyer.token })).data.filters;
   assert.equal(listed.find((f) => f.id === theirs.id).owned, false);
+  assert.equal((await call("GET", `/v1/filters/${theirs.id}`)).data.owned, false);
   assert.equal((await call("GET", `/v1/filters/${theirs.id}`)).data.recipe, undefined, "a priced recipe only comes through Get");
   assert.ok((await call("GET", `/v1/filters/${ours.id}`)).data.recipe);
 
@@ -534,6 +536,9 @@ test("a look by the BOKKI team is free to get; anyone else's costs 200 points on
   const makerMe = (await call("GET", "/v1/me", { token: maker.token })).data;
   assert.equal(makerMe.points.available, 100);
   assert.equal(makerMe.history[0].kind, "sale");
+  const detail = await call("GET", "/v1/filters/" + theirs.id, { token: buyer.token });
+  assert.equal(detail.data.owned, true);
+  assert.equal(detail.data.recipe, undefined);
   assert.equal((await call("GET", "/v1/filters?sort=new", { token: buyer.token })).data.filters.find((f) => f.id === theirs.id).owned, true);
   assert.equal((await call("POST", `/v1/filters/${theirs.id}/use`, { token: maker.token })).status, 200, "the maker's own look is free");
 });
@@ -882,4 +887,24 @@ test("deleting the account deletes the backup's copies too", async () => {
   assert.equal((await call("DELETE", "/v1/me", { token: a.token })).status, 200);
   assert.equal(await env.PHOTOS_BACKUP.get(`photos/${f.id}/after.jpg`), null);
   assert.equal(await env.PHOTOS_BACKUP.get(`avatars/${a.id}.bin`), null);
+});
+
+test("out-of-range cursors end instead of repeating the final page", async () => {
+  assert.deepEqual((await call("GET", "/v1/filters?cursor=2020")).data, { filters: [], next: null });
+});
+
+test("failed media deletes do not block other objects and only failures retry", async () => {
+  const keys = ["photos/test/after.jpg", "photos/test/before.jpg", "avatars/test.bin"];
+  for (const key of keys) await db.prepare("INSERT INTO pending_media_deletes (object_key,batch_id) VALUES (?, 'retry')").bind(key).run();
+  const seen = [];
+  const store = { DB: db, PHOTOS: { async delete(key) {
+    seen.push(key);
+    if (seen.length === 1) throw new Error("temporary");
+  } } };
+  await drainMediaDeletes(store, "retry");
+  assert.deepEqual(new Set(seen), new Set(keys));
+  await drainMediaDeletes(store);
+  assert.equal(seen.length, 4);
+  assert.equal(seen[3], seen[0]);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM pending_media_deletes").first()).n, 0);
 });

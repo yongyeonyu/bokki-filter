@@ -33,3 +33,24 @@ export function photoProblem(bytes, { maxBytes = MAX_BYTES, maxSide = MAX_SIDE }
   if (Math.max(size.width, size.height) > maxSide) return "too large";
   return null;
 }
+
+// Queue rows are written in the same D1 transaction that removes the account.
+// R2 delete is idempotent, so it is safe to replay after a failed acknowledgement.
+export async function drainMediaDeletes(env, batch = null) {
+  const query = batch === null
+    ? env.DB.prepare("SELECT object_key FROM pending_media_deletes ORDER BY attempts, rowid LIMIT 40")
+    : env.DB.prepare("SELECT object_key FROM pending_media_deletes WHERE batch_id = ? LIMIT 40").bind(batch);
+  const { results } = await query.all();
+  if (!results.length) return;
+  const updates = [];
+  for (const { object_key: key } of results) {
+    try {
+      await env.PHOTOS.delete(key);
+      updates.push(env.DB.prepare("DELETE FROM pending_media_deletes WHERE object_key = ?").bind(key));
+    } catch {
+      console.error("Account media deletion deferred");
+      updates.push(env.DB.prepare("UPDATE pending_media_deletes SET attempts = attempts + 1 WHERE object_key = ?").bind(key));
+    }
+  }
+  await env.DB.batch(updates);
+}
