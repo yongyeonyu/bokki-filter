@@ -7,6 +7,24 @@ import Testing
 @testable import BOKKIFilter
 
 struct EditorLayoutTests {
+    @Test @MainActor func onlySuccessfulSavesGetTheCheckmark() {
+        let model = EditorModel()
+        defer { model.statusTask?.cancel() }
+        model.showStatus("Saved", saved: true)
+        #expect(model.showsSaveCheck)
+        model.showStatus("Partial", failed: true, saved: true)
+        #expect(!model.showsSaveCheck)
+        model.showStatus("Advice")
+        #expect(!model.showsSaveCheck)
+    }
+
+    @Test @MainActor func formulaTabOnlySuppressesTheRedundantMark() throws {
+        let look = try #require(FilterEngine.loadLooks().first { $0.usesColorFormula })
+        #expect(LookBadges(look: look, tileWidth: 52).showsFormula)
+        #expect(!LookBadges(look: look, tileWidth: 52, inFormulaGroup: true).showsFormula)
+        #expect(look.stationLabel.contains("Algorithmic color"))
+    }
+
     private func mode(_ width: CGFloat, _ height: CGFloat) -> EditorLayoutMode {
         EditorLayoutMode.mode(for: CGSize(width: width, height: height))
     }

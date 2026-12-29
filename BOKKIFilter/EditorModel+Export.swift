@@ -189,7 +189,7 @@ extension EditorModel {
             try Task.checkCancellation()
             try await deliver(made, to: destination)
             if watermarked, let text = status {
-                showStatus(text + (leavingOutPro ? Self.leftOutProNote : " · Unlock removes the watermark"))
+                showStatus(text + (leavingOutPro ? Self.leftOutProNote : " · Unlock removes the watermark"), saved: showsSaveCheck && !leavingOutPro)
             }
             succeeded = true
             report.finished(made.failed > 0 ? .fail : .ok)
@@ -387,6 +387,7 @@ extension EditorModel {
     // MARK: Delivering
 
     private func deliver(_ made: Produced, to destination: SaveDestination) async throws {
+        let cleanSave = made.warnings == 0 && made.leftOut == 0 && made.notes.isEmpty
         if made.wasDelivered {
             // Each file was added to Photos as it was made.
             if made.delivered == 0 {
@@ -399,7 +400,8 @@ extension EditorModel {
             }
             let text = Self.summary(saved: made.delivered, failed: made.failed, warnings: made.warnings, reason: made.firstFailure)
             showStatus(Self.noting(made.notes, after: Self.adding(Self.factsLine(made), to: text + albumNote)),
-                       failed: Self.endsAsFailure(failed: made.failed, albumSkipped: albumSkipped, notes: made.notes, leftOut: made.leftOut))
+                       failed: Self.endsAsFailure(failed: made.failed, albumSkipped: albumSkipped, notes: made.notes, leftOut: made.leftOut),
+                       saved: cleanSave)
             return
         }
         let summary = Self.noting(made.notes, after: Self.summary(saved: made.urls.count, failed: made.failed, warnings: made.warnings,
@@ -434,7 +436,8 @@ extension EditorModel {
                     ? Self.summary(saved: outcome.saved, failed: failed, warnings: made.warnings, reason: reason)
                     : "Saved to Photos"
                 showStatus(Self.noting(made.notes, after: Self.adding(Self.factsLine(made), to: text + albumNote)),
-                           failed: Self.endsAsFailure(failed: failed, albumSkipped: albumSkipped, notes: made.notes, leftOut: made.leftOut))
+                           failed: Self.endsAsFailure(failed: failed, albumSkipped: albumSkipped, notes: made.notes, leftOut: made.leftOut),
+                           saved: cleanSave)
             } catch let denied as PhotoLibrarySaver.Failure {
                 // Access was taken away while the files were made: they are not thrown away. The share sheet offers Files,
                 // and the reason is said when it closes.
@@ -455,7 +458,8 @@ extension EditorModel {
             }
             showStatus(Self.adding(Self.factsLine(made), to: made.isBatch || made.failed > 0 || made.warnings > 0 || !made.notes.isEmpty
                                    ? summary : "Saved to Files"),
-                       failed: Self.endsAsFailure(failed: made.failed, notes: made.notes, leftOut: made.leftOut))
+                       failed: Self.endsAsFailure(failed: made.failed, notes: made.notes, leftOut: made.leftOut),
+                       saved: cleanSave)
         }
     }
 
@@ -486,12 +490,13 @@ extension EditorModel {
     }
 
     /// The confirmation over the picture; it goes by itself.
-    func showStatus(_ text: String, failed: Bool = false) {
+    func showStatus(_ text: String, failed: Bool = false, saved: Bool = false) {
+        showsSaveCheck = saved && !failed
         status = text
         statusTask?.cancel()
         statusTask = Task {
             try? await Task.sleep(for: .seconds(failed ? 6 : 2.5))
-            if !Task.isCancelled { status = nil }
+            if !Task.isCancelled { status = nil; showsSaveCheck = false }
         }
     }
 

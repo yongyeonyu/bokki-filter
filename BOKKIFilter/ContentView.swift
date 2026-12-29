@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 /// The root: owns the model, shows the editor (it is the first screen: a plus where the picture goes), and hosts the sheets and the alert.
 struct ContentView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var model = EditorModel()
 
     var body: some View {
@@ -23,7 +24,7 @@ struct ContentView: View {
             if let status = model.status {
                 VStack {
                     Spacer()
-                    StatusBadge(text: status).padding(.bottom, 120).padding(.horizontal, 20)
+                    StatusBadge(text: status, saved: model.showsSaveCheck).padding(.bottom, 120).padding(.horizontal, 20)
                 }
                 .transition(.opacity)
             }
@@ -35,7 +36,7 @@ struct ContentView: View {
             }
         }
         .animation(.easeOut(duration: 0.25), value: model.launchCover)
-        .animation(.easeInOut(duration: 0.2), value: model.status)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.status)
         // The badge goes away after a few seconds; VoiceOver hears it once when it appears.
         .onChange(of: model.store.hasPro) { model.accessLost() }
         .onChange(of: model.store.accessNotice) { _, text in

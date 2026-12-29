@@ -46,10 +46,15 @@ struct ProgressTextBadge: View {
 /// What a save did, over the picture for a moment: "Saved to Photos", "48 saved, 2 could not be saved".
 struct StatusBadge: View {
     let text: String
+    let saved: Bool
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(Style.ink)
+            if saved {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(Style.rose)
+                    .accessibilityHidden(true)
+            }
             Text(text)
                 .font(.system(.subheadline, weight: .medium))
                 .foregroundStyle(Style.ink)
@@ -58,7 +63,7 @@ struct StatusBadge: View {
         }
         .padding(.horizontal, 18)
         .frame(minHeight: 44)
-        .floatingSurface(Capsule())
+        .background(Style.canvas, in: RoundedRectangle(cornerRadius: Style.Radius.medium))
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("bokki.filter.status")
@@ -85,15 +90,10 @@ struct ShareButton: View {
                         .accessibilityIdentifier("bokki.filter.save.share")
                 } label: {
                     Text("Save")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(disabled ? Style.faded.opacity(0.65) : .white)
-                        .padding(.horizontal, 15)
-                        .frame(height: 32)
-                        .background {
-                            Capsule()
-                                .fill(disabled ? Style.ink.opacity(0.06) : Style.ink)
-                                .overlay(Capsule().strokeBorder(disabled ? Style.hairline : Color.clear, lineWidth: 1))
-                        }
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .foregroundStyle(disabled ? Style.faded : Style.ink)
                         .frame(minWidth: 58, minHeight: 44)
                         .contentShape(Rectangle())
                 } primaryAction: {

@@ -103,8 +103,7 @@ struct LookSign: View {
                         if model.canCorrect || model.chartCandidate != nil {
                             chips
                         } else if !sceneTags.isEmpty {
-                            SceneTagsLine(tags: sceneTags, size: factsSize * 0.96)
-                                .opacity(0.88)
+                            SceneTagsLine(tags: sceneTags, size: factsSize * 0.96, condensed: model.hidesGraphs)
                                 .accessibilityIdentifier("bokki.filter.sceneTags")
                         }
                     }
@@ -460,17 +459,12 @@ struct ToolsGrid: View {
         traits: AccessibilityTraits = [],
         action: @escaping () -> Void
     ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return Button(action: action) {
             VStack(spacing: 4) {
-                ZStack {
-                    Circle()
-                        .fill(active ? Style.rose.opacity(0.12) : Style.ink.opacity(0.045))
-                        .frame(width: 26, height: 26)
-                    Image(systemName: symbol)
-                        .font(.system(size: 14, weight: active ? .semibold : .medium))
-                        .foregroundStyle(active ? Style.rose : Style.ink)
-                }
+                Image(systemName: symbol)
+                    .font(.system(size: 16, weight: active ? .semibold : .regular))
+                    .foregroundStyle(active ? Style.rose : Style.ink)
+                    .frame(height: 26)
                 Text(title)
                     .font(PanelType.font(11, weight: active ? .semibold : .medium, typeSize))
                     .foregroundStyle(active ? Style.ink : Style.faded)
@@ -480,8 +474,9 @@ struct ToolsGrid: View {
             .frame(maxWidth: .infinity)
             .frame(minHeight: 54)
             .padding(.horizontal, 4)
-            .background(Color.white, in: shape)
-            .overlay(shape.strokeBorder(active ? Style.rose.opacity(0.32) : Style.hairline, lineWidth: 1))
+            .overlay(alignment: .bottom) {
+                if active { Rectangle().fill(Style.rose).frame(width: 16, height: 2).allowsHitTesting(false) }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -494,58 +489,41 @@ struct ToolsGrid: View {
     }
 }
 
-/// Bottom bar of the deck: `Looks | Tools` segmented capsule on the leading side and a matching `Undo · Redo · Reset`
-/// segmented capsule on the trailing side, both 34pt tall visually with full 44pt non-overlapping hit targets.
+/// Flat navigation and history actions. Keep each hit target at least 44pt tall.
 struct EditorDeckPicker: View {
     @Bindable var model: EditorModel
     var horizontalMargin: CGFloat = 20
-
-    private static let visualHeight: CGFloat = 34
-    private static let pillInset: CGFloat = 3
+    @ScaledMetric(relativeTo: .subheadline) private var tabSize = 14.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let hasHistoryAction = model.canUndoEdit || model.canRedoEdit || model.canResetEdit
-        HStack(spacing: 6) {
-            ZStack {
-                Capsule()
-                    .fill(Style.ink.opacity(0.06))
-                    .overlay(Capsule().strokeBorder(Style.hairline.opacity(0.65), lineWidth: 0.5))
-                    .frame(height: Self.visualHeight)
-                HStack(spacing: 2) {
-                    segment(.looks)
-                    segment(.tools, showsDot: model.hasActiveTools)
-                }
-                .padding(.horizontal, Self.pillInset)
+        HStack(spacing: Style.Space.xs) {
+            HStack(spacing: Style.Space.xs) {
+                segment(.looks)
+                segment(.tools, showsDot: model.hasActiveTools)
             }
-            .frame(minWidth: 122, idealWidth: 148, maxWidth: 156, minHeight: 44, maxHeight: 44)
+            .frame(minWidth: 116, idealWidth: 136, maxWidth: 152, minHeight: 44, maxHeight: 44)
 
-            Spacer(minLength: 6)
+            Spacer(minLength: 0)
 
-            ZStack {
-                Capsule()
-                    .fill(hasHistoryAction ? Color.white : Style.ink.opacity(0.04))
-                    .overlay(Capsule().strokeBorder(hasHistoryAction ? Style.hairline : Style.hairline.opacity(0.55), lineWidth: 1))
-                    .shadow(color: hasHistoryAction ? Style.floatShadow.opacity(0.5) : .clear, radius: 2, y: 1)
-                    .frame(height: Self.visualHeight)
-                HStack(spacing: 0) {
-                    historyIconButton(
-                        symbol: "arrow.uturn.backward",
-                        label: "Undo",
-                        id: "bokki.filter.undo",
-                        enabled: model.canUndoEdit,
-                        action: model.undoEdit
-                    )
-                    .overlay(alignment: .trailing) { capsuleDivider }
-                    historyIconButton(
-                        symbol: "arrow.uturn.forward",
-                        label: "Redo",
-                        id: "bokki.filter.redo",
-                        enabled: model.canRedoEdit,
-                        action: model.redoEdit
-                    )
-                    .overlay(alignment: .trailing) { capsuleDivider }
-                    resetButton
-                }
+            HStack(spacing: 0) {
+                historyIconButton(
+                    symbol: "arrow.uturn.backward",
+                    label: "Undo",
+                    id: "bokki.filter.undo",
+                    enabled: model.canUndoEdit,
+                    action: model.undoEdit
+                )
+                .overlay(alignment: .trailing) { historyDivider }
+                historyIconButton(
+                    symbol: "arrow.uturn.forward",
+                    label: "Redo",
+                    id: "bokki.filter.redo",
+                    enabled: model.canRedoEdit,
+                    action: model.redoEdit
+                )
+                .overlay(alignment: .trailing) { historyDivider }
+                resetButton
             }
             .fixedSize(horizontal: true, vertical: false)
             .frame(height: 44)
@@ -554,7 +532,7 @@ struct EditorDeckPicker: View {
         .frame(height: 44)
     }
 
-    private var capsuleDivider: some View {
+    private var historyDivider: some View {
         Rectangle()
             .fill(Style.hairline)
             .frame(width: 1, height: 14)
@@ -564,13 +542,12 @@ struct EditorDeckPicker: View {
 
     private func segment(_ tab: EditorDeckTab, showsDot: Bool = false) -> some View {
         let isOn = model.deckTab == tab
-        let pillHeight = Self.visualHeight - Self.pillInset * 2
         return Button {
-            withAnimation(.easeInOut(duration: 0.16)) { model.deckTab = tab }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) { model.deckTab = tab }
         } label: {
             HStack(spacing: 4) {
                 Text(tab.rawValue)
-                    .font(.system(size: 12.5, weight: isOn ? .semibold : .medium))
+                    .font(.system(size: min(tabSize, 18), weight: isOn ? .semibold : .regular))
                     .foregroundStyle(isOn ? Style.ink : Style.faded)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
@@ -582,16 +559,13 @@ struct EditorDeckPicker: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .frame(height: pillHeight)
-            .background {
+            .frame(height: 44)
+            .overlay(alignment: .bottom) {
                 if isOn {
-                    Capsule()
-                        .fill(Color.white)
-                        .overlay(Capsule().strokeBorder(Style.hairline, lineWidth: 1))
-                        .shadow(color: Style.floatShadow, radius: 2, y: 1)
+                    Rectangle().fill(Style.ink).frame(width: 24, height: 2)
+                        .padding(.bottom, 5).allowsHitTesting(false)
                 }
             }
-            .frame(height: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -730,17 +704,18 @@ enum LookSceneTags {
     }
 }
 
-/// One quiet line of scene tags ("Night · Night walk · City lights"). Drops to two tags when horizontal room runs out,
-/// then truncates with an ellipsis rather than wrapping to a second line (Option A, 대표 2026-12-08).
+/// Show two scene tags by default and up to three with graphs visible. Keep the full VoiceOver label,
+/// even if the visible text needs truncation.
 struct SceneTagsLine: View {
     let tags: [String]
     let size: CGFloat
+    var condensed = false
 
     var body: some View {
         if let full = LookSceneTags.line(for: tags, maxTags: 3) {
             let compact = LookSceneTags.line(for: tags, maxTags: 2) ?? full
             ViewThatFits(in: .horizontal) {
-                Text(verbatim: full)
+                Text(verbatim: condensed ? compact : full)
                     .font(.system(size: size, weight: .regular))
                     .foregroundStyle(Style.faded)
                     .lineLimit(1)

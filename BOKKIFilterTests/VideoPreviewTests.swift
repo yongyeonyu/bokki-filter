@@ -141,7 +141,8 @@ struct VideoPreviewTests {
         #expect(badges.filter { $0 == .film }.count == 12)
         #expect(badges.filter { $0 == .digi }.count == 4)
         for badge in badges {
-            #expect(UIImage(systemName: badge.symbol) != nil)
+            #expect(badge.rawValue == (badge == .film ? "Film" : "Digi"))
+            #expect(badge.spoken == (badge == .film ? "Film" : "Digital camera"))
         }
         #expect(FilterRetroBadge("user-porto_film") == nil)
     }

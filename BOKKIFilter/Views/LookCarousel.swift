@@ -27,7 +27,6 @@ enum FilterRetroBadge: String {
         }
     }
 
-    var symbol: String { self == .film ? "film" : "camera.fill" }
     var spoken: String { self == .film ? "Film" : "Digital camera" }
 }
 
@@ -133,34 +132,32 @@ private struct EmptyLooks: View {
 struct LookBadges: ViewModifier {
     let look: FilterLook
     let tileWidth: CGFloat
+    var inFormulaGroup = false
+    var showsFormula: Bool { !inFormulaGroup && look.usesColorFormula }
     @ScaledMetric(relativeTo: .caption) private var labelSize = 11.5
 
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .topLeading) {
                 if let badge = FilterRetroBadge(look.id) {
-                    HStack(spacing: 3) {
-                        Image(systemName: badge.symbol)
-                        Text(verbatim: badge.rawValue)
-                    }
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(badge == .film ? Color.yellow : Color.mint)
-                    .padding(.horizontal, 5).padding(.vertical, 3)
-                    .background(.black.opacity(0.82), in: Capsule())
-                    .fixedSize()
-                    .scaleEffect(min(1, (tileWidth - 6) / 53), anchor: .topLeading)
-                    .padding(3)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                    Text(verbatim: badge.rawValue)
+                        .font(.system(size: min(labelSize, 13), weight: .medium))
+                        .foregroundStyle(Style.ink)
+                        .padding(.horizontal, 4).padding(.vertical, 2)
+                        .background(Style.canvas.opacity(0.94), in: RoundedRectangle(cornerRadius: 4))
+                        .fixedSize()
+                        .padding(3)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
             }
             .overlay(alignment: .bottomLeading) {
-                if look.usesColorFormula {
+                if showsFormula {
                     Image(systemName: "function")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Style.ink)
                         .frame(width: 15, height: 15)
-                        .background(.black.opacity(0.76), in: Circle())
+                        .background(Style.canvas.opacity(0.94), in: RoundedRectangle(cornerRadius: 4))
                         .padding(4)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -177,7 +174,6 @@ struct LookBadges: ViewModifier {
 
 /// One look: a 4:5 editorial film tile and its name. Reads the thumbnails itself, so a new thumbnail redraws the list and no more.
 private struct LookStation: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: EditorModel
     let look: FilterLook
     let metrics: EditorMetrics
@@ -201,11 +197,11 @@ private struct LookStation: View {
                 }
                 .frame(width: tileWidth, height: tileHeight)
                 .clipShape(shape)
-                .overlay { shape.strokeBorder(isOn ? Style.ink : Style.hairline, lineWidth: isOn ? 1.85 : 1) }
-                .shadow(color: isOn ? Style.floatShadow : .clear, radius: 4, y: 2)
-                .modifier(LookBadges(look: look, tileWidth: tileWidth))
-                .scaleEffect(isOn && !reduceMotion ? 1.02 : 1)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isOn)
+                .overlay {
+                    if isOn { shape.strokeBorder(Style.ink, lineWidth: 2) }
+                }
+                .modifier(LookBadges(look: look, tileWidth: tileWidth,
+                                     inFormulaGroup: model.group == EditorModel.formulaGroupName))
             }
             .frame(height: thumbnail * 78 / 62)
             HStack(spacing: 3) {

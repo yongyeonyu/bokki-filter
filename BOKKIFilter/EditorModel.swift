@@ -197,6 +197,7 @@ final class EditorModel {
     }
     /// A short confirmation shown over the picture ("Saved to Photos").
     var status: String?
+    var showsSaveCheck = false
     @ObservationIgnored var statusTask: Task<Void, Never>?
     /// Photos access is off: the alert offers Settings.
     var photosAccessMessage: String?
