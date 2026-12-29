@@ -1,6 +1,15 @@
 # BOKKI Filter 출시와 운영
 
-> 2026-12-29 · 한국·미국 공개판 1.0.5(44), TestFlight 1.0.6(46). [개인정보 응답](app-store-privacy-label.md)과 [출시 전 검증](todo.md)을 버전별로 확인한다.
+> 2026-12-29 · 한국·미국 공개판 1.0.5(44), 1.0.6(46) 심사 대기.
+
+## 1.0.6(46) 심사 제출
+
+- 2026-12-29 20:10:30 KST 제출. App Store Connect에서 버전과 심사 요청 모두 `WAITING_FOR_REVIEW`, 승인 후 자동 출시(`AFTER_APPROVAL`) 확인.
+- 심사 요청 ID `30938242-d60c-4380-9fd9-70c8f20abedd`. [18개 언어 업데이트 문구](../store/whats-new-1.0.6.json)와 [심사 메모](../store/review-notes-1.0.6.txt)를 등록했다.
+- 기기마다 달라지는 필터 개수 표기를 빼고 새 편집 화면으로 교체했다. 언어별 iPhone 8장, iPad 8장, iPhone Duo 3장으로 총 54세트 342장의 처리 상태·순서·체크섬을 확인했다. 기존 미리보기 영상 94건은 파일 변경 없이 처리 완료를 확인했다.
+- 외장 볼륨 `/Volumes/BOKKIFilterWork/Store106/`의 `backup/`에 교체 전 원본, `render/`에 제출 이미지, `verify.log`에 검증 결과를 보관했다.
+
+[개인정보 응답](app-store-privacy-label.md) · [검증 현황](todo.md)
 
 ## App Store Connect
 

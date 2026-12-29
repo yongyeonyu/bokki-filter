@@ -1,0 +1,9 @@
+Version 1.0.6 (46) simplifies the Looks and Tools panels and updates the optional BOKKI BYOA integration to SDK 1.0.1. Tap Looks or Tools at the bottom of the editor. An underline marks the active tab. Tap Save for Photos or press and hold Save for Files and sharing options. A small checkmark appears after a successful save without warnings or skipped items.
+
+BOKKI Filter is a photo and video editor. No account is required for editing. Tap + and choose Sample to explore the editor without granting Photos access. Open a single video and choose Decorate to add text, emoji or a drawing. Select an item and adjust its start and end on the timeline. Scrub to see when it appears.
+
+Purchases and Restore Purchases are available from the bag button at the top right. The optional 7-day Trial (com.bokki.filter.trial7) is a free non-consumable. After the trial, previews remain free. A single photo with free effects can be saved with a small watermark. PRO effects, video export and batch export require the one-time unlock (com.bokki.filter.unlock). There is no subscription.
+
+AI Agents in export options is optional. With an authorized BOKKI BYOA connection, an external agent can request a look preview. The user can select Approve preview or Decline. The preview is processed on the device. The agent receives status, not the photo or video. Saving is a separate user action. No connection is needed to try looks manually.
+
+Filter Market is disabled in this version.
